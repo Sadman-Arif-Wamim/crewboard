@@ -23,6 +23,8 @@ Every long-running service has a health check, and each service starts only afte
 
 The stack runs with no configuration. To change a port or a credential, copy [`.env.example`](.env.example) to `.env` in this folder and edit it. Every default is a placeholder for local development: never reuse them on a server that others can reach.
 
+Temporal's dynamic config, the server settings it rereads every 60 seconds, is in [`temporal/dynamic-config.yaml`](temporal/dynamic-config.yaml).
+
 The Temporal database password is applied only when the Postgres data volume is first created. To change it later, wipe the data as described below.
 
 ## Stopping and wiping

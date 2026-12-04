@@ -62,8 +62,13 @@ services:
       DBNAME: temporal
       VISIBILITY_DBNAME: temporal_visibility
       BIND_ON_IP: 0.0.0.0
+      # The server image ships no dynamic config file, and the server refuses to start
+      # without one, so point it at ours explicitly.
+      DYNAMIC_CONFIG_FILE_PATH: /etc/temporal/config/dynamicconfig/crewboard.yaml
     ports:
       - 127.0.0.1:${CREWBOARD_TEMPORAL_PORT:-7233}:7233
+    volumes:
+      - ./temporal/dynamic-config.yaml:/etc/temporal/config/dynamicconfig/crewboard.yaml:ro
     healthcheck:
       test: ['CMD', 'nc', '-z', 'localhost', '7233']
       interval: 5s
