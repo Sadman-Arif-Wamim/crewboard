@@ -26,3 +26,16 @@ updates:
     groups:
       actions-minor-and-patch:
         update-types: [minor, patch]
+
+  - package-ecosystem: docker-compose
+    directory: /deploy/compose
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      images-minor-and-patch:
+        update-types: [minor, patch]

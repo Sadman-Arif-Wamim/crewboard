@@ -1,0 +1,37 @@
+# Compose stack
+
+Everything crewboard depends on, started with one command. It is meant for local development and for single-server installs.
+
+```bash
+docker compose -f deploy/compose/compose.yaml up -d
+sh deploy/compose/wait-healthy.sh    # with COMPOSE_FILE=deploy/compose/compose.yaml
+```
+
+| Service              | What it is                                           | On the host                                                    |
+| -------------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
+| `postgres`           | Postgres 18: the `crewboard` database and Temporal's | `127.0.0.1:5432`                                               |
+| `temporal-schema`    | One-shot job: brings Temporal's schema up to date    |                                                                |
+| `temporal`           | Temporal server                                      | `127.0.0.1:7233` (gRPC)                                        |
+| `temporal-namespace` | One-shot job: creates the `default` namespace        |                                                                |
+| `temporal-ui`        | Temporal web UI                                      | <http://127.0.0.1:8233>                                        |
+| `object-storage`     | RustFS, S3-compatible object storage (ADR 0016)      | `127.0.0.1:9000` (S3), <http://127.0.0.1:9001> (console)       |
+| `jaeger`             | Jaeger: receives OpenTelemetry traces and shows them | <http://127.0.0.1:16686>, OTLP on `4317` (gRPC), `4318` (HTTP) |
+
+Every long-running service has a health check, and each service starts only after the services it needs are ready. Temporal keeps its data in its own `temporal` and `temporal_visibility` databases, owned by its own role, on the same Postgres (ADR 0004).
+
+## Configuration
+
+The stack runs with no configuration. To change a port or a credential, copy [`.env.example`](.env.example) to `.env` in this folder and edit it. Every default is a placeholder for local development: never reuse them on a server that others can reach.
+
+The Temporal database password is applied only when the Postgres data volume is first created. To change it later, wipe the data as described below.
+
+## Stopping and wiping
+
+```bash
+docker compose -f deploy/compose/compose.yaml down       # stop, keep the data
+docker compose -f deploy/compose/compose.yaml down -v    # stop and delete all data
+```
+
+## Tests
+
+With the stack running, `pnpm test:integration` checks that every service answers on its port. CI runs the stack and these tests on amd64 and arm64 for every pull request.
