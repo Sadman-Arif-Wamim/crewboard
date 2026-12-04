@@ -107,14 +107,14 @@ describe('findViolations', () => {
         aPackage('kernel', {
           exports: [
             { subpath: '.', exposed: true },
-            { subpath: './testing', exposed: true },
+            { subpath: './errors', exposed: true },
           ],
         }),
         aPackage('domain', {
           runtimeDependencies: ['@crewboard/kernel'],
           imports: [
             ['src/ticket.ts', '@crewboard/kernel'],
-            ['src/ticket.ts', '@crewboard/kernel/testing'],
+            ['src/ticket.ts', '@crewboard/kernel/errors'],
           ],
         }),
       ];
@@ -293,6 +293,86 @@ describe('findViolations', () => {
         }),
       ];
       expect(findViolations(packages)).toEqual([]);
+    });
+  });
+
+  describe('kernel subpaths', () => {
+    const kernel = aPackage('kernel', {
+      exports: [
+        { subpath: '.', exposed: true },
+        { subpath: './system', exposed: true },
+        { subpath: './testing', exposed: true },
+      ],
+    });
+
+    function importingKernel(
+      name: string,
+      file: string,
+      specifier: string,
+      at: 'packages' | 'apps' = 'packages',
+    ): readonly WorkspacePackage[] {
+      const options = {
+        runtimeDependencies: ['@crewboard/kernel'],
+        imports: [[file, specifier]],
+      } as const;
+      return [kernel, at === 'apps' ? anApp(name, options) : aPackage(name, options)];
+    }
+
+    it.each(['domain', 'app'])('rejects %s reading the system clock', (name) => {
+      expect(
+        messagesFor(importingKernel(name, 'src/use-case.ts', '@crewboard/kernel/system')),
+      ).toEqual([
+        expect.stringContaining('the core receives Clock, IdGenerator and Random instead'),
+      ]);
+    });
+
+    it('accepts a composition root wiring the system implementations', () => {
+      expect(
+        findViolations(
+          importingKernel('server', 'src/main.ts', '@crewboard/kernel/system', 'apps'),
+        ),
+      ).toEqual([]);
+    });
+
+    it('accepts an adapter using the system implementations', () => {
+      expect(
+        findViolations(importingKernel('db', 'src/pool.ts', '@crewboard/kernel/system')),
+      ).toEqual([]);
+    });
+
+    it('rejects test support in production code', () => {
+      expect(
+        messagesFor(importingKernel('app', 'src/use-case.ts', '@crewboard/kernel/testing')),
+      ).toEqual([expect.stringContaining('may only be imported from test files')]);
+    });
+
+    it('rejects test support in an app', () => {
+      expect(
+        messagesFor(importingKernel('server', 'src/main.ts', '@crewboard/kernel/testing', 'apps')),
+      ).toEqual([expect.stringContaining('may only be imported from test files')]);
+    });
+
+    it.each(['domain', 'app'])(
+      'accepts %s tests using both test support and system implementations',
+      (name) => {
+        const packages = [
+          kernel,
+          aPackage(name, {
+            devDependencies: ['@crewboard/kernel'],
+            imports: [
+              ['src/use-case.test.ts', '@crewboard/kernel/testing'],
+              ['src/use-case.test.ts', '@crewboard/kernel/system'],
+            ],
+          }),
+        ];
+        expect(findViolations(packages)).toEqual([]);
+      },
+    );
+
+    it('accepts the simulator using test support in production code', () => {
+      expect(
+        findViolations(importingKernel('sim', 'src/world.ts', '@crewboard/kernel/testing')),
+      ).toEqual([]);
     });
   });
 });
