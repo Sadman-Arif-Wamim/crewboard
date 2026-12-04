@@ -53,6 +53,14 @@ const coreAllowlist: ReadonlyMap<string, readonly string[]> = new Map([
 
 const builtins: ReadonlySet<string> = new Set(builtinModules);
 
+/** Real clocks and randomness live here; the deterministic core must not reach them (rule 9). */
+const systemSubpath = './system';
+const deterministicCore: ReadonlySet<string> = new Set([`${scope}domain`, `${scope}app`]);
+
+/** Seeded test doubles live here; only tests and the simulator use them outside test files. */
+const testingSubpath = './testing';
+const testingConsumers: ReadonlySet<string> = new Set([`${scope}sim`]);
+
 function rankOf(pkg: WorkspacePackage): number | undefined {
   return pkg.dir.startsWith('apps/') ? appRank : packageRanks.get(pkg.name);
 }
@@ -181,12 +189,25 @@ function checkImport(
   if (target.exports === undefined) {
     return { packageName: pkg.name, message: `${at}: ${targetName} has no exports map` };
   }
-  return isExported(target.exports, subpath)
-    ? undefined
-    : {
-        packageName: pkg.name,
-        message: `${at}: '${subpath}' is not in the exports map of ${targetName}`,
-      };
+  if (!isExported(target.exports, subpath)) {
+    return {
+      packageName: pkg.name,
+      message: `${at}: '${subpath}' is not in the exports map of ${targetName}`,
+    };
+  }
+  if (isProductionCode && subpath === systemSubpath && deterministicCore.has(pkg.name)) {
+    return {
+      packageName: pkg.name,
+      message: `${at} reads real time or randomness; the core receives Clock, IdGenerator and Random instead (rule 9)`,
+    };
+  }
+  if (isProductionCode && subpath === testingSubpath && !testingConsumers.has(pkg.name)) {
+    return {
+      packageName: pkg.name,
+      message: `${at} is test support and may only be imported from test files`,
+    };
+  }
+  return undefined;
 }
 
 function checkCoreManifest(
