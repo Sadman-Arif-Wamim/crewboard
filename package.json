@@ -13,6 +13,7 @@
     "test:integration": "vitest run --project integration --passWithNoTests",
     "test:mutation": "pnpm -r --if-present run test:mutation",
     "check:boundaries": "node scripts/check-boundaries.ts",
+    "check:dco": "node scripts/check-dco.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
