@@ -11,6 +11,7 @@ const skippedFolders: ReadonlySet<string> = new Set([
   'dist',
   'coverage',
   'reports',
+  '.stryker-tmp',
 ]);
 
 interface PnpmProject {

@@ -4,6 +4,7 @@ dist/
 build/
 coverage/
 reports/
+.stryker-tmp/
 *.tsbuildinfo
 
 # Secrets
