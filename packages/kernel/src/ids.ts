@@ -1,0 +1,78 @@
+import type { Brand } from './brand.ts';
+import type { DomainError } from './errors.ts';
+import type { IdGenerator } from './ports.ts';
+import { err, ok, type Result } from './result.ts';
+
+/** A lowercase UUIDv7 string. */
+export type Uuid = Brand<string, 'Uuid'>;
+
+/** Input that is not a valid identifier of the expected kind. */
+export interface InvalidId extends DomainError<'InvalidId'> {
+  /** The kind that was expected, such as `TicketId`. */
+  readonly idKind: string;
+}
+
+const uuidV7Pattern = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function parseAs<Id extends string>(idKind: string, input: unknown): Result<Id, InvalidId> {
+  if (typeof input === 'string' && uuidV7Pattern.test(input)) {
+    // Safe: the pattern above is the definition of every identifier kind.
+    return ok(input as Id);
+  }
+  return err({
+    code: 'InvalidId',
+    message: `Not a valid ${idKind}: expected a lowercase UUIDv7.`,
+    idKind,
+  });
+}
+
+/** Parses a lowercase UUIDv7. */
+export function parseUuid(input: unknown): Result<Uuid, InvalidId> {
+  return parseAs('Uuid', input);
+}
+
+/** The parser and generator for one kind of identifier; together they are the only way to create one. */
+export interface IdKind<Id> {
+  /** Parses untrusted input into this kind of identifier. */
+  readonly parse: (input: unknown) => Result<Id, InvalidId>;
+  /** Creates a new identifier of this kind. */
+  readonly generate: (ids: IdGenerator) => Id;
+}
+
+function defineId<Name extends string>(name: Name): IdKind<Brand<string, Name>> {
+  const parse = (input: unknown): Result<Brand<string, Name>, InvalidId> => parseAs(name, input);
+  return {
+    parse,
+    generate: (ids) => {
+      const id = parse(ids.next());
+      if (!id.ok) {
+        throw new Error(`The IdGenerator produced an invalid ${name}.`);
+      }
+      return id.value;
+    },
+  };
+}
+
+/** Identifies an organization, the tenant that owns everything else. */
+export type OrgId = Brand<string, 'OrgId'>;
+export const OrgId: IdKind<OrgId> = defineId('OrgId');
+
+/** Identifies a person. */
+export type UserId = Brand<string, 'UserId'>;
+export const UserId: IdKind<UserId> = defineId('UserId');
+
+/** Identifies a project. */
+export type ProjectId = Brand<string, 'ProjectId'>;
+export const ProjectId: IdKind<ProjectId> = defineId('ProjectId');
+
+/** Identifies a ticket. */
+export type TicketId = Brand<string, 'TicketId'>;
+export const TicketId: IdKind<TicketId> = defineId('TicketId');
+
+/** Identifies one run of an agent on a pipeline stage. */
+export type RunId = Brand<string, 'RunId'>;
+export const RunId: IdKind<RunId> = defineId('RunId');
+
+/** Identifies a lease on a pipeline stage. */
+export type LeaseId = Brand<string, 'LeaseId'>;
+export const LeaseId: IdKind<LeaseId> = defineId('LeaseId');
