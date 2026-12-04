@@ -1,0 +1,9 @@
+# Dynamic config for the local Temporal server, read at start and every 60 seconds.
+# An empty file is valid; each entry overrides one Temporal default.
+
+# Reject IDs longer than 255 characters at the frontend, with a clear error. Temporal's
+# default limit is 1000, but its Postgres schema stores workflow IDs, names and request IDs
+# in VARCHAR(255) columns, so a longer ID would otherwise fail inside the database.
+limit.maxIDLength:
+  - value: 255
+    constraints: {}
