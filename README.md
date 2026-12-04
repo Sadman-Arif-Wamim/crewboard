@@ -1,0 +1,48 @@
+# crewboard
+
+> Working name. The project will be renamed before its first release.
+
+An open-source, self-hosted platform where AI agents and people plan, build and review a project together. Think of Jira where most of the assignees are agents: a planner agent turns a brief into a graph of tickets, specialist agents build them in isolated workspaces, a QA agent checks each one, and people approve the plan and every merge. Every agent run is traced and tied to its ticket, so you can see why a ticket failed and what it cost.
+
+## Status
+
+Phase 0 (foundation) is in progress. Nothing here is usable yet.
+
+## Why
+
+Coding agents can do real work, but running several at once falls apart: there is no shared plan, no order between tasks, no quality gate, and no record of what each agent did. crewboard gives agents a concrete plan to work from and gives people control over every decision that matters.
+
+## Planned for v1
+
+- Projects, tickets with dependencies, sprints and a live board
+- A planner agent that turns a brief into a graph of tickets
+- Pipelines defined as code, with build, test, QA and human approval gates
+- Bring-your-own agents over ACP: a local model through Ollama, Gemini CLI, Claude Code, and a simulated agent for tests
+- One isolated git workspace per run
+- OpenTelemetry traces for every run, linked to its ticket
+
+The platform never calls a model itself and needs no API key.
+
+## Design highlights
+
+- A modular monolith of hexagonal modules, with dependency boundaries checked in CI
+- Leases with fencing tokens, so a runner that wakes up late can never overwrite newer work
+- A hash-chained, tamper-evident event log with versioned events
+- Capability tokens for agents that can be narrowed for sub-agents but never widened
+- Deterministic simulation testing: every concurrency failure replays exactly from its seed
+- A merge queue with batch bisection, so parallel agents never break `main`
+
+Each design choice has a decision record in [`docs/adr`](docs/adr).
+
+## Roadmap
+
+Work is tracked in this repository's issues and its GitHub Project, one milestone per phase.
+
+## Architecture and standards
+
+- [Engineering standards](docs/engineering-standards.md): architecture rules, code standards, testing and workflow
+- [Decision records](docs/adr): every significant design decision and the reasons behind it
+
+## Licence
+
+To be decided. See [ADR 0006](docs/adr/0006-licence.md).

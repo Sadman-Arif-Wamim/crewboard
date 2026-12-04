@@ -1,0 +1,41 @@
+#!/bin/sh
+types='feat|fix|refactor|perf|test|docs|build|ci|chore|revert|style'
+
+message=$(sed -e 's/\r$//' -e '/^# -* >8 -*$/,$d' -e '/^#/d' "$1")
+header=$(printf '%s\n' "$message" | sed -n '1p')
+
+fail() {
+  printf 'commit-msg: %s\n' "$1" >&2
+  if [ -n "$2" ]; then
+    printf '%s\n' "$2" >&2
+  fi
+  exit 1
+}
+
+case "$header" in
+  "Merge "* | "Revert \""* | "fixup! "* | "squash! "* | "amend! "*) exit 0 ;;
+esac
+
+printf '%s\n' "$header" | grep -Eq "^($types)(\([a-z0-9-]+\))?!?: [^ ]" ||
+  fail "the first line must look like <type>(<scope>): <description>" "
+  types: feat fix refactor perf test docs build ci chore revert style
+  example: feat(domain): reject dependency edges that create cycles"
+
+case "$header" in
+  *.) fail "the first line must not end with a full stop" ;;
+esac
+
+[ "${#header}" -le 72 ] ||
+  fail "the first line is ${#header} characters long; keep it to 72 or fewer"
+
+[ -z "$(printf '%s\n' "$message" | sed -n '2p')" ] ||
+  fail "leave a blank line between the first line and the body"
+
+printf '%s\n' "$message" |
+  awk 'NR > 2 && length($0) > 72 && $0 !~ /:\/\// && $0 !~ /^[A-Za-z-]+: / { long = 1 } END { exit long }' ||
+  fail "wrap body lines at 72 characters; links and trailers are exempt"
+
+printf '%s\n' "$message" | grep -Eq '^Signed-off-by: .+ <.+>$' ||
+  fail "the commit is not signed off; commit with git commit -s"
+
+exit 0
