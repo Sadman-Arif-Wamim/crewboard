@@ -1,0 +1,77 @@
+import type { ProjectId, RunId, TicketId, UserId } from '@crewboard/kernel';
+
+/** Every state a ticket can be in. A ticket's status changes only through a transition. */
+export const TicketStatus = {
+  Draft: 'Draft',
+  Ready: 'Ready',
+  InProgress: 'InProgress',
+  InQa: 'InQa',
+  InReview: 'InReview',
+  Done: 'Done',
+  Blocked: 'Blocked',
+} as const;
+
+/** The name of a ticket state. */
+export type TicketStatus = (typeof TicketStatus)[keyof typeof TicketStatus];
+
+interface TicketBase {
+  readonly id: TicketId;
+  readonly projectId: ProjectId;
+  readonly title: string;
+  readonly createdAtEpochMs: number;
+}
+
+/** Written but not yet ready to be worked on. */
+export interface DraftTicket extends TicketBase {
+  readonly status: typeof TicketStatus.Draft;
+}
+
+/** Ready to start once its blockers are done. */
+export interface ReadyTicket extends TicketBase {
+  readonly status: typeof TicketStatus.Ready;
+  readonly readyAtEpochMs: number;
+}
+
+/** Being built by an agent run. */
+export interface InProgressTicket extends TicketBase {
+  readonly status: typeof TicketStatus.InProgress;
+  readonly runId: RunId;
+  readonly startedAtEpochMs: number;
+}
+
+/** Being checked by a QA run, which has its own run ID. */
+export interface InQaTicket extends TicketBase {
+  readonly status: typeof TicketStatus.InQa;
+  readonly runId: RunId;
+  readonly qaStartedAtEpochMs: number;
+}
+
+/** Waiting for a person to review it. */
+export interface InReviewTicket extends TicketBase {
+  readonly status: typeof TicketStatus.InReview;
+  readonly reviewRequestedAtEpochMs: number;
+}
+
+/** Approved by a person. Final. */
+export interface DoneTicket extends TicketBase {
+  readonly status: typeof TicketStatus.Done;
+  readonly approvedBy: UserId;
+  readonly doneAtEpochMs: number;
+}
+
+/** Stopped for a stated reason until someone unblocks it. */
+export interface BlockedTicket extends TicketBase {
+  readonly status: typeof TicketStatus.Blocked;
+  readonly reason: string;
+  readonly blockedAtEpochMs: number;
+}
+
+/** A ticket in exactly one state, carrying only the data valid in that state. */
+export type Ticket =
+  | DraftTicket
+  | ReadyTicket
+  | InProgressTicket
+  | InQaTicket
+  | InReviewTicket
+  | DoneTicket
+  | BlockedTicket;
