@@ -141,11 +141,11 @@ These are invariants. A change that seems to need breaking one is raised in an i
 
 A change that makes one of these worse says so in its pull request.
 
-| Path | Budget (p95) |
-| --- | --- |
+| Path                                   | Budget (p95) |
+| -------------------------------------- | ------------ |
 | API request at 100 requests per second | under 200 ms |
-| Event from commit to browser | under 500 ms |
-| Dependency check when adding an edge | under 50 ms |
+| Event from commit to browser           | under 500 ms |
+| Dependency check when adding an edge   | under 50 ms  |
 
 ### Security
 
