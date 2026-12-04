@@ -1,5 +1,5 @@
 export type { Brand } from './brand.ts';
-export { domainError, type DomainError } from './errors.ts';
+export { domainError, type DomainError, type ModuleFailures } from './errors.ts';
 export {
   LeaseId,
   OrgId,
