@@ -2,3 +2,6 @@ pnpm-lock.yaml
 dist/
 coverage/
 reports/
+
+# Copied verbatim from the Contributor Covenant; keep its upstream formatting.
+CODE_OF_CONDUCT.md
