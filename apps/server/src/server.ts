@@ -1,0 +1,82 @@
+import { randomUUID } from 'node:crypto';
+import fastifySwagger from '@fastify/swagger';
+import { fastify, LogController, type FastifyInstance } from 'fastify';
+import {
+  createJsonSchemaTransform,
+  serializerCompiler,
+  validatorCompiler,
+} from 'fastify-type-provider-zod';
+import type { LogLevel } from './config.ts';
+import {
+  clientErrorHandler,
+  frameworkErrorHandler,
+  registerErrorHandling,
+} from './http/error-handler.ts';
+import { openApiComponents, problemJsonSchema } from './http/problems.ts';
+import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
+
+export interface ServerOptions {
+  readonly logLevel: LogLevel;
+  /** Where JSON log lines go. Defaults to standard output; tests pass their own stream. */
+  readonly logStream?: NodeJS.WritableStream;
+}
+
+export type ServerDeps = HealthDeps;
+
+/** Accepted from an incoming `x-request-id`; anything else is replaced by a new UUID. */
+const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
+
+/**
+ * Builds the HTTP server without starting it, so tests can call it with `inject()`. Every
+ * dependency is passed in; the composition root in main.ts wires the real ones.
+ */
+export async function buildServer(
+  options: ServerOptions,
+  deps: ServerDeps,
+): Promise<FastifyInstance> {
+  const app = fastify({
+    logger: {
+      level: options.logLevel,
+      redact: ['req.headers.authorization', 'req.headers.cookie'],
+      ...(options.logStream === undefined ? {} : { stream: options.logStream }),
+    },
+    logController: new LogController({ requestIdLogLabel: 'request_id' }),
+    genReqId: (request) => {
+      const incoming = request.headers['x-request-id'];
+      return typeof incoming === 'string' && requestIdPattern.test(incoming)
+        ? incoming
+        : randomUUID();
+    },
+    // Fastify's own error responses are replaced by problem responses (http/error-handler.ts).
+    return503OnClosing: false,
+    frameworkErrors: frameworkErrorHandler,
+    clientErrorHandler,
+  });
+
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+  });
+  registerErrorHandling(app);
+
+  // Registered before the routes, so it sees every route as it is added.
+  await app.register(fastifySwagger, {
+    openapi: {
+      openapi: '3.1.0',
+      info: { title: 'crewboard API', version: '0.0.0' },
+      components: {
+        schemas: {
+          // Emitted once here; routes refer to it through openApiComponents.
+          Problem: problemJsonSchema,
+        },
+      },
+    },
+    transform: createJsonSchemaTransform({ schemaRegistry: openApiComponents }),
+  });
+
+  registerHealthRoutes(app, deps);
+  app.get('/openapi.json', { schema: { hide: true } }, () => app.swagger());
+
+  return app;
+}

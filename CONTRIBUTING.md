@@ -36,6 +36,18 @@ pnpm test:mutation       # Stryker; fails below a mutation score of 80%
 
 CI also checks that every commit is signed off (`pnpm check:dco <base>..<head>` runs the same check locally), scans the pull request's commits with gitleaks, and runs CodeQL.
 
+## Run the server
+
+The server needs the services in the [Compose stack](deploy/compose/README.md), which needs Docker:
+
+```bash
+docker compose -f deploy/compose/compose.yaml up -d
+cp apps/server/.env.example apps/server/.env
+pnpm --filter @crewboard/server dev
+```
+
+It listens on <http://127.0.0.1:8080>: `/healthz` reports that the process is up, `/readyz` that it can reach Postgres, and `/openapi.json` describes the API. With the stack running, `pnpm test:integration` runs the integration tests; set `CREWBOARD_DATABASE_URL` to the value in `apps/server/.env.example` first.
+
 ## Pick an issue
 
 - Work starts from an issue. Pick an open issue that nobody is assigned to, preferably in the current milestone, and that is not blocked by another open issue.

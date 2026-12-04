@@ -1,0 +1,137 @@
+import { STATUS_CODES } from 'node:http';
+import type * as domain from '@crewboard/domain';
+import type * as kernel from '@crewboard/kernel';
+import type { ModuleFailures, Result } from '@crewboard/kernel';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { OpenAPIV3_1 } from 'openapi-types';
+import { z } from 'zod';
+
+// Every problem response (RFC 9457) is built here, so the mapping from errors to HTTP lives in
+// one place.
+
+export const problemContentType = 'application/problem+json';
+
+/**
+ * A problem response body: the one schema every error response uses. Domain error fields
+ * beyond `code` and `message` are added as extension members.
+ */
+export const problemSchema = z
+  .object({
+    type: z.string(),
+    title: z.string(),
+    status: z.number().int(),
+    detail: z.string(),
+    /** The request path. Absent only when the request could not be parsed at all. */
+    instance: z.string().optional(),
+    request_id: z.string(),
+    code: z.string().optional(),
+  })
+  .catchall(z.unknown());
+
+export type Problem = z.infer<typeof problemSchema>;
+
+/** Schemas published as named OpenAPI components, so routes refer to one `Problem`. */
+export const openApiComponents = z.registry<{ id: string }>();
+openApiComponents.add(problemSchema, { id: 'Problem' });
+
+const problemJson = Object.fromEntries(
+  Object.entries(z.toJSONSchema(problemSchema, { target: 'draft-2020-12', io: 'output' })).filter(
+    ([keyword]) => keyword !== '$schema',
+  ),
+);
+/**
+ * The `Problem` component itself. Safe to cast: OpenAPI 3.1's schema object is JSON Schema
+ * 2020-12, the dialect generated here; the `$schema` keyword is dropped as the document sets it.
+ */
+export const problemJsonSchema = problemJson as OpenAPIV3_1.SchemaObject;
+
+const problemContent = { content: { [problemContentType]: { schema: problemSchema } } };
+
+/**
+ * The error responses every route can send: client errors such as a request that fails its
+ * schema, and server errors, including the 503 while the server shuts down.
+ */
+export const errorResponses = {
+  '4xx': { description: 'A problem with the request', ...problemContent },
+  '5xx': { description: 'A problem on the server', ...problemContent },
+};
+
+/** A specific error response for a route's schema, such as the 503 from `/readyz`. */
+export function problemResponse(description: string) {
+  return { description, ...problemContent };
+}
+
+/** Every expected failure the domain and kernel can return, derived from their exports. */
+export type KnownDomainError = ModuleFailures<typeof domain> | ModuleFailures<typeof kernel>;
+
+/** `never` if any code has widened to `string`, which would leave the table below unchecked. */
+type LiteralCodes<Code extends string> = string extends Code ? never : Code;
+
+/**
+ * The status for each error code. The compiler rejects a code without a status, and a status
+ * for a code that no longer exists.
+ */
+const statusByCode = {
+  InvalidTransition: 409,
+  BlockersNotDone: 409,
+  CycleDetected: 409,
+  SelfDependency: 422,
+  TitleRequired: 422,
+  BlockReasonRequired: 422,
+  InvalidId: 400,
+} as const satisfies Record<LiteralCodes<KnownDomainError['code']>, number>;
+
+function pathOf(request: FastifyRequest): string {
+  const queryStart = request.url.indexOf('?');
+  return queryStart === -1 ? request.url : request.url.slice(0, queryStart);
+}
+
+/** `InvalidTransition` becomes `Invalid transition`. */
+function titleFromCode(code: string): string {
+  const words = code.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** A problem with no more specific type than its HTTP status (RFC 9457, section 4.2.1). */
+export function httpProblem(request: FastifyRequest, status: number, detail: string): Problem {
+  return {
+    type: 'about:blank',
+    title: STATUS_CODES[status] ?? 'Error',
+    status,
+    detail,
+    instance: pathOf(request),
+    request_id: request.id,
+  };
+}
+
+/** The problem for an expected domain failure, carrying its stable code and its fields. */
+export function domainProblem(request: FastifyRequest, error: KnownDomainError): Problem {
+  const { code, message, ...fields } = error;
+  return {
+    ...fields,
+    type: `urn:crewboard:problem:${code}`,
+    title: titleFromCode(code),
+    status: statusByCode[error.code],
+    detail: message,
+    instance: pathOf(request),
+    request_id: request.id,
+    code,
+  };
+}
+
+/** Sends a problem response. */
+export function sendProblem(reply: FastifyReply, problem: Problem): FastifyReply {
+  return reply.code(problem.status).type(problemContentType).send(problem);
+}
+
+/** Sends a use case's result: its value on success, or the problem for its domain error. */
+export function sendResult(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  result: Result<unknown, KnownDomainError>,
+  successStatus = 200,
+): FastifyReply {
+  return result.ok
+    ? reply.code(successStatus).send(result.value)
+    : sendProblem(reply, domainProblem(request, result.error));
+}
