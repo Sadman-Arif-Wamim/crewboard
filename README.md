@@ -43,6 +43,14 @@ Work is tracked in this repository's issues and its GitHub Project, one mileston
 - [Engineering standards](docs/engineering-standards.md): architecture rules, code standards, testing and workflow
 - [Decision records](docs/adr): every significant design decision and the reasons behind it
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and workflow. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md), never in a public issue.
+
 ## Licence
 
-To be decided. See [ADR 0006](docs/adr/0006-licence.md).
+Apache-2.0. See [LICENSE](LICENSE) and [ADR 0006](docs/adr/0006-licence.md).

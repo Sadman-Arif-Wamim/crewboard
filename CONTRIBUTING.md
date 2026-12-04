@@ -1,0 +1,89 @@
+# Contributing to crewboard
+
+Thank you for helping. This guide covers how to set up, how to pick something to work on, and how a change gets merged. The rules for the code itself are in the [engineering standards](docs/engineering-standards.md), and the reasons behind the larger choices are in the [decision records](docs/adr). Read both before your first change.
+
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security problem, follow [SECURITY.md](SECURITY.md) instead of opening an issue.
+
+## Set up
+
+You need:
+
+- **Node.js 26.** The exact major version is in [`.nvmrc`](.nvmrc); `nvm use` or `fnm use` picks it up.
+- **pnpm 10.34.9**, the version in the `packageManager` field of [`package.json`](package.json). Node.js no longer ships Corepack, so install it directly: `npm install --global pnpm@10.34.9`.
+- **gitleaks**, which the pre-commit hook uses to scan staged changes for secrets. Install it from the [gitleaks releases](https://github.com/gitleaks/gitleaks/releases).
+
+Then, from a clone of the repository:
+
+```bash
+pnpm install
+git config core.hooksPath .githooks
+```
+
+The second command turns on the two hooks in [`.githooks/`](.githooks): `pre-commit` scans for secrets, and `commit-msg` checks the commit message rules below.
+
+## Checks
+
+Run these before you push. CI runs the same ones on every pull request.
+
+```bash
+pnpm format:check        # Prettier; pnpm format fixes it
+pnpm lint
+pnpm typecheck
+pnpm check:boundaries    # dependency rule between packages (ADR 0007)
+pnpm test                # unit and property tests
+pnpm test:mutation       # Stryker; fails below a mutation score of 80%
+```
+
+CI also checks that every commit is signed off (`pnpm check:dco <base>..<head>` runs the same check locally), scans the pull request's commits with gitleaks, and runs CodeQL.
+
+## Pick an issue
+
+- Work starts from an issue. Pick an open issue that nobody is assigned to, preferably in the current milestone, and that is not blocked by another open issue.
+- Comment on the issue to say you are taking it, so nobody else starts the same work.
+- Each issue has acceptance criteria. Your pull request is done when it meets every one of them.
+- To propose something new, open a feature request first and wait for agreement before writing code. A change that would break an [architecture rule](docs/engineering-standards.md#architecture-rules) or contradict an accepted decision record is discussed in an issue first.
+
+## Branches
+
+One issue per branch, named `t-<issue number>-<short-slug>`, for example `t-12-worker-skeleton`.
+
+## Commits
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<scope>): <description>`, for example `feat(domain): reject dependency edges that create cycles`.
+
+- **Types:** `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `build`, `ci`, `chore`, `revert`, `style`.
+- **Scope** is optional: lowercase letters, digits and hyphens, usually the package, such as `domain` or `server`.
+- The first line is at most 72 characters and does not end with a full stop.
+- A blank line separates the first line from the body, and the body wraps at 72 characters. Links and trailers may be longer.
+- Keep commits small, and make each one build and pass its tests.
+
+The `commit-msg` hook checks all of these rules except the last.
+
+## Sign off your commits (DCO)
+
+crewboard uses the [Developer Certificate of Origin](https://developercertificate.org/) instead of a contributor licence agreement ([ADR 0006](docs/adr/0006-licence.md)). By signing off a commit, you certify that you wrote it, or otherwise have the right to submit it under the project's licence, Apache-2.0.
+
+Sign off each commit with `-s`:
+
+```bash
+git commit -s -m "fix(domain): reject self-dependency"
+```
+
+This adds a `Signed-off-by: Your Name <your email>` line that must match the commit's author. If you forgot, sign off every commit on your branch and force-push it:
+
+```bash
+git rebase --signoff main
+git push --force-with-lease
+```
+
+## Pull requests
+
+- Open the pull request against `main`. The template asks for what changed, the issue's acceptance criteria and the self-review checklist.
+- Write `Closes #<issue number>` in the description.
+- Every required check must pass: Verify, Mutation testing, DCO, Secrets scan and CodeQL.
+- `main` keeps a linear history, and pull requests are merged by rebasing, so keep your branch's commits clean; they land on `main` as they are.
+- Never commit secrets, `.env` files or real tokens; `.env.example` holds placeholders only. See the [security standards](docs/engineering-standards.md#security).
+
+## Licence
+
+By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).
