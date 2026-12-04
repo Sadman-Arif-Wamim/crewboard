@@ -19,6 +19,7 @@ The code lives in one pnpm workspace monorepo, with deployable programs in `apps
 - One CI pipeline, one set of tooling and one dependency policy.
 - Node.js runs JavaScript on one thread. crewboard's work is mostly I/O, so this is acceptable; any CPU-heavy work later moves to worker threads.
 - TypeScript 7.0 ships without a programmatic API; 7.1 restores it and was in beta in November 2026. Until 7.1 is stable, `tsc` runs TypeScript 7 for type checking, while type-aware linting runs typescript-eslint against Microsoft's `@typescript/typescript6` compatibility package.
+- typescript-eslint loads TypeScript through a peer dependency named `typescript`, so the root `typescript` dependency is aliased to `@typescript/typescript6`. TypeScript 7 is installed under the `typescript7` alias, and `pnpm typecheck` calls its `tsc` explicitly. pnpm overrides do not apply to peer dependencies, so they cannot do this instead. Both aliases are removed once TypeScript 7.1 is stable.
 
 ## Alternatives considered
 
