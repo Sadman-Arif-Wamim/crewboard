@@ -34,7 +34,7 @@ export function createPool(options: PoolOptions): DatabasePool {
   return pool;
 }
 
-/** The part of a pool `pingDatabase` needs. */
+/** The part of a pool `pingDatabase` and `queryOnce` need. */
 export interface Pingable {
   connect(): Promise<{
     query(sql: string): Promise<unknown>;
@@ -48,11 +48,24 @@ export interface Pingable {
  * connection checked out.
  */
 export async function pingDatabase(pool: Pingable, signal: AbortSignal): Promise<void> {
+  await queryOnce(pool, 'SELECT 1', signal);
+}
+
+/**
+ * Runs one parameterless query on a connection of its own and returns pg's result. Rejects if
+ * the query fails, or when `signal` aborts first; an aborted query never leaves a connection
+ * checked out, and a connection whose query may still be running is destroyed, not reused.
+ */
+export async function queryOnce(
+  pool: Pingable,
+  sql: string,
+  signal: AbortSignal,
+): Promise<unknown> {
   signal.throwIfAborted();
   let onAbort = (): void => undefined;
   const aborted = new Promise<never>((_resolve, reject) => {
     onAbort = () => {
-      reject(signal.reason instanceof Error ? signal.reason : new Error('The ping was aborted.'));
+      reject(signal.reason instanceof Error ? signal.reason : new Error('The query was aborted.'));
     };
     signal.addEventListener('abort', onAbort, { once: true });
   });
@@ -75,14 +88,16 @@ export async function pingDatabase(pool: Pingable, signal: AbortSignal): Promise
       throw error;
     }
 
+    let result: unknown;
     try {
-      await Promise.race([client.query('SELECT 1'), aborted]);
+      result = await Promise.race([client.query(sql), aborted]);
     } catch (error) {
       // The query may still be running on this connection, so destroy it instead of reusing it.
       client.release(true);
       throw error;
     }
     client.release();
+    return result;
   } finally {
     signal.removeEventListener('abort', onAbort);
   }

@@ -119,6 +119,6 @@ describe('pingDatabase', () => {
     const ping = pingDatabase(fake.pool, controller.signal);
     await settle();
     controller.abort('no reason object');
-    await expect(ping).rejects.toThrow('The ping was aborted.');
+    await expect(ping).rejects.toThrow('The query was aborted.');
   });
 });
