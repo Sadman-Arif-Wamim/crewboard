@@ -1,6 +1,7 @@
 export type { Brand } from './brand.ts';
 export { domainError, type DomainError, type ModuleFailures } from './errors.ts';
 export {
+  EventId,
   LeaseId,
   OrgId,
   ProjectId,
