@@ -7,12 +7,16 @@
     ".": "./src/index.ts"
   },
   "scripts": {
+    "migrate": "node src/migrations/cli.ts",
     "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@crewboard/kernel": "workspace:*",
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@types/pg": "8.23.1"
+    "@testcontainers/postgresql": "12.2.2",
+    "@types/pg": "8.23.1",
+    "testcontainers": "12.2.2"
   }
 }
