@@ -12,6 +12,7 @@ describe('parseConfig', () => {
         port: 8080,
         logLevel: 'info',
         shutdownTimeoutMs: 10_000,
+        databaseStartupTimeoutMs: 30_000,
         databaseUrl,
       },
     });
@@ -23,6 +24,7 @@ describe('parseConfig', () => {
       CREWBOARD_PORT: '3000',
       CREWBOARD_LOG_LEVEL: 'debug',
       CREWBOARD_SHUTDOWN_TIMEOUT_MS: '2500',
+      CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '45000',
       CREWBOARD_DATABASE_URL: 'postgresql://db.example.com/crewboard',
       UNRELATED: 'ignored',
     });
@@ -33,6 +35,7 @@ describe('parseConfig', () => {
         port: 3000,
         logLevel: 'debug',
         shutdownTimeoutMs: 2500,
+        databaseStartupTimeoutMs: 45_000,
         databaseUrl: 'postgresql://db.example.com/crewboard',
       },
     });
@@ -50,10 +53,12 @@ describe('parseConfig', () => {
       CREWBOARD_PORT: '70000',
       CREWBOARD_LOG_LEVEL: 'loud',
       CREWBOARD_SHUTDOWN_TIMEOUT_MS: '-1',
+      CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '0',
       CREWBOARD_DATABASE_URL: 'https://db.example.com',
     });
     expect(config.ok).toBe(false);
     expect(config.ok ? [] : config.error.issues.map((issue) => issue.variable).sort()).toEqual([
+      'CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS',
       'CREWBOARD_DATABASE_URL',
       'CREWBOARD_LOG_LEVEL',
       'CREWBOARD_PORT',

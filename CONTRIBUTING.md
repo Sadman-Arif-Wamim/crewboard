@@ -42,11 +42,15 @@ The server needs the services in the [Compose stack](deploy/compose/README.md), 
 
 ```bash
 docker compose -f deploy/compose/compose.yaml up -d
+CREWBOARD_MIGRATION_DATABASE_URL=postgres://postgres:dev-only-postgres-password@127.0.0.1:5432/crewboard \
+  pnpm --filter @crewboard/db migrate
 cp apps/server/.env.example apps/server/.env
 pnpm --filter @crewboard/server dev
 ```
 
-It listens on <http://127.0.0.1:8080>: `/healthz` reports that the process is up, `/readyz` that it can reach Postgres, and `/openapi.json` describes the API. With the stack running, `pnpm test:integration` runs the integration tests; set `CREWBOARD_DATABASE_URL` to the value in `apps/server/.env.example` first.
+Migrations run as the Postgres superuser; the server connects as `crewboard_app`, which row-level security applies to, and refuses to start as a superuser. The rules for writing migrations are in [`packages/db/migrations/README.md`](packages/db/migrations/README.md).
+
+It listens on <http://127.0.0.1:8080>: `/healthz` reports that the process is up, `/readyz` that it can reach Postgres, and `/openapi.json` describes the API. With the stack running, `pnpm test:integration` runs the integration tests; set `CREWBOARD_DATABASE_URL` to the value in `apps/server/.env.example` and `CREWBOARD_MIGRATION_DATABASE_URL` to the superuser URL above first. The database package's tests start their own Postgres with Testcontainers, so they need Docker too.
 
 ## Pick an issue
 

@@ -7,6 +7,8 @@ export interface ServerConfig {
   readonly port: number;
   readonly logLevel: LogLevel;
   readonly shutdownTimeoutMs: number;
+  /** How long startup keeps retrying an unreachable database before the process exits. */
+  readonly databaseStartupTimeoutMs: number;
   /** Contains a password: never log it. */
   readonly databaseUrl: string;
 }
@@ -29,6 +31,7 @@ const environmentSchema = z.object({
   CREWBOARD_PORT: z.coerce.number().int().min(1).max(65_535).default(8080),
   CREWBOARD_LOG_LEVEL: z.enum(logLevels).default('info'),
   CREWBOARD_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   CREWBOARD_DATABASE_URL: z.url({
     protocol: /^postgres(ql)?$/,
     error: 'Expected a postgres:// URL.',
@@ -57,6 +60,7 @@ export function parseConfig(
     port: values.CREWBOARD_PORT,
     logLevel: values.CREWBOARD_LOG_LEVEL,
     shutdownTimeoutMs: values.CREWBOARD_SHUTDOWN_TIMEOUT_MS,
+    databaseStartupTimeoutMs: values.CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS,
     databaseUrl: values.CREWBOARD_DATABASE_URL,
   });
 }

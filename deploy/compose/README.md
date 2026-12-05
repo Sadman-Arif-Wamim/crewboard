@@ -25,7 +25,14 @@ The stack runs with no configuration. To change a port or a credential, copy [`.
 
 Temporal's dynamic config, the server settings it rereads every 60 seconds, is in [`temporal/dynamic-config.yaml`](temporal/dynamic-config.yaml).
 
-The Temporal database password is applied only when the Postgres data volume is first created. To change it later, wipe the data as described below.
+The crewboard server connects to Postgres as `crewboard_app`, a role that row-level security applies to; it refuses to start as a superuser. [`postgres/init/20-crewboard-app.sql`](postgres/init/20-crewboard-app.sql) creates that role. Its tables and grants come from the migrations, which run as the superuser:
+
+```bash
+CREWBOARD_MIGRATION_DATABASE_URL=postgres://postgres:dev-only-postgres-password@127.0.0.1:5432/crewboard \
+  pnpm --filter @crewboard/db migrate
+```
+
+The Temporal and `crewboard_app` passwords are applied only when the Postgres data volume is first created. To change them later, wipe the data as described below. A data volume created before `crewboard_app` existed lacks the role; wipe it too.
 
 ## Stopping and wiping
 
