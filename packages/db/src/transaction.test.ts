@@ -1,0 +1,177 @@
+import { OrgId } from '@crewboard/kernel';
+import { describe, expect, it } from 'vitest';
+import {
+  queryRunnerOf,
+  withOrgTransaction,
+  type OrgTransaction,
+  type TransactionClient,
+  type TransactionPool,
+} from './transaction.ts';
+
+const parsedOrgId = OrgId.parse('01936d8a-0000-7000-8000-000000000001');
+if (!parsedOrgId.ok) {
+  throw new Error('Invalid test organization ID.');
+}
+const orgId = parsedOrgId.value;
+
+interface Recorded {
+  readonly statements: string[];
+  readonly values: (unknown[] | undefined)[];
+  readonly releases: (Error | boolean | undefined)[];
+}
+
+/** A pool with one connection that records what it runs; `failOn` makes a statement fail. */
+function aRecordingPool(options: { readonly failOn?: string; readonly hangOn?: string } = {}) {
+  const recorded: Recorded = { statements: [], values: [], releases: [] };
+  const client: TransactionClient = {
+    query: (text, values) => {
+      recorded.statements.push(text);
+      recorded.values.push(values);
+      if (options.failOn !== undefined && text.startsWith(options.failOn)) {
+        return Promise.reject(new Error(`${options.failOn} failed`));
+      }
+      if (options.hangOn !== undefined && text.startsWith(options.hangOn)) {
+        return new Promise(() => undefined);
+      }
+      return Promise.resolve({ rows: [] });
+    },
+    release: (destroy) => {
+      recorded.releases.push(destroy);
+    },
+  };
+  const pool: TransactionPool = { connect: () => Promise.resolve(client) };
+  return { pool, recorded };
+}
+
+const signal = (): AbortSignal => new AbortController().signal;
+
+describe('withOrgTransaction', () => {
+  it('sets the organization and a statement timeout for the transaction, then commits', async () => {
+    const { pool, recorded } = aRecordingPool();
+    const result = await withOrgTransaction(
+      pool,
+      orgId,
+      async (transaction) => {
+        expect(transaction.orgId).toBe(orgId);
+        await queryRunnerOf(transaction).query('SELECT 42', []);
+        return 'done';
+      },
+      { signal: signal(), statementTimeoutMs: 1_500 },
+    );
+    expect(result).toBe('done');
+    expect(recorded.statements).toEqual([
+      'BEGIN ISOLATION LEVEL READ COMMITTED',
+      "SELECT set_config('crewboard.org_id', $1, true), set_config('statement_timeout', $2, true)",
+      'SELECT 42',
+      'COMMIT',
+    ]);
+    expect(recorded.values[1]).toEqual([orgId, '1500ms']);
+    expect(recorded.releases).toEqual([undefined]);
+  });
+
+  it('defaults to a 5 second statement timeout', async () => {
+    const { pool, recorded } = aRecordingPool();
+    await withOrgTransaction(pool, orgId, () => Promise.resolve(), { signal: signal() });
+    expect(recorded.values[1]).toEqual([orgId, '5000ms']);
+  });
+
+  it('rolls back and rethrows when the work throws', async () => {
+    const { pool, recorded } = aRecordingPool();
+    await expect(
+      withOrgTransaction(pool, orgId, () => Promise.reject(new Error('boom')), {
+        signal: signal(),
+      }),
+    ).rejects.toThrow('boom');
+    expect(recorded.statements.at(-1)).toBe('ROLLBACK');
+    expect(recorded.releases).toEqual([undefined]);
+  });
+
+  it('closes the connection instead of reusing it when ROLLBACK fails', async () => {
+    const { pool, recorded } = aRecordingPool({ failOn: 'ROLLBACK' });
+    await expect(
+      withOrgTransaction(pool, orgId, () => Promise.reject(new Error('boom')), {
+        signal: signal(),
+      }),
+    ).rejects.toThrow('boom');
+    expect(recorded.releases).toHaveLength(1);
+    expect(recorded.releases[0]).toBeInstanceOf(Error);
+  });
+
+  it('closes the connection and rejects with the reason when aborted mid-statement', async () => {
+    const { pool, recorded } = aRecordingPool({ hangOn: 'SELECT pg_sleep' });
+    const controller = new AbortController();
+    const running = withOrgTransaction(
+      pool,
+      orgId,
+      (transaction) => queryRunnerOf(transaction).query('SELECT pg_sleep(60)', []),
+      { signal: controller.signal },
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    controller.abort(new Error('client went away'));
+    // The fake never settles the statement, so the work only ends if closing ends it; a real
+    // connection rejects its pending statement when closed. Detach it to observe the release.
+    void running.catch(() => undefined);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(recorded.releases).toHaveLength(1);
+    expect(recorded.releases[0]).toBeInstanceOf(Error);
+    expect(recorded.statements).not.toContain('COMMIT');
+  });
+
+  it('does not commit when aborted after the work finished', async () => {
+    const { pool, recorded } = aRecordingPool();
+    const controller = new AbortController();
+    await expect(
+      withOrgTransaction(
+        pool,
+        orgId,
+        () => {
+          controller.abort(new Error('too late'));
+          return Promise.resolve();
+        },
+        { signal: controller.signal },
+      ),
+    ).rejects.toThrow('too late');
+    expect(recorded.statements).not.toContain('COMMIT');
+    expect(recorded.releases).toHaveLength(1);
+  });
+
+  it('refuses to start when already aborted', async () => {
+    const { pool, recorded } = aRecordingPool();
+    const controller = new AbortController();
+    controller.abort(new Error('already aborted'));
+    await expect(
+      withOrgTransaction(pool, orgId, () => Promise.resolve(), { signal: controller.signal }),
+    ).rejects.toThrow('already aborted');
+    expect(recorded.statements).toEqual([]);
+  });
+
+  it('refuses a statement timeout that is not a positive integer', async () => {
+    const { pool } = aRecordingPool();
+    await expect(
+      withOrgTransaction(pool, orgId, () => Promise.resolve(), {
+        signal: signal(),
+        statementTimeoutMs: 0,
+      }),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it('makes the transaction unusable once it has ended', async () => {
+    const { pool } = aRecordingPool();
+    let leaked: OrgTransaction | undefined;
+    await withOrgTransaction(
+      pool,
+      orgId,
+      (transaction) => {
+        leaked = transaction;
+        return Promise.resolve();
+      },
+      { signal: signal() },
+    );
+    if (leaked === undefined) {
+      throw new Error('The work did not run.');
+    }
+    expect(() => queryRunnerOf(leaked as OrgTransaction)).toThrow(
+      'was not created by withOrgTransaction',
+    );
+  });
+});

@@ -1,0 +1,131 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { ok, type Result } from '@crewboard/kernel';
+import { integerField, stringField } from '../rows.ts';
+import type { TransactionPool } from '../transaction.ts';
+import {
+  parseMigrationFiles,
+  pendingMigrations,
+  type InvalidMigrationFiles,
+  type Migration,
+  type MigrationDrift,
+  type MigrationFile,
+} from './plan.ts';
+
+/** The migrations that ship with this package. */
+export const migrationsDirectory = new URL('../../migrations/', import.meta.url);
+
+export interface MigrateOptions {
+  /** Connects as the role that owns the schema, never as the application's role. */
+  readonly pool: TransactionPool;
+  /** Aborting stops at once; the migration in progress rolls back. */
+  readonly signal: AbortSignal;
+  /** Where the `.sql` files are. Defaults to this package's `migrations/` folder. */
+  readonly directory?: URL;
+  /**
+   * How long one statement may wait for a lock held by running application traffic before the
+   * migration fails, rather than queueing that traffic behind it. Defaults to 5 seconds.
+   */
+  readonly lockTimeoutMs?: number;
+}
+
+/** Any Postgres session may hold this; it keeps two runners from migrating at once. */
+const advisoryLockKey = 4_207_314_852;
+
+async function readMigrationFiles(directory: URL): Promise<readonly MigrationFile[]> {
+  const names = (await readdir(directory)).filter((name) => name.endsWith('.sql'));
+  return Promise.all(
+    names.map(async (fileName) => ({
+      fileName,
+      sql: await readFile(new URL(fileName, directory), 'utf8'),
+    })),
+  );
+}
+
+/**
+ * Applies the migrations that have not run yet, in order, each in its own transaction, and
+ * records each in `schema_migrations`. Returns the migrations it applied. Refuses to apply
+ * anything if the files are invalid or a recorded migration is missing or changed.
+ */
+export async function migrate(
+  options: MigrateOptions,
+): Promise<Result<readonly Migration[], InvalidMigrationFiles | MigrationDrift>> {
+  const { signal } = options;
+  const lockTimeoutMs = options.lockTimeoutMs ?? 5_000;
+  if (!Number.isInteger(lockTimeoutMs) || lockTimeoutMs <= 0) {
+    throw new RangeError(`Expected a positive integer lock timeout, got ${String(lockTimeoutMs)}.`);
+  }
+  signal.throwIfAborted();
+  const migrations = parseMigrationFiles(
+    await readMigrationFiles(options.directory ?? migrationsDirectory),
+  );
+  if (!migrations.ok) {
+    return migrations;
+  }
+
+  const client = await options.pool.connect();
+  // The connection is always closed at the end, never returned to the pool: that frees the
+  // advisory lock and drops the session's lock_timeout on every path, including errors.
+  let closed = false;
+  const close = (): void => {
+    if (!closed) {
+      closed = true;
+      client.release(true);
+    }
+  };
+  // Closing also stops a running statement and rolls back its transaction.
+  signal.addEventListener('abort', close, { once: true });
+
+  try {
+    signal.throwIfAborted();
+    await client.query('SELECT pg_advisory_lock($1)', [advisoryLockKey]);
+    await client.query(`SET lock_timeout = '${String(lockTimeoutMs)}ms'`);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version integer PRIMARY KEY,
+        name text NOT NULL,
+        checksum text NOT NULL,
+        applied_at timestamptz NOT NULL DEFAULT now()
+      )`);
+    const recorded = await client.query('SELECT version, checksum FROM schema_migrations');
+    const pending = pendingMigrations(
+      migrations.value,
+      recorded.rows.map((row: unknown) => ({
+        version: integerField(row, 'version'),
+        checksum: stringField(row, 'checksum'),
+      })),
+    );
+    if (!pending.ok) {
+      return pending;
+    }
+
+    for (const migration of pending.value) {
+      try {
+        await client.query('BEGIN');
+        // Sent without parameters, so a file may hold many statements.
+        await client.query(migration.sql);
+        await client.query(
+          'INSERT INTO schema_migrations (version, name, checksum) VALUES ($1, $2, $3)',
+          [migration.version, migration.name, migration.checksum],
+        );
+        await client.query('COMMIT');
+      } catch (error) {
+        // Closing the connection below rolls the transaction back.
+        throw new Error(
+          `Migration ${String(migration.version).padStart(4, '0')}_${migration.name} failed.`,
+          { cause: error },
+        );
+      }
+    }
+    return ok(pending.value);
+  } catch (error) {
+    if (signal.aborted) {
+      throw signal.reason instanceof Error
+        ? signal.reason
+        : new Error('The migration was aborted.');
+    }
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', close);
+    close();
+  }
+}
