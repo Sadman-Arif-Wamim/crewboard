@@ -1,0 +1,207 @@
+import {
+  assertNever,
+  EventId,
+  err,
+  ok,
+  type Clock,
+  type DomainError,
+  type IdGenerator,
+  type Result,
+  type UserId,
+} from '@crewboard/kernel';
+import { bytesField, integerField } from '../rows.ts';
+import { queryRunnerOf, type OrgTransaction, type QueryRunner } from '../transaction.ts';
+import { emptyChain, eventHash, type ChainPosition, type HashedEnvelope } from './hash-chain.ts';
+import { checkStorableJson, type JsonValue } from './json.ts';
+
+/** Who caused an event. Events name people by ID only, never by name or email (ADR 0009). */
+export type EventActor =
+  | { readonly kind: 'user'; readonly userId: UserId }
+  /** A part of crewboard acting on its own, such as `scheduler`. */
+  | { readonly kind: 'system'; readonly component: string };
+
+/** An event to append. The store assigns its ID, sequence number, time and hashes. */
+export interface NewEvent {
+  /** Lowercase words joined by dots or underscores, such as `ticket.created`. */
+  readonly type: string;
+  /** The payload's schema version for this type, from 1. */
+  readonly version: number;
+  readonly actor: EventActor;
+  /** The W3C trace ID of the request or job that caused the event: 32 lowercase hex digits. */
+  readonly traceId: string;
+  /** IDs and facts, never personal data (ADR 0009). */
+  readonly payload: JsonValue;
+}
+
+/** An event the store refused to append; nothing was written. */
+export interface InvalidEvent extends DomainError<'InvalidEvent'> {
+  /** The offending field, such as `type` or `payload.items[2]`. */
+  readonly path: string;
+  readonly reason: string;
+}
+
+/** Where an appended event landed. */
+export interface AppendedEvent {
+  readonly id: EventId;
+  readonly seq: number;
+  /** ISO 8601 in UTC with milliseconds. */
+  readonly occurredAt: string;
+  readonly hash: Uint8Array;
+}
+
+/** The only way to append events (architecture rule 3). */
+export interface EventStore {
+  /**
+   * Appends an event and its outbox row inside `transaction`, as the next link of the
+   * organization's hash chain. Appends for one organization wait for each other on its head row
+   * until the transaction ends, so keep the transaction short.
+   */
+  append(
+    transaction: OrgTransaction,
+    event: NewEvent,
+  ): Promise<Result<AppendedEvent, InvalidEvent>>;
+}
+
+export interface EventStoreDeps {
+  readonly clock: Clock;
+  readonly ids: IdGenerator;
+}
+
+const typePattern = /^[a-z][a-z0-9]*(?:[._][a-z0-9]+)*$/;
+const maxTypeLength = 100;
+const maxVersion = 2 ** 31 - 1;
+const traceIdPattern = /^[0-9a-f]{32}$/;
+const invalidTraceId = '0'.repeat(32);
+const componentPattern = /^[a-z][a-z0-9-]{0,63}$/;
+
+function invalid(path: string, reason: string): InvalidEvent {
+  return {
+    code: 'InvalidEvent',
+    message: `Cannot append the event: ${path} ${reason}.`,
+    path,
+    reason,
+  };
+}
+
+function actorJson(actor: EventActor): JsonValue {
+  switch (actor.kind) {
+    case 'user':
+      return { kind: 'user', user_id: actor.userId };
+    case 'system':
+      return { kind: 'system', component: actor.component };
+    default:
+      return assertNever(actor);
+  }
+}
+
+interface CheckedEvent {
+  readonly actor: JsonValue;
+  readonly payload: JsonValue;
+}
+
+function checkEvent(event: NewEvent): Result<CheckedEvent, InvalidEvent> {
+  if (event.type.length > maxTypeLength || !typePattern.test(event.type)) {
+    return err(
+      invalid(
+        'type',
+        `must be at most ${String(maxTypeLength)} lowercase words joined by dots or underscores`,
+      ),
+    );
+  }
+  if (!Number.isInteger(event.version) || event.version < 1 || event.version > maxVersion) {
+    return err(invalid('version', 'must be a positive 32-bit integer'));
+  }
+  if (!traceIdPattern.test(event.traceId) || event.traceId === invalidTraceId) {
+    return err(invalid('traceId', 'must be 32 lowercase hex digits, not all zero'));
+  }
+  if (event.actor.kind === 'system' && !componentPattern.test(event.actor.component)) {
+    return err(invalid('actor.component', 'must be a lowercase name of at most 64 characters'));
+  }
+  const payload = checkStorableJson(event.payload, 'payload');
+  if (!payload.ok) {
+    return err(invalid(payload.error.path, payload.error.reason));
+  }
+  return ok({ actor: actorJson(event.actor), payload: payload.value });
+}
+
+async function lockHead(runner: QueryRunner, transaction: OrgTransaction): Promise<ChainPosition> {
+  const select = 'SELECT last_seq, last_hash FROM org_event_heads WHERE org_id = $1 FOR UPDATE';
+  const existing = await runner.query(select, [transaction.orgId]);
+  if (existing.rows.length === 0) {
+    // The organization's first event. Concurrent first appends all try this insert; the losers
+    // wait for the winner to commit, do nothing, and then queue on the row lock below.
+    await runner.query(
+      'INSERT INTO org_event_heads (org_id, last_seq, last_hash) VALUES ($1, 0, $2) ON CONFLICT (org_id) DO NOTHING',
+      [transaction.orgId, Buffer.from(emptyChain.hash)],
+    );
+  }
+  const locked =
+    existing.rows.length === 0 ? await runner.query(select, [transaction.orgId]) : existing;
+  const row = locked.rows[0];
+  if (locked.rows.length !== 1 || row === undefined) {
+    throw new Error('Expected exactly one event head row for the organization.');
+  }
+  return { seq: integerField(row, 'last_seq'), hash: bytesField(row, 'last_hash') };
+}
+
+// One statement, so the event, its outbox row and the new head are written together.
+const appendSql = `
+WITH inserted AS (
+  INSERT INTO events (id, org_id, seq, type, version, occurred_at, actor, trace_id, payload, prev_hash, hash)
+  VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7::jsonb, $8, $9::jsonb, $10, $11)
+  RETURNING id, org_id
+), queued AS (
+  INSERT INTO outbox (event_id, org_id) SELECT id, org_id FROM inserted
+)
+UPDATE org_event_heads SET last_seq = $3, last_hash = $11
+WHERE org_id = $2
+RETURNING last_seq`;
+
+/** Creates the Postgres event store. IDs and times come from the given ports. */
+export function createEventStore(deps: EventStoreDeps): EventStore {
+  return {
+    append: async (transaction, event) => {
+      const checked = checkEvent(event);
+      if (!checked.ok) {
+        return checked;
+      }
+      const runner = queryRunnerOf(transaction);
+      const head = await lockHead(runner, transaction);
+
+      const id = EventId.generate(deps.ids);
+      const seq = head.seq + 1;
+      const occurredAt = new Date(deps.clock.nowEpochMs()).toISOString();
+      const envelope: HashedEnvelope = {
+        id,
+        org_id: transaction.orgId,
+        seq,
+        type: event.type,
+        version: event.version,
+        occurred_at: occurredAt,
+        actor: checked.value.actor,
+        trace_id: event.traceId,
+        payload: checked.value.payload,
+      };
+      const hash = eventHash(head.hash, envelope);
+
+      const written = await runner.query(appendSql, [
+        id,
+        transaction.orgId,
+        seq,
+        event.type,
+        event.version,
+        occurredAt,
+        // Serialized here: pg would turn a top-level array into a Postgres array literal.
+        JSON.stringify(envelope.actor),
+        event.traceId,
+        JSON.stringify(envelope.payload),
+        Buffer.from(head.hash),
+        Buffer.from(hash),
+      ]);
+      if (written.rows.length !== 1) {
+        throw new Error('Expected the append to move the event head exactly once.');
+      }
+      return ok({ id, seq, occurredAt, hash });
+    },
+  };
+}
