@@ -18,6 +18,8 @@ services:
       POSTGRES_DB: ${CREWBOARD_POSTGRES_DB:-crewboard}
       # Read by postgres/init/10-temporal.sql, which runs once on an empty data volume.
       TEMPORAL_DB_PASSWORD: ${CREWBOARD_TEMPORAL_DB_PASSWORD:-dev-only-temporal-password}
+      # Read by postgres/init/20-crewboard-app.sql: the role the crewboard server connects as.
+      APP_DB_PASSWORD: ${CREWBOARD_APP_DB_PASSWORD:-dev-only-app-password}
     ports:
       - 127.0.0.1:${CREWBOARD_POSTGRES_PORT:-5432}:5432
     volumes:
