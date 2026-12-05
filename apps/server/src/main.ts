@@ -1,16 +1,21 @@
 // The server's composition root: reads the configuration, wires real adapters to the server,
 // starts it, and shuts it down gracefully on SIGTERM or SIGINT.
-import { createPool, pingDatabase } from '@crewboard/db';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { checkDatabaseRole, createPool, pingDatabase } from '@crewboard/db';
+import { assertNever } from '@crewboard/kernel';
+import { systemClock, systemRandom } from '@crewboard/kernel/system';
 import { parseConfig } from './config.ts';
 import { buildServer } from './server.ts';
 import { shutDown } from './shutdown.ts';
+import { waitForSafeDatabaseRole } from './startup.ts';
 
 const config = parseConfig(process.env);
 if (!config.ok) {
   process.stderr.write(`${config.error.message}\n`);
   process.exit(1);
 }
-const { host, port, logLevel, shutdownTimeoutMs, databaseUrl } = config.value;
+const { host, port, logLevel, shutdownTimeoutMs, databaseStartupTimeoutMs, databaseUrl } =
+  config.value;
 
 const app = await buildServer(
   { logLevel },
@@ -23,6 +28,43 @@ const pool = createPool({
     app.log.error({ err: error }, 'an idle database connection failed');
   },
 });
+
+// Tenancy depends on row-level security, which superusers and BYPASSRLS roles escape, so the
+// server never runs as one (architecture rule 4). An unreachable database is retried for a while;
+// a role confirmed unsafe, or a database that never answers, stops the process.
+const roleCheck = await waitForSafeDatabaseRole(
+  {
+    checkRole: (signal) => checkDatabaseRole(pool, signal),
+    clock: systemClock,
+    random: systemRandom,
+    sleep: (durationMs) => sleep(durationMs),
+    log: app.log,
+  },
+  { timeoutMs: databaseStartupTimeoutMs },
+);
+switch (roleCheck.kind) {
+  case 'safe':
+    app.log.info({ role: roleCheck.role }, 'the database role is subject to row-level security');
+    break;
+  case 'unsafe':
+    app.log.fatal(
+      { role: roleCheck.error.role, bypasses: roleCheck.error.bypasses },
+      roleCheck.error.message,
+    );
+    await pool.end();
+    process.exit(1);
+    break;
+  case 'unreachable':
+    app.log.fatal(
+      { err: roleCheck.lastError, attempts: roleCheck.attempts, databaseStartupTimeoutMs },
+      'could not reach the database to check its role; refusing to start',
+    );
+    await pool.end();
+    process.exit(1);
+    break;
+  default:
+    assertNever(roleCheck);
+}
 
 let shuttingDown = false;
 function onSignal(signal: NodeJS.Signals): void {
