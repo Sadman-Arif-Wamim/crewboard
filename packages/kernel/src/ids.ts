@@ -76,3 +76,7 @@ export const RunId: IdKind<RunId> = defineId('RunId');
 /** Identifies a lease on a pipeline stage. */
 export type LeaseId = Brand<string, 'LeaseId'>;
 export const LeaseId: IdKind<LeaseId> = defineId('LeaseId');
+
+/** Identifies one event in an organization's event log. */
+export type EventId = Brand<string, 'EventId'>;
+export const EventId: IdKind<EventId> = defineId('EventId');
