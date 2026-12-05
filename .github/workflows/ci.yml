@@ -78,8 +78,10 @@ jobs:
             runner: ubuntu-24.04-arm
     env:
       COMPOSE_FILE: deploy/compose/compose.yaml
-      # The stack's own placeholder credentials (deploy/compose/.env.example).
-      CREWBOARD_DATABASE_URL: postgres://postgres:dev-only-postgres-password@127.0.0.1:5432/crewboard
+      # The stack's own placeholder credentials (deploy/compose/.env.example). The application
+      # connects as crewboard_app; migrations run as the superuser that owns the schema.
+      CREWBOARD_DATABASE_URL: postgres://crewboard_app:dev-only-app-password@127.0.0.1:5432/crewboard
+      CREWBOARD_MIGRATION_DATABASE_URL: postgres://postgres:dev-only-postgres-password@127.0.0.1:5432/crewboard
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,6 +107,9 @@ jobs:
              FROM pg_database WHERE datname LIKE 'temporal%'")
           echo "Temporal databases: $owners"
           test "$owners" = "temporal:temporal,temporal_visibility:temporal"
+      - name: Apply database migrations
+        run: pnpm --filter @crewboard/db migrate
+      # The database package's own tests start their Postgres with Testcontainers.
       - run: pnpm test:integration
       - name: Show service status and logs
         if: failure()
