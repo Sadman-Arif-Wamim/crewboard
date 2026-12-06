@@ -21,9 +21,29 @@ export interface InvalidTelemetryConfig extends DomainError<'InvalidConfig'> {
   readonly issues: readonly TelemetryConfigIssue[];
 }
 
+/** Removes trailing slashes in one pass; a regular expression here could backtrack. */
+export function withoutTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 0x2f) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
+/** Traces are posted to `<endpoint>/v1/traces`, so the endpoint must be a plain base URL. */
+function isBaseUrl(value: string): boolean {
+  // Zod can run this after the URL check has failed; that check already reports the value.
+  if (!URL.canParse(value)) {
+    return true;
+  }
+  const url = new URL(value);
+  return url.username === '' && url.password === '' && url.search === '' && url.hash === '';
+}
+
 const environmentSchema = z.object({
   CREWBOARD_OTLP_ENDPOINT: z
     .url({ protocol: /^https?$/, error: 'Expected an http:// or https:// URL.' })
+    .refine(isBaseUrl, 'Expected a URL without credentials, a query string or a fragment.')
     .default('http://127.0.0.1:4318'),
   CREWBOARD_ENVIRONMENT: z
     .string()
@@ -55,7 +75,7 @@ export function parseTelemetryConfig(
   }
   const values = parsed.data;
   return ok({
-    otlpEndpoint: values.CREWBOARD_OTLP_ENDPOINT.replace(/\/+$/, ''),
+    otlpEndpoint: withoutTrailingSlashes(values.CREWBOARD_OTLP_ENDPOINT),
     environment: values.CREWBOARD_ENVIRONMENT,
     traceSampleRatio: values.CREWBOARD_TRACE_SAMPLE_RATIO,
   });

@@ -246,8 +246,16 @@ describe('server against real Postgres', () => {
       Object.fromEntries(span.tags.map((tag) => [tag.key, tag.value]));
 
     const requestSpan = spans.find((span) => span.operationName === 'GET /readyz');
-    expect(requestSpan).toBeDefined();
-    expect(requestSpan === undefined ? {} : tagsOf(requestSpan)).toMatchObject({
+    expect(
+      requestSpan,
+      `no GET /readyz span; operations: ${JSON.stringify(spans.map((span) => span.operationName))}`,
+    ).toBeDefined();
+    const requestTags = requestSpan === undefined ? [] : requestSpan.tags;
+    expect(
+      Object.fromEntries(requestTags.map((tag) => [tag.key, tag.value])),
+      // Keys, Jaeger's value types and values, so a failure shows what Jaeger actually returned.
+      `GET /readyz span tags: ${JSON.stringify(requestTags.map(({ key, type, value }) => ({ key, type, value })))}`,
+    ).toMatchObject({
       'http.route': '/readyz',
       'url.path': '/readyz',
       'http.response.status_code': 200,
@@ -283,6 +291,8 @@ describe('server against real Postgres', () => {
 
 interface JaegerTag {
   readonly key: string;
+  /** Such as `string` or `int64`. */
+  readonly type?: string;
   readonly value: unknown;
 }
 
