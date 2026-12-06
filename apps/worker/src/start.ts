@@ -6,6 +6,7 @@ import type { Telemetry } from '@crewboard/telemetry';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
 import { createExampleActivities } from './activities/example-activities.ts';
 import type { WorkerConfig } from './config.ts';
+import { startHealthServer, type HealthServer } from './health.ts';
 import { coreLogLevel, createLogger, toTemporalLogger } from './logger.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
 import { performStandInStage } from './stand-in-stage.ts';
@@ -14,7 +15,8 @@ import { performStandInStage } from './stand-in-stage.ts';
 const closeMarginMs = 5_000;
 
 export async function startWorker(config: WorkerConfig, telemetry: Telemetry): Promise<void> {
-  const { temporalAddress, temporalNamespace, taskQueue, logLevel, shutdownTimeoutMs } = config;
+  const { temporalAddress, temporalNamespace, taskQueue, logLevel, shutdownTimeoutMs, health } =
+    config;
 
   const logger = createLogger({ level: logLevel });
 
@@ -55,6 +57,19 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     process.exit(1);
   }
 
+  // Reports 503 until run() below moves the worker to RUNNING, and again once it stops.
+  let healthServer: HealthServer;
+  try {
+    healthServer = await startHealthServer({ ...health, workerState: () => worker.getState() });
+  } catch (error) {
+    logger.fatal(
+      { err: error, health_host: health.host, health_port: health.port },
+      'could not start the health check',
+    );
+    await connection.close();
+    process.exit(1);
+  }
+
   const running = worker.run();
   let shutdown: Promise<ShutdownOutcome> | undefined;
 
@@ -69,6 +84,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
           worker.shutdown();
           await running;
         },
+        stopHealthChecks: () => healthServer.close(),
         closeConnection: () => connection.close(),
         flushTelemetry: () => telemetry.shutdown(),
       },
@@ -95,13 +111,17 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
   process.once('SIGTERM', onSignal);
   process.once('SIGINT', onSignal);
 
-  logger.info({ task_queue: taskQueue, namespace: temporalNamespace }, 'worker started');
+  logger.info(
+    { task_queue: taskQueue, namespace: temporalNamespace, health_port: healthServer.port },
+    'worker started',
+  );
   try {
     await running;
   } catch (error) {
     // During shutdown the same failure reaches the handler above, which logs it once.
     if (shutdown === undefined) {
       logger.fatal({ err: error }, 'the worker stopped unexpectedly');
+      await healthServer.close();
       await connection.close();
       process.exit(1);
     }

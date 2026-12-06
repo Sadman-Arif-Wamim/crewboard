@@ -11,6 +11,7 @@ describe('parseConfig', () => {
         taskQueue: 'crewboard-pipelines',
         logLevel: 'info',
         shutdownTimeoutMs: 10_000,
+        health: { host: '127.0.0.1', port: 8081 },
       },
     });
   });
@@ -22,6 +23,8 @@ describe('parseConfig', () => {
       CREWBOARD_TEMPORAL_TASK_QUEUE: 'example-queue',
       CREWBOARD_LOG_LEVEL: 'debug',
       CREWBOARD_SHUTDOWN_TIMEOUT_MS: '2500',
+      CREWBOARD_WORKER_HEALTH_HOST: '0.0.0.0',
+      CREWBOARD_WORKER_HEALTH_PORT: '9091',
       UNRELATED: 'ignored',
     });
     expect(config).toEqual({
@@ -32,6 +35,7 @@ describe('parseConfig', () => {
         taskQueue: 'example-queue',
         logLevel: 'debug',
         shutdownTimeoutMs: 2500,
+        health: { host: '0.0.0.0', port: 9091 },
       },
     });
   });
@@ -43,6 +47,8 @@ describe('parseConfig', () => {
       CREWBOARD_TEMPORAL_TASK_QUEUE: '',
       CREWBOARD_LOG_LEVEL: 'loud',
       CREWBOARD_SHUTDOWN_TIMEOUT_MS: '0',
+      CREWBOARD_WORKER_HEALTH_HOST: '',
+      CREWBOARD_WORKER_HEALTH_PORT: '70000',
     });
     expect(config.ok ? [] : config.error.issues.map((issue) => issue.variable).sort()).toEqual([
       'CREWBOARD_LOG_LEVEL',
@@ -50,6 +56,8 @@ describe('parseConfig', () => {
       'CREWBOARD_TEMPORAL_ADDRESS',
       'CREWBOARD_TEMPORAL_NAMESPACE',
       'CREWBOARD_TEMPORAL_TASK_QUEUE',
+      'CREWBOARD_WORKER_HEALTH_HOST',
+      'CREWBOARD_WORKER_HEALTH_PORT',
     ]);
   });
 
