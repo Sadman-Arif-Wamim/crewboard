@@ -40,6 +40,10 @@ export default defineConfig({
           { text: 'Decision records', link: '/adr/' },
         ],
       },
+      {
+        text: 'Devlog',
+        items: [{ text: 'Phase 0: foundation', link: '/devlog/phase-0' }],
+      },
     ],
     search: { provider: 'local' },
     socialLinks:
