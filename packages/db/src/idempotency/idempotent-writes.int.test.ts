@@ -4,7 +4,7 @@ import {
   createSeededIdGenerator,
   createSeededRandom,
 } from '@crewboard/kernel/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore } from '../events/event-store.ts';
 import { anOrganization } from '../test-support/seed.ts';
 import {
@@ -306,7 +306,24 @@ describe('an idempotent write', () => {
   });
 });
 
+// The cleanup deletes across organizations, so each test here works in its own window of expiry
+// times, far in the past and below every other record in this file, and removes its own rows
+// afterwards. Neither its cut-off nor its leftovers can then reach another test's rows.
 describe('the cleanup of expired records', () => {
+  const organizations: OrgId[] = [];
+
+  async function anOrganizationOfThisTest(): Promise<OrgId> {
+    const orgId = await anOrganization(postgres.owner, ids);
+    organizations.push(orgId);
+    return orgId;
+  }
+
+  afterEach(async () => {
+    await postgres.owner.query('DELETE FROM idempotency_records WHERE org_id = ANY($1)', [
+      organizations.splice(0),
+    ]);
+  });
+
   async function aRecordExpiringAt(orgId: OrgId, key: string, expiresAtMs: number): Promise<void> {
     await postgres.owner.query(
       `INSERT INTO idempotency_records (
@@ -334,10 +351,9 @@ describe('the cleanup of expired records', () => {
   }
 
   it('removes expired records of every organization and keeps the rest', async () => {
-    const orgA = await anOrganization(postgres.owner, ids);
-    const orgB = await anOrganization(postgres.owner, ids);
-    // Far in the past, so no record from another test is expired by this cut-off.
-    const cutOffMs = 1_000_000_000_000;
+    const orgA = await anOrganizationOfThisTest();
+    const orgB = await anOrganizationOfThisTest();
+    const cutOffMs = 200_000_000_000;
     await aRecordExpiringAt(orgA, 'a-expired', cutOffMs - 1);
     await aRecordExpiringAt(orgB, 'b-expired', cutOffMs);
     await aRecordExpiringAt(orgA, 'a-live', cutOffMs + 1);
@@ -354,11 +370,13 @@ describe('the cleanup of expired records', () => {
   });
 
   it('removes at most one batch per call', async () => {
-    const orgId = await anOrganization(postgres.owner, ids);
-    const cutOffMs = 1_000_000_100_000;
+    const orgId = await anOrganizationOfThisTest();
+    const expiresAtMs = 100_000_000_000;
     for (const key of ['first', 'second', 'third']) {
-      await aRecordExpiringAt(orgId, key, cutOffMs - 10);
+      await aRecordExpiringAt(orgId, key, expiresAtMs);
     }
+    // Just after these records expire, and below the other test's window.
+    const cutOffMs = expiresAtMs + 1;
     const once = (): Promise<number> =>
       deleteExpiredIdempotencyRecords(postgres.app, {
         expiredBeforeMs: cutOffMs,
