@@ -1,0 +1,89 @@
+import type { Attributes } from '@opentelemetry/api';
+import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
+
+/**
+ * Attributes that can carry personal data or secrets: client addresses, the user agent (a request
+ * header), the query string and SQL parameter values. Older semantic-convention names are listed
+ * too, so switching conventions cannot bring them back.
+ */
+const droppedKeys: ReadonlySet<string> = new Set([
+  'url.query',
+  'user_agent.original',
+  'http.user_agent',
+  'client.address',
+  'http.client_ip',
+  'network.peer.address',
+  'net.peer.ip',
+  'net.sock.peer.addr',
+  'db.postgresql.values',
+]);
+
+/** Captured headers, bodies and per-parameter query values. */
+const droppedPrefixes: readonly string[] = [
+  'http.request.header.',
+  'http.response.header.',
+  'http.request.body',
+  'http.response.body',
+  'db.query.parameter.',
+];
+
+/** URL attributes that are kept, without their query string or fragment. */
+const urlKeys: ReadonlySet<string> = new Set(['url.full', 'http.url', 'http.target']);
+
+function withoutQuery(value: string): string {
+  const end = value.search(/[?#]/);
+  return end === -1 ? value : value.slice(0, end);
+}
+
+function isDropped(key: string): boolean {
+  return droppedKeys.has(key) || droppedPrefixes.some((prefix) => key.startsWith(prefix));
+}
+
+/** Returns the attributes without any that may hold sensitive data, and URLs without queries. */
+export function sanitizeAttributes(attributes: Attributes): Attributes {
+  const kept: Attributes = {};
+  for (const [key, value] of Object.entries(attributes)) {
+    if (isDropped(key)) {
+      continue;
+    }
+    kept[key] = urlKeys.has(key) && typeof value === 'string' ? withoutQuery(value) : value;
+  }
+  return kept;
+}
+
+function sanitizeSpan(span: ReadableSpan): ReadableSpan {
+  return {
+    name: span.name,
+    kind: span.kind,
+    spanContext: () => span.spanContext(),
+    ...(span.parentSpanContext === undefined ? {} : { parentSpanContext: span.parentSpanContext }),
+    startTime: span.startTime,
+    endTime: span.endTime,
+    status: span.status,
+    attributes: sanitizeAttributes(span.attributes),
+    links: span.links,
+    events: span.events,
+    duration: span.duration,
+    ended: span.ended,
+    resource: span.resource,
+    instrumentationScope: span.instrumentationScope,
+    droppedAttributesCount: span.droppedAttributesCount,
+    droppedEventsCount: span.droppedEventsCount,
+    droppedLinksCount: span.droppedLinksCount,
+  };
+}
+
+/**
+ * Wraps an exporter so every span is sanitized just before it leaves the process. The
+ * instrumentations are configured not to record such data in the first place; this is the one
+ * place that guarantees it, whatever an instrumentation or its configuration does.
+ */
+export function sanitizingExporter(exporter: SpanExporter): SpanExporter {
+  return {
+    export: (spans, resultCallback) => {
+      exporter.export(spans.map(sanitizeSpan), resultCallback);
+    },
+    shutdown: () => exporter.shutdown(),
+    forceFlush: () => exporter.forceFlush?.() ?? Promise.resolve(),
+  };
+}

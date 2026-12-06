@@ -355,7 +355,43 @@ describe('server', () => {
         'incoming request',
         'request completed',
       ]);
-      expect(requestLines[0]).toMatchObject({ level: 30, req: { method: 'GET', url: '/healthz' } });
+      expect(requestLines[0]).toMatchObject({
+        level: 30,
+        req: { method: 'GET', path: '/healthz' },
+      });
+    });
+
+    it('logs only the method and path of a request, and only the status of its response', async () => {
+      const logs = aLogCollector();
+      const server = await aServer({}, logs.stream);
+      await server.inject({
+        method: 'GET',
+        url: '/healthz?token=example-token#fragment',
+        remoteAddress: '192.0.2.10',
+        headers: {
+          'x-request-id': 'private-request',
+          'user-agent': 'example-agent/1.0',
+          'x-forwarded-for': '198.51.100.7',
+        },
+      });
+      const requestLines = logs.lines.filter((line) => line['request_id'] === 'private-request');
+      expect(requestLines.map((line) => line['msg'])).toEqual([
+        'incoming request',
+        'request completed',
+      ]);
+      expect(requestLines[0]?.['req']).toEqual({ method: 'GET', path: '/healthz' });
+      expect(requestLines[1]?.['res']).toEqual({ statusCode: 200 });
+      const logged = JSON.stringify(requestLines);
+      for (const secret of [
+        'example-token',
+        'fragment',
+        'example-agent',
+        '192.0.2.10',
+        '198.51.100.7',
+      ]) {
+        expect(logged).not.toContain(secret);
+      }
+      expect(logged).not.toMatch(/remoteAddress|remotePort|"host"|"url"/);
     });
 
     it('never logs authorization or cookie headers', async () => {

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { recordRequestRoute, traceLogFields } from '@crewboard/telemetry';
 import fastifySwagger from '@fastify/swagger';
 import { fastify, LogController, type FastifyInstance } from 'fastify';
 import {
@@ -12,6 +13,7 @@ import {
   frameworkErrorHandler,
   registerErrorHandling,
 } from './http/error-handler.ts';
+import { requestLogFields, responseLogFields } from './http/log-serializers.ts';
 import { openApiComponents, problemJsonSchema } from './http/problems.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 
@@ -38,6 +40,9 @@ export async function buildServer(
     logger: {
       level: options.logLevel,
       redact: ['req.headers.authorization', 'req.headers.cookie'],
+      serializers: { req: requestLogFields, res: responseLogFields },
+      // Adds trace_id and span_id to every line logged inside a traced request.
+      mixin: traceLogFields,
       ...(options.logStream === undefined ? {} : { stream: options.logStream }),
     },
     logController: new LogController({ requestIdLogLabel: 'request_id' }),
@@ -57,6 +62,10 @@ export async function buildServer(
   app.setSerializerCompiler(serializerCompiler);
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
+    // Names the request's span after its route template, never after the raw URL.
+    if (request.routeOptions.url !== undefined) {
+      recordRequestRoute(request.routeOptions.url);
+    }
   });
   registerErrorHandling(app);
 

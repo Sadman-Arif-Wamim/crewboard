@@ -1,4 +1,5 @@
 import { assertNever } from '@crewboard/kernel';
+import { traceLogFields } from '@crewboard/telemetry';
 import type {
   FlushableLogger,
   LogLevel as TemporalLogLevel,
@@ -23,11 +24,13 @@ export interface LoggerOptions {
 /**
  * Creates the worker's logger. It uses pino's defaults, as Fastify does for the server, so
  * server and worker lines share one format: numeric `level`, `time` in epoch milliseconds,
- * `pid`, `hostname` and `msg`, with errors under `err`.
+ * `pid`, `hostname` and `msg`, with errors under `err`. Lines logged inside a span also carry its
+ * `trace_id` and `span_id`.
  */
 export function createLogger(options: LoggerOptions): Logger {
   const pinoOptions = {
     level: options.level,
+    mixin: traceLogFields,
     ...(options.base === undefined ? {} : { base: { ...options.base } }),
   };
   return options.stream === undefined ? pino(pinoOptions) : pino(pinoOptions, options.stream);

@@ -1,91 +1,27 @@
-// The server's composition root: reads the configuration, wires real adapters to the server,
-// starts it, and shuts it down gracefully on SIGTERM or SIGINT.
-import { setTimeout as sleep } from 'node:timers/promises';
-import { checkDatabaseRole, createPool, pingDatabase } from '@crewboard/db';
-import { assertNever } from '@crewboard/kernel';
-import { systemClock, systemRandom } from '@crewboard/kernel/system';
+// The server's entry point. Telemetry only traces modules loaded after it starts, so this file
+// statically imports configuration parsing alone, starts telemetry, then loads the rest.
+import { parseTelemetryConfig, startTelemetry } from '@crewboard/telemetry';
+import packageJson from '../package.json' with { type: 'json' };
 import { parseConfig } from './config.ts';
-import { buildServer } from './server.ts';
-import { shutDown } from './shutdown.ts';
-import { waitForSafeDatabaseRole } from './startup.ts';
 
 const config = parseConfig(process.env);
-if (!config.ok) {
-  process.stderr.write(`${config.error.message}\n`);
+const telemetryConfig = parseTelemetryConfig(process.env);
+if (!config.ok || !telemetryConfig.ok) {
+  for (const parsed of [config, telemetryConfig]) {
+    if (!parsed.ok) {
+      process.stderr.write(`${parsed.error.message}\n`);
+    }
+  }
   process.exit(1);
 }
-const { host, port, logLevel, shutdownTimeoutMs, databaseStartupTimeoutMs, databaseUrl } =
-  config.value;
 
-const app = await buildServer(
-  { logLevel },
-  { checkDatabase: (signal) => pingDatabase(pool, signal) },
-);
-const pool = createPool({
-  connectionString: databaseUrl,
-  applicationName: 'crewboard-server',
-  onIdleConnectionError: (error) => {
-    app.log.error({ err: error }, 'an idle database connection failed');
-  },
+const telemetry = startTelemetry({
+  serviceName: 'crewboard-server',
+  serviceVersion: packageJson.version,
+  config: telemetryConfig.value,
+  // The liveness probe (routes/health.ts) runs every few seconds and says nothing worth tracing.
+  untracedPaths: ['/healthz'],
 });
 
-// Tenancy depends on row-level security, which superusers and BYPASSRLS roles escape, so the
-// server never runs as one (architecture rule 4). An unreachable database is retried for a while;
-// a role confirmed unsafe, or a database that never answers, stops the process.
-const roleCheck = await waitForSafeDatabaseRole(
-  {
-    checkRole: (signal) => checkDatabaseRole(pool, signal),
-    clock: systemClock,
-    random: systemRandom,
-    sleep: (durationMs) => sleep(durationMs),
-    log: app.log,
-  },
-  { timeoutMs: databaseStartupTimeoutMs },
-);
-switch (roleCheck.kind) {
-  case 'safe':
-    app.log.info({ role: roleCheck.role }, 'the database role is subject to row-level security');
-    break;
-  case 'unsafe':
-    app.log.fatal(
-      { role: roleCheck.error.role, bypasses: roleCheck.error.bypasses },
-      roleCheck.error.message,
-    );
-    await pool.end();
-    process.exit(1);
-    break;
-  case 'unreachable':
-    app.log.fatal(
-      { err: roleCheck.lastError, attempts: roleCheck.attempts, databaseStartupTimeoutMs },
-      'could not reach the database to check its role; refusing to start',
-    );
-    await pool.end();
-    process.exit(1);
-    break;
-  default:
-    assertNever(roleCheck);
-}
-
-let shuttingDown = false;
-function onSignal(signal: NodeJS.Signals): void {
-  if (shuttingDown) {
-    return;
-  }
-  shuttingDown = true;
-  app.log.info({ signal }, 'shutting down');
-  void shutDown(
-    { stopServer: () => app.close(), closePool: () => pool.end() },
-    shutdownTimeoutMs,
-  ).then((outcome) => {
-    if (outcome === 'stopped') {
-      app.log.info('server stopped');
-      return;
-    }
-    app.log.error({ shutdownTimeoutMs }, 'shutdown timed out; exiting anyway');
-    process.exit(1);
-  });
-}
-process.once('SIGTERM', onSignal);
-process.once('SIGINT', onSignal);
-
-await app.listen({ host, port });
+const { startServer } = await import('./start.ts');
+await startServer(config.value, telemetry);
