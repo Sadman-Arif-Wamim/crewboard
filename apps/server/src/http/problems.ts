@@ -119,6 +119,34 @@ export function domainProblem(request: FastifyRequest, error: KnownDomainError):
   };
 }
 
+/** The status for each failure the server detects itself, outside the domain and the kernel. */
+const serverStatusByCode = {
+  Unauthenticated: 401,
+  IdempotencyKeyRequired: 400,
+  UnfingerprintableBody: 400,
+  IdempotencyKeyReused: 422,
+  IdempotencyKeyInFlight: 409,
+} as const;
+
+export type ServerProblemCode = keyof typeof serverStatusByCode;
+
+/** The problem for a failure the server detects itself, carrying its stable code. */
+export function serverProblem(
+  request: FastifyRequest,
+  code: ServerProblemCode,
+  detail: string,
+): Problem {
+  return {
+    type: `urn:crewboard:problem:${code}`,
+    title: titleFromCode(code),
+    status: serverStatusByCode[code],
+    detail,
+    instance: pathOf(request),
+    request_id: request.id,
+    code,
+  };
+}
+
 /** Sends a problem response. */
 export function sendProblem(reply: FastifyReply, problem: Problem): FastifyReply {
   return reply.code(problem.status).type(problemContentType).send(problem);

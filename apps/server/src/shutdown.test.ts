@@ -10,12 +10,16 @@ afterEach(() => {
 });
 
 describe('shutDown', () => {
-  it('stops the server, then closes the pool, then flushes telemetry', async () => {
+  it('stops the server, then background work, then closes the pool, then flushes telemetry', async () => {
     const calls: string[] = [];
     const outcome = await shutDown(
       {
         stopServer: () => {
           calls.push('stopServer');
+          return Promise.resolve();
+        },
+        stopBackgroundWork: () => {
+          calls.push('stopBackgroundWork');
           return Promise.resolve();
         },
         closePool: () => {
@@ -30,7 +34,7 @@ describe('shutDown', () => {
       1_000,
     );
     expect(outcome).toBe('stopped');
-    expect(calls).toEqual(['stopServer', 'closePool', 'flushTelemetry']);
+    expect(calls).toEqual(['stopServer', 'stopBackgroundWork', 'closePool', 'flushTelemetry']);
   });
 
   it('waits for the pool to close before flushing telemetry', async () => {
@@ -39,6 +43,7 @@ describe('shutDown', () => {
     const outcome = shutDown(
       {
         stopServer: () => Promise.resolve(),
+        stopBackgroundWork: () => Promise.resolve(),
         closePool: () =>
           new Promise<void>((resolve) => {
             finishClosing = () => {
@@ -72,6 +77,7 @@ describe('shutDown', () => {
               resolve();
             };
           }),
+        stopBackgroundWork: () => Promise.resolve(),
         closePool: () => {
           calls.push('closePool');
           return Promise.resolve();
@@ -87,11 +93,44 @@ describe('shutDown', () => {
     expect(calls).toEqual(['drained', 'closePool']);
   });
 
+  it('stops background work before closing the pool it uses', async () => {
+    const calls: string[] = [];
+    let finishStopping = (): void => undefined;
+    const outcome = shutDown(
+      {
+        stopServer: () => Promise.resolve(),
+        stopBackgroundWork: () =>
+          new Promise<void>((resolve) => {
+            finishStopping = () => {
+              calls.push('stopped');
+              resolve();
+            };
+          }),
+        closePool: () => {
+          calls.push('closePool');
+          return Promise.resolve();
+        },
+        flushTelemetry: () => Promise.resolve(),
+      },
+      1_000,
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    expect(calls).toEqual([]);
+    finishStopping();
+    await expect(outcome).resolves.toBe('stopped');
+    expect(calls).toEqual(['stopped', 'closePool']);
+  });
+
   it('gives up when a step takes longer than the timeout', async () => {
     const closePool = vi.fn(() => Promise.resolve());
     const flushTelemetry = vi.fn(() => Promise.resolve());
     const outcome = shutDown(
-      { stopServer: () => new Promise<void>(() => undefined), closePool, flushTelemetry },
+      {
+        stopServer: () => new Promise<void>(() => undefined),
+        stopBackgroundWork: () => Promise.resolve(),
+        closePool,
+        flushTelemetry,
+      },
       1_000,
     );
     await vi.advanceTimersByTimeAsync(1_000);
@@ -104,6 +143,7 @@ describe('shutDown', () => {
     await shutDown(
       {
         stopServer: () => Promise.resolve(),
+        stopBackgroundWork: () => Promise.resolve(),
         closePool: () => Promise.resolve(),
         flushTelemetry: () => Promise.resolve(),
       },
