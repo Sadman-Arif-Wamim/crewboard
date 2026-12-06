@@ -61,9 +61,32 @@ describe('sanitizeAttributes', () => {
         'http.client_ip': '192.0.2.10',
         'net.peer.ip': '192.0.2.10',
         'net.sock.peer.addr': '192.0.2.10',
-        'network.peer.port': 51_000,
+        'server.address': '127.0.0.1',
       }),
-    ).toEqual({ 'network.peer.port': 51_000 });
+    ).toEqual({ 'server.address': '127.0.0.1' });
+  });
+
+  it('drops client ports', () => {
+    expect(
+      sanitizeAttributes({
+        'network.peer.port': 59_800,
+        'client.port': 59_800,
+        'net.peer.port': 59_800,
+        'net.sock.peer.port': 59_800,
+        'server.port': 8080,
+      }),
+    ).toEqual({ 'server.port': 8080 });
+  });
+
+  it('drops every network.peer attribute, including ones added later', () => {
+    expect(
+      sanitizeAttributes({
+        'network.peer.address': '192.0.2.10',
+        'network.peer.port': 59_800,
+        'network.peer.example': 'example-value',
+        'network.protocol.version': '1.1',
+      }),
+    ).toEqual({ 'network.protocol.version': '1.1' });
   });
 
   it('drops the query string and strips it, with any fragment, from recorded URLs', () => {

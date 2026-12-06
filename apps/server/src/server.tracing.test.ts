@@ -57,5 +57,8 @@ describe('request tracing over a real socket', () => {
       'http.response.status_code': 200,
     });
     expect(JSON.stringify(spans[0]?.attributes)).not.toContain('example-token');
+    expect(
+      Object.keys(spans[0]?.attributes ?? {}).filter((key) => key.startsWith('network.peer.')),
+    ).toEqual([]);
   });
 });

@@ -229,84 +229,134 @@ describe('server against real Postgres', () => {
       });
     }
 
-    const trace = await vi.waitFor(
+    // Jaeger's OTLP-format API returns attributes under the names the server sent. Its v1
+    // /api/traces converts spans to the legacy Jaeger model and renames some, such as
+    // http.response.status_code to http.status_code.
+    const traceUrl = (traceId: string): string =>
+      `http://127.0.0.1:${jaegerUiPort}/api/v3/traces/${traceId}`;
+    const spans = await vi.waitFor(
       async () => {
-        const found = await fetch(`http://127.0.0.1:${jaegerUiPort}/api/traces/${readyTraceId}`, {
-          signal: AbortSignal.timeout(5_000),
-        });
+        const found = await fetch(traceUrl(readyTraceId), { signal: AbortSignal.timeout(5_000) });
         expect(found.status).toBe(200);
-        // Safe: the shape is checked by the assertions that follow.
-        return (await found.json()) as JaegerTraces;
+        const exported = otlpSpans(await found.json());
+        expect(exported.map((span) => span.name)).toContain('GET /readyz');
+        return exported;
       },
       { timeout: 15_000, interval: 500 },
     );
-    const [found] = trace.data;
-    const spans = found?.spans ?? [];
-    const tagsOf = (span: JaegerSpan): Record<string, unknown> =>
-      Object.fromEntries(span.tags.map((tag) => [tag.key, tag.value]));
 
-    const requestSpan = spans.find((span) => span.operationName === 'GET /readyz');
+    const requestSpan = spans.find((span) => span.name === 'GET /readyz');
+    const requestAttributes = requestSpan?.attributes ?? {};
     expect(
-      requestSpan,
-      `no GET /readyz span; operations: ${JSON.stringify(spans.map((span) => span.operationName))}`,
-    ).toBeDefined();
-    const requestTags = requestSpan === undefined ? [] : requestSpan.tags;
-    expect(
-      Object.fromEntries(requestTags.map((tag) => [tag.key, tag.value])),
-      // Keys, Jaeger's value types and values, so a failure shows what Jaeger actually returned.
-      `GET /readyz span tags: ${JSON.stringify(requestTags.map(({ key, type, value }) => ({ key, type, value })))}`,
+      requestAttributes,
+      // So a failure shows exactly what Jaeger returned.
+      `GET /readyz span attributes: ${JSON.stringify(requestAttributes)}`,
     ).toMatchObject({
       'http.route': '/readyz',
       'url.path': '/readyz',
       'http.response.status_code': 200,
     });
-    const databaseSpans = spans.filter((span) => tagsOf(span)['db.system.name'] === 'postgresql');
-    expect(databaseSpans.map((span) => tagsOf(span)['db.query.text'])).toContain('SELECT 1');
-
-    const serverProcess = found?.processes[requestSpan?.processID ?? ''];
-    expect(serverProcess?.serviceName).toBe('crewboard-server');
-    const resource = Object.fromEntries(
-      (serverProcess?.tags ?? []).map((tag) => [tag.key, tag.value]),
+    const databaseSpans = spans.filter(
+      (span) => span.attributes['db.system.name'] === 'postgresql',
     );
-    expect(resource).toMatchObject({
+    expect(databaseSpans.map((span) => span.attributes['db.query.text'])).toContain('SELECT 1');
+
+    for (const span of spans) {
+      const peerKeys = Object.keys(span.attributes).filter((key) =>
+        key.startsWith('network.peer.'),
+      );
+      expect(peerKeys, `${span.name} carries peer attributes`).toEqual([]);
+    }
+
+    const resource = requestSpan?.resource ?? {};
+    expect(resource, `resource attributes: ${JSON.stringify(resource)}`).toMatchObject({
+      'service.name': 'crewboard-server',
       'service.version': '0.0.0',
       'deployment.environment.name': 'integration-test',
     });
     expect(resource).not.toHaveProperty('host.name');
 
-    const everything = JSON.stringify(trace);
+    const everything = JSON.stringify(spans);
     expect(everything).not.toContain('example-token');
     expect(everything).not.toContain('example-agent');
     expect(everything).not.toContain('example-leaky-host');
 
     // Both traces were flushed in the same shutdown, so the first one's arrival means the second
-    // would have arrived too, had it been recorded.
-    const healthTrace = await fetch(
-      `http://127.0.0.1:${jaegerUiPort}/api/traces/${healthTraceId}`,
-      { signal: AbortSignal.timeout(5_000) },
-    );
-    expect(healthTrace.status).toBe(404);
+    // would have arrived too, had it been recorded. Whatever status Jaeger gives an unknown
+    // trace, it must hold no spans.
+    const healthTrace = await fetch(traceUrl(healthTraceId), {
+      signal: AbortSignal.timeout(5_000),
+    });
+    const healthSpans = healthTrace.ok ? otlpSpans(await healthTrace.json()) : [];
+    expect(healthSpans.map((span) => span.name)).toEqual([]);
   }, 60_000);
 });
 
-interface JaegerTag {
-  readonly key: string;
-  /** Such as `string` or `int64`. */
-  readonly type?: string;
-  readonly value: unknown;
+/** A span from Jaeger's OTLP-format API, with attributes decoded to plain values. */
+interface ExportedSpan {
+  readonly name: string;
+  readonly attributes: Readonly<Record<string, unknown>>;
+  /** The attributes of the resource that sent the span. */
+  readonly resource: Readonly<Record<string, unknown>>;
 }
 
-interface JaegerSpan {
-  readonly operationName: string;
-  readonly tags: readonly JaegerTag[];
-  readonly processID: string;
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-interface JaegerTraces {
-  readonly data: readonly {
-    readonly spans: readonly JaegerSpan[];
-    readonly processes: Readonly<
-      Record<string, { readonly serviceName: string; readonly tags: readonly JaegerTag[] }>
-    >;
-  }[];
+function asArray(value: unknown): readonly unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+/** Decodes an OTLP JSON AnyValue. Int64 values arrive as strings in OTLP JSON. */
+function anyValue(value: unknown): unknown {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  if ('stringValue' in value) {
+    return value['stringValue'];
+  }
+  if ('intValue' in value) {
+    return Number(value['intValue']);
+  }
+  if ('doubleValue' in value) {
+    return Number(value['doubleValue']);
+  }
+  if ('boolValue' in value) {
+    return value['boolValue'];
+  }
+  if ('arrayValue' in value) {
+    const array = value['arrayValue'];
+    return asArray(isRecord(array) ? array['values'] : undefined).map(anyValue);
+  }
+  return value;
+}
+
+function attributesOf(owner: unknown): Record<string, unknown> {
+  const entries = asArray(isRecord(owner) ? owner['attributes'] : undefined).flatMap((entry) =>
+    isRecord(entry) && typeof entry['key'] === 'string'
+      ? [[entry['key'], anyValue(entry['value'])] as const]
+      : [],
+  );
+  return Object.fromEntries(entries);
+}
+
+/** Reads the spans out of a `{"result": TracesData}` body from /api/v3/traces/{traceId}. */
+function otlpSpans(body: unknown): readonly ExportedSpan[] {
+  const result = isRecord(body) ? body['result'] : undefined;
+  return asArray(isRecord(result) ? result['resourceSpans'] : undefined).flatMap(
+    (resourceSpans) => {
+      if (!isRecord(resourceSpans)) {
+        return [];
+      }
+      const resource = attributesOf(resourceSpans['resource']);
+      return asArray(resourceSpans['scopeSpans']).flatMap((scopeSpans) =>
+        asArray(isRecord(scopeSpans) ? scopeSpans['spans'] : undefined).flatMap((span) =>
+          isRecord(span) && typeof span['name'] === 'string'
+            ? [{ name: span['name'], attributes: attributesOf(span), resource }]
+            : [],
+        ),
+      );
+    },
+  );
 }
