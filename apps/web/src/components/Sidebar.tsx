@@ -19,15 +19,15 @@ export function Sidebar() {
       <div className="sidebar-brand">
         <Logo />
       </div>
-      <Link
-        to="/choose-organization"
-        className="sidebar-organization"
-        aria-label={`${organization.name}, switch organization`}
-      >
+      {/* No aria-label: the accessible name comes from the visible name, then hidden words. */}
+      <Link to="/choose-organization" className="sidebar-organization">
         <span className={`sidebar-organization-tile tone-${tone}`} aria-hidden="true">
           {initialsOf(organization.name)}
         </span>
-        <span className="sidebar-organization-name">{organization.name}</span>
+        <span className="sidebar-organization-name">
+          {organization.name}
+          <span className="visually-hidden">, switch organization</span>
+        </span>
         <ChevronDownIcon />
       </Link>
       <nav className="sidebar-nav" aria-label="Main">

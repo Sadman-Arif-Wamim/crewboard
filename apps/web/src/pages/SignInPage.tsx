@@ -12,6 +12,7 @@ import {
   signUpWithPasskey,
   type PasskeyOutcome,
 } from '../passkeys.ts';
+import { destinationOf } from '../redirect.ts';
 import './SignInPage.css';
 
 type Step = 'sign-in' | 'sign-up';
@@ -46,7 +47,7 @@ export function SignInPage() {
   async function finish(outcome: PasskeyOutcome) {
     if (outcome.kind === 'done') {
       await queryClient.invalidateQueries({ queryKey: meQueryKey });
-      await navigate({ href: search.redirect ?? '/board' });
+      await navigate({ href: destinationOf(search.redirect, window.location.origin) });
     }
   }
 

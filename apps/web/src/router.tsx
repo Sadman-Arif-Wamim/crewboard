@@ -15,7 +15,7 @@ import { BoardPage } from './pages/BoardPage.tsx';
 import { ChooseOrganizationPage } from './pages/ChooseOrganizationPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPages.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
-import { safeRedirectPath } from './redirect.ts';
+import { destinationOf, safeRedirectPath } from './redirect.ts';
 
 export interface RouterContext {
   readonly queryClient: QueryClient;
@@ -24,12 +24,15 @@ export interface RouterContext {
 
 /** Search parameters of the pages that send people on once they are done. */
 interface RedirectSearch {
-  readonly redirect?: string;
+  readonly redirect?: string | undefined;
 }
 
+/**
+ * Always sets `redirect`, to `undefined` when it is unsafe: the router merges a route's
+ * validated search over the raw one, so leaving the key out would keep the raw value.
+ */
 function validateRedirectSearch(search: Record<string, unknown>): RedirectSearch {
-  const redirectPath = safeRedirectPath(search['redirect']);
-  return redirectPath === undefined ? {} : { redirect: redirectPath };
+  return { redirect: safeRedirectPath(search['redirect'], window.location.origin) };
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
@@ -45,7 +48,7 @@ const signInRoute = createRoute({
   beforeLoad: async ({ context, search }) => {
     const signedIn = await context.queryClient.query(meQuery(context.api));
     if (signedIn.kind === 'signed-in') {
-      throw redirect({ href: search.redirect ?? '/board' });
+      throw redirect({ href: destinationOf(search.redirect, window.location.origin) });
     }
   },
   component: SignInPage,

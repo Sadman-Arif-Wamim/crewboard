@@ -1,6 +1,6 @@
 import { addSavedPasskey, addVirtualAuthenticator } from '../support/authenticator.ts';
 import { aFakeApi, exampleOrganizations } from '../support/fake-api.ts';
-import { expect, expectVisibleFocus, tabTo, test } from '../support/test.ts';
+import { expect, expectVisibleFocus, organizationSwitcher, tabTo, test } from '../support/test.ts';
 
 test.describe('with the keyboard alone', () => {
   test('signs in, moves between pages, switches theme and signs out', async ({ page }) => {
@@ -58,6 +58,6 @@ test.describe('with the keyboard alone', () => {
     await tabTo(page, /Demo Labs/);
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/board');
-    await expect(page.getByRole('link', { name: 'Demo Labs, switch organization' })).toBeVisible();
+    await expect(organizationSwitcher(page, 'Demo Labs')).toBeVisible();
   });
 });
