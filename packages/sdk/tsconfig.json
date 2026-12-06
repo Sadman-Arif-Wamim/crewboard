@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    // The SDK runs in browsers: DOM types only, and no Node.js types, so a Node-only global
+    // such as process or Buffer fails the type check.
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": []
+  },
+  "include": ["src/**/*.ts"]
+}

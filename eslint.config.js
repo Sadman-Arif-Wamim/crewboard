@@ -4,7 +4,14 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  globalIgnores(['**/dist/', '**/coverage/', '**/reports/', '**/.stryker-tmp/']),
+  globalIgnores([
+    '**/dist/',
+    '**/coverage/',
+    '**/reports/',
+    '**/.stryker-tmp/',
+    // Written by openapi-typescript and checked by `pnpm sdk:check`; it is still type-checked.
+    'packages/sdk/src/generated/',
+  ]),
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
   {
