@@ -3,3 +3,13 @@ packages:
   - packages/*
 
 engineStrict: true
+
+# Install scripts these dependencies would run, blocked on purpose: nothing needs them. @swc/core
+# ships prebuilt binaries as optional packages, protobufjs only checks its version, and ssh2 and
+# cpu-features (from Testcontainers) fall back to pure JavaScript. Allow one only when something
+# is shown to need it.
+ignoredBuiltDependencies:
+  - '@swc/core'
+  - cpu-features
+  - protobufjs
+  - ssh2
