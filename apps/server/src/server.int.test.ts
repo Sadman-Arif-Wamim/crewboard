@@ -23,7 +23,19 @@ const webAuthnEnvironment = {
 };
 
 const mainPath = fileURLToPath(new URL('./main.ts', import.meta.url));
-const testPort = 18_080;
+// Every spawned server listens on port 0, a free port the operating system picks, and the test
+// reads it back from Fastify's "Server listening at" line. A fixed port could collide with the
+// Compose stack's own server on 8080, or with anything else on the machine.
+const anyFreePort = '0';
+
+/** The URL the server logged once it was listening. */
+function listeningUrl(output: string): string {
+  const url = /Server listening at (http:\/\/[^\s"]+)/.exec(output)?.[1];
+  if (url === undefined) {
+    throw new Error(`The server never logged where it listens. Output:\n${output}`);
+  }
+  return url;
+}
 
 // Jaeger from the same Compose stack; the same CREWBOARD_* variables as compose.yaml move it.
 const jaegerUiPort = process.env['CREWBOARD_JAEGER_UI_PORT'] ?? '16686';
@@ -60,7 +72,7 @@ describe('server against real Postgres', () => {
         PATH: process.env['PATH'],
         ...webAuthnEnvironment,
         CREWBOARD_DATABASE_URL: databaseUrl,
-        CREWBOARD_PORT: String(testPort),
+        CREWBOARD_PORT: anyFreePort,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -87,7 +99,7 @@ describe('server against real Postgres', () => {
 
     try {
       await listening;
-      const ready = await fetch(`http://127.0.0.1:${String(testPort)}/readyz`, {
+      const ready = await fetch(`${listeningUrl(output)}/readyz`, {
         signal: AbortSignal.timeout(5_000),
       });
       expect(ready.status).toBe(200);
@@ -108,7 +120,7 @@ describe('server against real Postgres', () => {
         PATH: process.env['PATH'],
         ...webAuthnEnvironment,
         CREWBOARD_DATABASE_URL: superuserUrl,
-        CREWBOARD_PORT: String(testPort + 1),
+        CREWBOARD_PORT: anyFreePort,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -140,7 +152,7 @@ describe('server against real Postgres', () => {
         ...webAuthnEnvironment,
         CREWBOARD_DATABASE_URL: unreachableUrl.href,
         CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '2000',
-        CREWBOARD_PORT: String(testPort + 2),
+        CREWBOARD_PORT: anyFreePort,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -174,7 +186,7 @@ describe('server against real Postgres', () => {
         PATH: process.env['PATH'],
         ...webAuthnEnvironment,
         CREWBOARD_DATABASE_URL: databaseUrl,
-        CREWBOARD_PORT: String(testPort + 3),
+        CREWBOARD_PORT: anyFreePort,
         CREWBOARD_OTLP_ENDPOINT: `http://127.0.0.1:${otlpHttpPort}`,
         CREWBOARD_ENVIRONMENT: 'integration-test',
         // Must not bring back the resource data crewboard leaves out of spans.
@@ -205,7 +217,7 @@ describe('server against real Postgres', () => {
     let requestId: string | null = null;
     try {
       await listening;
-      const base = `http://127.0.0.1:${String(testPort + 3)}`;
+      const base = listeningUrl(output);
       const ready = await fetch(`${base}/readyz?token=example-token`, {
         headers: { traceparent: traceparent(readyTraceId), 'user-agent': 'example-agent/1.0' },
         signal: AbortSignal.timeout(5_000),

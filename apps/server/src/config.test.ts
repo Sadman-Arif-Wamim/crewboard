@@ -105,6 +105,15 @@ describe('parseConfig', () => {
     expect(config.ok ? '' : config.error.message).toContain('CREWBOARD_DATABASE_URL');
   });
 
+  it('accepts port 0, which lets the operating system pick a free port', () => {
+    const config = parseConfig({ ...required, CREWBOARD_PORT: '0' });
+    expect(config.ok ? config.value.port : undefined).toBe(0);
+  });
+
+  it('rejects a negative port', () => {
+    expect(parseConfig({ ...required, CREWBOARD_PORT: '-1' }).ok).toBe(false);
+  });
+
   it('rejects a port that is not a whole number', () => {
     const config = parseConfig({ ...required, CREWBOARD_PORT: '80.5' });
     expect(config.ok).toBe(false);

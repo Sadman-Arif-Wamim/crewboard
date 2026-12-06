@@ -46,7 +46,8 @@ const domainPattern =
 
 const environmentSchema = z.object({
   CREWBOARD_HOST: z.string().min(1).default('127.0.0.1'),
-  CREWBOARD_PORT: z.coerce.number().int().min(1).max(65_535).default(8080),
+  // 0 lets the operating system pick a free port, as tests do; the "Server listening" line names it.
+  CREWBOARD_PORT: z.coerce.number().int().min(0).max(65_535).default(8080),
   CREWBOARD_LOG_LEVEL: z.enum(logLevels).default('info'),
   CREWBOARD_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),

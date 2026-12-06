@@ -61,6 +61,15 @@ describe('parseConfig', () => {
     ]);
   });
 
+  it('accepts health port 0, which lets the operating system pick a free port', () => {
+    const config = parseConfig({ CREWBOARD_WORKER_HEALTH_PORT: '0' });
+    expect(config.ok ? config.value.health.port : undefined).toBe(0);
+  });
+
+  it('rejects a negative health port', () => {
+    expect(parseConfig({ CREWBOARD_WORKER_HEALTH_PORT: '-1' }).ok).toBe(false);
+  });
+
   it('rejects an address without a port', () => {
     expect(parseConfig({ CREWBOARD_TEMPORAL_ADDRESS: 'temporal.example.com' }).ok).toBe(false);
   });

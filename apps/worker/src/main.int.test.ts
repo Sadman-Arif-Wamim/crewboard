@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:net';
 import { hostname } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Client, Connection } from '@temporalio/client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { exampleTicketId, testClientIdentity, uniqueTaskQueue } from './test-support/temporal.ts';
 import { examplePipeline } from './workflows/example-pipeline.ts';
 
@@ -26,9 +27,19 @@ interface Exit {
   readonly output: string;
 }
 
+/**
+ * Starts the worker as its own process. Its health check gets port 0, a free port the operating
+ * system picks, never the default 8081 that the Compose stack's worker publishes; a test can set
+ * its own.
+ */
 function startWorker(environment: Record<string, string>) {
   const child = spawn(process.execPath, [mainPath], {
-    env: { PATH: process.env['PATH'], ...environment },
+    env: {
+      PATH: process.env['PATH'],
+      CREWBOARD_WORKER_HEALTH_HOST: '127.0.0.1',
+      CREWBOARD_WORKER_HEALTH_PORT: '0',
+      ...environment,
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '';
@@ -59,7 +70,7 @@ function startWorker(environment: Record<string, string>) {
       resolve({ code, output });
     });
   });
-  return { child, waitFor, exited };
+  return { child, waitFor, exited, output: () => output };
 }
 
 function logLines(output: string): Record<string, unknown>[] {
@@ -67,6 +78,50 @@ function logLines(output: string): Record<string, unknown>[] {
     .split('\n')
     .filter((line) => line.startsWith('{'))
     .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+/** Asks the health check on the port the worker logged at startup, which reports RUNNING. */
+async function expectHealthy(output: string): Promise<void> {
+  const started = logLines(output).find((line) => line['msg'] === 'worker started');
+  const port = started?.['health_port'];
+  expect(port, 'the worker logs the port its health check bound').toEqual(expect.any(Number));
+  // run() moves the worker to RUNNING just after the 'worker started' line is written.
+  await vi.waitFor(
+    async () => {
+      const response = await fetch(`http://127.0.0.1:${String(port)}/healthz`, {
+        signal: AbortSignal.timeout(5_000),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ status: 'ok', worker: 'RUNNING' });
+    },
+    { timeout: 10_000, interval: 200 },
+  );
+}
+
+/** Holds a loopback port open, as another process would, and resolves with its number. */
+async function takePort(): Promise<{
+  readonly port: number;
+  readonly release: () => Promise<void>;
+}> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      resolve();
+    });
+  });
+  const address = server.address();
+  // listen() on a TCP host and port always reports an AddressInfo object, never a pipe name.
+  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  return {
+    port,
+    release: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      }),
+  };
 }
 
 describe('worker process', () => {
@@ -83,6 +138,7 @@ describe('worker process', () => {
       const connection = await Connection.connect({ address: temporalAddress });
       try {
         await worker.waitFor('worker started', 30_000);
+        await expectHealthy(worker.output());
         const client = new Client({ connection, identity: testClientIdentity });
         const handle = await client.workflow.start(examplePipeline, {
           taskQueue,
@@ -143,6 +199,32 @@ describe('worker process', () => {
       worker.child.kill('SIGKILL');
     }
   }, 60_000);
+
+  it('exits cleanly when its health port is already taken', async () => {
+    // Temporal is reachable, so before the fix the worker held a connection when the health
+    // check failed, and closing it crashed the process with IllegalStateError.
+    const taken = await takePort();
+    const worker = startWorker({
+      CREWBOARD_TEMPORAL_ADDRESS: temporalAddress,
+      CREWBOARD_WORKER_HEALTH_PORT: String(taken.port),
+    });
+    try {
+      const exit = await worker.exited;
+      expect(exit.code).toBe(1);
+      const fatal = logLines(exit.output).find(
+        (line) => line['msg'] === 'could not start the health check',
+      );
+      expect(fatal, `a fatal log line names the failure. Output:\n${exit.output}`).toMatchObject({
+        health_port: taken.port,
+        err: { code: 'EADDRINUSE' },
+      });
+      expect(exit.output).not.toContain('IllegalStateError');
+      expect(exit.output).not.toContain('worker started');
+    } finally {
+      worker.child.kill('SIGKILL');
+      await taken.release();
+    }
+  }, 30_000);
 
   it('exits with the names of invalid variables', async () => {
     const worker = startWorker({ CREWBOARD_SHUTDOWN_TIMEOUT_MS: 'soon' });
