@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-04
+- Amended by: [ADR 0018](0018-idempotency-scope-locking-and-cleanup.md)
 
 ## Context
 
