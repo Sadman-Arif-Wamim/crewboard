@@ -1,7 +1,8 @@
 // Every write endpoint is idempotent (architecture rule 6, ADRs 0014 and 0018). Write routes are
 // registered with `writeRoute`, whose hooks require an `Idempotency-Key`, establish who is
 // calling, fingerprint the request and run the handler at most once per caller and key. The
-// guard installed by `registerWriteGuard` refuses any write route registered another way.
+// guard installed by `registerWriteGuard` refuses any write route registered another way, except
+// the few sign-in endpoints that `preAuthRoute` allowlists (ADR 0020).
 import {
   replayableHeaders,
   requestFingerprint,
@@ -26,6 +27,7 @@ import {
   type KnownDomainError,
 } from './problems.ts';
 import type { RequestContext, RequestContextOf } from './request-context.ts';
+import { isRegisteredWriteHandler, registerIdempotentHandler } from './write-registry.ts';
 
 /** The longest a write may take, from establishing the caller to committing. */
 export const writeTimeoutMs = 10_000;
@@ -33,7 +35,7 @@ export const writeTimeoutMs = 10_000;
 export const writeMethods = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
 export type WriteMethod = (typeof writeMethods)[number];
 
-function isWriteMethod(method: string): method is WriteMethod {
+export function isWriteMethod(method: string): method is WriteMethod {
   return (writeMethods as readonly string[]).includes(method.toUpperCase());
 }
 
@@ -50,34 +52,36 @@ export interface WriteResponse {
   readonly body?: unknown;
 }
 
-export interface WriteInput<Body> {
+export interface WriteInput<Body, Params = undefined> {
   readonly request: FastifyRequest;
   /** The request body, parsed by the route's body schema. */
   readonly body: Body;
+  /** The path parameters, parsed by the route's params schema. */
+  readonly params: Params;
   readonly context: RequestContext;
   /** The write and its idempotency record commit together in this transaction. */
   readonly transaction: OrgTransaction;
 }
 
-export interface WriteRouteOptions<BodySchema extends z.ZodType> {
+export interface WriteRouteOptions<
+  BodySchema extends z.ZodType,
+  ParamsSchema extends z.ZodType = z.ZodUndefined,
+> {
   readonly method: WriteMethod;
   readonly url: string;
   readonly summary: string;
   readonly tags?: readonly string[];
   readonly body?: BodySchema;
+  readonly params?: ParamsSchema;
   /** The schema of each success response, by status. A body is stored as its schema outputs it. */
   readonly response: Readonly<Record<number, z.ZodType>>;
   /** Descriptions of the specific problem responses the route sends, by status, for OpenAPI. */
   readonly problems?: Readonly<Record<number, string>>;
   readonly bodyLimit?: number;
-  readonly handler: (input: WriteInput<z.output<BodySchema>>) => Promise<WriteResponse>;
+  readonly handler: (
+    input: WriteInput<z.output<BodySchema>, z.output<ParamsSchema>>,
+  ) => Promise<WriteResponse>;
 }
-
-/**
- * The handlers `writeRoute` created. Only object identity is kept, and the set grows with the
- * routes registered, so it is a registry of routes rather than shared mutable state.
- */
-const writeHandlers = new WeakSet<object>();
 
 /**
  * Makes the server refuse, at startup, any POST, PUT, PATCH or DELETE route that was not
@@ -86,7 +90,7 @@ const writeHandlers = new WeakSet<object>();
 export function registerWriteGuard(app: FastifyInstance): void {
   app.addHook('onRoute', (route) => {
     const methods = Array.isArray(route.method) ? route.method : [route.method];
-    if (methods.some(isWriteMethod) && !writeHandlers.has(route.handler)) {
+    if (methods.some(isWriteMethod) && !isRegisteredWriteHandler(route.handler)) {
       throw new Error(
         `${methods.join(',')} ${route.url} is a write endpoint registered without writeRoute; every write must be idempotent (ADR 0014).`,
       );
@@ -189,13 +193,22 @@ const idempotencyHeaders = z.looseObject({
     .describe(
       'A key unique to this write, such as a UUID, sent again unchanged on every retry. Keys are remembered for 24 hours per caller.',
     ),
+  'crewboard-org-id': z
+    .string()
+    .optional()
+    .describe(
+      'The organization the write acts for, one the signed-in person belongs to; GET /v1/me lists them. Required with a session cookie.',
+    ),
 });
 
 /** Registers a write endpoint. Its handler runs at most once per caller and `Idempotency-Key`. */
-export function writeRoute<BodySchema extends z.ZodType = z.ZodUndefined>(
+export function writeRoute<
+  BodySchema extends z.ZodType = z.ZodUndefined,
+  ParamsSchema extends z.ZodType = z.ZodUndefined,
+>(
   app: FastifyInstance,
   deps: WriteDeps,
-  options: WriteRouteOptions<BodySchema>,
+  options: WriteRouteOptions<BodySchema, ParamsSchema>,
 ): void {
   const admitted = new WeakMap<
     FastifyRequest,
@@ -218,6 +231,8 @@ export function writeRoute<BodySchema extends z.ZodType = z.ZodUndefined>(
           request,
           // Safe: the route's body schema parsed the body before the handler runs.
           body: request.body as z.output<BodySchema>,
+          // Safe: the route's params schema parsed the parameters before the handler runs.
+          params: request.params as z.output<ParamsSchema>,
           context: write.context,
           transaction,
         });
@@ -256,7 +271,7 @@ export function writeRoute<BodySchema extends z.ZodType = z.ZodUndefined>(
         return assertNever(outcome);
     }
   };
-  writeHandlers.add(handler);
+  registerIdempotentHandler(handler);
 
   app.route({
     method: options.method,
@@ -267,9 +282,13 @@ export function writeRoute<BodySchema extends z.ZodType = z.ZodUndefined>(
       ...(options.tags === undefined ? {} : { tags: [...options.tags] }),
       headers: idempotencyHeaders,
       ...(options.body === undefined ? {} : { body: options.body }),
+      ...(options.params === undefined ? {} : { params: options.params }),
       response: {
-        400: problemResponse('The request or its Idempotency-Key is invalid'),
+        400: problemResponse('The request, its Idempotency-Key or its Crewboard-Org-Id is invalid'),
         401: problemResponse('The request does not say who sent it'),
+        403: problemResponse(
+          'The caller is not a member of the selected organization, or the Origin is not allowed',
+        ),
         409: problemResponse('A request with the same Idempotency-Key is still being processed'),
         422: problemResponse('The Idempotency-Key was already used for a different request'),
         ...Object.fromEntries(
@@ -285,7 +304,10 @@ export function writeRoute<BodySchema extends z.ZodType = z.ZodUndefined>(
     onRequest: async (request, reply) => {
       const context = await deps.requestContextOf(request, AbortSignal.timeout(writeTimeoutMs));
       if (!context.ok) {
-        return sendProblem(reply, serverProblem(request, 'Unauthenticated', context.error.message));
+        return sendProblem(
+          reply,
+          serverProblem(request, context.error.code, context.error.message),
+        );
       }
       const key = parseIdempotencyKey(request.headers['idempotency-key']);
       if (!key.ok) {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { recordRequestRoute, traceLogFields } from '@crewboard/telemetry';
+import fastifyCookie from '@fastify/cookie';
 import fastifySwagger from '@fastify/swagger';
 import { fastify, LogController, type FastifyInstance } from 'fastify';
 import {
@@ -7,6 +8,8 @@ import {
   serializerCompiler,
   validatorCompiler,
 } from 'fastify-type-provider-zod';
+import { registerOriginCheck } from './auth/origin.ts';
+import { registerAuthRoutes, type AuthDeps } from './auth/routes.ts';
 import type { LogLevel } from './config.ts';
 import {
   clientErrorHandler,
@@ -24,7 +27,9 @@ export interface ServerOptions {
   readonly logStream?: NodeJS.WritableStream;
 }
 
-export type ServerDeps = HealthDeps;
+export interface ServerDeps extends HealthDeps {
+  readonly auth: AuthDeps;
+}
 
 /** Accepted from an incoming `x-request-id`; anything else is replaced by a new UUID. */
 const requestIdPattern = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -87,7 +92,12 @@ export async function buildServer(
     transform: createJsonSchemaTransform({ schemaRegistry: openApiComponents }),
   });
 
+  // Before the origin check, which reads the session cookie.
+  await app.register(fastifyCookie);
+  registerOriginCheck(app, deps.auth.webAuthn.allowedOrigins);
+
   registerHealthRoutes(app, deps);
+  registerAuthRoutes(app, deps.auth);
   app.get('/openapi.json', { schema: { hide: true } }, () => app.swagger());
 
   return app;

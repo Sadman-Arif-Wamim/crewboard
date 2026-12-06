@@ -1,0 +1,51 @@
+import type { FastifyInstance } from 'fastify';
+import { afterEach, describe, expect, it } from 'vitest';
+import { buildServer } from '../server.ts';
+import { unavailableAuthDeps } from './unavailable.ts';
+import { preAuthRoute, preAuthWrites, type PreAuthWrite } from './pre-auth-route.ts';
+
+const servers: FastifyInstance[] = [];
+
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((server) => server.close()));
+});
+
+async function aServer(): Promise<FastifyInstance> {
+  const server = await buildServer(
+    { logLevel: 'silent' },
+    { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
+  );
+  servers.push(server);
+  return server;
+}
+
+describe('preAuthRoute', () => {
+  it('allowlists exactly the four sign-up and sign-in endpoints', () => {
+    expect(preAuthWrites).toEqual([
+      'POST /v1/auth/sign-up/options',
+      'POST /v1/auth/sign-up',
+      'POST /v1/auth/sign-in/options',
+      'POST /v1/auth/sign-in',
+    ]);
+  });
+
+  it('refuses to register an endpoint that is not allowlisted', async () => {
+    const server = await aServer();
+    expect(() => {
+      preAuthRoute(server, {
+        // Safe: deliberately breaks the type, as code that slipped past the compiler would.
+        route: 'POST /v1/tickets' as PreAuthWrite,
+        summary: 'Not allowed',
+        response: {},
+        handler: async ({ reply }) => reply,
+      });
+    }).toThrow(/not an allowlisted pre-auth endpoint/);
+  });
+
+  it('leaves every other write to writeRoute', async () => {
+    const server = await aServer();
+    expect(() => server.post('/v1/auth/other', () => ({}))).toThrow(
+      /registered without writeRoute/,
+    );
+  });
+});

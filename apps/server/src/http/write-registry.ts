@@ -1,0 +1,21 @@
+// The two ways a write endpoint may be registered. The write guard (idempotency.ts) refuses any
+// POST, PUT, PATCH or DELETE handler that neither of them created. Only object identity is kept,
+// and the sets grow with the routes registered, so they are a registry, not shared mutable state.
+
+const idempotentHandlers = new WeakSet<object>();
+const preAuthHandlers = new WeakSet<object>();
+
+/** Records a handler created by `writeRoute`, which makes it idempotent. */
+export function registerIdempotentHandler(handler: object): void {
+  idempotentHandlers.add(handler);
+}
+
+/** Records a handler created by `preAuthRoute`, for one of its allowlisted endpoints. */
+export function registerPreAuthHandler(handler: object): void {
+  preAuthHandlers.add(handler);
+}
+
+/** Whether a write handler was created by `writeRoute` or `preAuthRoute`. */
+export function isRegisteredWriteHandler(handler: object): boolean {
+  return idempotentHandlers.has(handler) || preAuthHandlers.has(handler);
+}

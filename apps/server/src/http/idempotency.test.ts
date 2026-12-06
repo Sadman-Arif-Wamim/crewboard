@@ -18,6 +18,7 @@ import {
   type WriteInput,
   type WriteResponse,
 } from './idempotency.ts';
+import { unavailableAuthDeps } from '../auth/unavailable.ts';
 
 const ids = createSeededIdGenerator(
   createManualClock({ startEpochMs: 1_800_000_000_000 }),
@@ -33,7 +34,7 @@ afterEach(async () => {
 async function aServer(): Promise<FastifyInstance> {
   const server = await buildServer(
     { logLevel: 'silent' },
-    { checkDatabase: () => Promise.resolve() },
+    { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
   );
   servers.push(server);
   return server;
