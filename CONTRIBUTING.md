@@ -40,21 +40,22 @@ pnpm docs:build          # the docs site in docs/; fails on a dead link
 
 The browser tests need Chromium once: `pnpm --filter @crewboard/web exec playwright install chromium`. They serve the production build with the server's real headers and answer API requests themselves, so they need no database. A test fails if the page reports a Content-Security-Policy violation.
 
+`pnpm --filter @crewboard/web run test:e2e:real` runs the end-to-end tests against the real stack instead: it starts the Compose stack, rebuilding the server and worker images, waits until every service is healthy, then checks the worker and server health and signs up and in with a virtual passkey. It needs Docker and Chromium, and leaves the stack running.
+
 CI also checks that every commit is signed off (`pnpm check:dco <base>..<head>` runs the same check locally), scans the pull request's commits with gitleaks, and runs CodeQL.
 
 ## Run the server
 
-The server needs the services in the [Compose stack](deploy/compose/README.md), which needs Docker:
+The server needs the services in the [Compose stack](deploy/compose/README.md), which needs Docker. The stack also runs its own server and worker, built from the checkout, and applies the migrations. To run them from source with hot reload instead, stop the stack's copies first, so the ports are free:
 
 ```bash
 docker compose -f deploy/compose/compose.yaml up -d
-CREWBOARD_MIGRATION_DATABASE_URL=postgres://postgres:dev-only-postgres-password@127.0.0.1:5432/crewboard \
-  pnpm --filter @crewboard/db migrate
+docker compose -f deploy/compose/compose.yaml stop server worker
 cp apps/server/.env.example apps/server/.env
 pnpm --filter @crewboard/server dev
 ```
 
-Migrations run as the Postgres superuser; the server connects as `crewboard_app`, which row-level security applies to, and refuses to start as a superuser. The rules for writing migrations are in [`packages/db/migrations/README.md`](packages/db/migrations/README.md).
+After adding a migration, apply it with `CREWBOARD_MIGRATION_DATABASE_URL=postgres://postgres:dev-only-postgres-password@127.0.0.1:5432/crewboard pnpm --filter @crewboard/db migrate`, or by restarting the stack's `migrate` job. Migrations run as the Postgres superuser; the server connects as `crewboard_app`, which row-level security applies to, and refuses to start as a superuser. The rules for writing migrations are in [`packages/db/migrations/README.md`](packages/db/migrations/README.md).
 
 It listens on <http://127.0.0.1:8080>: `/healthz` reports that the process is up, `/readyz` that it can reach Postgres, and `/openapi.json` describes the API. With the stack running, `pnpm test:integration` runs the integration tests; set `CREWBOARD_DATABASE_URL` to the value in `apps/server/.env.example` and `CREWBOARD_MIGRATION_DATABASE_URL` to the superuser URL above first. The database package's tests start their own Postgres with Testcontainers, so they need Docker too.
 
