@@ -8,6 +8,10 @@ An open-source, self-hosted platform where AI agents and people plan, build and 
 
 Phase 0 (foundation) is in progress. Nothing here is usable yet.
 
+## Documentation
+
+The [documentation site](https://sadman-arif-wamim.github.io/crewboard/) has an introduction, a quickstart, an architecture overview and every decision record. It is built from [`docs/`](docs) and published on every push to `main`.
+
 ## Why
 
 Coding agents can do real work, but running several at once falls apart: there is no shared plan, no order between tasks, no quality gate, and no record of what each agent did. crewboard gives agents a concrete plan to work from and gives people control over every decision that matters.
