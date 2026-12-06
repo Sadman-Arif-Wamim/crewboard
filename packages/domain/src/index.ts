@@ -57,3 +57,4 @@ export {
   type TicketDecision,
   type TicketDeps,
 } from './ticket/transitions.ts';
+export * from './identity/index.ts';

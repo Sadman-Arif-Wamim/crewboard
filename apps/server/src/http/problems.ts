@@ -1,4 +1,5 @@
 import { STATUS_CODES } from 'node:http';
+import type { PasskeyAlreadyRegistered, PasskeyRejected, SignInFailed } from '@crewboard/app';
 import type * as domain from '@crewboard/domain';
 import type * as kernel from '@crewboard/kernel';
 import type { ModuleFailures, Result } from '@crewboard/kernel';
@@ -61,8 +62,16 @@ export function problemResponse(description: string) {
   return { description, ...problemContent };
 }
 
-/** Every expected failure the domain and kernel can return, derived from their exports. */
-export type KnownDomainError = ModuleFailures<typeof domain> | ModuleFailures<typeof kernel>;
+/**
+ * Every expected failure the domain and kernel can return, derived from their exports, and the
+ * failures the identity use cases add.
+ */
+export type KnownDomainError =
+  | ModuleFailures<typeof domain>
+  | ModuleFailures<typeof kernel>
+  | PasskeyAlreadyRegistered
+  | PasskeyRejected
+  | SignInFailed;
 
 /** `never` if any code has widened to `string`, which would leave the table below unchecked. */
 type LiteralCodes<Code extends string> = string extends Code ? never : Code;
@@ -79,6 +88,13 @@ const statusByCode = {
   TitleRequired: 422,
   BlockReasonRequired: 422,
   InvalidId: 400,
+  InvalidName: 422,
+  ChallengeInvalid: 400,
+  PasskeyNotFound: 404,
+  LastPasskey: 409,
+  PasskeyAlreadyRegistered: 409,
+  PasskeyRejected: 400,
+  SignInFailed: 401,
 } as const satisfies Record<LiteralCodes<KnownDomainError['code']>, number>;
 
 function pathOf(request: FastifyRequest): string {
@@ -122,6 +138,9 @@ export function domainProblem(request: FastifyRequest, error: KnownDomainError):
 /** The status for each failure the server detects itself, outside the domain and the kernel. */
 const serverStatusByCode = {
   Unauthenticated: 401,
+  OrganizationRequired: 400,
+  NotAMember: 403,
+  OriginNotAllowed: 403,
   IdempotencyKeyRequired: 400,
   UnfingerprintableBody: 400,
   IdempotencyKeyReused: 422,

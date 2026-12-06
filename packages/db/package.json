@@ -11,6 +11,8 @@
     "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@crewboard/app": "workspace:*",
+    "@crewboard/domain": "workspace:*",
     "@crewboard/kernel": "workspace:*",
     "pg": "8.23.1"
   },

@@ -1,0 +1,18 @@
+{
+  "name": "@crewboard/app",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json",
+    "test:mutation": "stryker run"
+  },
+  "dependencies": {
+    "@crewboard/domain": "workspace:*",
+    "@crewboard/kernel": "workspace:*"
+  }
+}
