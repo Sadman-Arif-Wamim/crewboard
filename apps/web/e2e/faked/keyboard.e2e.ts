@@ -9,13 +9,17 @@ test.describe('with the keyboard alone', () => {
     api.state.knownCredentials.add(await addSavedPasskey(authenticator));
 
     await page.goto('/sign-in');
+    // Each step's heading takes focus once the page is ready; Tab continues from it.
+    await expect(page.getByRole('heading', { name: 'Sign in to crewboard' })).toBeFocused();
     await tabTo(page, 'Sign in with a passkey');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/board');
+    await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible();
 
     await tabTo(page, 'Agents and runs');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/agents');
+    await expect(page.getByRole('heading', { name: 'No agents connected yet' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Agents and runs' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -36,6 +40,7 @@ test.describe('with the keyboard alone', () => {
     await addVirtualAuthenticator(page);
 
     await page.goto('/sign-in');
+    await expect(page.getByRole('heading', { name: 'Sign in to crewboard' })).toBeFocused();
     await tabTo(page, 'Create an account');
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Create your account' })).toBeFocused();
@@ -55,6 +60,7 @@ test.describe('with the keyboard alone', () => {
     await aFakeApi(page, { signedIn: true, organizations: [example, demo] });
 
     await page.goto('/board');
+    await expect(page.getByRole('heading', { name: 'Choose an organization' })).toBeFocused();
     await tabTo(page, /Demo Labs/);
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/board');

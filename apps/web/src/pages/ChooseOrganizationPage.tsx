@@ -3,6 +3,7 @@ import { settingKeys, writeSetting } from '../browser-storage.ts';
 import { AuthLayout } from '../components/AuthLayout.tsx';
 import '../components/controls.css';
 import { ChevronRightIcon } from '../components/icons.tsx';
+import { StepHeading } from '../components/StepHeading.tsx';
 import { useSignOut } from '../components/use-sign-out.ts';
 import { initialsOf, organizationTone, roleLabel } from '../organization.ts';
 import { destinationOf } from '../redirect.ts';
@@ -25,7 +26,7 @@ export function ChooseOrganizationPage() {
       <title>crewboard · Choose an organization</title>
       <div className="signin-step">
         <div>
-          <h1 className="signin-title">Choose an organization</h1>
+          <StepHeading className="signin-title">Choose an organization</StepHeading>
           <p className="signin-lead">
             Signed in as {me.user.display_name}. You can switch later from the sidebar.
           </p>
