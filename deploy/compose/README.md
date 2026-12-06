@@ -51,6 +51,12 @@ pnpm --filter @crewboard/worker dev
 
 Its settings and their defaults are in [`apps/worker/.env.example`](../../apps/worker/.env.example). It registers its workflows on the `crewboard-pipelines` task queue in the `default` namespace; runs show up in the Temporal UI.
 
+## Traces
+
+The server and the worker send OpenTelemetry traces to this stack's Jaeger with no configuration. Open <http://127.0.0.1:16686> and pick `crewboard-server` or `crewboard-worker`. Each request to the server is one trace, with a span for every Postgres query it makes; `/healthz` is not traced. Log lines written during a request carry its `trace_id` and `span_id`, so a line leads to its trace.
+
+`CREWBOARD_OTLP_ENDPOINT`, `CREWBOARD_ENVIRONMENT` and `CREWBOARD_TRACE_SAMPLE_RATIO` change where traces go and how many are kept; see [`apps/server/.env.example`](../../apps/server/.env.example). Spans never hold SQL parameter values, headers, bodies, query strings, client addresses, or the host and user they run under, and `OTEL_*` variables cannot add them back.
+
 ## Tests
 
 With the stack running, `pnpm test:integration` checks that every service answers on its port. CI runs the stack and these tests on amd64 and arm64 for every pull request.
