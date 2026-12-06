@@ -1,10 +1,11 @@
 import { useMutation } from '@tanstack/react-query';
 import { useNavigate, useRouteContext, useSearch } from '@tanstack/react-router';
-import { useEffect, useRef, useState, type SubmitEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { meQueryKey } from '../api.ts';
 import { AuthLayout } from '../components/AuthLayout.tsx';
 import '../components/controls.css';
 import { KeyIcon } from '../components/icons.tsx';
+import { StepHeading } from '../components/StepHeading.tsx';
 import {
   canUsePasskeys,
   passkeyFailureMessage,
@@ -40,8 +41,6 @@ export function SignInPage() {
   const search = useSearch({ from: '/sign-in' });
   const navigate = useNavigate();
   const [step, setStep] = useState<Step>('sign-in');
-  const heading = useRef<HTMLHeadingElement>(null);
-  const hasSwitched = useRef(false);
   const supported = canUsePasskeys();
 
   async function finish(outcome: PasskeyOutcome) {
@@ -61,16 +60,7 @@ export function SignInPage() {
     onSuccess: finish,
   });
 
-  // Moving between steps puts focus on the new heading, so keyboard and screen reader users
-  // know the card changed. The first render leaves focus where the browser put it.
-  useEffect(() => {
-    if (hasSwitched.current) {
-      heading.current?.focus();
-    }
-  }, [step]);
-
   function switchTo(next: Step) {
-    hasSwitched.current = true;
     signIn.reset();
     signUp.reset();
     setStep(next);
@@ -93,14 +83,12 @@ export function SignInPage() {
     return (
       <AuthLayout>
         <title>crewboard · Sign in</title>
-        <div className="signin-step">
+        <div key="sign-in" className="signin-step">
           <span className="signin-badge">
             <KeyIcon />
           </span>
           <div>
-            <h1 ref={heading} tabIndex={-1} className="signin-title">
-              Sign in to crewboard
-            </h1>
+            <StepHeading className="signin-title">Sign in to crewboard</StepHeading>
             <p className="signin-lead">Use the passkey saved on this device or on your phone.</p>
           </div>
           {message === undefined ? null : (
@@ -145,11 +133,9 @@ export function SignInPage() {
   return (
     <AuthLayout>
       <title>crewboard · Create your account</title>
-      <form className="signin-step" onSubmit={submitSignUp}>
+      <form key="sign-up" className="signin-step" onSubmit={submitSignUp}>
         <div>
-          <h1 ref={heading} tabIndex={-1} className="signin-title">
-            Create your account
-          </h1>
+          <StepHeading className="signin-title">Create your account</StepHeading>
           <p className="signin-lead">No email or password. Your passkey is your sign-in.</p>
         </div>
         {message === undefined ? null : (
