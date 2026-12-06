@@ -1,0 +1,130 @@
+import {
+  acceptChallenge,
+  decideSignUp,
+  issueChallenge,
+  parseDisplayName,
+  parseOrganizationName,
+  startSession,
+  type Challenge,
+  type ChallengeInvalid,
+  type InvalidName,
+  type OrganizationName,
+  type StartedSession,
+} from '@crewboard/domain';
+import { UserId, err, ok, type ChallengeId, type Result } from '@crewboard/kernel';
+import {
+  passkeyAlreadyRegistered,
+  type PasskeyAlreadyRegistered,
+  type PasskeyRejected,
+} from './errors.ts';
+import type {
+  CoreDeps,
+  CredentialResponse,
+  IdentityStore,
+  OrganizationMembership,
+  PasskeyVerifier,
+  Person,
+} from './ports.ts';
+
+export interface SignUpDeps<Registration extends CredentialResponse> extends CoreDeps {
+  readonly store: IdentityStore;
+  readonly verifier: PasskeyVerifier<Registration, CredentialResponse>;
+}
+
+/** What the browser needs to create the new person's first passkey. */
+export interface SignUpStarted {
+  readonly challenge: Challenge;
+  readonly person: Person;
+}
+
+/**
+ * Starts a sign-up: a display name is all it asks for. The person's ID is chosen now, bound to
+ * the challenge and stored on the authenticator, but nobody is created until sign-up completes.
+ */
+export async function beginSignUp(
+  deps: Pick<SignUpDeps<CredentialResponse>, 'clock' | 'ids' | 'random' | 'store'>,
+  input: { readonly displayName: string },
+): Promise<Result<SignUpStarted, InvalidName>> {
+  const displayName = parseDisplayName(input.displayName);
+  if (!displayName.ok) {
+    return displayName;
+  }
+  const userId = UserId.generate(deps.ids);
+  const challenge = issueChallenge(deps, {
+    kind: 'sign-up',
+    userId,
+    displayName: displayName.value,
+  });
+  await deps.store.saveChallenge(challenge);
+  return ok({ challenge, person: { id: userId, displayName: displayName.value } });
+}
+
+export interface SignedUp {
+  readonly person: Person;
+  readonly organization: OrganizationMembership;
+  readonly started: StartedSession;
+}
+
+export type SignUpFailure =
+  InvalidName | ChallengeInvalid | PasskeyAlreadyRegistered | PasskeyRejected;
+
+function parseOptionalOrganizationName(
+  input: string | undefined,
+): Result<OrganizationName | undefined, InvalidName> {
+  return input === undefined ? ok(undefined) : parseOrganizationName(input);
+}
+
+/**
+ * Completes a sign-up: creates the person, their first passkey and their first organization,
+ * and signs them in. A passkey that is already registered is refused before the challenge is
+ * even looked at, so a retried sign-up whose first attempt succeeded is told to sign in rather
+ * than to start again, and never creates a second account.
+ */
+export async function completeSignUp<Registration extends CredentialResponse>(
+  deps: SignUpDeps<Registration>,
+  input: {
+    readonly challengeId: ChallengeId;
+    readonly registration: Registration;
+    readonly organizationName?: string;
+    readonly traceId: string;
+  },
+): Promise<Result<SignedUp, SignUpFailure>> {
+  const organizationName = parseOptionalOrganizationName(input.organizationName);
+  if (!organizationName.ok) {
+    return organizationName;
+  }
+  const taken = await deps.store.takeChallenge(input.challengeId);
+  if ((await deps.store.findPasskey(input.registration.credentialId)) !== undefined) {
+    return err(passkeyAlreadyRegistered);
+  }
+  const challenge = acceptChallenge(taken, { kind: 'sign-up' }, deps.clock.nowEpochMs());
+  if (!challenge.ok) {
+    return challenge;
+  }
+  const credential = await deps.verifier.verifyRegistration(input.registration, challenge.value);
+  if (!credential.ok) {
+    return credential;
+  }
+  const decision = decideSignUp(deps, {
+    ceremony: challenge.value.ceremony,
+    organizationName: organizationName.value,
+    credential: credential.value,
+  });
+  const started = startSession(deps, {
+    userId: decision.user.id,
+    passkeyId: decision.passkey.id,
+  });
+  const stored = await deps.store.signUp(decision, started, input.traceId);
+  if (!stored.ok) {
+    return stored;
+  }
+  return ok({
+    person: { id: decision.user.id, displayName: decision.user.displayName },
+    organization: {
+      orgId: decision.organization.id,
+      name: decision.organization.name,
+      role: decision.membership.role,
+    },
+    started,
+  });
+}

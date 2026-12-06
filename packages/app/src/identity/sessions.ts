@@ -1,0 +1,82 @@
+import { assertNever, err, ok, type OrgId, type Result } from '@crewboard/kernel';
+import { checkSession, type MembershipRole, type Session } from '@crewboard/domain';
+import { notAMember, unauthenticated, type NotAMember, type Unauthenticated } from './errors.ts';
+import type {
+  CoreDeps,
+  IdentityStore,
+  OrganizationMembership,
+  Person,
+  SignedInStore,
+} from './ports.ts';
+
+export interface SessionDeps {
+  readonly clock: CoreDeps['clock'];
+  readonly store: IdentityStore;
+}
+
+/**
+ * Finds who a session token signs in. A token that is unknown, revoked, expired or idle signs in
+ * nobody. Activity is recorded at most once a minute, which keeps an active session from idling.
+ */
+export async function resolveSession(
+  deps: SessionDeps,
+  token: Uint8Array,
+): Promise<Result<Session, Unauthenticated>> {
+  const session = await deps.store.findSession(token);
+  if (session === undefined) {
+    return err(unauthenticated);
+  }
+  const verdict = checkSession(session, deps.clock.nowEpochMs());
+  switch (verdict.kind) {
+    case 'expired':
+    case 'idle':
+      return err(unauthenticated);
+    case 'active':
+      if (verdict.recordActivity) {
+        await deps.store.recordActivity(session.id, deps.clock.nowEpochMs());
+      }
+      return ok(session);
+    default:
+      return assertNever(verdict);
+  }
+}
+
+export interface Member {
+  readonly session: Session;
+  readonly role: MembershipRole;
+}
+
+/** Finds who a session token signs in, and checks that they belong to `orgId`. */
+export async function resolveMember(
+  deps: SessionDeps,
+  input: { readonly token: Uint8Array; readonly orgId: OrgId },
+): Promise<Result<Member, Unauthenticated | NotAMember>> {
+  const session = await resolveSession(deps, input.token);
+  if (!session.ok) {
+    return session;
+  }
+  const role = await deps.store.roleOf(input.orgId, session.value.userId);
+  return role === undefined ? err(notAMember) : ok({ session: session.value, role });
+}
+
+export interface Me {
+  readonly person: Person;
+  readonly organizations: readonly OrganizationMembership[];
+}
+
+/** The signed-in person and the organizations they belong to, so a client can select one. */
+export async function describeMe(deps: Pick<SessionDeps, 'store'>, session: Session): Promise<Me> {
+  const person = await deps.store.findPerson(session.userId);
+  if (person === undefined) {
+    throw new Error('A session belongs to a person who does not exist.');
+  }
+  return { person, organizations: await deps.store.organizationsOf(session.userId) };
+}
+
+/** Ends the session the token belongs to. Signing out twice changes nothing more. */
+export async function signOut(
+  deps: { readonly clock: CoreDeps['clock']; readonly store: SignedInStore },
+  token: Uint8Array,
+): Promise<void> {
+  await deps.store.revokeSession(token, deps.clock.nowEpochMs());
+}
