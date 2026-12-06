@@ -52,6 +52,7 @@ pnpm test:mutation             # Stryker on kernel, domain and app
 pnpm lint
 pnpm typecheck
 pnpm check:boundaries
+pnpm sdk:generate               # regenerate packages/sdk after an API change; CI runs sdk:check
 docker compose -f deploy/compose/compose.yaml up -d
 ```
 
