@@ -2,24 +2,30 @@ import type { Attributes } from '@opentelemetry/api';
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace';
 
 /**
- * Attributes that can carry personal data or secrets: client addresses, the user agent (a request
- * header), the query string and SQL parameter values. Older semantic-convention names are listed
- * too, so switching conventions cannot bring them back.
+ * Attributes that can carry personal data or secrets: client addresses and ports, the user agent
+ * (a request header), the query string and SQL parameter values. Older semantic-convention names
+ * are listed too, so switching conventions cannot bring them back.
  */
 const droppedKeys: ReadonlySet<string> = new Set([
   'url.query',
   'user_agent.original',
   'http.user_agent',
   'client.address',
+  'client.port',
   'http.client_ip',
-  'network.peer.address',
   'net.peer.ip',
+  'net.peer.port',
   'net.sock.peer.addr',
+  'net.sock.peer.port',
   'db.postgresql.values',
 ]);
 
-/** Captured headers, bodies and per-parameter query values. */
+/**
+ * The connection's peer (on a server span, the client), captured headers, bodies and
+ * per-parameter query values.
+ */
 const droppedPrefixes: readonly string[] = [
+  'network.peer.',
   'http.request.header.',
   'http.response.header.',
   'http.request.body',
