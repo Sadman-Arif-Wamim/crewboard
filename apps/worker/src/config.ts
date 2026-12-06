@@ -10,6 +10,8 @@ export interface WorkerConfig {
   readonly logLevel: LogLevel;
   /** How long in-flight activities may run after shutdown starts before they are cancelled. */
   readonly shutdownTimeoutMs: number;
+  /** Where the health check (health.ts) listens. */
+  readonly health: { readonly host: string; readonly port: number };
 }
 
 const logLevels = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -34,6 +36,8 @@ const environmentSchema = z.object({
   CREWBOARD_TEMPORAL_TASK_QUEUE: z.string().min(1).default('crewboard-pipelines'),
   CREWBOARD_LOG_LEVEL: z.enum(logLevels).default('info'),
   CREWBOARD_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  CREWBOARD_WORKER_HEALTH_HOST: z.string().min(1).default('127.0.0.1'),
+  CREWBOARD_WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65_535).default(8081),
 });
 
 /** Parses the worker's `CREWBOARD_*` variables; other variables are ignored. */
@@ -59,5 +63,9 @@ export function parseConfig(
     taskQueue: values.CREWBOARD_TEMPORAL_TASK_QUEUE,
     logLevel: values.CREWBOARD_LOG_LEVEL,
     shutdownTimeoutMs: values.CREWBOARD_SHUTDOWN_TIMEOUT_MS,
+    health: {
+      host: values.CREWBOARD_WORKER_HEALTH_HOST,
+      port: values.CREWBOARD_WORKER_HEALTH_PORT,
+    },
   });
 }
