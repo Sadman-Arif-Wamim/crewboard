@@ -10,8 +10,10 @@ import {
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { writeRoute } from './http/idempotency.ts';
 import { sendResult, type KnownDomainError } from './http/problems.ts';
 import { buildServer, type ServerDeps } from './server.ts';
+import { anExampleContext, exampleWriteDeps } from './test-support/writes.ts';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -93,6 +95,25 @@ function anIdGenerator() {
   const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
   return createSeededIdGenerator(clock, createSeededRandom(3));
 }
+
+/** Adds a write route that answers `{}`, for tests of what happens before a handler runs. */
+function aWriteRoute(
+  server: FastifyInstance,
+  url: string,
+  options: { readonly bodyLimit?: number; readonly body?: z.ZodType } = {},
+): void {
+  writeRoute(server, exampleWriteDeps(anExampleContext(anIdGenerator())), {
+    method: 'POST',
+    url,
+    summary: 'A test write',
+    response: {},
+    ...options,
+    handler: () => Promise.resolve({ status: 200, body: {} }),
+  });
+}
+
+/** The header every write request needs to reach body parsing. */
+const withKey = { 'idempotency-key': '"example-key"' };
 
 describe('server', () => {
   describe('GET /healthz', () => {
@@ -206,11 +227,11 @@ describe('server', () => {
 
     it('answers an unsupported content type with a 415 problem', async () => {
       const server = await aServer();
-      server.post('/test/body', () => ({}));
+      aWriteRoute(server, '/test/body');
       const response = await server.inject({
         method: 'POST',
         url: '/test/body',
-        headers: { 'content-type': 'text/csv', 'x-request-id': 'csv-request' },
+        headers: { ...withKey, 'content-type': 'text/csv', 'x-request-id': 'csv-request' },
         payload: 'a,b',
       });
       expect(response.statusCode).toBe(415);
@@ -225,11 +246,11 @@ describe('server', () => {
 
     it('answers a body that is too large with a 413 problem', async () => {
       const server = await aServer();
-      server.post('/test/body', { bodyLimit: 10 }, () => ({}));
+      aWriteRoute(server, '/test/body', { bodyLimit: 10 });
       const response = await server.inject({
         method: 'POST',
         url: '/test/body',
-        headers: { 'content-type': 'application/json' },
+        headers: { ...withKey, 'content-type': 'application/json' },
         payload: JSON.stringify({ title: 'longer than ten bytes' }),
       });
       expect(response.statusCode).toBe(413);
@@ -488,10 +509,10 @@ describe('server', () => {
 
     it('sends the value of a success with the given status', async () => {
       const server = await aServer();
-      server.post('/test/success', (request, reply) =>
+      server.get('/test/success', (request, reply) =>
         sendResult(request, reply, ok({ id: 'new' }), 201),
       );
-      const response = await server.inject({ method: 'POST', url: '/test/success' });
+      const response = await server.inject({ method: 'GET', url: '/test/success' });
       expect(response.statusCode).toBe(201);
       expect(response.json()).toEqual({ id: 'new' });
     });
@@ -517,14 +538,11 @@ describe('server', () => {
 
     it('answers a request that fails its schema with a 400 problem listing the issues', async () => {
       const server = await aServer();
-      server.post(
-        '/test/validated',
-        { schema: { body: z.object({ title: z.string().min(1) }) } },
-        () => ({ created: true }),
-      );
+      aWriteRoute(server, '/test/validated', { body: z.object({ title: z.string().min(1) }) });
       const response = await server.inject({
         method: 'POST',
         url: '/test/validated',
+        headers: withKey,
         payload: { title: '' },
       });
       expect(response.statusCode).toBe(400);
@@ -540,11 +558,11 @@ describe('server', () => {
 
     it('answers malformed JSON with a 400 problem', async () => {
       const server = await aServer();
-      server.post('/test/json', () => ({}));
+      aWriteRoute(server, '/test/json');
       const response = await server.inject({
         method: 'POST',
         url: '/test/json',
-        headers: { 'content-type': 'application/json' },
+        headers: { ...withKey, 'content-type': 'application/json' },
         payload: '{not json',
       });
       expect(response.statusCode).toBe(400);

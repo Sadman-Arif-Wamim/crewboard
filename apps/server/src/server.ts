@@ -13,6 +13,7 @@ import {
   frameworkErrorHandler,
   registerErrorHandling,
 } from './http/error-handler.ts';
+import { registerWriteGuard } from './http/idempotency.ts';
 import { requestLogFields, responseLogFields } from './http/log-serializers.ts';
 import { openApiComponents, problemJsonSchema } from './http/problems.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
@@ -68,6 +69,8 @@ export async function buildServer(
     }
   });
   registerErrorHandling(app);
+  // Every write route must be registered with writeRoute, which makes it idempotent.
+  registerWriteGuard(app);
 
   // Registered before the routes, so it sees every route as it is added.
   await app.register(fastifySwagger, {

@@ -1,11 +1,17 @@
 // The server's composition root: wires real adapters to the server, starts it, and shuts it down
 // gracefully on SIGTERM or SIGINT. main.ts loads it once telemetry is running.
 import { setTimeout as sleep } from 'node:timers/promises';
-import { checkDatabaseRole, createPool, pingDatabase } from '@crewboard/db';
+import {
+  checkDatabaseRole,
+  createPool,
+  deleteExpiredIdempotencyRecords,
+  pingDatabase,
+} from '@crewboard/db';
 import { assertNever } from '@crewboard/kernel';
 import { systemClock, systemRandom } from '@crewboard/kernel/system';
 import type { Telemetry } from '@crewboard/telemetry';
 import type { ServerConfig } from './config.ts';
+import { startIdempotencyCleanup } from './idempotency-cleanup.ts';
 import { buildServer } from './server.ts';
 import { shutDown } from './shutdown.ts';
 import { waitForSafeDatabaseRole } from './startup.ts';
@@ -62,6 +68,13 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
       assertNever(roleCheck);
   }
 
+  const cleanup = startIdempotencyCleanup({
+    deleteExpired: (options) => deleteExpiredIdempotencyRecords(pool, options),
+    clock: systemClock,
+    sleep: (durationMs, signal) => sleep(durationMs, undefined, { signal }),
+    log: app.log,
+  });
+
   let shuttingDown = false;
   function onSignal(signal: NodeJS.Signals): void {
     if (shuttingDown) {
@@ -72,6 +85,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
     void shutDown(
       {
         stopServer: () => app.close(),
+        stopBackgroundWork: () => cleanup.stop(),
         closePool: () => pool.end(),
         flushTelemetry: () => telemetry.shutdown(),
       },
