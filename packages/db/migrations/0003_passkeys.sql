@@ -87,7 +87,14 @@ CREATE INDEX sessions_user_id_idx ON public.sessions (user_id);
 CREATE INDEX sessions_active_passkey_id_idx ON public.sessions (passkey_id)
   WHERE revoked_at IS NULL;
 
--- Least privilege. Sessions are revoked, never deleted, by the application.
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.passkey_credentials TO crewboard_app;
+-- Least privilege: exactly what the identity store's statements need.
+-- Passkeys: registered, read, locked while one is removed (FOR UPDATE needs UPDATE on a column),
+-- updated only by sign-ins, and removed.
+GRANT SELECT, INSERT, DELETE ON public.passkey_credentials TO crewboard_app;
+GRANT UPDATE (sign_count, last_used_at) ON public.passkey_credentials TO crewboard_app;
+-- Challenges: issued, then deleted when taken (once) or expired; never changed.
 GRANT SELECT, INSERT, DELETE ON public.webauthn_challenges TO crewboard_app;
-GRANT SELECT, INSERT, UPDATE ON public.sessions TO crewboard_app;
+-- Sessions: started, read, touched and revoked, never deleted. Removing a passkey nulls
+-- passkey_id through its foreign key, which runs as the table owner.
+GRANT SELECT, INSERT ON public.sessions TO crewboard_app;
+GRANT UPDATE (last_seen_at, revoked_at) ON public.sessions TO crewboard_app;

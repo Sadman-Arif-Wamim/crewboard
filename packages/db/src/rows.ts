@@ -35,12 +35,16 @@ export function integerField(row: unknown, column: string): number {
   return parsed;
 }
 
+/**
+ * A `bytea` column as a plain `Uint8Array`. pg returns a Node `Buffer`, a subclass that compares
+ * unequal to a `Uint8Array` with the same bytes; copying keeps `Buffer` inside this package.
+ */
 export function bytesField(row: unknown, column: string): Uint8Array {
   const value = fieldOf(row, column);
   if (!(value instanceof Uint8Array)) {
     throw new Error(`Expected ${column} to be bytes.`);
   }
-  return value;
+  return new Uint8Array(value);
 }
 
 export function dateField(row: unknown, column: string): Date {

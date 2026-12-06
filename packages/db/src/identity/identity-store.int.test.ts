@@ -245,6 +245,81 @@ describe('the identity store', () => {
     });
   });
 
+  describe("the application role's privileges", () => {
+    const identityTables = ['passkey_credentials', 'sessions', 'webauthn_challenges'];
+
+    it('are exactly what the identity store needs on each table', async () => {
+      const tableGrants = await postgres.owner.query(
+        `SELECT table_name AS table, privilege_type AS privilege
+         FROM information_schema.role_table_grants
+         WHERE grantee = 'crewboard_app' AND table_schema = 'public' AND table_name = ANY($1)
+         ORDER BY table_name, privilege_type`,
+        [identityTables],
+      );
+      expect(tableGrants.rows).toEqual([
+        { table: 'passkey_credentials', privilege: 'DELETE' },
+        { table: 'passkey_credentials', privilege: 'INSERT' },
+        { table: 'passkey_credentials', privilege: 'SELECT' },
+        { table: 'sessions', privilege: 'INSERT' },
+        { table: 'sessions', privilege: 'SELECT' },
+        { table: 'webauthn_challenges', privilege: 'DELETE' },
+        { table: 'webauthn_challenges', privilege: 'INSERT' },
+        { table: 'webauthn_challenges', privilege: 'SELECT' },
+      ]);
+      const updatableColumns = await postgres.owner.query(
+        `SELECT table_name AS table, column_name AS column
+         FROM information_schema.column_privileges
+         WHERE grantee = 'crewboard_app' AND table_schema = 'public' AND table_name = ANY($1)
+           AND privilege_type = 'UPDATE'
+         ORDER BY table_name, column_name`,
+        [identityTables],
+      );
+      expect(updatableColumns.rows).toEqual([
+        { table: 'passkey_credentials', column: 'last_used_at' },
+        { table: 'passkey_credentials', column: 'sign_count' },
+        { table: 'sessions', column: 'last_seen_at' },
+        { table: 'sessions', column: 'revoked_at' },
+      ]);
+    });
+
+    it('cannot change who a passkey or session belongs to, or what proves it', async () => {
+      const { decision, started } = await aSignedUpPerson();
+      for (const [sql, id] of [
+        [
+          'UPDATE passkey_credentials SET public_key = public_key WHERE id = $1',
+          decision.passkey.id,
+        ],
+        ['UPDATE passkey_credentials SET user_id = user_id WHERE id = $1', decision.passkey.id],
+        ['UPDATE sessions SET expires_at = expires_at WHERE id = $1', started.session.id],
+        ['UPDATE sessions SET token_hash = token_hash WHERE id = $1', started.session.id],
+        [
+          'UPDATE webauthn_challenges SET expires_at = expires_at WHERE id = $1',
+          started.session.id,
+        ],
+      ] as const) {
+        await expect(postgres.app.query(sql, [id]), sql).rejects.toThrow(/permission denied/);
+      }
+    });
+
+    it('can still remove a passkey, which ends its sessions through the foreign key', async () => {
+      const { decision } = await aSignedUpPerson();
+      const second = newPasskey(deps, decision.user.id, aCredential());
+      await asMember(decision.organization.id, (transaction) =>
+        signedInStoreIn(transaction, clock).addPasskey(second),
+      );
+      const withSecond = startSession(deps, { userId: decision.user.id, passkeyId: second.id });
+      await store.recordSignIn({ passkey: second, signCount: 1, started: withSecond });
+      await asMember(decision.organization.id, (transaction) =>
+        signedInStoreIn(transaction, clock).removePasskey(second, clock.nowEpochMs()),
+      );
+      const session = await postgres.owner.query(
+        'SELECT passkey_id, revoked_at IS NOT NULL AS revoked FROM sessions WHERE id = $1',
+        [withSecond.session.id],
+      );
+      expect(session.rows).toEqual([{ passkey_id: null, revoked: true }]);
+    });
+  });
+
   describe('memberships', () => {
     it("are visible to the person who holds them, and nobody else's are", async () => {
       const first = await aSignedUpPerson();
