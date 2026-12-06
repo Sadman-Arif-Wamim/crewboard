@@ -4,12 +4,15 @@ export interface ShutdownSteps {
   readonly stopServer: () => Promise<unknown>;
   /** Closes the database pool, once nothing can use it any more. */
   readonly closePool: () => Promise<unknown>;
+  /** Exports the spans still buffered, last, so the spans of the steps above are included. */
+  readonly flushTelemetry: () => Promise<unknown>;
 }
 
 export type ShutdownOutcome = 'stopped' | 'timed-out';
 
 /**
- * Runs the shutdown steps in order: stop accepting work, drain it, then close pools. Gives up
+ * Runs the shutdown steps in order: stop accepting work, drain it, close pools, then flush
+ * telemetry. Gives up
  * after `timeoutMs`, so a stuck request cannot keep the process alive forever.
  */
 export async function shutDown(steps: ShutdownSteps, timeoutMs: number): Promise<ShutdownOutcome> {
@@ -22,6 +25,7 @@ export async function shutDown(steps: ShutdownSteps, timeoutMs: number): Promise
   const orderly = (async (): Promise<ShutdownOutcome> => {
     await steps.stopServer();
     await steps.closePool();
+    await steps.flushTelemetry();
     return 'stopped';
   })();
   try {

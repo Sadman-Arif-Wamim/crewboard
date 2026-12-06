@@ -1,0 +1,27 @@
+{
+  "name": "@crewboard/telemetry",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@crewboard/kernel": "workspace:*",
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/core": "3.1.2",
+    "@opentelemetry/exporter-trace-otlp-proto": "0.302.0",
+    "@opentelemetry/instrumentation": "0.302.0",
+    "@opentelemetry/instrumentation-http": "0.302.0",
+    "@opentelemetry/instrumentation-pg": "0.79.1",
+    "@opentelemetry/resources": "3.1.2",
+    "@opentelemetry/sdk-node": "0.302.0",
+    "@opentelemetry/sdk-trace": "3.1.2",
+    "@opentelemetry/semantic-conventions": "1.45.0",
+    "zod": "4.6.7"
+  }
+}

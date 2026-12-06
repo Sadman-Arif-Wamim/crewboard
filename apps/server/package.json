@@ -1,5 +1,6 @@
 {
   "name": "@crewboard/server",
+  "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -12,6 +13,7 @@
     "@crewboard/db": "workspace:*",
     "@crewboard/domain": "workspace:*",
     "@crewboard/kernel": "workspace:*",
+    "@crewboard/telemetry": "workspace:*",
     "@fastify/swagger": "9.9.5",
     "fastify": "5.12.8",
     "fastify-type-provider-zod": "7.0.0",

@@ -7,13 +7,15 @@ export interface ShutdownSteps {
   readonly stopWorker: () => Promise<unknown>;
   /** Closes the connection to Temporal, once the worker no longer uses it. */
   readonly closeConnection: () => Promise<unknown>;
+  /** Exports the spans still buffered, last, so the spans of the steps above are included. */
+  readonly flushTelemetry: () => Promise<unknown>;
 }
 
 export type ShutdownOutcome = 'stopped' | 'timed-out';
 
 /**
- * Runs the shutdown steps in order: stop accepting work, drain it, then close the connection.
- * Gives up after `timeoutMs`, so a stuck step cannot keep the process alive forever.
+ * Runs the shutdown steps in order: stop accepting work, drain it, close the connection, then
+ * flush telemetry. Gives up after `timeoutMs`, so a stuck step cannot keep the process alive forever.
  */
 export async function shutDown(steps: ShutdownSteps, timeoutMs: number): Promise<ShutdownOutcome> {
   let timer: NodeJS.Timeout | undefined;
@@ -25,6 +27,7 @@ export async function shutDown(steps: ShutdownSteps, timeoutMs: number): Promise
   const orderly = (async (): Promise<ShutdownOutcome> => {
     await steps.stopWorker();
     await steps.closeConnection();
+    await steps.flushTelemetry();
     return 'stopped';
   })();
   try {

@@ -1,5 +1,6 @@
 {
   "name": "@crewboard/worker",
+  "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -10,6 +11,7 @@
   },
   "dependencies": {
     "@crewboard/kernel": "workspace:*",
+    "@crewboard/telemetry": "workspace:*",
     "@temporalio/activity": "1.27.0",
     "@temporalio/worker": "1.27.0",
     "@temporalio/workflow": "1.27.0",
