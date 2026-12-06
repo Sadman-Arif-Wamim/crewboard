@@ -41,6 +41,7 @@ const packageRanks: ReadonlyMap<string, number> = new Map([
   [`${scope}db`, 3],
   [`${scope}telemetry`, 3],
   [`${scope}sim`, 3],
+  [`${scope}sdk`, 3],
 ]);
 const appRank = 4;
 
@@ -52,6 +53,12 @@ const coreAllowlist: ReadonlyMap<string, readonly string[]> = new Map([
 ]);
 
 const builtins: ReadonlySet<string> = new Set(builtinModules);
+
+/**
+ * Packages that also run in browsers. Their source (`src/`, tests aside) may not import Node
+ * built-ins; their tsconfig leaves out Node's types, so Node-only globals fail the type check.
+ */
+const browserSafe: ReadonlySet<string> = new Set([`${scope}sdk`]);
 
 /** Real clocks and randomness live here; the deterministic core must not reach them (rule 9). */
 const systemSubpath = './system';
@@ -158,6 +165,18 @@ function checkImport(
   const isProductionCode = !isTestFile(file);
   if (allowlist !== undefined && isProductionCode && isBuiltin(specifier)) {
     return { packageName: pkg.name, message: `${at} is a Node built-in; the core does no I/O` };
+  }
+
+  if (
+    browserSafe.has(pkg.name) &&
+    isProductionCode &&
+    file.startsWith(`${pkg.dir}/src/`) &&
+    isBuiltin(specifier)
+  ) {
+    return {
+      packageName: pkg.name,
+      message: `${at} is a Node built-in; this package also runs in browsers`,
+    };
   }
 
   const targetName = packageNameOf(specifier);

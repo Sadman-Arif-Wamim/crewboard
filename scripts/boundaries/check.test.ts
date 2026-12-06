@@ -296,6 +296,38 @@ describe('findViolations', () => {
     });
   });
 
+  describe('browser-safe packages', () => {
+    it('rejects a node: built-in in the SDK source', () => {
+      expect(
+        messagesFor([aPackage('sdk', { imports: [['src/client.ts', 'node:crypto']] })]),
+      ).toEqual([expect.stringContaining('this package also runs in browsers')]);
+    });
+
+    it('rejects a bare built-in in the SDK source', () => {
+      expect(messagesFor([aPackage('sdk', { imports: [['src/retry.ts', 'timers']] })])).toEqual([
+        expect.stringContaining('this package also runs in browsers'),
+      ]);
+    });
+
+    it('accepts built-ins in SDK tests and in its Node.js generator script', () => {
+      const packages = [
+        aPackage('sdk', {
+          imports: [
+            ['src/client.test.ts', 'node:fs'],
+            ['scripts/generate.ts', 'node:fs/promises'],
+          ],
+        }),
+      ];
+      expect(findViolations(packages)).toEqual([]);
+    });
+
+    it('rejects the SDK depending on an app', () => {
+      expect(
+        messagesFor([aPackage('sdk', { devDependencies: ['@crewboard/server'] }), anApp('server')]),
+      ).toEqual([expect.stringContaining('depends on @crewboard/server')]);
+    });
+  });
+
   describe('kernel subpaths', () => {
     const kernel = aPackage('kernel', {
       exports: [
