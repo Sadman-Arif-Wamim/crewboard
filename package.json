@@ -8,6 +8,9 @@
     "node": ">=26 <27"
   },
   "scripts": {
+    "dev": "pnpm -r --parallel --if-present run dev",
+    "build": "pnpm --filter @crewboard/web run build",
+    "test:e2e": "pnpm --filter @crewboard/web run test:e2e",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "node node_modules/typescript7/bin/tsc -p tsconfig.json && pnpm -r --if-present run typecheck",
     "test": "vitest run --project unit",
@@ -27,6 +30,7 @@
     "@types/node": "26.6.11",
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.1.9",
+    "eslint-plugin-react-hooks": "7.1.1",
     "fast-check": "4.11.0",
     "prettier": "3.10.2",
     "typescript": "npm:@typescript/typescript6@6.0.2",

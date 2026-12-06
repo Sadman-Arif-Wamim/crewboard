@@ -166,4 +166,21 @@ describe('parseConfig', () => {
       ]);
     });
   });
+
+  describe('the board’s build folder', () => {
+    it('reads an absolute path', () => {
+      const config = parseConfig({ ...required, CREWBOARD_WEB_ROOT: '/srv/crewboard/web' });
+      expect(config.ok ? config.value.webRoot : undefined).toBe('/srv/crewboard/web');
+    });
+
+    it('refuses a relative path, which would depend on where the server starts', () => {
+      const config = parseConfig({ ...required, CREWBOARD_WEB_ROOT: 'apps/web/dist' });
+      expect(config.ok ? [] : config.error.issues).toEqual([
+        {
+          variable: 'CREWBOARD_WEB_ROOT',
+          message: 'Expected an absolute path to the board’s build folder, apps/web/dist.',
+        },
+      ]);
+    });
+  });
 });

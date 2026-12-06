@@ -1,0 +1,45 @@
+.control-primary {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--acc);
+  color: var(--panel);
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.control-primary:disabled {
+  opacity: 0.7;
+}
+
+.control-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acc);
+  font-weight: 500;
+}
+
+.control-link:hover {
+  text-decoration: underline;
+}
+
+.control-icon-button {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--fg2);
+}
+
+.control-icon-button:hover {
+  background: var(--sunken);
+}

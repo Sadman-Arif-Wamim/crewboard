@@ -58,7 +58,7 @@ const builtins: ReadonlySet<string> = new Set(builtinModules);
  * Packages that also run in browsers. Their source (`src/`, tests aside) may not import Node
  * built-ins; their tsconfig leaves out Node's types, so Node-only globals fail the type check.
  */
-const browserSafe: ReadonlySet<string> = new Set([`${scope}sdk`]);
+const browserSafe: ReadonlySet<string> = new Set([`${scope}sdk`, `${scope}web`]);
 
 /** Real clocks and randomness live here; the deterministic core must not reach them (rule 9). */
 const systemSubpath = './system';

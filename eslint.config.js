@@ -1,5 +1,6 @@
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
+import reactHooks from 'eslint-plugin-react-hooks';
 import { defineConfig, globalIgnores } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 
@@ -9,6 +10,8 @@ export default defineConfig(
     '**/coverage/',
     '**/reports/',
     '**/.stryker-tmp/',
+    '**/playwright-report/',
+    '**/test-results/',
     // Written by openapi-typescript and checked by `pnpm sdk:check`; it is still type-checked.
     'packages/sdk/src/generated/',
   ]),
@@ -86,6 +89,35 @@ export default defineConfig(
       'no-restricted-properties': [
         'error',
         { object: 'Math', property: 'random', message: 'Workflow code cannot use randomness.' },
+      ],
+    },
+  },
+  {
+    files: ['apps/web/**/*.{ts,tsx}'],
+    extends: [reactHooks.configs.flat['recommended-latest']],
+    rules: {
+      // TanStack Router stops navigation by throwing its redirects from beforeLoad.
+      '@typescript-eslint/only-throw-error': [
+        'error',
+        { allow: [{ from: 'package', package: '@tanstack/router-core', name: 'Redirect' }] },
+      ],
+    },
+  },
+  // The board reaches the API only through the generated SDK (packages/sdk), which adds
+  // idempotency keys, retries and timeouts that a bare request would skip.
+  {
+    files: ['apps/web/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        { name: 'fetch', message: 'Call the API through the SDK, in src/api.ts.' },
+        { name: 'XMLHttpRequest', message: 'Call the API through the SDK, in src/api.ts.' },
+      ],
+      'no-restricted-properties': [
+        'error',
+        { object: 'window', property: 'fetch', message: 'Call the API through the SDK.' },
+        { object: 'globalThis', property: 'fetch', message: 'Call the API through the SDK.' },
       ],
     },
   },

@@ -1,0 +1,41 @@
+.topbar-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 57px;
+  padding: 10px 20px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.topbar-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg3);
+}
+
+.topbar-breadcrumb ol {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topbar-breadcrumb li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.topbar-current {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.topbar-spacer {
+  flex: 1;
+}

@@ -1,0 +1,74 @@
+import AxeBuilder from '@axe-core/playwright';
+import type { Page } from '@playwright/test';
+import { aFakeApi, exampleOrganizations } from '../support/fake-api.ts';
+import { expect, test } from '../support/test.ts';
+
+async function expectNoAxeViolations(page: Page): Promise<void> {
+  const results = await new AxeBuilder({ page }).analyze();
+  const summary = results.violations.map((violation) => ({
+    rule: violation.id,
+    impact: violation.impact,
+    targets: violation.nodes.map((node) => node.target.join(' ')),
+  }));
+  expect(summary).toEqual([]);
+}
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`accessibility in the ${colorScheme} theme`, () => {
+    test.use({ colorScheme });
+
+    test('the sign-in and account steps', async ({ page }) => {
+      await aFakeApi(page);
+      await page.goto('/sign-in');
+      await expect(page.locator('html')).toHaveClass(colorScheme === 'dark' ? /dark/ : /^$/);
+      await expect(page.getByRole('heading', { name: 'Sign in to crewboard' })).toBeVisible();
+      await expectNoAxeViolations(page);
+
+      await page.getByRole('button', { name: 'Create an account' }).click();
+      await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+
+    test('an error message on the sign-in page', async ({ page }) => {
+      await aFakeApi(page);
+      await page.goto('/sign-in');
+      await page.getByRole('button', { name: 'Create an account' }).click();
+      await page.getByLabel('Display name').fill('Example Person');
+      await page.evaluate(() => {
+        // As if the person closed the browser's passkey prompt.
+        Object.defineProperty(navigator.credentials, 'create', {
+          value: () => Promise.reject(new DOMException('Not allowed', 'NotAllowedError')),
+        });
+      });
+      await page.getByRole('button', { name: 'Create a passkey' }).click();
+      await expect(page.getByRole('alert')).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+
+    test('the organization chooser', async ({ page }) => {
+      const { example, demo } = exampleOrganizations;
+      await aFakeApi(page, { signedIn: true, organizations: [example, demo] });
+      await page.goto('/choose-organization');
+      await expect(page.getByRole('heading', { name: 'Choose an organization' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+
+    test('the board and the agents page', async ({ page }) => {
+      await aFakeApi(page, { signedIn: true });
+      await page.goto('/board');
+      await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible();
+      await expectNoAxeViolations(page);
+
+      await page.getByRole('link', { name: 'Agents and runs' }).click();
+      await expect(page.getByRole('heading', { name: 'No agents connected yet' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+
+    test('a page that does not exist', async ({ page }) => {
+      await aFakeApi(page);
+      await page.goto('/no-such-page');
+      await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+  });
+}

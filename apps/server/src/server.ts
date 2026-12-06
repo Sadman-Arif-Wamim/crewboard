@@ -20,11 +20,14 @@ import { registerWriteGuard } from './http/idempotency.ts';
 import { requestLogFields, responseLogFields } from './http/log-serializers.ts';
 import { openApiComponents, problemJsonSchema } from './http/problems.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
+import { registerStaticSite } from './web/static-site.ts';
 
 export interface ServerOptions {
   readonly logLevel: LogLevel;
   /** Where JSON log lines go. Defaults to standard output; tests pass their own stream. */
   readonly logStream?: NodeJS.WritableStream;
+  /** The board's production build. Without it the server serves the API only. */
+  readonly webRoot?: string;
 }
 
 export interface ServerDeps extends HealthDeps {
@@ -99,6 +102,9 @@ export async function buildServer(
   registerHealthRoutes(app, deps);
   registerAuthRoutes(app, deps.auth);
   app.get('/openapi.json', { schema: { hide: true } }, () => app.swagger());
+  if (options.webRoot !== undefined) {
+    await registerStaticSite(app, { rootDir: options.webRoot });
+  }
 
   return app;
 }

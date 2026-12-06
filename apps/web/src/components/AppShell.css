@@ -1,0 +1,13 @@
+/* The sidebar sits beside the content and stacks above it at narrow widths. */
+.shell-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.shell-content {
+  flex: 999 1 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
