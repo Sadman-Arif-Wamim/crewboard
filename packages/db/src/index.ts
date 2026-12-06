@@ -11,6 +11,11 @@ export {
 export type { BrokenLinkReason, ChainBroken, ChainPosition } from './events/hash-chain.ts';
 export type { JsonValue } from './events/json.ts';
 export {
+  createIdentityStore,
+  signedInStoreIn,
+  type IdentityStoreDeps,
+} from './identity/identity-store.ts';
+export {
   createIdempotentWrites,
   deleteExpiredIdempotencyRecords,
   type IdempotentWrites,

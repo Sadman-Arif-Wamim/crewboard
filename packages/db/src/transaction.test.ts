@@ -1,8 +1,9 @@
-import { OrgId } from '@crewboard/kernel';
+import { OrgId, UserId } from '@crewboard/kernel';
 import { describe, expect, it } from 'vitest';
 import {
   queryRunnerOf,
   withOrgTransaction,
+  withUserTransaction,
   type OrgTransaction,
   type TransactionClient,
   type TransactionPool,
@@ -173,5 +174,65 @@ describe('withOrgTransaction', () => {
     expect(() => queryRunnerOf(leaked as OrgTransaction)).toThrow(
       'was not created by withOrgTransaction',
     );
+  });
+});
+
+describe('withUserTransaction', () => {
+  const parsedUserId = UserId.parse('01936d8a-0000-7000-8000-000000000002');
+  if (!parsedUserId.ok) {
+    throw new Error('Invalid test user ID.');
+  }
+  const userId = parsedUserId.value;
+
+  it('sets the person and a statement timeout for the transaction, then commits', async () => {
+    const { pool, recorded } = aRecordingPool();
+    const result = await withUserTransaction(
+      pool,
+      userId,
+      async (runner) => {
+        await runner.query('SELECT 42', []);
+        return 'done';
+      },
+      { signal: signal(), statementTimeoutMs: 1_500 },
+    );
+    expect(result).toBe('done');
+    expect(recorded.statements).toEqual([
+      'BEGIN ISOLATION LEVEL READ COMMITTED',
+      "SELECT set_config('crewboard.user_id', $1, true), set_config('statement_timeout', $2, true)",
+      'SELECT 42',
+      'COMMIT',
+    ]);
+    expect(recorded.values[1]).toEqual([userId, '1500ms']);
+  });
+
+  it('acts for nobody when given no person', async () => {
+    const { pool, recorded } = aRecordingPool();
+    await withUserTransaction(pool, undefined, () => Promise.resolve(), { signal: signal() });
+    expect(recorded.values[1]).toEqual(['', '5000ms']);
+  });
+
+  it('rolls back and rethrows when the work throws', async () => {
+    const { pool, recorded } = aRecordingPool();
+    await expect(
+      withUserTransaction(pool, userId, () => Promise.reject(new Error('boom')), {
+        signal: signal(),
+      }),
+    ).rejects.toThrow('boom');
+    expect(recorded.statements.at(-1)).toBe('ROLLBACK');
+  });
+
+  it('makes its queries fail once it has ended', async () => {
+    const { pool } = aRecordingPool();
+    let kept: { query: (text: string, values: readonly unknown[]) => Promise<unknown> } | undefined;
+    await withUserTransaction(
+      pool,
+      userId,
+      (runner) => {
+        kept = runner;
+        return Promise.resolve();
+      },
+      { signal: signal() },
+    );
+    await expect(kept?.query('SELECT 1', [])).rejects.toThrow('already ended');
   });
 });

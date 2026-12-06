@@ -55,3 +55,22 @@ export function dateField(row: unknown, column: string): Date {
 export function jsonField(row: unknown, column: string): unknown {
   return fieldOf(row, column);
 }
+
+/** A nullable timestamp column. */
+export function nullableDateField(row: unknown, column: string): Date | null {
+  return fieldOf(row, column) === null ? null : dateField(row, column);
+}
+
+/** A nullable `text` column. */
+export function nullableStringField(row: unknown, column: string): string | null {
+  return fieldOf(row, column) === null ? null : stringField(row, column);
+}
+
+/** A `text[]` column. */
+export function stringArrayField(row: unknown, column: string): readonly string[] {
+  const value = fieldOf(row, column);
+  if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) {
+    throw new Error(`Expected ${column} to be an array of strings.`);
+  }
+  return value;
+}

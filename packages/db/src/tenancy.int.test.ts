@@ -1,4 +1,4 @@
-import type { OrgId } from '@crewboard/kernel';
+import type { OrgId, UserId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -7,13 +7,13 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore } from './events/event-store.ts';
 import { checkDatabaseRole } from './role-check.ts';
-import { aPopulatedOrganization } from './test-support/seed.ts';
+import { aPopulatedOrganization, aUser } from './test-support/seed.ts';
 import {
   startMigratedPostgres,
   startupTimeoutMs,
   type TestPostgres,
 } from './test-support/postgres.ts';
-import { queryRunnerOf, withOrgTransaction } from './transaction.ts';
+import { queryRunnerOf, withOrgTransaction, withUserTransaction } from './transaction.ts';
 
 const clock = createManualClock({ startEpochMs: 1_796_000_000_000 });
 const ids = createSeededIdGenerator(clock, createSeededRandom(4));
@@ -34,6 +34,13 @@ const scopedTables = [
 let postgres: TestPostgres;
 let orgA: OrgId;
 let orgB: OrgId;
+/** The owners aPopulatedOrganization made for orgA and orgB. */
+let ownerA: UserId;
+let ownerB: UserId;
+/** A member of both organizations, so a co-member of ownerA and of ownerB. */
+let memberOfBoth: UserId;
+/** A person who belongs to no organization. */
+let loner: UserId;
 
 const options = (): { signal: AbortSignal } => ({ signal: AbortSignal.timeout(10_000) });
 
@@ -59,8 +66,16 @@ async function anEventIn(orgId: OrgId): Promise<void> {
 
 beforeAll(async () => {
   postgres = await startMigratedPostgres();
-  orgA = (await aPopulatedOrganization(postgres.owner, ids)).orgId;
-  orgB = (await aPopulatedOrganization(postgres.owner, ids)).orgId;
+  ({ orgId: orgA, userId: ownerA } = await aPopulatedOrganization(postgres.owner, ids));
+  ({ orgId: orgB, userId: ownerB } = await aPopulatedOrganization(postgres.owner, ids));
+  memberOfBoth = await aUser(postgres.owner, ids);
+  loner = await aUser(postgres.owner, ids);
+  for (const orgId of [orgA, orgB]) {
+    await postgres.owner.query(
+      "INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'member')",
+      [orgId, memberOfBoth],
+    );
+  }
   await anEventIn(orgA);
   await anEventIn(orgB);
 }, startupTimeoutMs);
@@ -181,5 +196,138 @@ describe('row-level security', () => {
   it('leaves users global, readable without an organization', async () => {
     const users = await postgres.app.query('SELECT id FROM users');
     expect(users.rows.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+/** The organization-scoped tables other than the two the person policies open. */
+const tablesClosedToPeople = scopedTables.filter(
+  ([table]) => table !== 'organizations' && table !== 'memberships',
+);
+
+function asPerson(
+  userId: UserId | undefined,
+  sql: string,
+  values: readonly unknown[] = [],
+): Promise<readonly unknown[]> {
+  return withUserTransaction(
+    postgres.app,
+    userId,
+    async (runner) => (await runner.query(sql, values)).rows,
+    options(),
+  );
+}
+
+/** Exactly these rows, in any order. */
+async function expectRowsInAnyOrder(
+  rows: Promise<readonly unknown[]>,
+  expected: readonly unknown[],
+): Promise<void> {
+  const actual = await rows;
+  expect(actual).toHaveLength(expected.length);
+  expect(actual).toEqual(expect.arrayContaining([...expected]));
+}
+
+describe('row-level security for a signed-in person, before they choose an organization', () => {
+  it('opens only SELECT policies, and only on memberships and organizations', async () => {
+    const policies = await postgres.owner.query(`
+      SELECT tablename AS table, policyname AS policy, cmd
+      FROM pg_policies
+      WHERE schemaname = 'public'
+        AND (coalesce(qual, '') || coalesce(with_check, '')) LIKE '%crewboard_current_user_id%'
+      ORDER BY tablename`);
+    expect(policies.rows).toEqual([
+      { table: 'memberships', policy: 'memberships_of_current_user', cmd: 'SELECT' },
+      { table: 'organizations', policy: 'organizations_of_current_user', cmd: 'SELECT' },
+    ]);
+  });
+
+  it('shows a person only their own memberships, never a co-member’s', async () => {
+    const sql = 'SELECT org_id AS org, user_id AS person FROM memberships';
+    expect(await asPerson(ownerA, sql)).toEqual([{ org: orgA, person: ownerA }]);
+    expect(await asPerson(ownerB, sql)).toEqual([{ org: orgB, person: ownerB }]);
+    await expectRowsInAnyOrder(asPerson(memberOfBoth, sql), [
+      { org: orgA, person: memberOfBoth },
+      { org: orgB, person: memberOfBoth },
+    ]);
+    expect(await asPerson(loner, sql)).toEqual([]);
+  });
+
+  it('shows a person only the organizations they belong to', async () => {
+    const sql = 'SELECT id AS org FROM organizations';
+    expect(await asPerson(ownerA, sql)).toEqual([{ org: orgA }]);
+    expect(await asPerson(ownerB, sql)).toEqual([{ org: orgB }]);
+    await expectRowsInAnyOrder(asPerson(memberOfBoth, sql), [{ org: orgA }, { org: orgB }]);
+    expect(await asPerson(loner, sql)).toEqual([]);
+  });
+
+  it.each(tablesClosedToPeople)(
+    'shows a member of every organization nothing in %s',
+    async (table) => {
+      expect(await asPerson(memberOfBoth, `SELECT * FROM ${table}`)).toEqual([]);
+    },
+  );
+
+  it.each(scopedTables)('shows nothing in %s when the person is unset', async (table) => {
+    expect(await asPerson(undefined, `SELECT * FROM ${table}`)).toEqual([]);
+  });
+
+  it('lets a person add no membership, not even their own', async () => {
+    const insert = asPerson(
+      ownerA,
+      "INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'owner')",
+      [orgB, ownerA],
+    );
+    await expect(insert).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('lets a person change or remove neither their memberships nor their organizations', async () => {
+    expect(
+      await asPerson(
+        ownerA,
+        "UPDATE memberships SET role = 'member' WHERE user_id = $1 RETURNING org_id",
+        [ownerA],
+      ),
+    ).toEqual([]);
+    expect(
+      await asPerson(ownerA, 'DELETE FROM memberships WHERE user_id = $1 RETURNING org_id', [
+        ownerA,
+      ]),
+    ).toEqual([]);
+    expect(
+      await asPerson(
+        ownerA,
+        "UPDATE organizations SET name = 'Renamed' WHERE id = $1 RETURNING id",
+        [orgA],
+      ),
+    ).toEqual([]);
+    const unchanged = await postgres.owner.query(
+      'SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2',
+      [orgA, ownerA],
+    );
+    expect(unchanged.rows).toEqual([{ role: 'owner' }]);
+  });
+
+  it('adds nothing inside an organization transaction, which never sets the person', async () => {
+    const seen = await withOrgTransaction(
+      postgres.app,
+      orgB,
+      async (transaction) => {
+        const runner = queryRunnerOf(transaction);
+        const person = await runner.query('SELECT crewboard_current_user_id() AS person', []);
+        expect(person.rows).toEqual([{ person: null }]);
+        return (await runner.query('SELECT org_id AS org FROM memberships', [])).rows;
+      },
+      options(),
+    );
+    expect(seen).toHaveLength(2);
+    expect(seen).toEqual(seen.map(() => ({ org: orgB })));
+  });
+
+  it('forgets the person when the transaction ends', async () => {
+    const pool = postgres.appPool(1);
+    await withUserTransaction(pool, ownerA, () => Promise.resolve(), options());
+    const after = await pool.query('SELECT crewboard_current_user_id() AS person');
+    expect(after.rows).toEqual([{ person: null }]);
+    expect((await pool.query('SELECT * FROM memberships')).rows).toEqual([]);
   });
 });
