@@ -33,6 +33,55 @@ export default defineConfig(
       ],
     },
   },
+  // Workflow code is replayed from history and must be deterministic (ADR 0004): no I/O, clock,
+  // randomness or host APIs. Temporal's sandbox catches some of this at run time; these imports
+  // are refused before then. Activities are referenced by type only, through proxyActivities.
+  {
+    files: [
+      'apps/worker/src/workflows/**/*.ts',
+      'apps/worker/src/test-support/changed-workflows/**/*.ts',
+    ],
+    // Tests drive workflows from outside the sandbox, with the client, worker and real time.
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^node:',
+              message: 'Workflow code cannot perform I/O; do it in an activity.',
+            },
+            {
+              regex: '^@temporalio/(worker|client|activity|testing)$',
+              message: 'Workflow code may import only @temporalio/workflow from the Temporal SDK.',
+            },
+            {
+              regex: '^@crewboard/(db|telemetry)$|^@crewboard/kernel/system$',
+              message: 'Workflow code cannot reach adapters or real clocks; use an activity.',
+            },
+            {
+              regex: '/activities/',
+              allowTypeImports: true,
+              message: 'Import activities as types and call them through proxyActivities.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        { name: 'Date', message: 'Use workflow time: sleep and condition, not Date.' },
+        { name: 'setTimeout', message: 'Use sleep from @temporalio/workflow.' },
+        { name: 'setInterval', message: 'Use sleep from @temporalio/workflow.' },
+        { name: 'fetch', message: 'Workflow code cannot perform I/O; do it in an activity.' },
+        { name: 'process', message: 'Workflow code cannot read the host environment.' },
+      ],
+      'no-restricted-properties': [
+        'error',
+        { object: 'Math', property: 'random', message: 'Workflow code cannot use randomness.' },
+      ],
+    },
+  },
   // Last, so it switches off every rule that would conflict with Prettier.
   prettier,
 );
