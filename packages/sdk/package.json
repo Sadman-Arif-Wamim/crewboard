@@ -1,0 +1,20 @@
+{
+  "name": "@crewboard/sdk",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.ts",
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json && node ../../node_modules/typescript7/bin/tsc -p scripts/tsconfig.json"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
+  }
+}
