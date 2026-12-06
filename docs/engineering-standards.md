@@ -1,6 +1,6 @@
 # Engineering standards
 
-These standards apply to every change to crewboard. The reasons behind the larger choices are in the [decision records](adr).
+These standards apply to every change to crewboard. The reasons behind the larger choices are in the [decision records](adr/).
 
 `crewboard` is a placeholder name. Use it exactly as written, lowercase and one word, in code, package names (`@crewboard/*`) and environment variables (`CREWBOARD_*`), so the project can be renamed with one search and replace.
 
@@ -53,6 +53,7 @@ pnpm lint
 pnpm typecheck
 pnpm check:boundaries
 pnpm sdk:generate               # regenerate packages/sdk after an API change; CI runs sdk:check
+pnpm docs:dev                   # the docs site from docs/; pnpm docs:build fails on a dead link
 docker compose -f deploy/compose/compose.yaml up -d
 ```
 

@@ -1,0 +1,75 @@
+# Architecture overview
+
+crewboard is in its foundation phase. This page describes what exists in the code today. Anything marked <Badge type="info" text="Planned" /> is decided but not built yet, and links to the decision record that describes it.
+
+## A modular monolith
+
+crewboard is one codebase built from hexagonal modules ([ADR 0007](adr/0007-modular-monolith-hexagonal-modules)). Business decisions are pure functions; I/O happens in adapters at the edges. Each app is a composition root that wires adapters to ports by hand, with no dependency injection container. Everything is TypeScript on Node.js 26 in one pnpm workspace ([ADR 0002](adr/0002-typescript-monorepo)).
+
+## Apps
+
+| App           | What it does today                                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/server` | The HTTP API (Fastify). It signs people in with passkeys, scopes each request to the organization it names, makes writes idempotent, publishes its OpenAPI description and, in production, serves the built board. |
+| `apps/web`    | The board (React and Vite): sign-up, sign-in, choosing an organization, and an empty board.                                                                                                                        |
+| `apps/worker` | A Temporal worker. It runs an example pipeline workflow, with a stand-in stage and a human gate, to prove the wiring.                                                                                              |
+
+- `apps/runner` <Badge type="info" text="Planned" />: launches agents over ACP in isolated workspaces ([ADR 0005](adr/0005-acp-and-mcp-for-agents)).
+- `apps/cli` <Badge type="info" text="Planned" />: a command-line client built on the generated SDK.
+
+## Packages and the dependency rule
+
+Dependencies point inward only, and `pnpm check:boundaries` fails the build on any edge that breaks the rule:
+
+```text
+kernel  <-  domain  <-  app  <-  db, telemetry  <-  apps/*
+```
+
+| Package              | What it holds today                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `packages/kernel`    | `Result`, branded IDs, the `Clock`, `IdGenerator` and `Random` ports, and error base types.                                          |
+| `packages/domain`    | Pure rules: identity (sign-up, passkeys, sessions), ticket states and transitions, and the ticket graph.                             |
+| `packages/app`       | Identity use cases, written against ports the package defines.                                                                       |
+| `packages/db`        | Postgres adapters: migrations, the event store, idempotency records and identity storage.                                            |
+| `packages/telemetry` | OpenTelemetry setup for the server and the worker, exporting OTLP.                                                                   |
+| `packages/sdk`       | The TypeScript client generated from the server's OpenAPI description, with idempotent retries ([ADR 0019](adr/0019-generated-sdk)). |
+
+Workspace packages export their TypeScript source, with no build step ([ADR 0015](adr/0015-workspace-packages-export-typescript-source)).
+
+- `packages/sim` <Badge type="info" text="Planned" />: deterministic simulation of the scheduler and pipelines under a seeded clock and injected faults ([ADR 0012](adr/0012-deterministic-simulation-testing)).
+- `packages/pipeline-spec` <Badge type="info" text="Planned" />: the pipeline file schema and validator.
+
+## Data
+
+Postgres is the only database ([ADR 0003](adr/0003-postgres-event-log-and-outbox)).
+
+- **Tenancy.** Every organization-scoped table has an `org_id`, and row-level security enforces it under the application's role. The server refuses to connect as a superuser.
+- **Event log.** Events are appended only through the event store. Each organization's events form a SHA-256 hash chain ([ADR 0009](adr/0009-tamper-evident-event-log)), in the exact format of [ADR 0017](adr/0017-event-hash-format), and a verifier can recompute any chain. Events are versioned ([ADR 0010](adr/0010-versioned-events-with-upcasters)).
+- **Outbox.** The event store writes an outbox row in the same transaction as each event.
+- **Idempotency.** API writes accept an `Idempotency-Key` and replay the stored response, scoped to the organization and the caller ([ADR 0014](adr/0014-idempotency-keys-with-stored-responses), [ADR 0018](adr/0018-idempotency-scope-locking-and-cleanup)).
+- **Sign-in.** People sign in with passkeys only, and sessions live in a `__Host-` cookie ([ADR 0020](adr/0020-passkeys-for-sign-in)).
+
+Still to come:
+
+- The outbox dispatcher <Badge type="info" text="Planned" />, which delivers events to the live feed, webhooks and Temporal ([ADR 0003](adr/0003-postgres-event-log-and-outbox)).
+- A nightly job that verifies every chain <Badge type="info" text="Planned" /> ([ADR 0009](adr/0009-tamper-evident-event-log)).
+- Run artifacts in object storage <Badge type="info" text="Planned" />. The Compose stack already runs RustFS, but no code uses it yet ([ADR 0016](adr/0016-s3-compatible-object-storage)).
+
+## Pipelines and agents
+
+Temporal runs in the Compose stack, and the worker connects to it. Everything else in this section is planned.
+
+- Ticket pipelines as Temporal workflows <Badge type="info" text="Planned" />, one per ticket, with stages as activities and human gates as signals ([ADR 0004](adr/0004-temporal-for-pipelines)).
+- Leases with fencing tokens <Badge type="info" text="Planned" />, so a runner that wakes up late can never overwrite newer work ([ADR 0008](adr/0008-leases-with-fencing-tokens)).
+- Runners as ACP clients, and an MCP server per run <Badge type="info" text="Planned" /> offering the board's tools to agents ([ADR 0005](adr/0005-acp-and-mcp-for-agents)).
+- Capability tokens for agents <Badge type="info" text="Planned" />, narrowed for sub-agents but never widened ([ADR 0011](adr/0011-capability-tokens-for-agents)).
+- A merge queue for agent pull requests <Badge type="info" text="Planned" /> ([ADR 0013](adr/0013-merge-queue-for-agent-pull-requests)).
+
+## Observability
+
+The server and the worker export OpenTelemetry traces over OTLP, and the Compose stack runs Jaeger to view them. Linking every agent run's trace to its ticket <Badge type="info" text="Planned" /> arrives with the runners.
+
+## Further reading
+
+- [Engineering standards](engineering-standards): the architecture rules, code standards and tests every change follows.
+- [Decision records](adr/): the full reasoning behind each choice, including the alternatives considered.

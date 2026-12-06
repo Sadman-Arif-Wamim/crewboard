@@ -33,7 +33,10 @@ pnpm check:boundaries    # dependency rule between packages (ADR 0007)
 pnpm test                # unit and property tests
 pnpm test:mutation       # Stryker; fails below a mutation score of 80%
 pnpm test:e2e            # browser tests: builds the board and runs Playwright against it
+pnpm docs:build          # the docs site in docs/; fails on a dead link
 ```
+
+`pnpm docs:dev` serves the docs site with live reload while you edit `docs/`.
 
 The browser tests need Chromium once: `pnpm --filter @crewboard/web exec playwright install chromium`. They serve the production build with the server's real headers and answer API requests themselves, so they need no database. A test fails if the page reports a Content-Security-Policy violation.
 

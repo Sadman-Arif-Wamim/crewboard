@@ -8,6 +8,7 @@ reports/
 *.tsbuildinfo
 playwright-report/
 test-results/
+docs/.vitepress/cache/
 
 # Secrets
 .env
