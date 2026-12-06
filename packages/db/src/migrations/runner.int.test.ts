@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,12 +8,31 @@ import {
   startupTimeoutMs,
   type TestPostgres,
 } from '../test-support/postgres.ts';
-import { migrate } from './runner.ts';
+import { parseMigrationFiles, type Migration } from './plan.ts';
+import { migrate, migrationsDirectory } from './runner.ts';
 
 let postgres: TestPostgres;
 const directories: string[] = [];
+/** The repository's migrations, read from disk, so a new migration needs no edit here. */
+let migrations: readonly Migration[];
+
+async function repositoryMigrations(): Promise<readonly Migration[]> {
+  const names = (await readdir(migrationsDirectory)).filter((name) => name.endsWith('.sql'));
+  const files = await Promise.all(
+    names.map(async (fileName) => ({
+      fileName,
+      sql: await readFile(new URL(fileName, migrationsDirectory), 'utf8'),
+    })),
+  );
+  const parsed = parseMigrationFiles(files);
+  if (!parsed.ok) {
+    throw new Error(parsed.error.message);
+  }
+  return parsed.value;
+}
 
 beforeAll(async () => {
+  migrations = await repositoryMigrations();
   postgres = await startMigratedPostgres();
 }, startupTimeoutMs);
 
@@ -43,18 +62,10 @@ describe('migrate against Postgres', () => {
       name: string;
       checksum: string;
     }>('SELECT version, name, checksum FROM schema_migrations ORDER BY version');
-    expect(recorded.rows).toEqual([
-      {
-        version: 1,
-        name: 'foundation',
-        checksum: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
-      },
-      {
-        version: 2,
-        name: 'idempotency_records',
-        checksum: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
-      },
-    ]);
+    expect(migrations.length).toBeGreaterThan(0);
+    expect(recorded.rows).toEqual(
+      migrations.map(({ version, name, checksum }) => ({ version, name, checksum })),
+    );
   });
 
   it('creates every table of the migrations', async () => {
@@ -69,9 +80,12 @@ describe('migrate against Postgres', () => {
       'org_event_heads',
       'organizations',
       'outbox',
+      'passkey_credentials',
       'projects',
       'schema_migrations',
+      'sessions',
       'users',
+      'webauthn_challenges',
     ]);
   });
 
@@ -91,9 +105,9 @@ describe('migrate against Postgres', () => {
     const appliedVersions = [first, second].flatMap((result) =>
       result.ok ? result.value.map((migration) => migration.version) : [],
     );
-    expect(appliedVersions).toEqual([1, 2]);
+    expect(appliedVersions).toEqual(migrations.map((migration) => migration.version));
     const count = await pool.query<{ count: string }>('SELECT count(*) FROM schema_migrations');
-    expect(count.rows[0]?.count).toBe('2');
+    expect(count.rows[0]?.count).toBe(String(migrations.length));
   });
 
   it('refuses to run when an applied migration has changed, and applies nothing', async () => {

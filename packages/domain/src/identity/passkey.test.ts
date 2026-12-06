@@ -6,7 +6,13 @@ import {
 import { PasskeyId } from '@crewboard/kernel';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { decidePasskeyRemoval, knownTransports, newPasskey, type Passkey } from './passkey.ts';
+import {
+  decidePasskeyRemoval,
+  knownTransports,
+  newPasskey,
+  passkeyTransports,
+  type Passkey,
+} from './passkey.ts';
 import { aCredential, aUserId } from './test-support.ts';
 
 function someDeps() {
@@ -29,6 +35,30 @@ describe('newPasskey', () => {
       lastUsedAtEpochMs: null,
     });
     expect(PasskeyId.parse(passkey.id).ok).toBe(true);
+  });
+
+  it('stores the transports sorted and once each, as the database returns them', () => {
+    const deps = someDeps();
+    const credential = {
+      ...aCredential(),
+      transports: ['usb', 'internal', 'hybrid', 'usb'] as const,
+    };
+    expect(newPasskey(deps, aUserId(deps), credential).transports).toEqual([
+      'hybrid',
+      'internal',
+      'usb',
+    ]);
+  });
+
+  it('always yields sorted, distinct transports, whatever the browser reported', () => {
+    const deps = someDeps();
+    const userId = aUserId(deps);
+    fc.assert(
+      fc.property(fc.array(fc.constantFrom(...passkeyTransports)), (transports) => {
+        const stored = newPasskey(deps, userId, { ...aCredential(), transports }).transports;
+        expect(stored).toEqual([...new Set(transports)].sort());
+      }),
+    );
   });
 });
 

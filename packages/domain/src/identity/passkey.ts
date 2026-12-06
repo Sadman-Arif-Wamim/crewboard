@@ -21,7 +21,7 @@ export const passkeyTransports = [
 ] as const;
 export type PasskeyTransport = (typeof passkeyTransports)[number];
 
-/** Keeps the transports WebAuthn defines, in order and once each, and drops anything else. */
+/** Keeps the transports WebAuthn defines, sorted and once each, and drops anything else. */
 export function knownTransports(names: readonly string[]): readonly PasskeyTransport[] {
   return passkeyTransports.filter((transport) => names.includes(transport));
 }
@@ -58,6 +58,7 @@ export function newPasskey(
 ): Passkey {
   return {
     ...credential,
+    transports: knownTransports(credential.transports),
     id: PasskeyId.generate(deps.ids),
     userId,
     createdAtEpochMs: deps.clock.nowEpochMs(),

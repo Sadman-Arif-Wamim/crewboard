@@ -37,6 +37,8 @@ function tokenHash(token: Uint8Array): Buffer {
 /** How many expired challenges each new challenge clears away, so the table stays small. */
 const expiredChallengeBatch = 100;
 
+// No FOR UPDATE: locking rows needs UPDATE, which the application has no other use for on this
+// table. A concurrent cleanup that picks the same rows waits, then finds them gone.
 const deleteExpiredChallengesSql = `
   DELETE FROM webauthn_challenges
   WHERE id IN (
@@ -44,7 +46,6 @@ const deleteExpiredChallengesSql = `
     WHERE expires_at <= $1
     ORDER BY expires_at
     LIMIT ${String(expiredChallengeBatch)}
-    FOR UPDATE SKIP LOCKED
   )`;
 
 async function saveChallenge(runner: QueryRunner, challenge: Challenge, nowMs: number) {
