@@ -1,4 +1,4 @@
-import type { OrgId } from '@crewboard/kernel';
+import type { OrgId, UserId } from '@crewboard/kernel';
 
 declare const orgTransaction: unique symbol;
 
@@ -47,15 +47,20 @@ export interface OrgTransactionOptions {
   readonly statementTimeoutMs?: number;
 }
 
+/** The `set_config` statement a transaction starts with, and its values. */
+interface TransactionSettings {
+  readonly sql: string;
+  readonly values: readonly string[];
+}
+
 /**
- * Runs `work` in a transaction acting for `orgId`, then commits; rolls back if `work` throws or
- * `signal` aborts. The organization is set with `set_config(..., true)`, so it ends with the
- * transaction and never leaks to the next user of the pooled connection.
+ * Runs `work` in a transaction that begins with `settings`, then commits; rolls back if `work`
+ * throws or `signal` aborts. `work` receives the transaction's queries, which fail once it ends.
  */
-export async function withOrgTransaction<T>(
+async function runTransaction<T>(
   pool: TransactionPool,
-  orgId: OrgId,
-  work: (transaction: OrgTransaction) => Promise<T>,
+  settings: (statementTimeout: string) => TransactionSettings,
+  work: (runner: QueryRunner) => Promise<T>,
   options: OrgTransactionOptions,
 ): Promise<T> {
   const { signal } = options;
@@ -83,26 +88,22 @@ export async function withOrgTransaction<T>(
   };
   signal.addEventListener('abort', onAbort, { once: true });
 
-  // Safe: the symbol-keyed brand exists only in the type, so outside code cannot forge one.
-  const transaction = { orgId } as OrgTransaction;
   let open = true;
-  runners.set(transaction, {
+  const runner: QueryRunner = {
     query: async (text, values) => {
       if (!open) {
         throw new Error('The transaction has already ended.');
       }
       return client.query(text, [...values]);
     },
-  });
+  };
 
   try {
     signal.throwIfAborted();
     await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
-    await client.query(
-      "SELECT set_config('crewboard.org_id', $1, true), set_config('statement_timeout', $2, true)",
-      [orgId, `${String(statementTimeoutMs)}ms`],
-    );
-    const result = await work(transaction);
+    const start = settings(`${String(statementTimeoutMs)}ms`);
+    await client.query(start.sql, [...start.values]);
+    const result = await work(runner);
     signal.throwIfAborted();
     await client.query('COMMIT');
     return result;
@@ -122,8 +123,61 @@ export async function withOrgTransaction<T>(
     throw error;
   } finally {
     open = false;
-    runners.delete(transaction);
     signal.removeEventListener('abort', onAbort);
     release();
   }
+}
+
+/**
+ * Runs `work` in a transaction acting for `orgId`, then commits; rolls back if `work` throws or
+ * `signal` aborts. The organization is set with `set_config(..., true)`, so it ends with the
+ * transaction and never leaks to the next user of the pooled connection.
+ */
+export async function withOrgTransaction<T>(
+  pool: TransactionPool,
+  orgId: OrgId,
+  work: (transaction: OrgTransaction) => Promise<T>,
+  options: OrgTransactionOptions,
+): Promise<T> {
+  // Safe: the symbol-keyed brand exists only in the type, so outside code cannot forge one.
+  const transaction = { orgId } as OrgTransaction;
+  try {
+    return await runTransaction(
+      pool,
+      (statementTimeout) => ({
+        sql: "SELECT set_config('crewboard.org_id', $1, true), set_config('statement_timeout', $2, true)",
+        values: [orgId, statementTimeout],
+      }),
+      (runner) => {
+        runners.set(transaction, runner);
+        return work(transaction);
+      },
+      options,
+    );
+  } finally {
+    runners.delete(transaction);
+  }
+}
+
+/**
+ * Runs `work` in a transaction that acts for no organization, so row-level security hides every
+ * organization's rows, except those that policies show to `userId`, such as the person's own
+ * memberships. For tables scoped to a person rather than an organization, and only inside
+ * `packages/db`.
+ */
+export async function withUserTransaction<T>(
+  pool: TransactionPool,
+  userId: UserId | undefined,
+  work: (runner: QueryRunner) => Promise<T>,
+  options: OrgTransactionOptions,
+): Promise<T> {
+  return runTransaction(
+    pool,
+    (statementTimeout) => ({
+      sql: "SELECT set_config('crewboard.user_id', $1, true), set_config('statement_timeout', $2, true)",
+      values: [userId ?? '', statementTimeout],
+    }),
+    work,
+    options,
+  );
 }
