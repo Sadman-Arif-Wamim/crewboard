@@ -1,0 +1,53 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { syncGeneratedFile } from './openapi-cli.ts';
+import { buildOpenApiDocument, serializeOpenApiDocument } from './openapi-document.ts';
+
+describe('buildOpenApiDocument', () => {
+  it('describes every public route and leaves out the description itself', async () => {
+    // Safe: @fastify/swagger always returns an OpenAPI document, which has a paths object.
+    const document = (await buildOpenApiDocument()) as { paths: Record<string, unknown> };
+
+    expect(Object.keys(document.paths)).toEqual(['/healthz', '/readyz']);
+  });
+
+  it('serializes to the same bytes every time, ending in a newline', async () => {
+    const first = serializeOpenApiDocument(await buildOpenApiDocument());
+    const second = serializeOpenApiDocument(await buildOpenApiDocument());
+
+    expect(first).toBe(second);
+    expect(first.endsWith('}\n')).toBe(true);
+  });
+});
+
+describe('syncGeneratedFile', () => {
+  let dir: string;
+  let path: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'crewboard-openapi-'));
+    path = join(dir, 'openapi.json');
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('writes a missing file', async () => {
+    expect(await syncGeneratedFile({ path, content: '{}\n', check: false })).toBe('written');
+    expect(await readFile(path, 'utf8')).toBe('{}\n');
+  });
+
+  it('reports a file that already holds the content as unchanged', async () => {
+    await writeFile(path, '{}\n');
+    expect(await syncGeneratedFile({ path, content: '{}\n', check: true })).toBe('unchanged');
+  });
+
+  it('reports a stale file in check mode without touching it', async () => {
+    await writeFile(path, '{"old":true}\n');
+    expect(await syncGeneratedFile({ path, content: '{}\n', check: true })).toBe('stale');
+    expect(await readFile(path, 'utf8')).toBe('{"old":true}\n');
+  });
+});
