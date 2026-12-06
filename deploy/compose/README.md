@@ -41,6 +41,16 @@ docker compose -f deploy/compose/compose.yaml down       # stop, keep the data
 docker compose -f deploy/compose/compose.yaml down -v    # stop and delete all data
 ```
 
+## Running the worker
+
+The Temporal worker connects to this stack's Temporal server with no configuration:
+
+```bash
+pnpm --filter @crewboard/worker dev
+```
+
+Its settings and their defaults are in [`apps/worker/.env.example`](../../apps/worker/.env.example). It registers its workflows on the `crewboard-pipelines` task queue in the `default` namespace; runs show up in the Temporal UI.
+
 ## Tests
 
 With the stack running, `pnpm test:integration` checks that every service answers on its port. CI runs the stack and these tests on amd64 and arm64 for every pull request.
