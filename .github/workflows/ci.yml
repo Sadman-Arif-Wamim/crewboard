@@ -35,6 +35,40 @@ jobs:
       - run: pnpm sdk:check
       - run: pnpm test
 
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Chromium is cached per Playwright version, which pins the browser build it drives.
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./apps/web/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache the Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @crewboard/web exec playwright install --with-deps chromium
+      # The cache holds the browser only; its system libraries come from apt on every run.
+      - name: Install Chromium's system libraries
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @crewboard/web exec playwright install-deps chromium
+      # Builds the board, then runs it under the server's real headers with the API faked.
+      - run: pnpm test:e2e
+
   mutation:
     name: Mutation testing
     runs-on: ubuntu-24.04
@@ -69,7 +103,7 @@ jobs:
   integration:
     name: Integration (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -123,11 +157,54 @@ jobs:
         run: pnpm --filter @crewboard/db migrate
       # The database package's own tests start their Postgres with Testcontainers.
       - run: pnpm test:integration
+      - name: Build the board
+        run: pnpm build
+      # The real server against the stack's Postgres, serving the built board. It keeps running
+      # in the background for the end-to-end test below.
+      - name: Start the server with the board
+        env:
+          CREWBOARD_HOST: localhost
+          CREWBOARD_WEBAUTHN_RP_ID: localhost
+          CREWBOARD_ALLOWED_ORIGINS: http://localhost:8080
+          CREWBOARD_WEB_ROOT: ${{ github.workspace }}/apps/web/dist
+          CREWBOARD_LOG_LEVEL: warn
+        run: |
+          pnpm --filter @crewboard/server start > server.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail --output /dev/null http://localhost:8080/healthz; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The server did not become healthy within 30 seconds."
+          exit 1
+      # Chromium is cached per Playwright version, which pins the browser build it drives.
+      - name: Read the Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./apps/web/node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache the Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @crewboard/web exec playwright install --with-deps chromium
+      # The cache holds the browser only; its system libraries come from apt on every run.
+      - name: Install Chromium's system libraries
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @crewboard/web exec playwright install-deps chromium
+      - name: Sign up, sign out and sign in against the real server
+        env:
+          CREWBOARD_E2E_BASE_URL: http://localhost:8080
+        run: pnpm --filter @crewboard/web run test:e2e:real
       - name: Show service status and logs
         if: failure()
         run: |
           docker compose ps --all
           docker compose logs --no-color --timestamps
+          if [ -f server.log ]; then cat server.log; fi
       - name: Remove the stack
         if: always()
         run: docker compose down --volumes --remove-orphans
