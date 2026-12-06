@@ -77,6 +77,18 @@ export const RunId: IdKind<RunId> = defineId('RunId');
 export type LeaseId = Brand<string, 'LeaseId'>;
 export const LeaseId: IdKind<LeaseId> = defineId('LeaseId');
 
+/** Identifies one passkey a person registered. */
+export type PasskeyId = Brand<string, 'PasskeyId'>;
+export const PasskeyId: IdKind<PasskeyId> = defineId('PasskeyId');
+
+/** Identifies one signed-in session of a person. */
+export type SessionId = Brand<string, 'SessionId'>;
+export const SessionId: IdKind<SessionId> = defineId('SessionId');
+
+/** Identifies one WebAuthn challenge, issued for a single sign-up, sign-in or added passkey. */
+export type ChallengeId = Brand<string, 'ChallengeId'>;
+export const ChallengeId: IdKind<ChallengeId> = defineId('ChallengeId');
+
 /** Identifies one event in an organization's event log. */
 export type EventId = Brand<string, 'EventId'>;
 export const EventId: IdKind<EventId> = defineId('EventId');
