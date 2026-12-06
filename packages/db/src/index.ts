@@ -10,6 +10,24 @@ export {
 } from './events/event-store.ts';
 export type { BrokenLinkReason, ChainBroken, ChainPosition } from './events/hash-chain.ts';
 export type { JsonValue } from './events/json.ts';
+export {
+  createIdempotentWrites,
+  deleteExpiredIdempotencyRecords,
+  type IdempotentWrites,
+  type IdempotentWritesDeps,
+} from './idempotency/idempotent-writes.ts';
+export {
+  idempotencyKeyLifetimeMs,
+  replayableHeaders,
+  requestFingerprint,
+  type IdempotencyScope,
+  type IdempotentRequest,
+  type IdempotentWriteOutcome,
+  type RecordedResponse,
+  type ReplayableHeader,
+  type ReplayableHeaders,
+  type UnfingerprintableBody,
+} from './idempotency/records.ts';
 export type {
   InvalidMigrationFiles,
   Migration,
