@@ -1,5 +1,5 @@
 import { aFakeApi, exampleOrganizations } from '../support/fake-api.ts';
-import { expect, test } from '../support/test.ts';
+import { expect, organizationSwitcher, test } from '../support/test.ts';
 
 const { example, demo } = exampleOrganizations;
 
@@ -13,7 +13,7 @@ test.describe('organizations', () => {
     await page.getByRole('button', { name: /Demo Labs/ }).click();
 
     await expect(page).toHaveURL('/board');
-    await expect(page.getByRole('link', { name: 'Demo Labs, switch organization' })).toBeVisible();
+    await expect(organizationSwitcher(page, 'Demo Labs')).toBeVisible();
     await expect(page.getByRole('complementary')).toContainText('Member');
 
     await page.reload();
@@ -27,19 +27,17 @@ test.describe('organizations', () => {
     await page.getByRole('button', { name: /Example Org/ }).click();
     await expect(page).toHaveURL('/board');
 
-    await page.getByRole('link', { name: 'Example Org, switch organization' }).click();
+    await organizationSwitcher(page, 'Example Org').click();
     await expect(page.getByRole('heading', { name: 'Choose an organization' })).toBeVisible();
     await page.getByRole('button', { name: /Demo Labs/ }).click();
-    await expect(page.getByRole('link', { name: 'Demo Labs, switch organization' })).toBeVisible();
+    await expect(organizationSwitcher(page, 'Demo Labs')).toBeVisible();
   });
 
   test('goes straight to the board for someone in one organization', async ({ page }) => {
     await aFakeApi(page, { signedIn: true, organizations: [example] });
     await page.goto('/');
     await expect(page).toHaveURL('/board');
-    await expect(
-      page.getByRole('link', { name: 'Example Org, switch organization' }),
-    ).toBeVisible();
+    await expect(organizationSwitcher(page, 'Example Org')).toBeVisible();
   });
 });
 

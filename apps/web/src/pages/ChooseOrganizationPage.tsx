@@ -5,6 +5,7 @@ import '../components/controls.css';
 import { ChevronRightIcon } from '../components/icons.tsx';
 import { useSignOut } from '../components/use-sign-out.ts';
 import { initialsOf, organizationTone, roleLabel } from '../organization.ts';
+import { destinationOf } from '../redirect.ts';
 import './SignInPage.css';
 
 const signedIn = getRouteApi('/_signed-in');
@@ -40,7 +41,7 @@ export function ChooseOrganizationPage() {
                   className="signin-organization"
                   onClick={() => {
                     writeSetting(settingKeys.organization, organization.id);
-                    void navigate({ href: search.redirect ?? '/board' });
+                    void navigate({ href: destinationOf(search.redirect, window.location.origin) });
                   }}
                 >
                   <span

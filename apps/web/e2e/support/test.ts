@@ -72,3 +72,12 @@ export async function tabTo(
   }
   throw new Error(`Could not reach "${String(accessibleName)}" with the Tab key.`);
 }
+
+/**
+ * The sidebar's organization switcher, by its accessible name: the visible organization name,
+ * then visually hidden words. Chrome may put a space before hidden text it lays out apart.
+ */
+export function organizationSwitcher(page: Page, organizationName: string) {
+  const escaped = organizationName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return page.getByRole('link', { name: new RegExp(`^${escaped} ?, switch organization$`) });
+}
