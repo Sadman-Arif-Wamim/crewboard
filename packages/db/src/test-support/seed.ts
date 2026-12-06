@@ -15,7 +15,7 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
   return id;
 }
 
-/** An organization with a member, a project and an idempotency key. */
+/** An organization with a member, a project and an idempotency record. */
 export async function aPopulatedOrganization(
   owner: DatabasePool,
   ids: IdGenerator,
@@ -34,9 +34,12 @@ export async function aPopulatedOrganization(
     'Example Project',
   ]);
   await owner.query(
-    `INSERT INTO idempotency_keys (org_id, key, request_fingerprint, expires_at)
-     VALUES ($1, $2, $3, now() + interval '1 day')`,
-    [orgId, 'example-idempotency-key', Buffer.alloc(32, 1)],
+    `INSERT INTO idempotency_records (
+       org_id, principal_kind, principal_id, key, request_fingerprint,
+       response_status, created_at, expires_at
+     )
+     VALUES ($1, 'user', $2, $3, $4, 204, now(), now() + interval '1 day')`,
+    [orgId, userId, 'example-idempotency-key', Buffer.alloc(32, 1)],
   );
   return { orgId, userId, projectId };
 }

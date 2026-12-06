@@ -28,6 +28,7 @@ const scopedTables = [
   ['events', 'org_id'],
   ['outbox', 'org_id'],
   ['idempotency_keys', 'org_id'],
+  ['idempotency_records', 'org_id'],
 ] as const;
 
 let postgres: TestPostgres;

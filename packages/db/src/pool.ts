@@ -37,7 +37,7 @@ export function createPool(options: PoolOptions): DatabasePool {
 /** The part of a pool `pingDatabase` and `queryOnce` need. */
 export interface Pingable {
   connect(): Promise<{
-    query(sql: string): Promise<unknown>;
+    query(sql: string, values?: unknown[]): Promise<unknown>;
     release(destroy?: boolean): void;
   }>;
 }
@@ -52,7 +52,7 @@ export async function pingDatabase(pool: Pingable, signal: AbortSignal): Promise
 }
 
 /**
- * Runs one parameterless query on a connection of its own and returns pg's result. Rejects if
+ * Runs one query on a connection of its own and returns pg's result. Rejects if
  * the query fails, or when `signal` aborts first; an aborted query never leaves a connection
  * checked out, and a connection whose query may still be running is destroyed, not reused.
  */
@@ -60,6 +60,7 @@ export async function queryOnce(
   pool: Pingable,
   sql: string,
   signal: AbortSignal,
+  values?: readonly unknown[],
 ): Promise<unknown> {
   signal.throwIfAborted();
   let onAbort = (): void => undefined;
@@ -90,7 +91,10 @@ export async function queryOnce(
 
     let result: unknown;
     try {
-      result = await Promise.race([client.query(sql), aborted]);
+      result = await Promise.race([
+        values === undefined ? client.query(sql) : client.query(sql, [...values]),
+        aborted,
+      ]);
     } catch (error) {
       // The query may still be running on this connection, so destroy it instead of reusing it.
       client.release(true);

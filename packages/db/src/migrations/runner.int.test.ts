@@ -37,7 +37,7 @@ async function aMigrationsFolder(files: Readonly<Record<string, string>>): Promi
 const signal = (): AbortSignal => AbortSignal.timeout(30_000);
 
 describe('migrate against Postgres', () => {
-  it('records the first migration with its checksum', async () => {
+  it('records every migration with its checksum', async () => {
     const recorded = await postgres.owner.query<{
       version: number;
       name: string;
@@ -49,16 +49,22 @@ describe('migrate against Postgres', () => {
         name: 'foundation',
         checksum: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
       },
+      {
+        version: 2,
+        name: 'idempotency_records',
+        checksum: expect.stringMatching(/^[0-9a-f]{64}$/) as unknown,
+      },
     ]);
   });
 
-  it('creates every table of the first migration', async () => {
+  it('creates every table of the migrations', async () => {
     const tables = await postgres.owner.query<{ tablename: string }>(
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
     );
     expect(tables.rows.map((row) => row.tablename)).toEqual([
       'events',
       'idempotency_keys',
+      'idempotency_records',
       'memberships',
       'org_event_heads',
       'organizations',
@@ -85,9 +91,9 @@ describe('migrate against Postgres', () => {
     const appliedVersions = [first, second].flatMap((result) =>
       result.ok ? result.value.map((migration) => migration.version) : [],
     );
-    expect(appliedVersions).toEqual([1]);
+    expect(appliedVersions).toEqual([1, 2]);
     const count = await pool.query<{ count: string }>('SELECT count(*) FROM schema_migrations');
-    expect(count.rows[0]?.count).toBe('1');
+    expect(count.rows[0]?.count).toBe('2');
   });
 
   it('refuses to run when an applied migration has changed, and applies nothing', async () => {
