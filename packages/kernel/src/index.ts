@@ -14,6 +14,7 @@ export {
   type Uuid,
 } from './ids.ts';
 export type { Clock, IdGenerator, Random } from './ports.ts';
+export type { Principal } from './principal.ts';
 export {
   andThen,
   assertNever,
