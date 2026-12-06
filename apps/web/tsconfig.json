@@ -1,0 +1,5 @@
+{
+  // The board's source runs in browsers; its build and test configuration runs on Node.js.
+  "files": [],
+  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]
+}

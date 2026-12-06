@@ -321,6 +321,19 @@ describe('findViolations', () => {
       expect(findViolations(packages)).toEqual([]);
     });
 
+    it('rejects a built-in in the board’s source, but not in its browser tests', () => {
+      const board = anApp('web', {
+        imports: [
+          ['src/api.ts', 'node:crypto'],
+          ['e2e/support/authenticator.ts', 'node:crypto'],
+          ['vite.config.ts', 'node:path'],
+        ],
+      });
+      expect(messagesFor([board])).toEqual([
+        expect.stringContaining("apps/web/src/api.ts: 'node:crypto' is a Node built-in"),
+      ]);
+    });
+
     it('rejects the SDK depending on an app', () => {
       expect(
         messagesFor([aPackage('sdk', { devDependencies: ['@crewboard/server'] }), anApp('server')]),

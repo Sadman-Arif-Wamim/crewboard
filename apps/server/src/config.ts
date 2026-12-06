@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { err, ok, type DomainError, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
 
@@ -12,6 +13,8 @@ export interface ServerConfig {
   /** Contains a password: never log it. */
   readonly databaseUrl: string;
   readonly webAuthn: WebAuthnConfig;
+  /** The folder holding the board's production build. Without it the server serves no pages. */
+  readonly webRoot?: string;
 }
 
 /** Where passkeys are used: the relying party and the browser origins allowed to use them. */
@@ -59,6 +62,10 @@ const environmentSchema = z.object({
   CREWBOARD_ALLOWED_ORIGINS: z
     .string({ error: 'Expected a comma-separated list of origins, such as http://localhost:5173.' })
     .min(1, 'Expected at least one origin.'),
+  CREWBOARD_WEB_ROOT: z
+    .string()
+    .refine(isAbsolute, 'Expected an absolute path to the board’s build folder, apps/web/dist.')
+    .optional(),
 });
 
 /** Browsers treat http://localhost as a secure context, so passkeys work there without TLS. */
@@ -141,5 +148,6 @@ export function parseConfig(
       rpName: values.CREWBOARD_WEBAUTHN_RP_NAME,
       allowedOrigins: origins.value,
     },
+    ...(values.CREWBOARD_WEB_ROOT === undefined ? {} : { webRoot: values.CREWBOARD_WEB_ROOT }),
   });
 }

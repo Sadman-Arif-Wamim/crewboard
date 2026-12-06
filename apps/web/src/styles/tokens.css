@@ -1,0 +1,48 @@
+/* Colour tokens from the approved design (design notes, Direction A). Every text and background
+   pair meets 4.5:1 contrast in both themes. */
+:root {
+  color-scheme: light;
+  --bg: #f7f7f8;
+  --panel: #ffffff;
+  --sunken: #f0f0f2;
+  --line: #e4e4e8;
+  --line2: #cfcfd6;
+  --fg: #18181b;
+  --fg2: #4e4e57;
+  --fg3: #66666f;
+  --acc: #4f46e5;
+  --acc-bg: #eef0ff;
+  --ok: #157a3a;
+  --ok-bg: #e7f5ec;
+  --warn: #9a4f08;
+  --warn-bg: #fcf1de;
+  --bad: #b42323;
+  --bad-bg: #fcebeb;
+  --info: #05679a;
+  --info-bg: #e5f2fa;
+
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+:root.dark {
+  color-scheme: dark;
+  --bg: #0e0e11;
+  --panel: #16161a;
+  --sunken: #1d1d22;
+  --line: #27272e;
+  --line2: #3a3a43;
+  --fg: #ececf0;
+  --fg2: #b0b0ba;
+  --fg3: #90909b;
+  --acc: #9a9bff;
+  --acc-bg: #25254d;
+  --ok: #5ad68a;
+  --ok-bg: #12301f;
+  --warn: #f2b257;
+  --warn-bg: #3a2a10;
+  --bad: #f48686;
+  --bad-bg: #3b1717;
+  --info: #69c6f2;
+  --info-bg: #102a3b;
+}

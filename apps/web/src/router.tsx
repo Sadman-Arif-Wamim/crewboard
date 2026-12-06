@@ -1,0 +1,128 @@
+import type { QueryClient } from '@tanstack/react-query';
+import {
+  Outlet,
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  redirect,
+} from '@tanstack/react-router';
+import { meQuery, type Api } from './api.ts';
+import { readSetting, settingKeys } from './browser-storage.ts';
+import { AppShell } from './components/AppShell.tsx';
+import { chooseOrganization } from './organization.ts';
+import { AgentsPage } from './pages/AgentsPage.tsx';
+import { BoardPage } from './pages/BoardPage.tsx';
+import { ChooseOrganizationPage } from './pages/ChooseOrganizationPage.tsx';
+import { ErrorPage, NotFoundPage } from './pages/ErrorPages.tsx';
+import { SignInPage } from './pages/SignInPage.tsx';
+import { safeRedirectPath } from './redirect.ts';
+
+export interface RouterContext {
+  readonly queryClient: QueryClient;
+  readonly api: Api;
+}
+
+/** Search parameters of the pages that send people on once they are done. */
+interface RedirectSearch {
+  readonly redirect?: string;
+}
+
+function validateRedirectSearch(search: Record<string, unknown>): RedirectSearch {
+  const redirectPath = safeRedirectPath(search['redirect']);
+  return redirectPath === undefined ? {} : { redirect: redirectPath };
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: Outlet,
+  notFoundComponent: NotFoundPage,
+  errorComponent: ErrorPage,
+});
+
+const signInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/sign-in',
+  validateSearch: validateRedirectSearch,
+  beforeLoad: async ({ context, search }) => {
+    const signedIn = await context.queryClient.query(meQuery(context.api));
+    if (signedIn.kind === 'signed-in') {
+      throw redirect({ href: search.redirect ?? '/board' });
+    }
+  },
+  component: SignInPage,
+});
+
+/** Everything below needs a session; visitors without one go to the sign-in page. */
+const signedInRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: '_signed-in',
+  beforeLoad: async ({ context, location }) => {
+    const signedIn = await context.queryClient.query(meQuery(context.api));
+    if (signedIn.kind === 'signed-out') {
+      throw redirect({ to: '/sign-in', search: { redirect: location.href } });
+    }
+    return { me: signedIn.me };
+  },
+  component: Outlet,
+});
+
+const chooseOrganizationRoute = createRoute({
+  getParentRoute: () => signedInRoute,
+  path: '/choose-organization',
+  validateSearch: validateRedirectSearch,
+  component: ChooseOrganizationPage,
+});
+
+/** The board's pages act for one organization; someone in several picks it first. */
+const workspaceRoute = createRoute({
+  getParentRoute: () => signedInRoute,
+  id: '_workspace',
+  beforeLoad: ({ context, location }) => {
+    const choice = chooseOrganization(
+      context.me.organizations,
+      readSetting(settingKeys.organization),
+    );
+    if (choice.kind === 'choose') {
+      throw redirect({ to: '/choose-organization', search: { redirect: location.href } });
+    }
+    return { organization: choice.organization };
+  },
+  component: AppShell,
+});
+
+const indexRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: '/',
+  beforeLoad: () => {
+    throw redirect({ to: '/board' });
+  },
+});
+
+const boardRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: '/board',
+  component: BoardPage,
+});
+
+const agentsRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: '/agents',
+  component: AgentsPage,
+});
+
+const routeTree = rootRoute.addChildren([
+  signInRoute,
+  signedInRoute.addChildren([
+    chooseOrganizationRoute,
+    workspaceRoute.addChildren([indexRoute, boardRoute, agentsRoute]),
+  ]),
+]);
+
+export function createAppRouter(context: RouterContext) {
+  return createRouter({ routeTree, context, defaultPreload: false });
+}
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: ReturnType<typeof createAppRouter>;
+  }
+}

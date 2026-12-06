@@ -6,6 +6,8 @@ coverage/
 reports/
 .stryker-tmp/
 *.tsbuildinfo
+playwright-report/
+test-results/
 
 # Secrets
 .env
