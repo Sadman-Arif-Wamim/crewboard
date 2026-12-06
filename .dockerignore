@@ -1,0 +1,41 @@
+# Keeps the build context to the source the images need (deploy/docker/Dockerfile). Anything
+# secret, generated or machine-specific stays out, so it can never be copied into an image.
+
+# Version control and local tool settings
+.git
+.githooks
+.github
+.vscode
+.idea
+
+# Dependencies and build output: images install and build their own
+**/node_modules
+**/dist
+**/build
+**/*.tsbuildinfo
+
+# Test, coverage and Playwright output
+**/coverage
+**/reports
+**/.stryker-tmp
+**/test-results
+**/playwright-report
+**/blob-report
+
+# The docs site's cache and build output
+docs/.vitepress/cache
+docs/.vitepress/dist
+
+# Secrets: environment files, keys and certificates
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/secrets
+
+# Logs and operating system files
+**/*.log
+**/.DS_Store
+**/Thumbs.db

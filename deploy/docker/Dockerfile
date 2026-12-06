@@ -1,0 +1,76 @@
+# Images for the crewboard server and worker. Build from the repository root:
+#
+#   docker build -f deploy/docker/Dockerfile --target server .
+#   docker build -f deploy/docker/Dockerfile --target worker .
+#
+# deploy/compose/compose.yaml builds both. Workspace packages export TypeScript source, which
+# Node.js runs by stripping types, but only outside node_modules (ADR 0015). So each image keeps
+# the workspace layout: the packages it needs as source under /app/packages, reached through
+# pnpm's workspace symlinks, plus a production-only node_modules.
+#
+# The base image is pinned by tag and multi-arch index digest, so the same image builds on amd64
+# and arm64. Dependabot keeps it current. No credentials are built in: everything comes from the
+# environment at run time.
+
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS base
+WORKDIR /app
+
+# Build stages only: pnpm never reaches the final images. Node.js 26 no longer bundles corepack,
+# so pnpm is installed at the exact version of package.json's packageManager field.
+FROM base AS build-base
+ENV CI=true
+RUN npm install --global pnpm@10.34.9
+COPY . .
+
+# The board's production build, which the server serves. Needs the web app's dev dependencies.
+FROM build-base AS web-build
+RUN pnpm install --frozen-lockfile --filter "@crewboard/web..."
+RUN pnpm --filter @crewboard/web run build
+
+# Production dependencies of each app and of the workspace packages it depends on. Workspace
+# packages stay symlinks into /app/packages, so their TypeScript source runs as it does in
+# development.
+FROM build-base AS server-deps
+RUN pnpm install --frozen-lockfile --prod --filter "@crewboard/server..."
+
+FROM build-base AS worker-deps
+RUN pnpm install --frozen-lockfile --prod --filter "@crewboard/worker..."
+
+# Shared by both final images: production mode, run as the image's unprivileged node user. Files
+# are copied as root, so the processes can read their code but not change it.
+FROM base AS runtime
+ENV NODE_ENV=production
+
+# The API server, serving the board's build. The migrate job in compose.yaml uses this image too,
+# with its own command.
+FROM runtime AS server
+COPY --from=server-deps /app/package.json /app/package.json
+COPY --from=server-deps /app/node_modules /app/node_modules
+COPY --from=server-deps /app/packages/kernel /app/packages/kernel
+COPY --from=server-deps /app/packages/domain /app/packages/domain
+COPY --from=server-deps /app/packages/app /app/packages/app
+COPY --from=server-deps /app/packages/db /app/packages/db
+COPY --from=server-deps /app/packages/telemetry /app/packages/telemetry
+COPY --from=server-deps /app/apps/server /app/apps/server
+COPY --from=web-build /app/apps/web/dist /app/apps/web/dist
+ENV CREWBOARD_WEB_ROOT=/app/apps/web/dist \
+    CREWBOARD_HOST=0.0.0.0 \
+    CREWBOARD_PORT=8080
+EXPOSE 8080
+USER node
+# Node runs as PID 1 in exec form, so SIGTERM reaches the server's own shutdown handler.
+CMD ["node", "apps/server/src/main.ts"]
+
+# The Temporal worker.
+FROM runtime AS worker
+COPY --from=worker-deps /app/package.json /app/package.json
+COPY --from=worker-deps /app/node_modules /app/node_modules
+COPY --from=worker-deps /app/packages/kernel /app/packages/kernel
+COPY --from=worker-deps /app/packages/telemetry /app/packages/telemetry
+COPY --from=worker-deps /app/apps/worker /app/apps/worker
+ENV CREWBOARD_WORKER_HEALTH_HOST=0.0.0.0 \
+    CREWBOARD_WORKER_HEALTH_PORT=8081
+EXPOSE 8081
+USER node
+# Node runs as PID 1 in exec form, so SIGTERM reaches the worker's own shutdown handler.
+CMD ["node", "apps/worker/src/main.ts"]
