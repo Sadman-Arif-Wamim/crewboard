@@ -1,8 +1,9 @@
 import { context, trace } from '@opentelemetry/api';
 import { getRPCMetadata, RPCType, setRPCMetadata } from '@opentelemetry/core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { traceLogFields } from './log-fields.ts';
 import { recordRequestRoute } from './request-route.ts';
+import { recordSpanAttributes } from './span-attributes.ts';
 import { startTelemetry, type Telemetry } from './telemetry.ts';
 import { createRecordingExporter, inSpan } from './testing.ts';
 
@@ -83,5 +84,23 @@ describe('recordRequestRoute', () => {
       recordRequestRoute('/tickets/:id');
     }).not.toThrow();
     expect(getRPCMetadata(context.active())).toBeUndefined();
+  });
+});
+
+describe('recordSpanAttributes', () => {
+  it('does nothing outside a span', () => {
+    expect(() => {
+      recordSpanAttributes({ 'crewboard.idempotency.outcome': 'replayed' });
+    }).not.toThrow();
+  });
+
+  it('sets the attributes on the active span', async () => {
+    await inSpan('example', () => {
+      const span = trace.getActiveSpan();
+      expect(span).toBeDefined();
+      const setAttributes = span === undefined ? undefined : vi.spyOn(span, 'setAttributes');
+      recordSpanAttributes({ 'crewboard.idempotency.outcome': 'replayed' });
+      expect(setAttributes).toHaveBeenCalledWith({ 'crewboard.idempotency.outcome': 'replayed' });
+    });
   });
 });
