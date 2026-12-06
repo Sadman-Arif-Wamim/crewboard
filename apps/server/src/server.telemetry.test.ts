@@ -3,6 +3,7 @@ import { startTelemetry, type Telemetry } from '@crewboard/telemetry';
 import { createRecordingExporter, inTracedRequest } from '@crewboard/telemetry/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildServer } from './server.ts';
+import { unavailableAuthDeps } from './auth/unavailable.ts';
 
 let telemetry: Telemetry;
 
@@ -41,7 +42,10 @@ describe('server telemetry', () => {
     const logs = aLogCollector();
     const server = await buildServer(
       { logLevel: 'info', logStream: logs.stream },
-      { checkDatabase: () => Promise.reject(new Error('example outage')) },
+      {
+        checkDatabase: () => Promise.reject(new Error('example outage')),
+        auth: unavailableAuthDeps(),
+      },
     );
     try {
       const request = await inTracedRequest(() => server.inject({ method: 'GET', url: '/readyz' }));
@@ -65,7 +69,7 @@ describe('server telemetry', () => {
     const logs = aLogCollector();
     const server = await buildServer(
       { logLevel: 'info', logStream: logs.stream },
-      { checkDatabase: () => Promise.resolve() },
+      { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
     );
     try {
       server.log.info('outside any request');
@@ -79,7 +83,7 @@ describe('server telemetry', () => {
   it('names the request span after the route template, not the URL', async () => {
     const server = await buildServer(
       { logLevel: 'silent' },
-      { checkDatabase: () => Promise.resolve() },
+      { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
     );
     try {
       const request = await inTracedRequest(() =>
@@ -94,7 +98,7 @@ describe('server telemetry', () => {
   it('records no route for a request that matches none', async () => {
     const server = await buildServer(
       { logLevel: 'silent' },
-      { checkDatabase: () => Promise.resolve() },
+      { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
     );
     try {
       const request = await inTracedRequest(() =>

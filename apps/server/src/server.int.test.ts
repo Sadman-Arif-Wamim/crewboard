@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createPool, pingDatabase } from '@crewboard/db';
 import { describe, expect, it, vi } from 'vitest';
 import { buildServer } from './server.ts';
+import { unavailableAuthDeps } from './auth/unavailable.ts';
 
 // Runs against the Compose stack. CI sets both URLs to the stack's placeholder credentials:
 // CREWBOARD_DATABASE_URL for crewboard_app, CREWBOARD_MIGRATION_DATABASE_URL for the superuser.
@@ -14,6 +15,12 @@ if (databaseUrl === undefined || superuserUrl === undefined) {
     'Set CREWBOARD_DATABASE_URL and CREWBOARD_MIGRATION_DATABASE_URL to run the server integration tests.',
   );
 }
+
+/** Where passkeys are used, which the server needs to start; local placeholders. */
+const webAuthnEnvironment = {
+  CREWBOARD_WEBAUTHN_RP_ID: 'localhost',
+  CREWBOARD_ALLOWED_ORIGINS: 'http://localhost:5173',
+};
 
 const mainPath = fileURLToPath(new URL('./main.ts', import.meta.url));
 const testPort = 18_080;
@@ -36,7 +43,7 @@ describe('server against real Postgres', () => {
     });
     const server = await buildServer(
       { logLevel: 'silent' },
-      { checkDatabase: (signal) => pingDatabase(pool, signal) },
+      { checkDatabase: (signal) => pingDatabase(pool, signal), auth: unavailableAuthDeps() },
     );
     try {
       const response = await server.inject({ method: 'GET', url: '/readyz' });
@@ -51,6 +58,7 @@ describe('server against real Postgres', () => {
     const child = spawn(process.execPath, [mainPath], {
       env: {
         PATH: process.env['PATH'],
+        ...webAuthnEnvironment,
         CREWBOARD_DATABASE_URL: databaseUrl,
         CREWBOARD_PORT: String(testPort),
       },
@@ -98,6 +106,7 @@ describe('server against real Postgres', () => {
     const child = spawn(process.execPath, [mainPath], {
       env: {
         PATH: process.env['PATH'],
+        ...webAuthnEnvironment,
         CREWBOARD_DATABASE_URL: superuserUrl,
         CREWBOARD_PORT: String(testPort + 1),
       },
@@ -128,6 +137,7 @@ describe('server against real Postgres', () => {
     const child = spawn(process.execPath, [mainPath], {
       env: {
         PATH: process.env['PATH'],
+        ...webAuthnEnvironment,
         CREWBOARD_DATABASE_URL: unreachableUrl.href,
         CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '2000',
         CREWBOARD_PORT: String(testPort + 2),
@@ -162,6 +172,7 @@ describe('server against real Postgres', () => {
     const child = spawn(process.execPath, [mainPath], {
       env: {
         PATH: process.env['PATH'],
+        ...webAuthnEnvironment,
         CREWBOARD_DATABASE_URL: databaseUrl,
         CREWBOARD_PORT: String(testPort + 3),
         CREWBOARD_OTLP_ENDPOINT: `http://127.0.0.1:${otlpHttpPort}`,

@@ -38,7 +38,11 @@ function aClient(
 
 type UntypedWrite = (
   url: string,
-  init?: { readonly body?: unknown; readonly headers?: Record<string, string> },
+  init?: {
+    readonly body?: unknown;
+    readonly headers?: Record<string, string>;
+    readonly params?: { readonly path?: Record<string, string> };
+  },
 ) => Promise<{ readonly response: Response; readonly idempotencyKey: string }>;
 
 /**
@@ -70,9 +74,13 @@ describe('createCrewboardClient', () => {
       // Safe: the description's methods are those the client exposes; anything else fails below.
       const call = (client as unknown as Record<string, UntypedWrite | undefined>)[method];
       expect(call, `${method} ${path}`).toBeTypeOf('function');
-      await call?.(path);
+      // Fills each path parameter, such as {passkey_id}, with an example value.
+      const names = [...path.matchAll(/\{(\w+)\}/g)].map(([, name]) => name ?? '');
+      const pathParams = Object.fromEntries(names.map((name) => [name, `example-${name}`]));
+      await call?.(path, { params: { path: pathParams } });
+      const expectedPath = path.replace(/\{(\w+)\}/g, (_match, name: string) => `example-${name}`);
       expect(recording.requests, `${method} ${path}`).toMatchObject([
-        { method, url: `${baseUrl}${path}` },
+        { method, url: `${baseUrl}${expectedPath}` },
       ]);
     }
   });

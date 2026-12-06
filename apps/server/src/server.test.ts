@@ -14,6 +14,7 @@ import { writeRoute } from './http/idempotency.ts';
 import { sendResult, type KnownDomainError } from './http/problems.ts';
 import { buildServer, type ServerDeps } from './server.ts';
 import { anExampleContext, exampleWriteDeps } from './test-support/writes.ts';
+import { unavailableAuthDeps } from './auth/unavailable.ts';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -46,7 +47,7 @@ async function aServer(
 ): Promise<FastifyInstance> {
   const server = await buildServer(
     { logLevel: 'info', logStream },
-    { checkDatabase: () => Promise.resolve(), ...deps },
+    { checkDatabase: () => Promise.resolve(), ...deps, auth: unavailableAuthDeps() },
   );
   servers.push(server);
   return server;
@@ -124,7 +125,10 @@ describe('server', () => {
     });
 
     it('does not depend on the database', async () => {
-      const server = await aServer({ checkDatabase: () => Promise.reject(new Error('down')) });
+      const server = await aServer({
+        checkDatabase: () => Promise.reject(new Error('down')),
+        auth: unavailableAuthDeps(),
+      });
       const response = await server.inject({ method: 'GET', url: '/healthz' });
       expect(response.statusCode).toBe(200);
     });
@@ -153,7 +157,10 @@ describe('server', () => {
     it('answers 503 with a problem when the database is unreachable, and logs why', async () => {
       const logs = aLogCollector();
       const server = await aServer(
-        { checkDatabase: () => Promise.reject(new Error('connection refused')) },
+        {
+          checkDatabase: () => Promise.reject(new Error('connection refused')),
+          auth: unavailableAuthDeps(),
+        },
         logs.stream,
       );
       const response = await server.inject({
@@ -183,7 +190,19 @@ describe('server', () => {
       expect(response.statusCode).toBe(200);
       const document = response.json<{ openapi: string; paths: Record<string, unknown> }>();
       expect(document.openapi).toBe('3.1.0');
-      expect(Object.keys(document.paths).sort()).toEqual(['/healthz', '/readyz']);
+      expect(Object.keys(document.paths).sort()).toEqual([
+        '/healthz',
+        '/readyz',
+        '/v1/auth/sign-in',
+        '/v1/auth/sign-in/options',
+        '/v1/auth/sign-out',
+        '/v1/auth/sign-up',
+        '/v1/auth/sign-up/options',
+        '/v1/me',
+        '/v1/me/passkeys',
+        '/v1/me/passkeys/options',
+        '/v1/me/passkeys/{passkey_id}',
+      ]);
       expect(document.paths['/healthz']).toMatchObject({
         get: {
           responses: { 200: { content: { 'application/json': { schema: { type: 'object' } } } } },

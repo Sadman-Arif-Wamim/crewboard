@@ -3,9 +3,22 @@ import { parseConfig } from './config.ts';
 
 const databaseUrl = 'postgres://example-user:example-password@db.example.com:5432/crewboard';
 
+/** The variables without a default: the database and where passkeys are used. */
+const required = {
+  CREWBOARD_DATABASE_URL: databaseUrl,
+  CREWBOARD_WEBAUTHN_RP_ID: 'localhost',
+  CREWBOARD_ALLOWED_ORIGINS: 'http://localhost:5173',
+};
+
+const localWebAuthn = {
+  rpId: 'localhost',
+  rpName: 'crewboard',
+  allowedOrigins: ['http://localhost:5173'],
+};
+
 describe('parseConfig', () => {
-  it('applies defaults when only the database URL is set', () => {
-    expect(parseConfig({ CREWBOARD_DATABASE_URL: databaseUrl })).toEqual({
+  it('applies defaults when only the required variables are set', () => {
+    expect(parseConfig(required)).toEqual({
       ok: true,
       value: {
         host: '127.0.0.1',
@@ -14,6 +27,7 @@ describe('parseConfig', () => {
         shutdownTimeoutMs: 10_000,
         databaseStartupTimeoutMs: 30_000,
         databaseUrl,
+        webAuthn: localWebAuthn,
       },
     });
   });
@@ -26,6 +40,10 @@ describe('parseConfig', () => {
       CREWBOARD_SHUTDOWN_TIMEOUT_MS: '2500',
       CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '45000',
       CREWBOARD_DATABASE_URL: 'postgresql://db.example.com/crewboard',
+      CREWBOARD_WEBAUTHN_RP_ID: 'crewboard.example.com',
+      CREWBOARD_WEBAUTHN_RP_NAME: 'Example crewboard',
+      CREWBOARD_ALLOWED_ORIGINS:
+        'https://crewboard.example.com, https://app.crewboard.example.com:8443',
       UNRELATED: 'ignored',
     });
     expect(config).toEqual({
@@ -37,14 +55,24 @@ describe('parseConfig', () => {
         shutdownTimeoutMs: 2500,
         databaseStartupTimeoutMs: 45_000,
         databaseUrl: 'postgresql://db.example.com/crewboard',
+        webAuthn: {
+          rpId: 'crewboard.example.com',
+          rpName: 'Example crewboard',
+          allowedOrigins: [
+            'https://crewboard.example.com',
+            'https://app.crewboard.example.com:8443',
+          ],
+        },
       },
     });
   });
 
-  it('rejects a missing database URL', () => {
+  it('rejects missing required variables, naming each one', () => {
     const config = parseConfig({});
     expect(config.ok ? [] : config.error.issues.map((issue) => issue.variable)).toEqual([
       'CREWBOARD_DATABASE_URL',
+      'CREWBOARD_WEBAUTHN_RP_ID',
+      'CREWBOARD_ALLOWED_ORIGINS',
     ]);
   });
 
@@ -55,6 +83,8 @@ describe('parseConfig', () => {
       CREWBOARD_SHUTDOWN_TIMEOUT_MS: '-1',
       CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '0',
       CREWBOARD_DATABASE_URL: 'https://db.example.com',
+      CREWBOARD_WEBAUTHN_RP_ID: 'localhost',
+      CREWBOARD_ALLOWED_ORIGINS: 'http://localhost:5173',
     });
     expect(config.ok).toBe(false);
     expect(config.ok ? [] : config.error.issues.map((issue) => issue.variable).sort()).toEqual([
@@ -67,13 +97,73 @@ describe('parseConfig', () => {
   });
 
   it('never includes a variable value in its messages', () => {
-    const config = parseConfig({ CREWBOARD_DATABASE_URL: 'mysql://user:example-password@db' });
+    const config = parseConfig({
+      ...required,
+      CREWBOARD_DATABASE_URL: 'mysql://user:example-password@db',
+    });
     expect(config.ok ? '' : config.error.message).not.toContain('example-password');
     expect(config.ok ? '' : config.error.message).toContain('CREWBOARD_DATABASE_URL');
   });
 
   it('rejects a port that is not a whole number', () => {
-    const config = parseConfig({ CREWBOARD_DATABASE_URL: databaseUrl, CREWBOARD_PORT: '80.5' });
+    const config = parseConfig({ ...required, CREWBOARD_PORT: '80.5' });
     expect(config.ok).toBe(false);
+  });
+
+  describe('where passkeys are used', () => {
+    it.each([
+      ['a URL', 'https://crewboard.example.com'],
+      ['a domain with a port', 'localhost:8080'],
+      ['an uppercase domain', 'Crewboard.Example.com'],
+      ['an IPv4 address', '127.0.0.1'],
+      ['empty', ''],
+    ])('refuses a relying-party ID that is %s', (_case, rpId) => {
+      const config = parseConfig({ ...required, CREWBOARD_WEBAUTHN_RP_ID: rpId });
+      expect(config.ok ? [] : config.error.issues.map((issue) => issue.variable)).toEqual([
+        'CREWBOARD_WEBAUTHN_RP_ID',
+      ]);
+    });
+
+    it.each([
+      ['not a URL', 'just-a-name', 'origin 1 is not a URL.'],
+      [
+        'more than an origin',
+        'http://localhost:5173/',
+        'origin 1 must be an origin only: scheme, host and port, with no path or trailing slash.',
+      ],
+      [
+        'plain http away from localhost',
+        'http://crewboard.localhost',
+        'origin 1 must use https, or http on localhost.',
+      ],
+      [
+        'on another domain',
+        'https://example.org',
+        'origin 1 must be on the CREWBOARD_WEBAUTHN_RP_ID domain or one of its subdomains.',
+      ],
+      [
+        'on a domain that only ends with the same letters',
+        'https://notlocalhost',
+        'origin 1 must be on the CREWBOARD_WEBAUTHN_RP_ID domain or one of its subdomains.',
+      ],
+      ['empty in a list', 'http://localhost:5173,', 'origin 2 is not a URL.'],
+    ])('refuses an origin that is %s, naming it by position', (_case, origins, message) => {
+      const config = parseConfig({ ...required, CREWBOARD_ALLOWED_ORIGINS: origins });
+      expect(config.ok ? [] : config.error.issues).toEqual([
+        { variable: 'CREWBOARD_ALLOWED_ORIGINS', message },
+      ]);
+    });
+
+    it('accepts subdomains of the relying-party ID and trims the space between origins', () => {
+      const config = parseConfig({
+        ...required,
+        CREWBOARD_WEBAUTHN_RP_ID: 'example.com',
+        CREWBOARD_ALLOWED_ORIGINS: ' https://example.com ,https://board.example.com',
+      });
+      expect(config.ok ? config.value.webAuthn.allowedOrigins : []).toEqual([
+        'https://example.com',
+        'https://board.example.com',
+      ]);
+    });
   });
 });

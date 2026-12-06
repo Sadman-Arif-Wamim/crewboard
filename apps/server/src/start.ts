@@ -3,15 +3,21 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   checkDatabaseRole,
+  createEventStore,
+  createIdempotentWrites,
+  createIdentityStore,
   createPool,
   deleteExpiredIdempotencyRecords,
   pingDatabase,
+  signedInStoreIn,
+  type TransactionPool,
 } from '@crewboard/db';
 import { assertNever } from '@crewboard/kernel';
-import { systemClock, systemRandom } from '@crewboard/kernel/system';
+import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import type { Telemetry } from '@crewboard/telemetry';
 import type { ServerConfig } from './config.ts';
 import { startIdempotencyCleanup } from './idempotency-cleanup.ts';
+import { currentTraceId } from './http/trace-id.ts';
 import { buildServer } from './server.ts';
 import { shutDown } from './shutdown.ts';
 import { waitForSafeDatabaseRole } from './startup.ts';
@@ -19,9 +25,27 @@ import { waitForSafeDatabaseRole } from './startup.ts';
 export async function startServer(config: ServerConfig, telemetry: Telemetry): Promise<void> {
   const { host, port, logLevel, shutdownTimeoutMs, databaseStartupTimeoutMs, databaseUrl } = config;
 
+  // The pool is created once the server's logger exists; until then nothing can query it.
+  const lazyPool: TransactionPool = { connect: () => pool.connect() };
   const app = await buildServer(
     { logLevel },
-    { checkDatabase: (signal) => pingDatabase(pool, signal) },
+    {
+      checkDatabase: (signal) => pingDatabase(pool, signal),
+      auth: {
+        webAuthn: config.webAuthn,
+        clock: systemClock,
+        ids: systemIdGenerator,
+        random: systemRandom,
+        identityStore: createIdentityStore({
+          pool: lazyPool,
+          eventStore: createEventStore({ clock: systemClock, ids: systemIdGenerator }),
+          clock: systemClock,
+        }),
+        signedInStoreIn: (transaction) => signedInStoreIn(transaction, systemClock),
+        idempotentWrites: createIdempotentWrites({ pool: lazyPool, clock: systemClock }),
+        traceId: currentTraceId,
+      },
+    },
   );
   const pool = createPool({
     connectionString: databaseUrl,

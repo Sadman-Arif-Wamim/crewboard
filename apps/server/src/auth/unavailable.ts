@@ -1,0 +1,49 @@
+import type { IdentityStore, SignedInStore } from '@crewboard/app';
+import type { IdempotentWrites } from '@crewboard/db';
+import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
+import type { AuthDeps } from './routes.ts';
+
+function unavailable(): Promise<never> {
+  return Promise.reject(new Error('Identity storage is not available here.'));
+}
+
+const store: IdentityStore & SignedInStore = {
+  saveChallenge: unavailable,
+  takeChallenge: unavailable,
+  signUp: unavailable,
+  findPasskey: unavailable,
+  recordSignIn: unavailable,
+  findSession: unavailable,
+  recordActivity: unavailable,
+  roleOf: unavailable,
+  findPerson: unavailable,
+  organizationsOf: unavailable,
+  passkeysOf: unavailable,
+  lockPasskeysOf: unavailable,
+  addPasskey: unavailable,
+  removePasskey: unavailable,
+  revokeSession: unavailable,
+};
+
+const writes: IdempotentWrites = { run: unavailable };
+
+/**
+ * Auth dependencies whose storage fails if used, for building the server without a database:
+ * the OpenAPI document, and tests of routes that never reach sign-in.
+ */
+export function unavailableAuthDeps(): AuthDeps {
+  return {
+    webAuthn: {
+      rpId: 'localhost',
+      rpName: 'crewboard',
+      allowedOrigins: ['http://localhost:5173'],
+    },
+    clock: systemClock,
+    ids: systemIdGenerator,
+    random: systemRandom,
+    identityStore: store,
+    signedInStoreIn: () => store,
+    idempotentWrites: writes,
+    traceId: () => '0af7651916cd43dd8448eb211c80319c',
+  };
+}

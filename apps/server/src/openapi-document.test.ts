@@ -10,7 +10,19 @@ describe('buildOpenApiDocument', () => {
     // Safe: @fastify/swagger always returns an OpenAPI document, which has a paths object.
     const document = (await buildOpenApiDocument()) as { paths: Record<string, unknown> };
 
-    expect(Object.keys(document.paths)).toEqual(['/healthz', '/readyz']);
+    expect(Object.keys(document.paths).sort()).toEqual([
+      '/healthz',
+      '/readyz',
+      '/v1/auth/sign-in',
+      '/v1/auth/sign-in/options',
+      '/v1/auth/sign-out',
+      '/v1/auth/sign-up',
+      '/v1/auth/sign-up/options',
+      '/v1/me',
+      '/v1/me/passkeys',
+      '/v1/me/passkeys/options',
+      '/v1/me/passkeys/{passkey_id}',
+    ]);
   });
 
   it('serializes to the same bytes every time, ending in a newline', async () => {
