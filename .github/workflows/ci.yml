@@ -92,6 +92,16 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The worker's tests download Temporal's test server, a binary pinned to the SDK version,
+      # into node_modules/.cache/temporal (apps/worker/src/test-support/temporal.ts).
+      - name: Read the Temporal SDK version
+        id: temporal-sdk
+        run: echo "version=$(node -p "require('./apps/worker/node_modules/@temporalio/testing/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache the Temporal test server
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.cache/temporal
+          key: temporal-test-server-${{ runner.os }}-${{ matrix.arch }}-${{ steps.temporal-sdk.outputs.version }}
       - name: Validate the compose file
         run: docker compose config --quiet
       # Starts from a clean checkout with no .env, exactly as a fresh clone would.
