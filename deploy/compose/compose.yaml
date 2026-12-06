@@ -5,9 +5,17 @@
 # `.env` file next to this one (see .env.example). Ports bind to 127.0.0.1 only.
 #
 # Images are pinned by tag and multi-arch index digest, so the same image runs on amd64 and
-# arm64. Dependabot keeps them current.
+# arm64. Dependabot keeps them current. The server and worker images are built from this
+# repository (deploy/docker/Dockerfile).
 
 name: crewboard
+
+# The server image (deploy/docker/Dockerfile), shared by the server and the migrate job. Builds
+# from the repository root.
+x-server-build: &server-build
+  context: ../..
+  dockerfile: deploy/docker/Dockerfile
+  target: server
 
 services:
   postgres:
@@ -27,7 +35,13 @@ services:
       - postgres-data:/var/lib/postgresql
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB"']
+      # Over TCP: on first start, the init scripts run on a temporary server that listens on the
+      # Unix socket only, so a socket check would pass before crewboard_app exists.
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready --host 127.0.0.1 --username "$$POSTGRES_USER" --dbname "$$POSTGRES_DB"',
+        ]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -154,6 +168,86 @@ services:
       timeout: 3s
       retries: 30
       start_period: 10s
+    restart: unless-stopped
+
+  # Runs once and exits: applies crewboard's database migrations as the superuser that owns the
+  # schema. Uses the server's image, which holds the migrations.
+  migrate:
+    build: *server-build
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CREWBOARD_MIGRATION_DATABASE_URL: postgres://${CREWBOARD_POSTGRES_USER:-postgres}:${CREWBOARD_POSTGRES_PASSWORD:-dev-only-postgres-password}@postgres:5432/${CREWBOARD_POSTGRES_DB:-crewboard}
+    command: ['node', 'packages/db/src/migrations/cli.ts']
+    restart: 'no'
+
+  # The crewboard API server, serving the board on http://localhost:8080. It connects as
+  # crewboard_app, which row-level security applies to, and starts once migrations are applied.
+  server:
+    build: *server-build
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      jaeger:
+        condition: service_healthy
+    environment:
+      CREWBOARD_DATABASE_URL: postgres://crewboard_app:${CREWBOARD_APP_DB_PASSWORD:-dev-only-app-password}@postgres:5432/${CREWBOARD_POSTGRES_DB:-crewboard}
+      # Passkeys are scoped to localhost (ADR 0020): open the board on localhost, not 127.0.0.1.
+      CREWBOARD_WEBAUTHN_RP_ID: localhost
+      CREWBOARD_ALLOWED_ORIGINS: http://localhost:${CREWBOARD_SERVER_PORT:-8080}
+      CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
+      CREWBOARD_ENVIRONMENT: development
+    ports:
+      - 127.0.0.1:${CREWBOARD_SERVER_PORT:-8080}:8080
+    healthcheck:
+      # The image has no curl or wget; node's fetch asks /readyz, which also checks Postgres.
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8080/readyz', { signal: AbortSignal.timeout(3000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    # Longer than the server's own shutdown timeout, so it finishes draining before it is killed.
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  # The Temporal worker. Its health check answers 200 only while it polls Temporal for tasks.
+  worker:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: worker
+    depends_on:
+      temporal-namespace:
+        condition: service_completed_successfully
+      jaeger:
+        condition: service_healthy
+    environment:
+      CREWBOARD_TEMPORAL_ADDRESS: temporal:7233
+      CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
+      CREWBOARD_ENVIRONMENT: development
+    ports:
+      - 127.0.0.1:${CREWBOARD_WORKER_HEALTH_PORT:-8081}:8081
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8081/healthz', { signal: AbortSignal.timeout(3000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    # The activities' shutdown grace time plus the worker's own margin for closing its connection.
+    stop_grace_period: 20s
     restart: unless-stopped
 
 volumes:

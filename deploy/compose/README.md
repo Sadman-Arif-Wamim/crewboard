@@ -1,6 +1,6 @@
 # Compose stack
 
-Everything crewboard depends on, started with one command. It is meant for local development and for single-server installs.
+crewboard and everything it depends on, started with one command: once every service is ready, <http://localhost:8080> serves the board. It is meant for local development and for single-server installs.
 
 ```bash
 docker compose -f deploy/compose/compose.yaml up -d
@@ -16,8 +16,11 @@ sh deploy/compose/wait-healthy.sh    # with COMPOSE_FILE=deploy/compose/compose.
 | `temporal-ui`        | Temporal web UI                                      | <http://127.0.0.1:8233>                                        |
 | `object-storage`     | RustFS, S3-compatible object storage (ADR 0016)      | `127.0.0.1:9000` (S3), <http://127.0.0.1:9001> (console)       |
 | `jaeger`             | Jaeger: receives OpenTelemetry traces and shows them | <http://127.0.0.1:16686>, OTLP on `4317` (gRPC), `4318` (HTTP) |
+| `migrate`            | One-shot job: applies crewboard's migrations         |                                                                |
+| `server`             | The crewboard server, serving the board              | <http://localhost:8080>                                        |
+| `worker`             | The Temporal worker                                  | <http://127.0.0.1:8081/healthz> (health check)                 |
 
-Every long-running service has a health check, and each service starts only after the services it needs are ready. Temporal keeps its data in its own `temporal` and `temporal_visibility` databases, owned by its own role, on the same Postgres (ADR 0004).
+Every long-running service has a health check, and each service starts only after the services it needs are ready. The `server` and `worker` images are built from this checkout by [`deploy/docker/Dockerfile`](../docker/Dockerfile); `docker compose up --build` rebuilds them after a change. They run as an unprivileged user, with production dependencies only. Temporal keeps its data in its own `temporal` and `temporal_visibility` databases, owned by its own role, on the same Postgres (ADR 0004).
 
 ## Configuration
 
@@ -25,7 +28,7 @@ The stack runs with no configuration. To change a port or a credential, copy [`.
 
 Temporal's dynamic config, the server settings it rereads every 60 seconds, is in [`temporal/dynamic-config.yaml`](temporal/dynamic-config.yaml).
 
-The crewboard server connects to Postgres as `crewboard_app`, a role that row-level security applies to; it refuses to start as a superuser. [`postgres/init/20-crewboard-app.sql`](postgres/init/20-crewboard-app.sql) creates that role. Its tables and grants come from the migrations, which run as the superuser:
+The crewboard server connects to Postgres as `crewboard_app`, a role that row-level security applies to; it refuses to start as a superuser. [`postgres/init/20-crewboard-app.sql`](postgres/init/20-crewboard-app.sql) creates that role. Its tables and grants come from the migrations, which the `migrate` job applies as the superuser before the server starts. To apply them from the host instead, for example after writing a new one:
 
 ```bash
 CREWBOARD_MIGRATION_DATABASE_URL=postgres://postgres:dev-only-postgres-password@127.0.0.1:5432/crewboard \
@@ -41,15 +44,20 @@ docker compose -f deploy/compose/compose.yaml down       # stop, keep the data
 docker compose -f deploy/compose/compose.yaml down -v    # stop and delete all data
 ```
 
-## Running the worker
+## The server and the worker
 
-The Temporal worker connects to this stack's Temporal server with no configuration:
+The `server` serves the board and the API on <http://localhost:8080>. Passkeys are scoped to `localhost`, so open the board there, not on `127.0.0.1`; the [quickstart](../../docs/quickstart.md) walks through signing in with a virtual passkey. `/readyz` reports whether the server reaches Postgres.
+
+The `worker` registers its workflows on the `crewboard-pipelines` task queue in the `default` namespace; runs show up in the Temporal UI. Its health check, <http://127.0.0.1:8081/healthz>, answers `200` only while it polls Temporal for tasks, and `503` naming its state otherwise.
+
+To run either from source with hot reload, stop the stack's copy first so its port is free, then start it with pnpm. The worker needs no configuration against this stack:
 
 ```bash
+docker compose -f deploy/compose/compose.yaml stop worker
 pnpm --filter @crewboard/worker dev
 ```
 
-Its settings and their defaults are in [`apps/worker/.env.example`](../../apps/worker/.env.example). It registers its workflows on the `crewboard-pipelines` task queue in the `default` namespace; runs show up in the Temporal UI.
+The worker's settings and their defaults are in [`apps/worker/.env.example`](../../apps/worker/.env.example).
 
 ## Traces
 
@@ -59,4 +67,4 @@ The server and the worker send OpenTelemetry traces to this stack's Jaeger with 
 
 ## Tests
 
-With the stack running, `pnpm test:integration` checks that every service answers on its port. CI runs the stack and these tests on amd64 and arm64 for every pull request.
+With the stack running, `pnpm test:integration` checks that every service answers on its port. `pnpm --filter @crewboard/web run test:e2e:real` starts the stack itself, then checks in Chromium that the worker and server are healthy and that a person can sign up and sign in with a virtual passkey and see the empty board. CI runs the stack and both test suites on amd64 and arm64 for every pull request.
