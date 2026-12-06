@@ -34,6 +34,8 @@ jobs:
       # Fails when packages/sdk no longer matches the server's OpenAPI description.
       - run: pnpm sdk:check
       - run: pnpm test
+      # Fails on a dead link, so a broken page is caught here rather than when main deploys.
+      - run: pnpm docs:build
 
   browser:
     name: Browser tests
