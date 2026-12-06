@@ -37,7 +37,8 @@ const environmentSchema = z.object({
   CREWBOARD_LOG_LEVEL: z.enum(logLevels).default('info'),
   CREWBOARD_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   CREWBOARD_WORKER_HEALTH_HOST: z.string().min(1).default('127.0.0.1'),
-  CREWBOARD_WORKER_HEALTH_PORT: z.coerce.number().int().min(1).max(65_535).default(8081),
+  // 0 lets the operating system pick a free port, as tests do; the log line names it.
+  CREWBOARD_WORKER_HEALTH_PORT: z.coerce.number().int().min(0).max(65_535).default(8081),
 });
 
 /** Parses the worker's `CREWBOARD_*` variables; other variables are ignored. */

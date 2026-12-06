@@ -30,8 +30,26 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     },
   });
 
+  // The health check starts first, before anything holds a Temporal connection, so a port that is
+  // already taken stops the process with nothing else to unwind. Closing a connection that a
+  // Worker still uses throws IllegalStateError. Until the Worker exists, it reports INITIALIZED,
+  // a 503; it reports 200 once run() below moves the Worker to RUNNING.
+  const created: { worker?: Worker } = {};
+  let healthServer: HealthServer;
+  try {
+    healthServer = await startHealthServer({
+      ...health,
+      workerState: () => created.worker?.getState() ?? 'INITIALIZED',
+    });
+  } catch (error) {
+    logger.fatal(
+      { err: error, health_host: health.host, health_port: health.port },
+      'could not start the health check',
+    );
+    process.exit(1);
+  }
+
   let connection: NativeConnection;
-  let worker: Worker;
   try {
     connection = await NativeConnection.connect({ address: temporalAddress });
   } catch (error) {
@@ -39,8 +57,10 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       { err: error, temporal_address: temporalAddress },
       'could not connect to Temporal',
     );
+    await healthServer.close();
     process.exit(1);
   }
+  let worker: Worker;
   try {
     worker = await Worker.create({
       connection,
@@ -53,22 +73,11 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     });
   } catch (error) {
     logger.fatal({ err: error, namespace: temporalNamespace }, 'could not create the worker');
+    await healthServer.close();
     await connection.close();
     process.exit(1);
   }
-
-  // Reports 503 until run() below moves the worker to RUNNING, and again once it stops.
-  let healthServer: HealthServer;
-  try {
-    healthServer = await startHealthServer({ ...health, workerState: () => worker.getState() });
-  } catch (error) {
-    logger.fatal(
-      { err: error, health_host: health.host, health_port: health.port },
-      'could not start the health check',
-    );
-    await connection.close();
-    process.exit(1);
-  }
+  created.worker = worker;
 
   const running = worker.run();
   let shutdown: Promise<ShutdownOutcome> | undefined;
