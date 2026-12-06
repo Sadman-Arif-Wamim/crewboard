@@ -105,7 +105,8 @@ jobs:
   integration:
     name: Integration (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    # Includes building the server and worker images from scratch.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -142,9 +143,10 @@ jobs:
           key: temporal-test-server-${{ runner.os }}-${{ matrix.arch }}-${{ steps.temporal-sdk.outputs.version }}
       - name: Validate the compose file
         run: docker compose config --quiet
-      # Starts from a clean checkout with no .env, exactly as a fresh clone would.
+      # Starts from a clean checkout with no .env, exactly as a fresh clone would: builds the
+      # server and worker images, applies the migrations, then starts the server and the worker.
       - name: Start the stack
-        run: docker compose up --detach
+        run: docker compose up --detach --build
       - name: Wait for every service to be ready
         run: sh deploy/compose/wait-healthy.sh
       - name: Check Temporal owns its own databases
@@ -155,31 +157,9 @@ jobs:
              FROM pg_database WHERE datname LIKE 'temporal%'")
           echo "Temporal databases: $owners"
           test "$owners" = "temporal:temporal,temporal_visibility:temporal"
-      - name: Apply database migrations
-        run: pnpm --filter @crewboard/db migrate
-      # The database package's own tests start their Postgres with Testcontainers.
+      # The stack's migrate job has applied the migrations. The database package's own tests
+      # start their Postgres with Testcontainers.
       - run: pnpm test:integration
-      - name: Build the board
-        run: pnpm build
-      # The real server against the stack's Postgres, serving the built board. It keeps running
-      # in the background for the end-to-end test below.
-      - name: Start the server with the board
-        env:
-          CREWBOARD_HOST: localhost
-          CREWBOARD_WEBAUTHN_RP_ID: localhost
-          CREWBOARD_ALLOWED_ORIGINS: http://localhost:8080
-          CREWBOARD_WEB_ROOT: ${{ github.workspace }}/apps/web/dist
-          CREWBOARD_LOG_LEVEL: warn
-        run: |
-          pnpm --filter @crewboard/server start > server.log 2>&1 &
-          for attempt in $(seq 1 30); do
-            if curl --silent --fail --output /dev/null http://localhost:8080/healthz; then
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "The server did not become healthy within 30 seconds."
-          exit 1
       # Chromium is cached per Playwright version, which pins the browser build it drives.
       - name: Read the Playwright version
         id: playwright
@@ -197,16 +177,19 @@ jobs:
       - name: Install Chromium's system libraries
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm --filter @crewboard/web exec playwright install-deps chromium
-      - name: Sign up, sign out and sign in against the real server
+      # The phase 0 gate: Playwright's global setup brings the stack up (already running here) and
+      # waits for it; the tests check the worker and server are healthy, then sign up with a
+      # passkey from a virtual authenticator, sign out, sign back in and see the empty board.
+      - name: End-to-end tests against the stack
         env:
           CREWBOARD_E2E_BASE_URL: http://localhost:8080
         run: pnpm --filter @crewboard/web run test:e2e:real
+      # Includes the server's and the worker's logs, which run in the stack.
       - name: Show service status and logs
         if: failure()
         run: |
           docker compose ps --all
           docker compose logs --no-color --timestamps
-          if [ -f server.log ]; then cat server.log; fi
       - name: Remove the stack
         if: always()
         run: docker compose down --volumes --remove-orphans
