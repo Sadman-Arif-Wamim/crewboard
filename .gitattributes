@@ -1,3 +1,8 @@
 * text=auto eol=lf
 .githooks/* text eol=lf
 *.sh text eol=lf
+
+# Generated: collapsed in GitHub diffs and left out of language statistics.
+packages/sdk/openapi.json linguist-generated=true
+packages/sdk/src/generated/** linguist-generated=true
+pnpm-lock.yaml linguist-generated=true
