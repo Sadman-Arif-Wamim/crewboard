@@ -98,24 +98,16 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
         flushTelemetry: () => telemetry.shutdown(),
       },
       shutdownTimeoutMs + closeMarginMs,
+      logger,
     );
-    shutdown.then(
-      (outcome) => {
-        if (outcome === 'stopped') {
-          logger.info('worker stopped');
-          return;
-        }
-        logger.error(
-          { shutdown_timeout_ms: shutdownTimeoutMs },
-          'shutdown timed out; exiting anyway',
-        );
-        process.exit(1);
-      },
-      (error: unknown) => {
-        logger.fatal({ err: error }, 'the worker failed while shutting down');
-        process.exit(1);
-      },
-    );
+    void shutdown.then((outcome) => {
+      if (outcome === 'stopped') {
+        logger.info('worker stopped');
+        return;
+      }
+      // The step that timed out or failed has already been logged.
+      process.exit(1);
+    });
   }
   process.once('SIGTERM', onSignal);
   process.once('SIGINT', onSignal);
@@ -127,7 +119,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
   try {
     await running;
   } catch (error) {
-    // During shutdown the same failure reaches the handler above, which logs it once.
+    // During shutdown the same failure fails the stopWorker step, which logs it once.
     if (shutdown === undefined) {
       logger.fatal({ err: error }, 'the worker stopped unexpectedly');
       await healthServer.close();
