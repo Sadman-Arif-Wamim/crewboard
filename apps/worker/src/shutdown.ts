@@ -1,3 +1,5 @@
+import { runShutdown, type ShutdownLog } from '@crewboard/kernel/system';
+
 /** The steps of a graceful shutdown, in the order they must run. */
 export interface ShutdownSteps {
   /**
@@ -16,30 +18,29 @@ export interface ShutdownSteps {
   readonly flushTelemetry: () => Promise<unknown>;
 }
 
-export type ShutdownOutcome = 'stopped' | 'timed-out';
+export type ShutdownOutcome = 'stopped' | 'timed-out' | 'failed';
+
+const silentLog: ShutdownLog = { info: () => undefined, error: () => undefined };
 
 /**
  * Runs the shutdown steps in order: stop accepting work, drain it, close the health check and the
- * connection, then flush telemetry. Gives up after `timeoutMs`, so a stuck step cannot keep the
- * process alive forever.
+ * connection, then flush telemetry. Gives up once `timeoutMs` has passed for the whole sequence,
+ * so a stuck step cannot keep the process alive forever. Each step that runs is logged once to
+ * `log`, which only tests leave out.
  */
-export async function shutDown(steps: ShutdownSteps, timeoutMs: number): Promise<ShutdownOutcome> {
-  let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<ShutdownOutcome>((resolve) => {
-    timer = setTimeout(() => {
-      resolve('timed-out');
-    }, timeoutMs);
-  });
-  const orderly = (async (): Promise<ShutdownOutcome> => {
-    await steps.stopWorker();
-    await steps.stopHealthChecks();
-    await steps.closeConnection();
-    await steps.flushTelemetry();
-    return 'stopped';
-  })();
-  try {
-    return await Promise.race([orderly, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
+export async function shutDown(
+  steps: ShutdownSteps,
+  timeoutMs: number,
+  log: ShutdownLog = silentLog,
+): Promise<ShutdownOutcome> {
+  const result = await runShutdown(
+    [
+      { name: 'stopWorker', run: steps.stopWorker },
+      { name: 'stopHealthChecks', run: steps.stopHealthChecks },
+      { name: 'closeConnection', run: steps.closeConnection },
+      { name: 'flushTelemetry', run: steps.flushTelemetry },
+    ],
+    { graceMs: timeoutMs, log },
+  );
+  return result.kind;
 }
