@@ -1,3 +1,5 @@
+import { runShutdown, type ShutdownLog } from '@crewboard/kernel/system';
+
 /** The steps of a graceful shutdown, in the order they must run. */
 export interface ShutdownSteps {
   /** Stops accepting connections and waits for requests in flight to finish. */
@@ -10,30 +12,29 @@ export interface ShutdownSteps {
   readonly flushTelemetry: () => Promise<unknown>;
 }
 
-export type ShutdownOutcome = 'stopped' | 'timed-out';
+export type ShutdownOutcome = 'stopped' | 'timed-out' | 'failed';
+
+const silentLog: ShutdownLog = { info: () => undefined, error: () => undefined };
 
 /**
  * Runs the shutdown steps in order: stop accepting work, drain it, stop background work, close
- * pools, then flush telemetry. Gives up
- * after `timeoutMs`, so a stuck request cannot keep the process alive forever.
+ * pools, then flush telemetry. Gives up once `timeoutMs` has passed for the whole sequence, so a
+ * stuck request cannot keep the process alive forever. Each step that runs is logged once to
+ * `log`, which only tests leave out.
  */
-export async function shutDown(steps: ShutdownSteps, timeoutMs: number): Promise<ShutdownOutcome> {
-  let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<ShutdownOutcome>((resolve) => {
-    timer = setTimeout(() => {
-      resolve('timed-out');
-    }, timeoutMs);
-  });
-  const orderly = (async (): Promise<ShutdownOutcome> => {
-    await steps.stopServer();
-    await steps.stopBackgroundWork();
-    await steps.closePool();
-    await steps.flushTelemetry();
-    return 'stopped';
-  })();
-  try {
-    return await Promise.race([orderly, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
+export async function shutDown(
+  steps: ShutdownSteps,
+  timeoutMs: number,
+  log: ShutdownLog = silentLog,
+): Promise<ShutdownOutcome> {
+  const result = await runShutdown(
+    [
+      { name: 'stopServer', run: steps.stopServer },
+      { name: 'stopBackgroundWork', run: steps.stopBackgroundWork },
+      { name: 'closePool', run: steps.closePool },
+      { name: 'flushTelemetry', run: steps.flushTelemetry },
+    ],
+    { graceMs: timeoutMs, log },
+  );
+  return result.kind;
 }

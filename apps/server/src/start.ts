@@ -114,12 +114,13 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         flushTelemetry: () => telemetry.shutdown(),
       },
       shutdownTimeoutMs,
+      app.log,
     ).then((outcome) => {
       if (outcome === 'stopped') {
         app.log.info('server stopped');
         return;
       }
-      app.log.error({ shutdownTimeoutMs }, 'shutdown timed out; exiting anyway');
+      // The step that timed out or failed has already been logged.
       process.exit(1);
     });
   }
