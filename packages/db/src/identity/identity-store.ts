@@ -7,7 +7,15 @@ import type {
   SignUpDecision,
   StartedSession,
 } from '@crewboard/domain';
-import { assertNever, err, ok, type ChallengeId, type UserId } from '@crewboard/kernel';
+import {
+  assertNever,
+  err,
+  ok,
+  type CancellationSignal,
+  type ChallengeId,
+  type UserId,
+} from '@crewboard/kernel';
+import { withAbortSignal } from '../abort-signal.ts';
 import type { EventStore, NewEvent } from '../events/event-store.ts';
 import {
   queryRunnerOf,
@@ -164,59 +172,74 @@ export interface IdentityStoreDeps {
   readonly eventStore: EventStore;
   /** The current time, for clearing expired challenges. */
   readonly clock: { nowEpochMs(): number };
-  /** The longest one operation may take. Defaults to 5 seconds. */
+  /** The longest one operation may take, even if its caller's signal never aborts. Defaults to 5 seconds. */
   readonly timeoutMs?: number;
 }
 
 /** The Postgres `IdentityStore`. Each operation runs in a transaction of its own. */
 export function createIdentityStore(deps: IdentityStoreDeps): IdentityStore {
   const timeoutMs = deps.timeoutMs ?? 5_000;
-  const asNobody = <T>(work: (runner: QueryRunner) => Promise<T>): Promise<T> =>
-    withUserTransaction(deps.pool, undefined, work, { signal: AbortSignal.timeout(timeoutMs) });
+  /** Runs `run` with a signal that aborts with the caller's, or after `timeoutMs`. */
+  const within = <T>(
+    signal: CancellationSignal,
+    run: (abortSignal: AbortSignal) => Promise<T>,
+  ): Promise<T> =>
+    withAbortSignal(signal, (caller) =>
+      run(AbortSignal.any([caller, AbortSignal.timeout(timeoutMs)])),
+    );
+  const asNobody = <T>(
+    signal: CancellationSignal,
+    work: (runner: QueryRunner) => Promise<T>,
+  ): Promise<T> =>
+    within(signal, (abortSignal) =>
+      withUserTransaction(deps.pool, undefined, work, { signal: abortSignal }),
+    );
 
   return {
-    saveChallenge: (challenge) =>
-      asNobody((runner) => saveChallenge(runner, challenge, deps.clock.nowEpochMs())),
-    takeChallenge: (id) => asNobody((runner) => takeChallenge(runner, id)),
+    saveChallenge: (challenge, signal) =>
+      asNobody(signal, (runner) => saveChallenge(runner, challenge, deps.clock.nowEpochMs())),
+    takeChallenge: (id, signal) => asNobody(signal, (runner) => takeChallenge(runner, id)),
 
-    signUp: async (decision: SignUpDecision, started, traceId) => {
+    signUp: async (decision: SignUpDecision, started, traceId, signal) => {
       try {
-        await withOrgTransaction(
-          deps.pool,
-          decision.organization.id,
-          async (transaction) => {
-            const runner = queryRunnerOf(transaction);
-            await runner.query(
-              'INSERT INTO users (id, display_name, created_at) VALUES ($1, $2, $3)',
-              [
-                decision.user.id,
-                decision.user.displayName,
-                new Date(decision.user.createdAtEpochMs),
-              ],
-            );
-            if (!(await insertPasskey(runner, decision.passkey))) {
-              throw new PasskeyTaken();
-            }
-            await runner.query('INSERT INTO organizations (id, name) VALUES ($1, $2)', [
-              decision.organization.id,
-              decision.organization.name,
-            ]);
-            await runner.query(
-              'INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)',
-              [decision.membership.orgId, decision.membership.userId, decision.membership.role],
-            );
-            for (const event of decision.events) {
-              const appended = await deps.eventStore.append(
-                transaction,
-                storedEvent(event, traceId, decision.user.id),
+        await within(signal, (abortSignal) =>
+          withOrgTransaction(
+            deps.pool,
+            decision.organization.id,
+            async (transaction) => {
+              const runner = queryRunnerOf(transaction);
+              await runner.query(
+                'INSERT INTO users (id, display_name, created_at) VALUES ($1, $2, $3)',
+                [
+                  decision.user.id,
+                  decision.user.displayName,
+                  new Date(decision.user.createdAtEpochMs),
+                ],
               );
-              if (!appended.ok) {
-                throw new Error(appended.error.message);
+              if (!(await insertPasskey(runner, decision.passkey))) {
+                throw new PasskeyTaken();
               }
-            }
-            await insertSession(runner, started);
-          },
-          { signal: AbortSignal.timeout(timeoutMs) },
+              await runner.query('INSERT INTO organizations (id, name) VALUES ($1, $2)', [
+                decision.organization.id,
+                decision.organization.name,
+              ]);
+              await runner.query(
+                'INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)',
+                [decision.membership.orgId, decision.membership.userId, decision.membership.role],
+              );
+              for (const event of decision.events) {
+                const appended = await deps.eventStore.append(
+                  transaction,
+                  storedEvent(event, traceId, decision.user.id),
+                );
+                if (!appended.ok) {
+                  throw new Error(appended.error.message);
+                }
+              }
+              await insertSession(runner, started);
+            },
+            { signal: abortSignal },
+          ),
         );
         return ok(undefined);
       } catch (error) {
@@ -227,8 +250,8 @@ export function createIdentityStore(deps: IdentityStoreDeps): IdentityStore {
       }
     },
 
-    findPasskey: (credentialId) =>
-      asNobody(async (runner) => {
+    findPasskey: (credentialId, signal) =>
+      asNobody(signal, async (runner) => {
         const found = await runner.query(
           `SELECT ${passkeyColumns} FROM passkey_credentials WHERE credential_id = $1`,
           [Buffer.from(credentialId)],
@@ -237,8 +260,8 @@ export function createIdentityStore(deps: IdentityStoreDeps): IdentityStore {
         return row === undefined ? undefined : passkeyFrom(row);
       }),
 
-    recordSignIn: ({ passkey, signCount, started }) =>
-      asNobody(async (runner) => {
+    recordSignIn: ({ passkey, signCount, started }, signal) =>
+      asNobody(signal, async (runner) => {
         await runner.query(
           'UPDATE passkey_credentials SET sign_count = $2, last_used_at = $3 WHERE id = $1',
           [passkey.id, signCount, new Date(started.session.createdAtEpochMs)],
@@ -246,8 +269,8 @@ export function createIdentityStore(deps: IdentityStoreDeps): IdentityStore {
         await insertSession(runner, started);
       }),
 
-    findSession: (token) =>
-      asNobody(async (runner) => {
+    findSession: (token, signal) =>
+      asNobody(signal, async (runner) => {
         const found = await runner.query(
           `SELECT ${sessionColumns} FROM sessions WHERE token_hash = $1 AND revoked_at IS NULL`,
           [tokenHash(token)],
@@ -256,8 +279,8 @@ export function createIdentityStore(deps: IdentityStoreDeps): IdentityStore {
         return row === undefined ? undefined : sessionFrom(row);
       }),
 
-    recordActivity: (sessionId, atEpochMs) =>
-      asNobody(async (runner) => {
+    recordActivity: (sessionId, atEpochMs, signal) =>
+      asNobody(signal, async (runner) => {
         await runner.query(
           `UPDATE sessions SET last_seen_at = greatest(last_seen_at, $2)
            WHERE id = $1 AND revoked_at IS NULL`,
@@ -265,43 +288,47 @@ export function createIdentityStore(deps: IdentityStoreDeps): IdentityStore {
         );
       }),
 
-    roleOf: (orgId, userId) =>
-      withOrgTransaction(
-        deps.pool,
-        orgId,
-        async (transaction) => {
-          const found = await queryRunnerOf(transaction).query(
-            'SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2',
-            [orgId, userId],
-          );
-          const row = found.rows[0];
-          return row === undefined ? undefined : roleField(row, 'role');
-        },
-        { signal: AbortSignal.timeout(timeoutMs) },
+    roleOf: (orgId, userId, signal) =>
+      within(signal, (abortSignal) =>
+        withOrgTransaction(
+          deps.pool,
+          orgId,
+          async (transaction) => {
+            const found = await queryRunnerOf(transaction).query(
+              'SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2',
+              [orgId, userId],
+            );
+            const row = found.rows[0];
+            return row === undefined ? undefined : roleField(row, 'role');
+          },
+          { signal: abortSignal },
+        ),
       ),
 
-    findPerson: (userId) => asNobody((runner) => findPerson(runner, userId)),
+    findPerson: (userId, signal) => asNobody(signal, (runner) => findPerson(runner, userId)),
 
-    organizationsOf: (userId) =>
-      withUserTransaction(
-        deps.pool,
-        userId,
-        async (runner) => {
-          const found = await runner.query(
-            `SELECT membership.org_id, organization.name, membership.role
+    organizationsOf: (userId, signal) =>
+      within(signal, (abortSignal) =>
+        withUserTransaction(
+          deps.pool,
+          userId,
+          async (runner) => {
+            const found = await runner.query(
+              `SELECT membership.org_id, organization.name, membership.role
              FROM memberships AS membership
              JOIN organizations AS organization ON organization.id = membership.org_id
              WHERE membership.user_id = $1
              ORDER BY membership.created_at, membership.org_id`,
-            [userId],
-          );
-          return found.rows.map(membershipFrom);
-        },
-        { signal: AbortSignal.timeout(timeoutMs) },
+              [userId],
+            );
+            return found.rows.map(membershipFrom);
+          },
+          { signal: abortSignal },
+        ),
       ),
 
-    passkeysOf: (userId) =>
-      asNobody(async (runner) => {
+    passkeysOf: (userId, signal) =>
+      asNobody(signal, async (runner) => {
         const found = await runner.query(
           `SELECT ${passkeyColumns} FROM passkey_credentials
            WHERE user_id = $1 ORDER BY created_at, id`,

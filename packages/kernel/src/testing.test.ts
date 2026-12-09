@@ -1,7 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Random } from './ports.ts';
-import { createManualClock, createSeededIdGenerator, createSeededRandom } from './testing.ts';
+import {
+  createManualCancellation,
+  createManualClock,
+  createSeededIdGenerator,
+  createSeededRandom,
+} from './testing.ts';
 
 const startEpochMs = 1_733_300_000_000;
 
@@ -104,5 +109,50 @@ describe('createSeededIdGenerator', () => {
       '019390bb-1500-748b-8b5c-ee0adc20d522',
       '019390bb-1500-7ba7-ba42-4e7cb912b14e',
     ]);
+  });
+});
+
+describe('createManualCancellation', () => {
+  it('starts unaborted, and throws nothing', () => {
+    const { signal } = createManualCancellation();
+
+    expect(signal.aborted).toBe(false);
+    expect(signal.reason).toBeUndefined();
+    expect(() => {
+      signal.throwIfAborted();
+    }).not.toThrow();
+  });
+
+  it('aborts once with its reason, calling each listener once and then dropping them', () => {
+    const cancellation = createManualCancellation();
+    const reason = new Error('Cancelled.');
+    const calls: string[] = [];
+    cancellation.signal.addEventListener('abort', () => calls.push('first'));
+    cancellation.signal.addEventListener('abort', () => calls.push('second'));
+
+    cancellation.cancel(reason);
+    cancellation.cancel(new Error('Ignored.'));
+
+    expect(calls).toEqual(['first', 'second']);
+    expect(cancellation.signal.aborted).toBe(true);
+    expect(cancellation.signal.reason).toBe(reason);
+    expect(cancellation.listenerCount()).toBe(0);
+    expect(() => {
+      cancellation.signal.throwIfAborted();
+    }).toThrow(reason);
+  });
+
+  it('forgets a removed listener', () => {
+    const cancellation = createManualCancellation();
+    const calls: string[] = [];
+    const listener = () => calls.push('called');
+    cancellation.signal.addEventListener('abort', listener);
+    expect(cancellation.listenerCount()).toBe(1);
+
+    cancellation.signal.removeEventListener('abort', listener);
+    cancellation.cancel(new Error('Cancelled.'));
+
+    expect(cancellation.listenerCount()).toBe(0);
+    expect(calls).toEqual([]);
   });
 });

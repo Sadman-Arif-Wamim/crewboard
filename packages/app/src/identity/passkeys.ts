@@ -12,6 +12,7 @@ import {
 import {
   err,
   ok,
+  type CancellationSignal,
   type ChallengeId,
   type PasskeyId,
   type Result,
@@ -42,9 +43,10 @@ export interface PasskeyDeps<Registration extends CredentialResponse> extends Co
 export function listPasskeys(
   deps: { readonly store: IdentityStore; readonly tracer: Tracer },
   userId: UserId,
+  signal: CancellationSignal,
 ): Promise<readonly Passkey[]> {
   return inUseCaseSpan(deps.tracer, 'listPasskeys', async () => {
-    return deps.store.passkeysOf(userId);
+    return deps.store.passkeysOf(userId, signal);
   });
 }
 

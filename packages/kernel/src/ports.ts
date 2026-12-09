@@ -17,3 +17,22 @@ export interface IdGenerator {
   /** A new UUIDv7. */
   next(): Uuid;
 }
+
+/**
+ * Tells the core that its caller no longer wants a result, for example because a request timed
+ * out or its client disconnected. Adapters stop their I/O when it aborts. A runtime `AbortSignal`
+ * fits this interface, so callers pass one unchanged; the core never needs runtime globals.
+ */
+export interface CancellationSignal {
+  readonly aborted: boolean;
+  /** Why the signal aborted; `undefined` until then. */
+  readonly reason: unknown;
+  /** Throws `reason` if the signal has aborted. */
+  throwIfAborted(): void;
+  addEventListener(
+    type: 'abort',
+    listener: () => void,
+    options?: { readonly once?: boolean },
+  ): void;
+  removeEventListener(type: 'abort', listener: () => void): void;
+}

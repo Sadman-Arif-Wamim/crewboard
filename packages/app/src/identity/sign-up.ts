@@ -11,7 +11,14 @@ import {
   type OrganizationName,
   type StartedSession,
 } from '@crewboard/domain';
-import { UserId, err, ok, type ChallengeId, type Result } from '@crewboard/kernel';
+import {
+  UserId,
+  err,
+  ok,
+  type CancellationSignal,
+  type ChallengeId,
+  type Result,
+} from '@crewboard/kernel';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
 import {
   passkeyAlreadyRegistered,
@@ -46,6 +53,7 @@ export interface SignUpStarted {
 export function beginSignUp(
   deps: Pick<SignUpDeps<CredentialResponse>, 'clock' | 'ids' | 'random' | 'store' | 'tracer'>,
   input: { readonly displayName: string },
+  signal: CancellationSignal,
 ): Promise<Result<SignUpStarted, InvalidName>> {
   return inUseCaseSpan(deps.tracer, 'beginSignUp', async () => {
     const displayName = parseDisplayName(input.displayName);
@@ -58,7 +66,7 @@ export function beginSignUp(
       userId,
       displayName: displayName.value,
     });
-    await deps.store.saveChallenge(challenge);
+    await deps.store.saveChallenge(challenge, signal);
     return ok({ challenge, person: { id: userId, displayName: displayName.value } });
   });
 }
@@ -92,14 +100,15 @@ export function completeSignUp<Registration extends CredentialResponse>(
     readonly organizationName?: string;
     readonly traceId: string;
   },
+  signal: CancellationSignal,
 ): Promise<Result<SignedUp, SignUpFailure>> {
   return inUseCaseSpan(deps.tracer, 'completeSignUp', async () => {
     const organizationName = parseOptionalOrganizationName(input.organizationName);
     if (!organizationName.ok) {
       return organizationName;
     }
-    const taken = await deps.store.takeChallenge(input.challengeId);
-    if ((await deps.store.findPasskey(input.registration.credentialId)) !== undefined) {
+    const taken = await deps.store.takeChallenge(input.challengeId, signal);
+    if ((await deps.store.findPasskey(input.registration.credentialId, signal)) !== undefined) {
       return err(passkeyAlreadyRegistered);
     }
     const challenge = acceptChallenge(taken, { kind: 'sign-up' }, deps.clock.nowEpochMs());
@@ -119,7 +128,7 @@ export function completeSignUp<Registration extends CredentialResponse>(
       userId: decision.user.id,
       passkeyId: decision.passkey.id,
     });
-    const stored = await deps.store.signUp(decision, started, input.traceId);
+    const stored = await deps.store.signUp(decision, started, input.traceId, signal);
     if (!stored.ok) {
       return stored;
     }

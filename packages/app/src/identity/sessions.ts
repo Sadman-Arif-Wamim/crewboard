@@ -1,4 +1,11 @@
-import { assertNever, err, ok, type OrgId, type Result } from '@crewboard/kernel';
+import {
+  assertNever,
+  err,
+  ok,
+  type CancellationSignal,
+  type OrgId,
+  type Result,
+} from '@crewboard/kernel';
 import { checkSession, type MembershipRole, type Session } from '@crewboard/domain';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
 import { notAMember, unauthenticated, type NotAMember, type Unauthenticated } from './errors.ts';
@@ -20,8 +27,9 @@ export interface SessionDeps {
 async function sessionOf(
   deps: SessionDeps,
   token: Uint8Array,
+  signal: CancellationSignal,
 ): Promise<Result<Session, Unauthenticated>> {
-  const session = await deps.store.findSession(token);
+  const session = await deps.store.findSession(token, signal);
   if (session === undefined) {
     return err(unauthenticated);
   }
@@ -32,7 +40,7 @@ async function sessionOf(
       return err(unauthenticated);
     case 'active':
       if (verdict.recordActivity) {
-        await deps.store.recordActivity(session.id, deps.clock.nowEpochMs());
+        await deps.store.recordActivity(session.id, deps.clock.nowEpochMs(), signal);
       }
       return ok(session);
     default:
@@ -47,8 +55,9 @@ async function sessionOf(
 export function resolveSession(
   deps: SessionDeps,
   token: Uint8Array,
+  signal: CancellationSignal,
 ): Promise<Result<Session, Unauthenticated>> {
-  return inUseCaseSpan(deps.tracer, 'resolveSession', () => sessionOf(deps, token));
+  return inUseCaseSpan(deps.tracer, 'resolveSession', () => sessionOf(deps, token, signal));
 }
 
 export interface Member {
@@ -60,13 +69,14 @@ export interface Member {
 export function resolveMember(
   deps: SessionDeps,
   input: { readonly token: Uint8Array; readonly orgId: OrgId },
+  signal: CancellationSignal,
 ): Promise<Result<Member, Unauthenticated | NotAMember>> {
   return inUseCaseSpan(deps.tracer, 'resolveMember', async () => {
-    const session = await sessionOf(deps, input.token);
+    const session = await sessionOf(deps, input.token, signal);
     if (!session.ok) {
       return session;
     }
-    const role = await deps.store.roleOf(input.orgId, session.value.userId);
+    const role = await deps.store.roleOf(input.orgId, session.value.userId, signal);
     return role === undefined ? err(notAMember) : ok({ session: session.value, role });
   });
 }
@@ -80,13 +90,14 @@ export interface Me {
 export function describeMe(
   deps: Pick<SessionDeps, 'store' | 'tracer'>,
   session: Session,
+  signal: CancellationSignal,
 ): Promise<Me> {
   return inUseCaseSpan(deps.tracer, 'describeMe', async () => {
-    const person = await deps.store.findPerson(session.userId);
+    const person = await deps.store.findPerson(session.userId, signal);
     if (person === undefined) {
       throw new Error('A session belongs to a person who does not exist.');
     }
-    return { person, organizations: await deps.store.organizationsOf(session.userId) };
+    return { person, organizations: await deps.store.organizationsOf(session.userId, signal) };
   });
 }
 

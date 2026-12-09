@@ -10,6 +10,7 @@ import type {
   StartedSession,
 } from '@crewboard/domain';
 import type {
+  CancellationSignal,
   ChallengeId,
   Clock,
   IdGenerator,
@@ -67,8 +68,14 @@ export interface ChallengeStore {
   takeChallenge(id: ChallengeId): Promise<Challenge | undefined>;
 }
 
-/** Storage for signing up, signing in and finding out who sent a request. */
-export interface IdentityStore extends ChallengeStore {
+/**
+ * Storage for signing up, signing in and finding out who sent a request. Each operation takes the
+ * caller's signal, usually the request's, and stops its queries when it aborts.
+ */
+export interface IdentityStore {
+  saveChallenge(challenge: Challenge, signal: CancellationSignal): Promise<void>;
+  /** Removes the challenge and returns it, so it can never be used again; `undefined` if absent. */
+  takeChallenge(id: ChallengeId, signal: CancellationSignal): Promise<Challenge | undefined>;
   /**
    * Writes everything sign-up decided, its events and its first session, in one transaction.
    * Refuses, writing nothing, if the passkey is already registered to anyone.
@@ -77,26 +84,42 @@ export interface IdentityStore extends ChallengeStore {
     decision: SignUpDecision,
     started: StartedSession,
     traceId: string,
+    signal: CancellationSignal,
   ): Promise<Result<void, PasskeyAlreadyRegistered>>;
-  findPasskey(credentialId: Uint8Array): Promise<Passkey | undefined>;
+  findPasskey(credentialId: Uint8Array, signal: CancellationSignal): Promise<Passkey | undefined>;
   /** Stores the passkey's new counter and when it was used, and starts the session, together. */
-  recordSignIn(input: {
-    readonly passkey: Passkey;
-    readonly signCount: number;
-    readonly started: StartedSession;
-  }): Promise<void>;
+  recordSignIn(
+    input: {
+      readonly passkey: Passkey;
+      readonly signCount: number;
+      readonly started: StartedSession;
+    },
+    signal: CancellationSignal,
+  ): Promise<void>;
   /** The session the token belongs to, unless it was revoked. Only the token's hash is stored. */
-  findSession(token: Uint8Array): Promise<Session | undefined>;
-  recordActivity(sessionId: SessionId, atEpochMs: number): Promise<void>;
-  roleOf(orgId: OrgId, userId: UserId): Promise<MembershipRole | undefined>;
-  findPerson(userId: UserId): Promise<Person | undefined>;
-  organizationsOf(userId: UserId): Promise<readonly OrganizationMembership[]>;
-  passkeysOf(userId: UserId): Promise<readonly Passkey[]>;
+  findSession(token: Uint8Array, signal: CancellationSignal): Promise<Session | undefined>;
+  recordActivity(
+    sessionId: SessionId,
+    atEpochMs: number,
+    signal: CancellationSignal,
+  ): Promise<void>;
+  roleOf(
+    orgId: OrgId,
+    userId: UserId,
+    signal: CancellationSignal,
+  ): Promise<MembershipRole | undefined>;
+  findPerson(userId: UserId, signal: CancellationSignal): Promise<Person | undefined>;
+  organizationsOf(
+    userId: UserId,
+    signal: CancellationSignal,
+  ): Promise<readonly OrganizationMembership[]>;
+  passkeysOf(userId: UserId, signal: CancellationSignal): Promise<readonly Passkey[]>;
 }
 
 /**
  * Storage for a signed-in person's own writes, inside the transaction that also records the
- * request's idempotency key, so the change and its stored response commit together.
+ * request's idempotency key, so the change and its stored response commit together. It takes no
+ * signal: the transaction already ends when the request's signal aborts.
  */
 export interface SignedInStore extends ChallengeStore {
   findPerson(userId: UserId): Promise<Person | undefined>;

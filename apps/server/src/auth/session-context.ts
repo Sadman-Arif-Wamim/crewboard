@@ -3,6 +3,7 @@ import type { Session } from '@crewboard/domain';
 import { OrgId, err, ok, type Result } from '@crewboard/kernel';
 import type { FastifyRequest } from 'fastify';
 import type { RequestContextOf, Unauthenticated } from '../http/request-context.ts';
+import { requestSignalOf } from '../http/request-signal.ts';
 import { sessionTokenOf } from './cookies.ts';
 
 /** The header that selects which of the signed-in person's organizations a request acts for. */
@@ -22,9 +23,11 @@ export function createSessionResolvers(deps: SessionDeps): SessionResolvers {
   return {
     sessionOf: async (request) => {
       const token = sessionTokenOf(request);
-      return token === undefined ? err(noSession) : resolveSession(deps, token);
+      return token === undefined
+        ? err(noSession)
+        : resolveSession(deps, token, requestSignalOf(request));
     },
-    requestContextOf: async (request) => {
+    requestContextOf: async (request, signal) => {
       const token = sessionTokenOf(request);
       if (token === undefined) {
         return err(noSession);
@@ -36,7 +39,7 @@ export function createSessionResolvers(deps: SessionDeps): SessionResolvers {
           message: 'Select an organization with the Crewboard-Org-Id header.',
         });
       }
-      const member = await resolveMember(deps, { token, orgId: orgId.value });
+      const member = await resolveMember(deps, { token, orgId: orgId.value }, signal);
       if (!member.ok) {
         return member;
       }
