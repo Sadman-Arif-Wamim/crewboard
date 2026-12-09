@@ -18,12 +18,15 @@ import {
 } from './http/error-handler.ts';
 import { registerWriteGuard } from './http/idempotency.ts';
 import { requestLogFields, responseLogFields } from './http/log-serializers.ts';
+import { registerRequestSignal } from './http/request-signal.ts';
 import { openApiComponents, problemJsonSchema } from './http/problems.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerStaticSite } from './web/static-site.ts';
 
 export interface ServerOptions {
   readonly logLevel: LogLevel;
+  /** How long a request may run before its signal aborts (http/request-signal.ts). */
+  readonly requestTimeoutMs: number;
   /** Where JSON log lines go. Defaults to standard output; tests pass their own stream. */
   readonly logStream?: NodeJS.WritableStream;
   /** The board's production build. Without it the server serves the API only. */
@@ -76,6 +79,7 @@ export async function buildServer(
       recordRequestRoute(request.routeOptions.url);
     }
   });
+  registerRequestSignal(app, { timeoutMs: options.requestTimeoutMs });
   registerErrorHandling(app);
   // Every write route must be registered with writeRoute, which makes it idempotent.
   registerWriteGuard(app);

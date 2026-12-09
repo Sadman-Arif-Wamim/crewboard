@@ -27,10 +27,8 @@ import {
   type KnownDomainError,
 } from './problems.ts';
 import type { RequestContext, RequestContextOf } from './request-context.ts';
+import { requestSignalOf } from './request-signal.ts';
 import { isRegisteredWriteHandler, registerIdempotentHandler } from './write-registry.ts';
-
-/** The longest a write may take, from establishing the caller to committing. */
-export const writeTimeoutMs = 10_000;
 
 export const writeMethods = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
 export type WriteMethod = (typeof writeMethods)[number];
@@ -238,7 +236,7 @@ export function writeRoute<
         });
         return toRecorded(options.response, response);
       },
-      { signal: AbortSignal.timeout(writeTimeoutMs) },
+      { signal: requestSignalOf(request) },
     );
     recordSpanAttributes({ 'crewboard.idempotency.outcome': outcome.kind });
     switch (outcome.kind) {
@@ -302,7 +300,7 @@ export function writeRoute<
     },
     // Before the body is read: a request that cannot be run is refused without parsing it.
     onRequest: async (request, reply) => {
-      const context = await deps.requestContextOf(request, AbortSignal.timeout(writeTimeoutMs));
+      const context = await deps.requestContextOf(request, requestSignalOf(request));
       if (!context.ok) {
         return sendProblem(
           reply,

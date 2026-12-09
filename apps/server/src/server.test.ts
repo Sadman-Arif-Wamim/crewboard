@@ -46,7 +46,7 @@ async function aServer(
   logStream = aLogCollector().stream,
 ): Promise<FastifyInstance> {
   const server = await buildServer(
-    { logLevel: 'info', logStream },
+    { logLevel: 'info', requestTimeoutMs: 10_000, logStream },
     { checkDatabase: () => Promise.resolve(), ...deps, auth: unavailableAuthDeps() },
   );
   servers.push(server);

@@ -16,6 +16,7 @@ import {
   sendProblem,
   type Problem,
 } from './problems.ts';
+import { ClientDisconnected, RequestTimedOut } from './request-signal.ts';
 
 // Every error response is a problem response (RFC 9457), including the ones Fastify would
 // otherwise write itself. Each path that bypasses the error handler is covered here.
@@ -53,6 +54,17 @@ export function registerErrorHandling(app: FastifyInstance): void {
   });
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
+    if (error instanceof ClientDisconnected) {
+      // Nobody is left to answer, so nothing is written. A write rolled back with its
+      // idempotency record, and the client retries it with the same key.
+      request.log.info('the client disconnected before the response');
+      reply.hijack();
+      return reply;
+    }
+    if (error instanceof RequestTimedOut) {
+      request.log.warn('the request timed out');
+      return sendProblem(reply, httpProblem(request, 503, 'The request took too long. Retry it.'));
+    }
     if (hasZodFastifySchemaValidationErrors(error)) {
       return sendProblem(reply, {
         ...httpProblem(request, 400, 'The request does not match the schema.'),

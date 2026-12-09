@@ -28,7 +28,11 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
   // The pool is created once the server's logger exists; until then nothing can query it.
   const lazyPool: TransactionPool = { connect: () => pool.connect() };
   const app = await buildServer(
-    { logLevel, ...(config.webRoot === undefined ? {} : { webRoot: config.webRoot }) },
+    {
+      logLevel,
+      requestTimeoutMs: config.requestTimeoutMs,
+      ...(config.webRoot === undefined ? {} : { webRoot: config.webRoot }),
+    },
     {
       checkDatabase: (signal) => pingDatabase(pool, signal),
       auth: {

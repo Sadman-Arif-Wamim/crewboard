@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { httpProblem, problemResponse, sendProblem } from '../http/problems.ts';
+import { requestSignalOf } from '../http/request-signal.ts';
 
 /** How long `/readyz` waits for the database before reporting it unreachable. */
 export const readinessTimeoutMs = 2_000;
@@ -39,7 +40,9 @@ export function registerHealthRoutes(app: FastifyInstance, deps: HealthDeps): vo
     },
     async (request, reply) => {
       try {
-        await deps.checkDatabase(AbortSignal.timeout(readinessTimeoutMs));
+        await deps.checkDatabase(
+          AbortSignal.any([requestSignalOf(request), AbortSignal.timeout(readinessTimeoutMs)]),
+        );
         return { status: 'ok' as const };
       } catch (error) {
         request.log.warn({ err: error }, 'database is not reachable');

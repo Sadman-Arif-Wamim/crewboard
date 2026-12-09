@@ -35,7 +35,7 @@ async function aBuiltBoard(files: Readonly<Record<string, string>> = {}): Promis
 
 async function aServer(webRoot: string | undefined): Promise<FastifyInstance> {
   const server = await buildServer(
-    { logLevel: 'silent', ...(webRoot === undefined ? {} : { webRoot }) },
+    { logLevel: 'silent', requestTimeoutMs: 10_000, ...(webRoot === undefined ? {} : { webRoot }) },
     { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
   );
   cleanups.push(() => server.close());

@@ -41,7 +41,7 @@ describe('server telemetry', () => {
   it("writes the request's trace and span IDs on every line logged for it", async () => {
     const logs = aLogCollector();
     const server = await buildServer(
-      { logLevel: 'info', logStream: logs.stream },
+      { logLevel: 'info', requestTimeoutMs: 10_000, logStream: logs.stream },
       {
         checkDatabase: () => Promise.reject(new Error('example outage')),
         auth: unavailableAuthDeps(),
@@ -68,7 +68,7 @@ describe('server telemetry', () => {
   it('writes no trace fields on lines logged outside a request', async () => {
     const logs = aLogCollector();
     const server = await buildServer(
-      { logLevel: 'info', logStream: logs.stream },
+      { logLevel: 'info', requestTimeoutMs: 10_000, logStream: logs.stream },
       { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
     );
     try {
@@ -82,7 +82,7 @@ describe('server telemetry', () => {
 
   it('names the request span after the route template, not the URL', async () => {
     const server = await buildServer(
-      { logLevel: 'silent' },
+      { logLevel: 'silent', requestTimeoutMs: 10_000 },
       { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
     );
     try {
@@ -97,7 +97,7 @@ describe('server telemetry', () => {
 
   it('records no route for a request that matches none', async () => {
     const server = await buildServer(
-      { logLevel: 'silent' },
+      { logLevel: 'silent', requestTimeoutMs: 10_000 },
       { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
     );
     try {

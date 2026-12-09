@@ -7,7 +7,7 @@ import { buildServer } from './server.ts';
  */
 export async function buildOpenApiDocument(): Promise<unknown> {
   const app = await buildServer(
-    { logLevel: 'silent' },
+    { logLevel: 'silent', requestTimeoutMs: 10_000 },
     {
       checkDatabase: () =>
         Promise.reject(new Error('The OpenAPI document is built without a database.')),

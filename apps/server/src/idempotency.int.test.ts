@@ -72,7 +72,7 @@ async function aServer(
   beforeWrite: () => Promise<void> = () => Promise.resolve(),
 ): Promise<FastifyInstance> {
   const server = await buildServer(
-    { logLevel: 'silent' },
+    { logLevel: 'silent', requestTimeoutMs: 10_000 },
     { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
   );
   writeRoute(
