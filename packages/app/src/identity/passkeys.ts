@@ -17,6 +17,7 @@ import {
   type Result,
   type UserId,
 } from '@crewboard/kernel';
+import { inUseCaseSpan, type Tracer } from '../tracing.ts';
 import {
   passkeyAlreadyRegistered,
   type PasskeyAlreadyRegistered,
@@ -34,14 +35,17 @@ import type {
 export interface PasskeyDeps<Registration extends CredentialResponse> extends CoreDeps {
   readonly store: SignedInStore;
   readonly verifier: PasskeyVerifier<Registration, CredentialResponse>;
+  readonly tracer: Tracer;
 }
 
 /** The person's passkeys, oldest first. */
-export async function listPasskeys(
-  deps: { readonly store: IdentityStore },
+export function listPasskeys(
+  deps: { readonly store: IdentityStore; readonly tracer: Tracer },
   userId: UserId,
 ): Promise<readonly Passkey[]> {
-  return deps.store.passkeysOf(userId);
+  return inUseCaseSpan(deps.tracer, 'listPasskeys', async () => {
+    return deps.store.passkeysOf(userId);
+  });
 }
 
 /** What the browser needs to create another passkey for a signed-in person. */
@@ -53,22 +57,24 @@ export interface AddPasskeyStarted {
 }
 
 /** Starts adding a passkey. The challenge is bound to the signed-in person. */
-export async function beginAddPasskey(
+export function beginAddPasskey(
   deps: Omit<PasskeyDeps<CredentialResponse>, 'verifier'>,
   userId: UserId,
 ): Promise<AddPasskeyStarted> {
-  const person = await deps.store.findPerson(userId);
-  if (person === undefined) {
-    throw new Error('A signed-in person does not exist.');
-  }
-  const existing = await deps.store.lockPasskeysOf(userId);
-  const challenge = issueChallenge(deps, { kind: 'add-passkey', userId });
-  await deps.store.saveChallenge(challenge);
-  return { challenge, person, existing };
+  return inUseCaseSpan(deps.tracer, 'beginAddPasskey', async () => {
+    const person = await deps.store.findPerson(userId);
+    if (person === undefined) {
+      throw new Error('A signed-in person does not exist.');
+    }
+    const existing = await deps.store.lockPasskeysOf(userId);
+    const challenge = issueChallenge(deps, { kind: 'add-passkey', userId });
+    await deps.store.saveChallenge(challenge);
+    return { challenge, person, existing };
+  });
 }
 
 /** Completes adding a passkey for the signed-in person who started it. */
-export async function completeAddPasskey<Registration extends CredentialResponse>(
+export function completeAddPasskey<Registration extends CredentialResponse>(
   deps: PasskeyDeps<Registration>,
   input: {
     readonly userId: UserId;
@@ -76,21 +82,23 @@ export async function completeAddPasskey<Registration extends CredentialResponse
     readonly registration: Registration;
   },
 ): Promise<Result<Passkey, ChallengeInvalid | PasskeyAlreadyRegistered | PasskeyRejected>> {
-  const challenge = acceptChallenge(
-    await deps.store.takeChallenge(input.challengeId),
-    { kind: 'add-passkey', userId: input.userId },
-    deps.clock.nowEpochMs(),
-  );
-  if (!challenge.ok) {
-    return challenge;
-  }
-  const credential = await deps.verifier.verifyRegistration(input.registration, challenge.value);
-  if (!credential.ok) {
-    return credential;
-  }
-  const passkey = newPasskey(deps, input.userId, credential.value);
-  const added = await deps.store.addPasskey(passkey);
-  return added.ok ? ok(passkey) : err(passkeyAlreadyRegistered);
+  return inUseCaseSpan(deps.tracer, 'completeAddPasskey', async () => {
+    const challenge = acceptChallenge(
+      await deps.store.takeChallenge(input.challengeId),
+      { kind: 'add-passkey', userId: input.userId },
+      deps.clock.nowEpochMs(),
+    );
+    if (!challenge.ok) {
+      return challenge;
+    }
+    const credential = await deps.verifier.verifyRegistration(input.registration, challenge.value);
+    if (!credential.ok) {
+      return credential;
+    }
+    const passkey = newPasskey(deps, input.userId, credential.value);
+    const added = await deps.store.addPasskey(passkey);
+    return added.ok ? ok(passkey) : err(passkeyAlreadyRegistered);
+  });
 }
 
 /**
@@ -98,17 +106,19 @@ export async function completeAddPasskey<Registration extends CredentialResponse
  * session it signed in. Their passkeys stay locked until the transaction ends, so two removals
  * at once can never remove the last two.
  */
-export async function removePasskey(
-  deps: Pick<PasskeyDeps<CredentialResponse>, 'clock' | 'store'>,
+export function removePasskey(
+  deps: Pick<PasskeyDeps<CredentialResponse>, 'clock' | 'store' | 'tracer'>,
   input: { readonly userId: UserId; readonly passkeyId: PasskeyId },
 ): Promise<Result<void, PasskeyNotFound | LastPasskey>> {
-  const decision = decidePasskeyRemoval(
-    await deps.store.lockPasskeysOf(input.userId),
-    input.passkeyId,
-  );
-  if (!decision.ok) {
-    return decision;
-  }
-  await deps.store.removePasskey(decision.value, deps.clock.nowEpochMs());
-  return ok(undefined);
+  return inUseCaseSpan(deps.tracer, 'removePasskey', async () => {
+    const decision = decidePasskeyRemoval(
+      await deps.store.lockPasskeysOf(input.userId),
+      input.passkeyId,
+    );
+    if (!decision.ok) {
+      return decision;
+    }
+    await deps.store.removePasskey(decision.value, deps.clock.nowEpochMs());
+    return ok(undefined);
+  });
 }

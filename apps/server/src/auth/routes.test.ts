@@ -1,4 +1,8 @@
-import { createInMemoryIdentityStore, type InMemoryIdentityStore } from '@crewboard/app/testing';
+import {
+  createInMemoryIdentityStore,
+  createRecordingTracer,
+  type InMemoryIdentityStore,
+} from '@crewboard/app/testing';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -41,6 +45,7 @@ beforeEach(async () => {
         signedInStoreIn: () => store,
         idempotentWrites: inMemoryIdempotentWrites(),
         traceId: () => '0af7651916cd43dd8448eb211c80319c',
+        tracer: createRecordingTracer(),
       },
     },
   );

@@ -6,7 +6,13 @@ import {
   createSeededRandom,
 } from '@crewboard/kernel/testing';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createInMemoryIdentityStore, type InMemoryIdentityStore } from '../testing.ts';
+import {
+  createInMemoryIdentityStore,
+  createRecordingTracer,
+  type InMemoryIdentityStore,
+  type RecordingTracer,
+} from '../testing.ts';
+import { errorCodeAttribute } from '../tracing.ts';
 import { beginAddPasskey, completeAddPasskey, listPasskeys, removePasskey } from './passkeys.ts';
 import { describeMe, resolveMember, resolveSession, signOut } from './sessions.ts';
 import { beginSignIn, completeSignIn } from './sign-in.ts';
@@ -15,17 +21,19 @@ import { aCredentialId, aFakeVerifier, exampleTraceId, type FakeVerifier } from 
 
 let store: InMemoryIdentityStore;
 let verifier: FakeVerifier;
+let tracer: RecordingTracer;
 let deps: ReturnType<typeof someDeps>;
 
 function someDeps() {
   const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
   const random = createSeededRandom(7);
-  return { clock, random, ids: createSeededIdGenerator(clock, random), store, verifier };
+  return { clock, random, ids: createSeededIdGenerator(clock, random), store, verifier, tracer };
 }
 
 beforeEach(() => {
   store = createInMemoryIdentityStore();
   verifier = aFakeVerifier();
+  tracer = createRecordingTracer();
   deps = someDeps();
 });
 
@@ -472,5 +480,64 @@ describe('passkeys', () => {
         passkeyId: PasskeyId.generate(deps.ids),
       }),
     ).toMatchObject({ ok: false, error: { code: 'PasskeyNotFound' } });
+  });
+});
+
+describe('spans', () => {
+  it('records one span per use case, named after it', async () => {
+    const { person, organization, started } = await aSignedUpPerson(1);
+    const signedIn = expectOk(await aSignIn(1));
+    await resolveSession(deps, signedIn.started.token);
+    await resolveMember(deps, { token: started.token, orgId: organization.orgId });
+    await describeMe(deps, started.session);
+    const begun = await beginAddPasskey(deps, person.id);
+    expectOk(
+      await completeAddPasskey(deps, {
+        userId: person.id,
+        challengeId: begun.challenge.id,
+        registration: { credentialId: aCredentialId(2), valid: true },
+      }),
+    );
+    const [first] = await listPasskeys(deps, person.id);
+    if (first === undefined) {
+      throw new Error('Expected a passkey.');
+    }
+    expectOk(await removePasskey(deps, { userId: person.id, passkeyId: first.id }));
+    await signOut(deps, started.token);
+
+    expect(tracer.spans.map((span) => span.name)).toEqual([
+      'app.beginSignUp',
+      'app.completeSignUp',
+      'app.beginSignIn',
+      'app.completeSignIn',
+      'app.resolveSession',
+      'app.resolveMember',
+      'app.describeMe',
+      'app.beginAddPasskey',
+      'app.completeAddPasskey',
+      'app.listPasskeys',
+      'app.removePasskey',
+      'app.signOut',
+    ]);
+    expect(tracer.spans.every((span) => !span.failed)).toBe(true);
+  });
+
+  it('records the code of a refused sign-in', async () => {
+    await aSignedUpPerson(1);
+    await aSignIn(1, { valid: false });
+
+    expect(tracer.spans.at(-1)).toMatchObject({
+      name: 'app.completeSignIn',
+      attributes: { [errorCodeAttribute]: 'SignInFailed' },
+      failed: false,
+    });
+  });
+
+  it('fails the span of a use case that meets a bug', async () => {
+    const { started } = await aSignedUpPerson(1);
+    store.state.people.clear();
+
+    await expect(describeMe(deps, started.session)).rejects.toThrow('does not exist');
+    expect(tracer.spans.at(-1)).toMatchObject({ name: 'app.describeMe', failed: true });
   });
 });

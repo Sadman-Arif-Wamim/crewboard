@@ -14,6 +14,7 @@ import {
   type OrganizationMembership,
   type Person,
   type SignedInStore,
+  type Tracer,
 } from '@crewboard/app';
 import type { IdempotentWrites, OrgTransaction } from '@crewboard/db';
 import type { Passkey } from '@crewboard/domain';
@@ -47,6 +48,8 @@ export interface AuthDeps extends CoreDeps {
   readonly idempotentWrites: IdempotentWrites;
   /** The W3C trace ID of the current request, recorded on the events sign-up appends. */
   readonly traceId: () => string;
+  /** Records each use case as an `app.<command>` span. */
+  readonly tracer: Tracer;
 }
 
 const tags = ['auth'];
@@ -84,9 +87,13 @@ function signedInUserOf(context: RequestContext): UserId {
 /** Registers sign-up, sign-in, sign-out and the signed-in person's own endpoints. */
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteDeps {
   const webAuthn = createWebAuthn(deps.webAuthn);
-  const core = { clock: deps.clock, ids: deps.ids, random: deps.random };
+  const core = { clock: deps.clock, ids: deps.ids, random: deps.random, tracer: deps.tracer };
   const accounts = { ...core, store: deps.identityStore, verifier: webAuthn.verifier };
-  const resolvers = createSessionResolvers({ clock: deps.clock, store: deps.identityStore });
+  const resolvers = createSessionResolvers({
+    clock: deps.clock,
+    store: deps.identityStore,
+    tracer: deps.tracer,
+  });
   const writeDeps: WriteDeps = {
     requestContextOf: resolvers.requestContextOf,
     idempotentWrites: deps.idempotentWrites,
@@ -227,7 +234,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
       if (token === undefined) {
         throw new Error('A signed-in request has no session token.');
       }
-      await signOut({ clock: deps.clock, store: deps.signedInStoreIn(transaction) }, token);
+      await signOut(
+        { clock: deps.clock, store: deps.signedInStoreIn(transaction), tracer: deps.tracer },
+        token,
+      );
       signedOut.add(request);
       return { status: 204 };
     },
@@ -252,7 +262,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
       if (!session.ok) {
         return sendProblem(reply, serverProblem(request, 'Unauthenticated', session.error.message));
       }
-      const me = await describeMe({ store: deps.identityStore }, session.value);
+      const me = await describeMe(
+        { store: deps.identityStore, tracer: deps.tracer },
+        session.value,
+      );
       return {
         user: personBody(me.person),
         organizations: me.organizations.map(membershipBody),
@@ -277,7 +290,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
       if (!session.ok) {
         return sendProblem(reply, serverProblem(request, 'Unauthenticated', session.error.message));
       }
-      const passkeys = await listPasskeys({ store: deps.identityStore }, session.value.userId);
+      const passkeys = await listPasskeys(
+        { store: deps.identityStore, tracer: deps.tracer },
+        session.value.userId,
+      );
       return { passkeys: passkeys.map(passkeyBody) };
     },
   );
@@ -348,7 +364,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
         return resultResponse(request, passkeyId, { status: 204 });
       }
       const removed = await removePasskey(
-        { clock: deps.clock, store: deps.signedInStoreIn(transaction) },
+        { clock: deps.clock, store: deps.signedInStoreIn(transaction), tracer: deps.tracer },
         { userId: signedInUserOf(context), passkeyId: passkeyId.value },
       );
       return removed.ok ? { status: 204 } : resultResponse(request, removed, { status: 204 });

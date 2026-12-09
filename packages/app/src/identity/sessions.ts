@@ -1,5 +1,6 @@
 import { assertNever, err, ok, type OrgId, type Result } from '@crewboard/kernel';
 import { checkSession, type MembershipRole, type Session } from '@crewboard/domain';
+import { inUseCaseSpan, type Tracer } from '../tracing.ts';
 import { notAMember, unauthenticated, type NotAMember, type Unauthenticated } from './errors.ts';
 import type {
   CoreDeps,
@@ -12,13 +13,11 @@ import type {
 export interface SessionDeps {
   readonly clock: CoreDeps['clock'];
   readonly store: IdentityStore;
+  readonly tracer: Tracer;
 }
 
-/**
- * Finds who a session token signs in. A token that is unknown, revoked, expired or idle signs in
- * nobody. Activity is recorded at most once a minute, which keeps an active session from idling.
- */
-export async function resolveSession(
+/** `resolveSession` without its span, so `resolveMember` records one span, not two. */
+async function sessionOf(
   deps: SessionDeps,
   token: Uint8Array,
 ): Promise<Result<Session, Unauthenticated>> {
@@ -41,22 +40,35 @@ export async function resolveSession(
   }
 }
 
+/**
+ * Finds who a session token signs in. A token that is unknown, revoked, expired or idle signs in
+ * nobody. Activity is recorded at most once a minute, which keeps an active session from idling.
+ */
+export function resolveSession(
+  deps: SessionDeps,
+  token: Uint8Array,
+): Promise<Result<Session, Unauthenticated>> {
+  return inUseCaseSpan(deps.tracer, 'resolveSession', () => sessionOf(deps, token));
+}
+
 export interface Member {
   readonly session: Session;
   readonly role: MembershipRole;
 }
 
 /** Finds who a session token signs in, and checks that they belong to `orgId`. */
-export async function resolveMember(
+export function resolveMember(
   deps: SessionDeps,
   input: { readonly token: Uint8Array; readonly orgId: OrgId },
 ): Promise<Result<Member, Unauthenticated | NotAMember>> {
-  const session = await resolveSession(deps, input.token);
-  if (!session.ok) {
-    return session;
-  }
-  const role = await deps.store.roleOf(input.orgId, session.value.userId);
-  return role === undefined ? err(notAMember) : ok({ session: session.value, role });
+  return inUseCaseSpan(deps.tracer, 'resolveMember', async () => {
+    const session = await sessionOf(deps, input.token);
+    if (!session.ok) {
+      return session;
+    }
+    const role = await deps.store.roleOf(input.orgId, session.value.userId);
+    return role === undefined ? err(notAMember) : ok({ session: session.value, role });
+  });
 }
 
 export interface Me {
@@ -65,18 +77,29 @@ export interface Me {
 }
 
 /** The signed-in person and the organizations they belong to, so a client can select one. */
-export async function describeMe(deps: Pick<SessionDeps, 'store'>, session: Session): Promise<Me> {
-  const person = await deps.store.findPerson(session.userId);
-  if (person === undefined) {
-    throw new Error('A session belongs to a person who does not exist.');
-  }
-  return { person, organizations: await deps.store.organizationsOf(session.userId) };
+export function describeMe(
+  deps: Pick<SessionDeps, 'store' | 'tracer'>,
+  session: Session,
+): Promise<Me> {
+  return inUseCaseSpan(deps.tracer, 'describeMe', async () => {
+    const person = await deps.store.findPerson(session.userId);
+    if (person === undefined) {
+      throw new Error('A session belongs to a person who does not exist.');
+    }
+    return { person, organizations: await deps.store.organizationsOf(session.userId) };
+  });
 }
 
 /** Ends the session the token belongs to. Signing out twice changes nothing more. */
-export async function signOut(
-  deps: { readonly clock: CoreDeps['clock']; readonly store: SignedInStore },
+export function signOut(
+  deps: {
+    readonly clock: CoreDeps['clock'];
+    readonly store: SignedInStore;
+    readonly tracer: Tracer;
+  },
   token: Uint8Array,
 ): Promise<void> {
-  await deps.store.revokeSession(token, deps.clock.nowEpochMs());
+  return inUseCaseSpan(deps.tracer, 'signOut', async () => {
+    await deps.store.revokeSession(token, deps.clock.nowEpochMs());
+  });
 }
