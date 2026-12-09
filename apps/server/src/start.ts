@@ -12,6 +12,7 @@ import {
   signedInStoreIn,
   type TransactionPool,
 } from '@crewboard/db';
+import { eventCatalogue } from '@crewboard/domain';
 import { assertNever } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createUseCaseTracer, type Telemetry } from '@crewboard/telemetry';
@@ -42,7 +43,11 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         random: systemRandom,
         identityStore: createIdentityStore({
           pool: lazyPool,
-          eventStore: createEventStore({ clock: systemClock, ids: systemIdGenerator }),
+          eventStore: createEventStore({
+            clock: systemClock,
+            ids: systemIdGenerator,
+            catalogue: eventCatalogue,
+          }),
           clock: systemClock,
         }),
         signedInStoreIn: (transaction) => signedInStoreIn(transaction, systemClock),
