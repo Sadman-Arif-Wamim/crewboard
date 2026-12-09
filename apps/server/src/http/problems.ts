@@ -95,6 +95,11 @@ const statusByCode = {
   PasskeyAlreadyRegistered: 409,
   PasskeyRejected: 400,
   SignInFailed: 401,
+  // crewboard builds every event itself, so an event the catalogue refuses is a server bug.
+  UnknownEventType: 500,
+  EventVersionNotLatest: 500,
+  UnknownEventVersion: 500,
+  InvalidEventPayload: 500,
 } as const satisfies Record<LiteralCodes<KnownDomainError['code']>, number>;
 
 function pathOf(request: FastifyRequest): string {
