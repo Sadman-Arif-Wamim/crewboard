@@ -1,0 +1,22 @@
+import { OrgId, UserId, type IdKind } from '@crewboard/kernel';
+import { z } from 'zod';
+import type { MembershipRole } from '../identity/sign-up.ts';
+import { eventType, type EventCatalogue } from './catalogue.ts';
+
+function id<Id>(kind: IdKind<Id>) {
+  return z.custom<Id>((value) => kind.parse(value).ok, 'must be a lowercase UUIDv7');
+}
+
+const membershipRole = z.enum(['owner', 'admin', 'member']) satisfies z.ZodType<MembershipRole>;
+
+/**
+ * Every event type crewboard stores, by stored name. Payloads use snake-case keys and hold IDs,
+ * never personal data (ADR 0009). Strict schemas refuse unknown keys, so nothing slips in
+ * beside the IDs. A new shape is a new version plus an upcaster, never an edit (ADR 0010).
+ */
+export const eventCatalogue = {
+  'organization.created': eventType(z.strictObject({ org_id: id(OrgId), created_by: id(UserId) })),
+  'member.added': eventType(
+    z.strictObject({ org_id: id(OrgId), user_id: id(UserId), role: membershipRole }),
+  ),
+} as const satisfies EventCatalogue;

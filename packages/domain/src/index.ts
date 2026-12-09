@@ -1,4 +1,17 @@
 export {
+  checkNewEvent,
+  eventType,
+  upcastEvent,
+  type EventCatalogue,
+  type EventType,
+  type EventVersionNotLatest,
+  type InvalidEventPayload,
+  type UnknownEventType,
+  type UnknownEventVersion,
+  type VersionedEvent,
+} from './events/catalogue.ts';
+export { eventCatalogue } from './events/schemas.ts';
+export {
   addDependency,
   blockersOf,
   criticalPathLengths,
