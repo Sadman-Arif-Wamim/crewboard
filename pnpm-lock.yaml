@@ -210,6 +210,9 @@ importers:
       '@crewboard/kernel':
         specifier: workspace:*
         version: link:../kernel
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/kernel: {}
 

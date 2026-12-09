@@ -11,6 +11,7 @@
     "test:mutation": "stryker run"
   },
   "dependencies": {
-    "@crewboard/kernel": "workspace:*"
+    "@crewboard/kernel": "workspace:*",
+    "zod": "4.6.7"
   }
 }
