@@ -14,7 +14,7 @@ import {
 } from '@crewboard/db';
 import { assertNever } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
-import type { Telemetry } from '@crewboard/telemetry';
+import { createUseCaseTracer, type Telemetry } from '@crewboard/telemetry';
 import type { ServerConfig } from './config.ts';
 import { startIdempotencyCleanup } from './idempotency-cleanup.ts';
 import { currentTraceId } from './http/trace-id.ts';
@@ -44,6 +44,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         signedInStoreIn: (transaction) => signedInStoreIn(transaction, systemClock),
         idempotentWrites: createIdempotentWrites({ pool: lazyPool, clock: systemClock }),
         traceId: currentTraceId,
+        tracer: createUseCaseTracer(),
       },
     },
   );

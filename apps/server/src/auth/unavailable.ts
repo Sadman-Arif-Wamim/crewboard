@@ -1,6 +1,7 @@
 import type { IdentityStore, SignedInStore } from '@crewboard/app';
 import type { IdempotentWrites } from '@crewboard/db';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
+import { createUseCaseTracer } from '@crewboard/telemetry';
 import type { AuthDeps } from './routes.ts';
 
 function unavailable(): Promise<never> {
@@ -45,5 +46,6 @@ export function unavailableAuthDeps(): AuthDeps {
     signedInStoreIn: () => store,
     idempotentWrites: writes,
     traceId: () => '0af7651916cd43dd8448eb211c80319c',
+    tracer: createUseCaseTracer(),
   };
 }
