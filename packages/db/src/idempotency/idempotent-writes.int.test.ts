@@ -6,6 +6,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore } from '../events/event-store.ts';
+import { testCatalogue } from '../test-support/catalogue.ts';
 import { anOrganization } from '../test-support/seed.ts';
 import {
   startMigratedPostgres,
@@ -28,7 +29,7 @@ import {
 
 const clock = createManualClock({ startEpochMs: 1_796_000_000_000 });
 const ids = createSeededIdGenerator(clock, createSeededRandom(18));
-const events = createEventStore({ clock, ids });
+const events = createEventStore({ clock, ids, catalogue: testCatalogue });
 
 let postgres: TestPostgres;
 let writes: IdempotentWrites;
@@ -63,7 +64,7 @@ function aRequest(
 /** A real write: appends one event, then answers like a create endpoint. */
 async function appendAnEvent(transaction: OrgTransaction): Promise<RecordedResponse> {
   const appended = await events.append(transaction, {
-    type: 'ticket.created',
+    type: 'example.recorded',
     version: 1,
     actor: { kind: 'system', component: 'test' },
     traceId: '4bf92f3577b34da6a3ce929d0e0e4736',

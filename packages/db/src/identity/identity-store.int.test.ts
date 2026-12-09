@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { IdentityStore } from '@crewboard/app';
 import {
   decideSignUp,
+  eventCatalogue,
   issueChallenge,
   newPasskey,
   parseDisplayName,
@@ -42,7 +43,7 @@ beforeAll(async () => {
   postgres = await startMigratedPostgres();
   store = createIdentityStore({
     pool: postgres.app,
-    eventStore: createEventStore({ clock, ids }),
+    eventStore: createEventStore({ clock, ids, catalogue: eventCatalogue }),
     clock,
   });
 }, startupTimeoutMs);

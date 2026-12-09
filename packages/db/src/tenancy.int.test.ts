@@ -7,6 +7,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore } from './events/event-store.ts';
 import { checkDatabaseRole } from './role-check.ts';
+import { testCatalogue } from './test-support/catalogue.ts';
 import { aPopulatedOrganization, aUser } from './test-support/seed.ts';
 import {
   startMigratedPostgres,
@@ -17,7 +18,7 @@ import { queryRunnerOf, withOrgTransaction, withUserTransaction } from './transa
 
 const clock = createManualClock({ startEpochMs: 1_796_000_000_000 });
 const ids = createSeededIdGenerator(clock, createSeededRandom(4));
-const events = createEventStore({ clock, ids });
+const events = createEventStore({ clock, ids, catalogue: testCatalogue });
 
 /** Every organization-scoped table and the column that names the organization. */
 const scopedTables = [
@@ -49,7 +50,7 @@ async function anEventIn(orgId: OrgId): Promise<void> {
     orgId,
     async (transaction) => {
       const appended = await events.append(transaction, {
-        type: 'organization.created',
+        type: 'example.recorded',
         version: 1,
         actor: { kind: 'system', component: 'test' },
         traceId: '4bf92f3577b34da6a3ce929d0e0e4736',

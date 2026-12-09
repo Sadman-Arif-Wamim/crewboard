@@ -1,15 +1,16 @@
+import { checkNewEvent, upcastEvent, type EventCatalogue } from '@crewboard/domain';
 import {
   assertNever,
   EventId,
   err,
   ok,
+  UserId,
   type Clock,
   type DomainError,
   type IdGenerator,
   type Result,
-  type UserId,
 } from '@crewboard/kernel';
-import { bytesField, integerField } from '../rows.ts';
+import { bytesField, dateField, integerField, jsonField, stringField } from '../rows.ts';
 import { queryRunnerOf, type OrgTransaction, type QueryRunner } from '../transaction.ts';
 import { emptyChain, eventHash, type ChainPosition, type HashedEnvelope } from './hash-chain.ts';
 import { checkStorableJson, type JsonValue } from './json.ts';
@@ -22,14 +23,14 @@ export type EventActor =
 
 /** An event to append. The store assigns its ID, sequence number, time and hashes. */
 export interface NewEvent {
-  /** Lowercase words joined by dots or underscores, such as `ticket.created`. */
+  /** A type in the store's catalogue: lowercase words joined by dots or underscores. */
   readonly type: string;
-  /** The payload's schema version for this type, from 1. */
+  /** The latest version of `type` in the catalogue; writers never write an older one. */
   readonly version: number;
   readonly actor: EventActor;
   /** The W3C trace ID of the request or job that caused the event: 32 lowercase hex digits. */
   readonly traceId: string;
-  /** IDs and facts, never personal data (ADR 0009). */
+  /** Valid for that version's schema: IDs and facts, never personal data (ADR 0009). */
   readonly payload: JsonValue;
 }
 
@@ -49,7 +50,32 @@ export interface AppendedEvent {
   readonly hash: Uint8Array;
 }
 
-/** The only way to append events (architecture rule 3). */
+/** A stored event as `readEvents` returns it: upcast to the latest version of its type. */
+export interface ReadEvent {
+  readonly id: EventId;
+  readonly seq: number;
+  readonly type: string;
+  /** Always the latest version of `type`, whatever version was stored. */
+  readonly version: number;
+  /** ISO 8601 in UTC with milliseconds. */
+  readonly occurredAt: string;
+  readonly actor: EventActor;
+  readonly traceId: string;
+  /** The payload after upcasting, valid for the latest version's schema. */
+  readonly payload: unknown;
+}
+
+export interface ReadEventsOptions {
+  /** Returns events after this sequence number; 0 reads from the start. */
+  readonly afterSeq: number;
+  /**
+   * The most events to return. Defaults to the store's `maxReadBatch`, and a larger value is
+   * clamped to it, so no call reads an unbounded batch.
+   */
+  readonly limit?: number;
+}
+
+/** The only way to append and read events (architecture rule 3). */
 export interface EventStore {
   /**
    * Appends an event and its outbox row inside `transaction`, as the next link of the
@@ -60,11 +86,27 @@ export interface EventStore {
     transaction: OrgTransaction,
     event: NewEvent,
   ): Promise<Result<AppendedEvent, InvalidEvent>>;
+  /**
+   * Reads the organization's events after `afterSeq`, in sequence order, each upcast to the
+   * latest version of its type. Stored rows are never changed. Throws if a stored event cannot
+   * be upcast, such as one written by a newer release: that is a fault, not an outcome.
+   */
+  readEvents(
+    transaction: OrgTransaction,
+    options: ReadEventsOptions,
+  ): Promise<readonly ReadEvent[]>;
 }
+
+/** The default largest batch `readEvents` returns. */
+export const defaultMaxReadBatch = 1_000;
 
 export interface EventStoreDeps {
   readonly clock: Clock;
   readonly ids: IdGenerator;
+  /** Every event type the store accepts, with its schemas and upcasters (ADR 0010). */
+  readonly catalogue: EventCatalogue;
+  /** The largest batch `readEvents` returns. Defaults to `defaultMaxReadBatch`. */
+  readonly maxReadBatch?: number;
 }
 
 const typePattern = /^[a-z][a-z0-9]*(?:[._][a-z0-9]+)*$/;
@@ -99,7 +141,10 @@ interface CheckedEvent {
   readonly payload: JsonValue;
 }
 
-function checkEvent(event: NewEvent): Result<CheckedEvent, InvalidEvent> {
+function checkEvent(
+  catalogue: EventCatalogue,
+  event: NewEvent,
+): Result<CheckedEvent, InvalidEvent> {
   if (event.type.length > maxTypeLength || !typePattern.test(event.type)) {
     return err(
       invalid(
@@ -121,7 +166,71 @@ function checkEvent(event: NewEvent): Result<CheckedEvent, InvalidEvent> {
   if (!payload.ok) {
     return err(invalid(payload.error.path, payload.error.reason));
   }
+  const catalogued = checkNewEvent(catalogue, event);
+  if (!catalogued.ok) {
+    const failure = catalogued.error;
+    switch (failure.code) {
+      case 'UnknownEventType':
+        return err(invalid('type', 'is not in the event catalogue'));
+      case 'EventVersionNotLatest':
+        return err(
+          invalid('version', `must be the latest version, ${String(failure.latestVersion)}`),
+        );
+      case 'InvalidEventPayload':
+        return err(invalid(failure.path, failure.reason));
+      default:
+        return assertNever(failure);
+    }
+  }
   return ok({ actor: actorJson(event.actor), payload: payload.value });
+}
+
+function storedActor(row: unknown): EventActor {
+  const actor = jsonField(row, 'actor');
+  if (typeof actor === 'object' && actor !== null && 'kind' in actor) {
+    if (actor.kind === 'user' && 'user_id' in actor) {
+      const userId = UserId.parse(actor.user_id);
+      if (userId.ok) {
+        return { kind: 'user', userId: userId.value };
+      }
+    }
+    if (actor.kind === 'system' && 'component' in actor && typeof actor.component === 'string') {
+      return { kind: 'system', component: actor.component };
+    }
+  }
+  throw new Error('Stored actor is neither a user nor a system component.');
+}
+
+function readEvent(catalogue: EventCatalogue, row: unknown): ReadEvent {
+  const seq = integerField(row, 'seq');
+  const id = EventId.parse(stringField(row, 'id'));
+  if (!id.ok) {
+    throw new Error(`Stored event ${String(seq)} has an invalid ID.`);
+  }
+  const upcast = upcastEvent(catalogue, {
+    type: stringField(row, 'type'),
+    version: integerField(row, 'version'),
+    payload: jsonField(row, 'payload'),
+  });
+  if (!upcast.ok) {
+    throw new Error(`Cannot read stored event ${String(seq)}: ${upcast.error.message}`);
+  }
+  return {
+    id: id.value,
+    seq,
+    type: upcast.value.type,
+    version: upcast.value.version,
+    occurredAt: dateField(row, 'occurred_at').toISOString(),
+    actor: storedActor(row),
+    traceId: stringField(row, 'trace_id'),
+    payload: upcast.value.payload,
+  };
+}
+
+function checkPositiveInteger(name: string, value: number): void {
+  if (!Number.isInteger(value) || value < 1) {
+    throw new RangeError(`Expected ${name} to be a positive integer, got ${String(value)}.`);
+  }
 }
 
 async function lockHead(runner: QueryRunner, transaction: OrgTransaction): Promise<ChainPosition> {
@@ -157,11 +266,20 @@ UPDATE org_event_heads SET last_seq = $3, last_hash = $11
 WHERE org_id = $2
 RETURNING last_seq`;
 
+const readSql = `
+SELECT id, seq, type, version, occurred_at, actor, trace_id, payload
+FROM events
+WHERE org_id = $1 AND seq > $2
+ORDER BY seq
+LIMIT $3`;
+
 /** Creates the Postgres event store. IDs and times come from the given ports. */
 export function createEventStore(deps: EventStoreDeps): EventStore {
+  const maxReadBatch = deps.maxReadBatch ?? defaultMaxReadBatch;
+  checkPositiveInteger('maxReadBatch', maxReadBatch);
   return {
     append: async (transaction, event) => {
-      const checked = checkEvent(event);
+      const checked = checkEvent(deps.catalogue, event);
       if (!checked.ok) {
         return checked;
       }
@@ -202,6 +320,22 @@ export function createEventStore(deps: EventStoreDeps): EventStore {
         throw new Error('Expected the append to move the event head exactly once.');
       }
       return ok({ id, seq, occurredAt, hash });
+    },
+
+    readEvents: async (transaction, options) => {
+      if (!Number.isInteger(options.afterSeq) || options.afterSeq < 0) {
+        throw new RangeError(
+          `Expected afterSeq to be a non-negative integer, got ${String(options.afterSeq)}.`,
+        );
+      }
+      const limit = options.limit ?? maxReadBatch;
+      checkPositiveInteger('limit', limit);
+      const rows = await queryRunnerOf(transaction).query(readSql, [
+        transaction.orgId,
+        options.afterSeq,
+        Math.min(limit, maxReadBatch),
+      ]);
+      return rows.rows.map((row) => readEvent(deps.catalogue, row));
     },
   };
 }

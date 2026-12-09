@@ -4,6 +4,7 @@ import {
   createPool,
   type DatabasePool,
 } from '@crewboard/db';
+import { eventType } from '@crewboard/domain';
 import { OrgId, RunId, err, ok, type Principal } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator } from '@crewboard/kernel/system';
 import type { FastifyInstance } from 'fastify';
@@ -24,7 +25,11 @@ if (databaseUrl === undefined || superuserUrl === undefined) {
   );
 }
 
-const events = createEventStore({ clock: systemClock, ids: systemIdGenerator });
+const events = createEventStore({
+  clock: systemClock,
+  ids: systemIdGenerator,
+  catalogue: { 'example.recorded': eventType(z.unknown()) },
+});
 
 let app: DatabasePool;
 let superuser: DatabasePool;
@@ -97,7 +102,7 @@ async function aServer(
       handler: async ({ body, transaction }) => {
         await beforeWrite();
         const appended = await events.append(transaction, {
-          type: 'ticket.created',
+          type: 'example.recorded',
           version: 1,
           actor: { kind: 'system', component: 'test' },
           traceId: '4bf92f3577b34da6a3ce929d0e0e4736',

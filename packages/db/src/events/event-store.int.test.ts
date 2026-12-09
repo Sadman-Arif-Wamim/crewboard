@@ -6,6 +6,7 @@ import {
 } from '@crewboard/kernel/testing';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { nextTestCatalogue, testCatalogue } from '../test-support/catalogue.ts';
 import { anOrganization, aUser } from '../test-support/seed.ts';
 import {
   startMigratedPostgres,
@@ -14,12 +15,19 @@ import {
 } from '../test-support/postgres.ts';
 import { queryRunnerOf, withOrgTransaction, type TransactionPool } from '../transaction.ts';
 import { verifyChain } from './chain-verifier.ts';
-import { createEventStore, type NewEvent } from './event-store.ts';
+import {
+  createEventStore,
+  type EventStore,
+  type NewEvent,
+  type ReadEventsOptions,
+} from './event-store.ts';
 import { checkStorableJson, type JsonValue } from './json.ts';
 
 const clock = createManualClock({ startEpochMs: Date.UTC(2026, 11, 5, 14, 3, 7, 120) });
 const ids = createSeededIdGenerator(clock, createSeededRandom(12));
-const store = createEventStore({ clock, ids });
+const store = createEventStore({ clock, ids, catalogue: testCatalogue });
+/** The next release's store, in which `example.renamed` has a version 2. */
+const nextStore = createEventStore({ clock, ids, catalogue: nextTestCatalogue });
 const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
 
 let postgres: TestPostgres;
@@ -36,7 +44,7 @@ const options = (): { signal: AbortSignal } => ({ signal: AbortSignal.timeout(20
 
 function anEvent(payload: JsonValue = { n: 1 }): NewEvent {
   return {
-    type: 'ticket.created',
+    type: 'example.recorded',
     version: 1,
     actor: { kind: 'system', component: 'test' },
     traceId,
@@ -49,12 +57,13 @@ async function appendOne(
   orgId: OrgId,
   event: NewEvent = anEvent(),
   pool: TransactionPool = postgres.app,
+  into: EventStore = store,
 ) {
   return withOrgTransaction(
     pool,
     orgId,
     async (transaction) => {
-      const appended = await store.append(transaction, event);
+      const appended = await into.append(transaction, event);
       if (!appended.ok) {
         throw new Error(appended.error.message);
       }
@@ -78,8 +87,8 @@ describe('appending events', () => {
     const orgId = await anOrganization(postgres.owner, ids);
     const userId = await aUser(postgres.owner, ids);
     const appended = await appendOne(orgId, {
-      type: 'ticket.created',
-      version: 2,
+      type: 'example.recorded',
+      version: 1,
       actor: { kind: 'user', userId },
       traceId,
       payload: { ticket_id: 'abc', labels: ['backend'] },
@@ -94,8 +103,8 @@ describe('appending events', () => {
       {
         org_id: orgId,
         seq: '1',
-        type: 'ticket.created',
-        version: 2,
+        type: 'example.recorded',
+        version: 1,
         occurred_at: new Date('2026-12-05T14:03:07.120Z'),
         actor: { kind: 'user', user_id: userId },
         trace_id: traceId,
@@ -222,6 +231,85 @@ describe('appending events', () => {
       orgId,
     ]);
     expect(heads.rows).toEqual([]);
+  });
+});
+
+describe('readEvents', () => {
+  async function readBatch(orgId: OrgId, batch: ReadEventsOptions, from: EventStore = store) {
+    return withOrgTransaction(
+      postgres.app,
+      orgId,
+      (transaction) => from.readEvents(transaction, batch),
+      options(),
+    );
+  }
+
+  it('upcasts on read, leaving the stored row and the chain as written', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const userId = await aUser(postgres.owner, ids);
+    const renamed = await appendOne(orgId, {
+      ...anEvent({ name_id: 'n-1' }),
+      type: 'example.renamed',
+      actor: { kind: 'user', userId },
+    });
+    await appendOne(orgId, anEvent({ n: 2 }));
+    await expect(verify(orgId)).resolves.toMatchObject({ ok: true, value: { seq: 2 } });
+
+    const read = await readBatch(orgId, { afterSeq: 0 }, nextStore);
+
+    expect(read).toEqual([
+      {
+        id: renamed.id,
+        seq: 1,
+        type: 'example.renamed',
+        version: 2,
+        occurredAt: '2026-12-05T14:03:07.120Z',
+        actor: { kind: 'user', userId },
+        traceId,
+        payload: { subject: { id: 'n-1' } },
+      },
+      expect.objectContaining({ seq: 2, type: 'example.recorded', version: 1, payload: { n: 2 } }),
+    ]);
+    const stored = await postgres.owner.query(
+      'SELECT version, payload FROM events WHERE org_id = $1 AND seq = 1',
+      [orgId],
+    );
+    expect(stored.rows).toEqual([{ version: 1, payload: { name_id: 'n-1' } }]);
+    await expect(verify(orgId)).resolves.toMatchObject({ ok: true, value: { seq: 2 } });
+  });
+
+  it('returns at most maxReadBatch events, and pages on afterSeq', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    for (let n = 0; n < 5; n += 1) {
+      await appendOne(orgId, anEvent({ n }));
+    }
+    const capped = createEventStore({ clock, ids, catalogue: testCatalogue, maxReadBatch: 2 });
+    const seqsOf = async (batch: ReadEventsOptions) =>
+      (await readBatch(orgId, batch, capped)).map((event) => event.seq);
+
+    expect(await seqsOf({ afterSeq: 0, limit: 5 })).toEqual([1, 2]);
+    expect(await seqsOf({ afterSeq: 0 })).toEqual([1, 2]);
+    expect(await seqsOf({ afterSeq: 0, limit: 1 })).toEqual([1]);
+    const all: number[] = [];
+    for (let page = await seqsOf({ afterSeq: 0 }); page.length > 0;) {
+      all.push(...page);
+      page = await seqsOf({ afterSeq: page.at(-1) ?? 0 });
+    }
+    expect(all).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("reads only the transaction's organization", async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const otherOrgId = await anOrganization(postgres.owner, ids);
+    await appendOne(otherOrgId);
+    await expect(readBatch(orgId, { afterSeq: 0 })).resolves.toEqual([]);
+  });
+
+  it('throws on a stored version this release does not know', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const v2 = { ...anEvent({ subject: { id: 'n-1' } }), type: 'example.renamed', version: 2 };
+    await appendOne(orgId, v2, postgres.app, nextStore);
+    await expect(readBatch(orgId, { afterSeq: 0 })).rejects.toThrow('Cannot read stored event 1');
   });
 });
 

@@ -1,12 +1,15 @@
 export { verifyChain, type VerifyChainOptions } from './events/chain-verifier.ts';
 export {
   createEventStore,
+  defaultMaxReadBatch,
   type AppendedEvent,
   type EventActor,
   type EventStore,
   type EventStoreDeps,
   type InvalidEvent,
   type NewEvent,
+  type ReadEvent,
+  type ReadEventsOptions,
 } from './events/event-store.ts';
 export type { BrokenLinkReason, ChainBroken, ChainPosition } from './events/hash-chain.ts';
 export type { JsonValue } from './events/json.ts';
