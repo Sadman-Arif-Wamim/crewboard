@@ -15,11 +15,7 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
   return id;
 }
 
-/**
- * An organization with a member, a project, and a row in each idempotency table:
- * idempotency_keys has no writer any more but keeps row-level security until a contract
- * migration drops it, so tenancy tests still cover it.
- */
+/** An organization with a member, a project and an idempotency record. */
 export async function aPopulatedOrganization(
   owner: DatabasePool,
   ids: IdGenerator,
@@ -37,11 +33,6 @@ export async function aPopulatedOrganization(
     orgId,
     'Example Project',
   ]);
-  await owner.query(
-    `INSERT INTO idempotency_keys (org_id, key, request_fingerprint, expires_at)
-     VALUES ($1, $2, $3, now() + interval '1 day')`,
-    [orgId, 'example-idempotency-key', Buffer.alloc(32, 1)],
-  );
   await owner.query(
     `INSERT INTO idempotency_records (
        org_id, principal_kind, principal_id, key, request_fingerprint,

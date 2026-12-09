@@ -55,6 +55,17 @@ async function aMigrationsFolder(files: Readonly<Record<string, string>>): Promi
 
 const signal = (): AbortSignal => AbortSignal.timeout(30_000);
 
+/** The migration's file name, rebuilt from what parseMigrationFiles read out of it. */
+function fileNameOf(migration: Migration): string {
+  const suffix = migration.phase === 'contract' ? '.contract' : '';
+  return `${String(migration.version).padStart(4, '0')}_${migration.name}${suffix}.sql`;
+}
+
+/** The contract migration that drops idempotency_keys. */
+const dropVersion = 4;
+const orgId = '00000000-0000-4000-8000-000000000001';
+const principalId = '00000000-0000-4000-8000-000000000002';
+
 describe('migrate against Postgres', () => {
   it('records every migration with its checksum', async () => {
     const recorded = await postgres.owner.query<{
@@ -74,7 +85,6 @@ describe('migrate against Postgres', () => {
     );
     expect(tables.rows.map((row) => row.tablename)).toEqual([
       'events',
-      'idempotency_keys',
       'idempotency_records',
       'memberships',
       'org_event_heads',
@@ -144,6 +154,51 @@ describe('migrate against Postgres', () => {
     expect(state.rows[0]).toEqual({ notes: true, half_done: false });
     const recorded = await pool.query<{ version: number }>('SELECT version FROM schema_migrations');
     expect(recorded.rows).toEqual([{ version: 1 }]);
+  });
+
+  it('drops idempotency_keys from a database that holds rows, keeping idempotency_records', async () => {
+    const pool = await postgres.createDatabase('drop_idempotency_keys');
+    const beforeDrop = await aMigrationsFolder(
+      Object.fromEntries(
+        migrations
+          .filter((migration) => migration.version < dropVersion)
+          .map((migration) => [fileNameOf(migration), migration.sql]),
+      ),
+    );
+    expect((await migrate({ pool, signal: signal(), directory: beforeDrop })).ok).toBe(true);
+    await pool.query("INSERT INTO organizations (id, name) VALUES ($1, 'Example Org')", [orgId]);
+    await pool.query(
+      `INSERT INTO idempotency_keys (org_id, key, request_fingerprint, expires_at)
+       VALUES ($1, 'example-idempotency-key', $2, now() + interval '1 day')`,
+      [orgId, Buffer.alloc(32, 1)],
+    );
+    await pool.query(
+      `INSERT INTO idempotency_records (
+         org_id, principal_kind, principal_id, key, request_fingerprint,
+         response_status, created_at, expires_at
+       )
+       VALUES ($1, 'user', $2, 'example-idempotency-key', $3, 204, now(), now() + interval '1 day')`,
+      [orgId, principalId, Buffer.alloc(32, 1)],
+    );
+
+    const applied = await migrate({ pool, signal: signal() });
+
+    expect(applied.ok && applied.value.map((migration) => migration.version)).toEqual(
+      migrations
+        .filter((migration) => migration.version >= dropVersion)
+        .map((migration) => migration.version),
+    );
+    const leftovers = await pool.query(`
+      SELECT
+        to_regclass('public.idempotency_keys') AS "table",
+        to_regclass('public.idempotency_keys_expires_at_idx') AS "index",
+        (SELECT count(*)::int FROM pg_policies
+          WHERE policyname = 'idempotency_keys_isolation') AS policies,
+        (SELECT count(*)::int FROM information_schema.role_table_grants
+          WHERE table_name = 'idempotency_keys') AS grants`);
+    expect(leftovers.rows).toEqual([{ table: null, index: null, policies: 0, grants: 0 }]);
+    const records = await pool.query('SELECT org_id AS org FROM idempotency_records');
+    expect(records.rows).toEqual([{ org: orgId }]);
   });
 
   it('refuses invalid migration files before connecting', async () => {
