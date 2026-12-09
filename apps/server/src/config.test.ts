@@ -25,6 +25,7 @@ describe('parseConfig', () => {
         port: 8080,
         logLevel: 'info',
         shutdownTimeoutMs: 10_000,
+        requestTimeoutMs: 10_000,
         databaseStartupTimeoutMs: 30_000,
         databaseUrl,
         webAuthn: localWebAuthn,
@@ -38,6 +39,7 @@ describe('parseConfig', () => {
       CREWBOARD_PORT: '3000',
       CREWBOARD_LOG_LEVEL: 'debug',
       CREWBOARD_SHUTDOWN_TIMEOUT_MS: '2500',
+      CREWBOARD_REQUEST_TIMEOUT_MS: '4000',
       CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '45000',
       CREWBOARD_DATABASE_URL: 'postgresql://db.example.com/crewboard',
       CREWBOARD_WEBAUTHN_RP_ID: 'crewboard.example.com',
@@ -53,6 +55,7 @@ describe('parseConfig', () => {
         port: 3000,
         logLevel: 'debug',
         shutdownTimeoutMs: 2500,
+        requestTimeoutMs: 4000,
         databaseStartupTimeoutMs: 45_000,
         databaseUrl: 'postgresql://db.example.com/crewboard',
         webAuthn: {
@@ -81,6 +84,7 @@ describe('parseConfig', () => {
       CREWBOARD_PORT: '70000',
       CREWBOARD_LOG_LEVEL: 'loud',
       CREWBOARD_SHUTDOWN_TIMEOUT_MS: '-1',
+      CREWBOARD_REQUEST_TIMEOUT_MS: '1.5',
       CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '0',
       CREWBOARD_DATABASE_URL: 'https://db.example.com',
       CREWBOARD_WEBAUTHN_RP_ID: 'localhost',
@@ -92,6 +96,7 @@ describe('parseConfig', () => {
       'CREWBOARD_DATABASE_URL',
       'CREWBOARD_LOG_LEVEL',
       'CREWBOARD_PORT',
+      'CREWBOARD_REQUEST_TIMEOUT_MS',
       'CREWBOARD_SHUTDOWN_TIMEOUT_MS',
     ]);
   });

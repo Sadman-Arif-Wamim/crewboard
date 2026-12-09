@@ -8,6 +8,8 @@ export interface ServerConfig {
   readonly port: number;
   readonly logLevel: LogLevel;
   readonly shutdownTimeoutMs: number;
+  /** How long a request may run before its I/O is aborted and it is answered with 503. */
+  readonly requestTimeoutMs: number;
   /** How long startup keeps retrying an unreachable database before the process exits. */
   readonly databaseStartupTimeoutMs: number;
   /** Contains a password: never log it. */
@@ -50,6 +52,7 @@ const environmentSchema = z.object({
   CREWBOARD_PORT: z.coerce.number().int().min(0).max(65_535).default(8080),
   CREWBOARD_LOG_LEVEL: z.enum(logLevels).default('info'),
   CREWBOARD_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  CREWBOARD_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   CREWBOARD_DATABASE_URL: z.url({
     protocol: /^postgres(ql)?$/,
@@ -142,6 +145,7 @@ export function parseConfig(
     port: values.CREWBOARD_PORT,
     logLevel: values.CREWBOARD_LOG_LEVEL,
     shutdownTimeoutMs: values.CREWBOARD_SHUTDOWN_TIMEOUT_MS,
+    requestTimeoutMs: values.CREWBOARD_REQUEST_TIMEOUT_MS,
     databaseStartupTimeoutMs: values.CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS,
     databaseUrl: values.CREWBOARD_DATABASE_URL,
     webAuthn: {

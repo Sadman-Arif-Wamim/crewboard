@@ -29,7 +29,7 @@ describe('request tracing over a real socket', () => {
   it('exports the request span with its route and status code, and leaves /healthz untraced', async () => {
     const { buildServer } = await import('./server.ts');
     const server = await buildServer(
-      { logLevel: 'silent' },
+      { logLevel: 'silent', requestTimeoutMs: 10_000 },
       { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
     );
     await server.listen({ host: '127.0.0.1', port: 0 });

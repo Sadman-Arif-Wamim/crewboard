@@ -54,7 +54,7 @@ describe('server against real Postgres', () => {
       onIdleConnectionError: () => undefined,
     });
     const server = await buildServer(
-      { logLevel: 'silent' },
+      { logLevel: 'silent', requestTimeoutMs: 10_000 },
       { checkDatabase: (signal) => pingDatabase(pool, signal), auth: unavailableAuthDeps() },
     );
     try {

@@ -33,7 +33,7 @@ beforeEach(async () => {
   const random = createSeededRandom(13);
   store = createInMemoryIdentityStore();
   server = await buildServer(
-    { logLevel: 'silent' },
+    { logLevel: 'silent', requestTimeoutMs: 10_000 },
     {
       checkDatabase: () => Promise.resolve(),
       auth: {
