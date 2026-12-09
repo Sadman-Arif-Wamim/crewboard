@@ -228,6 +228,9 @@ importers:
 
   packages/telemetry:
     dependencies:
+      '@crewboard/app':
+        specifier: workspace:*
+        version: link:../app
       '@crewboard/kernel':
         specifier: workspace:*
         version: link:../kernel
