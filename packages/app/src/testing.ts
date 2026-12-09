@@ -1,7 +1,7 @@
 // In-memory storage for the identity use cases, for tests of this package and of the server. It
 // keeps the guarantees of the Postgres one that the use cases rely on: challenges are taken once,
 // credential IDs are unique, revoked sessions are never found, and removing a passkey revokes
-// the sessions it signed in.
+// the sessions it signed in. Also a tracer that records the spans use cases start.
 import type {
   Challenge,
   MembershipRole,
@@ -21,6 +21,7 @@ import {
 } from '@crewboard/kernel';
 import { passkeyAlreadyRegistered } from './identity/errors.ts';
 import type { IdentityStore, Person, SignedInStore } from './identity/ports.ts';
+import type { Tracer } from './tracing.ts';
 
 function hexOf(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -184,6 +185,46 @@ export function createInMemoryIdentityStore(): InMemoryIdentityStore {
         state.sessions.set(hexOf(token), { ...stored, revokedAtEpochMs: atEpochMs });
       }
       return Promise.resolve();
+    },
+  };
+}
+
+/** A span the recording tracer kept. */
+export interface RecordedSpan {
+  readonly name: string;
+  readonly attributes: Readonly<Record<string, string>>;
+  /** The exception that failed the span, if one did. */
+  readonly exception: unknown;
+  readonly failed: boolean;
+}
+
+export interface RecordingTracer extends Tracer {
+  /** The spans that have ended, in the order they ended. */
+  readonly spans: readonly RecordedSpan[];
+}
+
+/** A tracer that keeps every span in memory, for tests that check what a use case recorded. */
+export function createRecordingTracer(): RecordingTracer {
+  const spans: RecordedSpan[] = [];
+  return {
+    spans,
+    inActiveSpan: async (name, work) => {
+      const attributes: Record<string, string> = {};
+      let exception: unknown;
+      let failed = false;
+      try {
+        return await work({
+          setAttribute: (key, value) => {
+            attributes[key] = value;
+          },
+          recordException: (error) => {
+            exception = error;
+            failed = true;
+          },
+        });
+      } finally {
+        spans.push({ name, attributes, exception, failed });
+      }
     },
   };
 }

@@ -45,3 +45,4 @@ export {
   type SignUpStarted,
   type SignedUp,
 } from './identity/sign-up.ts';
+export { errorCodeAttribute, inUseCaseSpan, type Tracer, type UseCaseSpan } from './tracing.ts';
