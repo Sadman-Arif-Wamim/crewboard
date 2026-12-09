@@ -1,4 +1,4 @@
-import type { Clock, IdGenerator, Random } from './ports.ts';
+import type { CancellationSignal, Clock, IdGenerator, Random } from './ports.ts';
 import { createIdGenerator } from './uuid-v7.ts';
 
 /** A clock that moves only when told to. */
@@ -82,4 +82,54 @@ export function createSeededRandom(seed: number): Random {
 /** UUIDv7s that depend only on the given clock and randomness, so a seed replays them exactly. */
 export function createSeededIdGenerator(clock: Clock, random: Random): IdGenerator {
   return createIdGenerator(clock, random);
+}
+
+/** A cancellation signal that aborts only when told to. */
+export interface ManualCancellation {
+  readonly signal: CancellationSignal;
+  /** Aborts the signal with `reason`, calling each listener once. Later calls change nothing. */
+  cancel(reason: unknown): void;
+  /** How many listeners the signal holds now. */
+  listenerCount(): number;
+}
+
+/** Creates a cancellation signal for tests, which the core can use without runtime globals. */
+export function createManualCancellation(): ManualCancellation {
+  const listeners = new Set<() => void>();
+  const state: { aborted: boolean; reason: unknown } = { aborted: false, reason: undefined };
+  const signal: CancellationSignal = {
+    get aborted() {
+      return state.aborted;
+    },
+    get reason() {
+      return state.reason;
+    },
+    throwIfAborted: () => {
+      if (state.aborted) {
+        throw state.reason;
+      }
+    },
+    addEventListener: (_type, listener) => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type, listener) => {
+      listeners.delete(listener);
+    },
+  };
+  return {
+    signal,
+    cancel: (reason) => {
+      if (state.aborted) {
+        return;
+      }
+      state.aborted = true;
+      state.reason = reason;
+      const toCall = [...listeners];
+      listeners.clear();
+      for (const listener of toCall) {
+        listener();
+      }
+    },
+    listenerCount: () => listeners.size,
+  };
 }

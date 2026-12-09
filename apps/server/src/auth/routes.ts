@@ -26,6 +26,7 @@ import type { WebAuthnConfig } from '../config.ts';
 import { resultResponse, writeRoute, type WriteDeps } from '../http/idempotency.ts';
 import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import type { RequestContext } from '../http/request-context.ts';
+import { requestSignalOf } from '../http/request-signal.ts';
 import { clearSessionCookie, sessionTokenOf, setSessionCookie } from './cookies.ts';
 import { preAuthRoute } from './pre-auth-route.ts';
 import {
@@ -118,7 +119,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
     response: { 200: ceremonyOptionsSchema },
     problems: { 422: 'The display name is invalid' },
     handler: async ({ request, reply, body }) => {
-      const begun = await beginSignUp(accounts, { displayName: body.display_name });
+      const begun = await beginSignUp(
+        accounts,
+        { displayName: body.display_name },
+        requestSignalOf(request),
+      );
       if (!begun.ok) {
         return sendProblem(reply, domainProblem(request, begun.error));
       }
@@ -156,17 +161,21 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
       if (!challengeId.ok) {
         return sendProblem(reply, domainProblem(request, challengeId.error));
       }
-      const signedUp = await completeSignUp(accounts, {
-        challengeId: challengeId.value,
-        registration: {
-          credentialId: decodeCredentialId(body.credential.rawId),
-          response: body.credential,
+      const signedUp = await completeSignUp(
+        accounts,
+        {
+          challengeId: challengeId.value,
+          registration: {
+            credentialId: decodeCredentialId(body.credential.rawId),
+            response: body.credential,
+          },
+          ...(body.organization_name === undefined
+            ? {}
+            : { organizationName: body.organization_name }),
+          traceId: deps.traceId(),
         },
-        ...(body.organization_name === undefined
-          ? {}
-          : { organizationName: body.organization_name }),
-        traceId: deps.traceId(),
-      });
+        requestSignalOf(request),
+      );
       if (!signedUp.ok) {
         return sendProblem(reply, domainProblem(request, signedUp.error));
       }
@@ -183,8 +192,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
     summary: 'Starts a sign-in: returns options for using any passkey for this site',
     tags,
     response: { 200: ceremonyOptionsSchema },
-    handler: async ({ reply }) => {
-      const challenge = await beginSignIn(accounts);
+    handler: async ({ request, reply }) => {
+      const challenge = await beginSignIn(accounts, requestSignalOf(request));
       const publicKey = await webAuthn.requestOptions(challenge);
       return reply.code(200).send({ challenge_id: challenge.id, public_key: publicKey });
     },
@@ -205,13 +214,17 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
       if (!challengeId.ok) {
         return sendProblem(reply, domainProblem(request, challengeId.error));
       }
-      const signedIn = await completeSignIn(accounts, {
-        challengeId: challengeId.value,
-        assertion: {
-          credentialId: decodeCredentialId(body.credential.rawId),
-          response: body.credential,
+      const signedIn = await completeSignIn(
+        accounts,
+        {
+          challengeId: challengeId.value,
+          assertion: {
+            credentialId: decodeCredentialId(body.credential.rawId),
+            response: body.credential,
+          },
         },
-      });
+        requestSignalOf(request),
+      );
       if (!signedIn.ok) {
         if (signedIn.error.code === 'SignInFailed') {
           request.log.info('a passkey sign-in failed');
@@ -265,6 +278,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
       const me = await describeMe(
         { store: deps.identityStore, tracer: deps.tracer },
         session.value,
+        requestSignalOf(request),
       );
       return {
         user: personBody(me.person),
@@ -293,6 +307,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
       const passkeys = await listPasskeys(
         { store: deps.identityStore, tracer: deps.tracer },
         session.value.userId,
+        requestSignalOf(request),
       );
       return { passkeys: passkeys.map(passkeyBody) };
     },

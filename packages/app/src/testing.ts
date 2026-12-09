@@ -14,6 +14,7 @@ import type {
 import {
   err,
   ok,
+  type CancellationSignal,
   type ChallengeId,
   type OrgId,
   type SessionId,
@@ -46,10 +47,21 @@ export interface IdentityState {
   readonly events: Map<OrgId, string[]>;
 }
 
-export interface InMemoryIdentityStore extends IdentityStore, SignedInStore {
-  readonly state: IdentityState;
-  /** Adds an organization with `userId` as a member, as another sign-up or an invitation would. */
-  addMembership(orgId: OrgId, name: OrganizationName, userId: UserId, role: MembershipRole): void;
+// An intersection, not an interface: the two ports share challenge methods with different
+// parameters, which one implementation with an optional signal satisfies.
+export type InMemoryIdentityStore = IdentityStore &
+  SignedInStore & {
+    readonly state: IdentityState;
+    /** Adds an organization with `userId` as a member, as another sign-up or an invitation would. */
+    addMembership(orgId: OrgId, name: OrganizationName, userId: UserId, role: MembershipRole): void;
+  };
+
+/** Runs `work`, unless `signal` has aborted: then rejects with its reason, as Postgres does. */
+function unlessAborted<T>(signal: CancellationSignal | undefined, work: () => T): Promise<T> {
+  return new Promise((resolve) => {
+    signal?.throwIfAborted();
+    resolve(work());
+  });
 }
 
 function membershipKey(orgId: OrgId, userId: UserId): string {
@@ -88,70 +100,78 @@ export function createInMemoryIdentityStore(): InMemoryIdentityStore {
     }
   };
 
+  const signUpIn = (decision: SignUpDecision, started: StartedSession) => {
+    const credential = hexOf(decision.passkey.credentialId);
+    if (state.passkeys.has(credential)) {
+      return err(passkeyAlreadyRegistered);
+    }
+    state.people.set(decision.user.id, {
+      id: decision.user.id,
+      displayName: decision.user.displayName,
+    });
+    state.organizations.set(decision.organization.id, decision.organization.name);
+    state.memberships.set(
+      membershipKey(decision.membership.orgId, decision.membership.userId),
+      decision.membership.role,
+    );
+    state.passkeys.set(credential, decision.passkey);
+    state.events.set(
+      decision.organization.id,
+      decision.events.map((event) => event.type),
+    );
+    startSessionIn(started);
+    return ok(undefined);
+  };
+
   return {
     state,
     addMembership: (orgId, name, userId, role) => {
       state.organizations.set(orgId, name);
       state.memberships.set(membershipKey(orgId, userId), role);
     },
-    saveChallenge: (challenge) => {
-      state.challenges.set(challenge.id, challenge);
-      return Promise.resolve();
-    },
-    takeChallenge: (id) => {
-      const challenge = state.challenges.get(id);
-      state.challenges.delete(id);
-      return Promise.resolve(challenge);
-    },
-    signUp: (decision: SignUpDecision, started) => {
-      const credential = hexOf(decision.passkey.credentialId);
-      if (state.passkeys.has(credential)) {
-        return Promise.resolve(err(passkeyAlreadyRegistered));
-      }
-      state.people.set(decision.user.id, {
-        id: decision.user.id,
-        displayName: decision.user.displayName,
-      });
-      state.organizations.set(decision.organization.id, decision.organization.name);
-      state.memberships.set(
-        membershipKey(decision.membership.orgId, decision.membership.userId),
-        decision.membership.role,
-      );
-      state.passkeys.set(credential, decision.passkey);
-      state.events.set(
-        decision.organization.id,
-        decision.events.map((event) => event.type),
-      );
-      startSessionIn(started);
-      return Promise.resolve(ok(undefined));
-    },
-    findPasskey: (credentialId) => Promise.resolve(state.passkeys.get(hexOf(credentialId))),
-    recordSignIn: ({ passkey, signCount, started }) => {
-      state.passkeys.set(hexOf(passkey.credentialId), {
-        ...passkey,
-        signCount,
-        lastUsedAtEpochMs: started.session.createdAtEpochMs,
-      });
-      startSessionIn(started);
-      return Promise.resolve();
-    },
-    findSession: (token) => {
-      const stored = state.sessions.get(hexOf(token));
-      return Promise.resolve(
-        stored === undefined || stored.revokedAtEpochMs !== null ? undefined : stored.session,
-      );
-    },
-    recordActivity: (sessionId, atEpochMs) => {
-      updateSession(sessionId, (stored) => ({
-        ...stored,
-        session: { ...stored.session, lastSeenAtEpochMs: atEpochMs },
-      }));
-      return Promise.resolve();
-    },
-    roleOf: (orgId, userId) => Promise.resolve(state.memberships.get(membershipKey(orgId, userId))),
-    findPerson: (userId) => Promise.resolve(state.people.get(userId)),
-    organizationsOf: (userId) =>
-      Promise.resolve(
+    saveChallenge: (challenge, signal?: CancellationSignal) =>
+      unlessAborted(signal, () => {
+        state.challenges.set(challenge.id, challenge);
+      }),
+    takeChallenge: (id, signal?: CancellationSignal) =>
+      unlessAborted(signal, () => {
+        const challenge = state.challenges.get(id);
+        state.challenges.delete(id);
+        return challenge;
+      }),
+    signUp: (decision: SignUpDecision, started, _traceId, signal) =>
+      unlessAborted(signal, () => signUpIn(decision, started)),
+    findPasskey: (credentialId, signal) =>
+      unlessAborted(signal, () => state.passkeys.get(hexOf(credentialId))),
+    recordSignIn: ({ passkey, signCount, started }, signal) =>
+      unlessAborted(signal, () => {
+        state.passkeys.set(hexOf(passkey.credentialId), {
+          ...passkey,
+          signCount,
+          lastUsedAtEpochMs: started.session.createdAtEpochMs,
+        });
+        startSessionIn(started);
+      }),
+    findSession: (token, signal) =>
+      unlessAborted(signal, () => {
+        const stored = state.sessions.get(hexOf(token));
+        return stored === undefined || stored.revokedAtEpochMs !== null
+          ? undefined
+          : stored.session;
+      }),
+    recordActivity: (sessionId, atEpochMs, signal) =>
+      unlessAborted(signal, () => {
+        updateSession(sessionId, (stored) => ({
+          ...stored,
+          session: { ...stored.session, lastSeenAtEpochMs: atEpochMs },
+        }));
+      }),
+    roleOf: (orgId, userId, signal) =>
+      unlessAborted(signal, () => state.memberships.get(membershipKey(orgId, userId))),
+    findPerson: (userId, signal?: CancellationSignal) =>
+      unlessAborted(signal, () => state.people.get(userId)),
+    organizationsOf: (userId, signal) =>
+      unlessAborted(signal, () =>
         [...state.memberships].flatMap(([key, role]) => {
           const [orgId, member] = key.split('/');
           const entry = [...state.organizations].find(([id]) => id === orgId);
@@ -160,7 +180,7 @@ export function createInMemoryIdentityStore(): InMemoryIdentityStore {
             : [];
         }),
       ),
-    passkeysOf: (userId) => Promise.resolve(passkeysOf(userId)),
+    passkeysOf: (userId, signal) => unlessAborted(signal, () => passkeysOf(userId)),
     lockPasskeysOf: (userId) => Promise.resolve(passkeysOf(userId)),
     addPasskey: (passkey) => {
       const credential = hexOf(passkey.credentialId);
@@ -188,7 +208,6 @@ export function createInMemoryIdentityStore(): InMemoryIdentityStore {
     },
   };
 }
-
 /** A span the recording tracer kept. */
 export interface RecordedSpan {
   readonly name: string;

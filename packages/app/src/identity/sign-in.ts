@@ -6,7 +6,7 @@ import {
   type ChallengeInvalid,
   type StartedSession,
 } from '@crewboard/domain';
-import { err, ok, type ChallengeId, type Result } from '@crewboard/kernel';
+import { err, ok, type CancellationSignal, type ChallengeId, type Result } from '@crewboard/kernel';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
 import { signInFailed, type SignInFailed } from './errors.ts';
 import type {
@@ -29,10 +29,11 @@ export interface SignInDeps<Assertion extends CredentialResponse> extends CoreDe
  */
 export function beginSignIn(
   deps: Pick<SignInDeps<CredentialResponse>, 'clock' | 'ids' | 'random' | 'store' | 'tracer'>,
+  signal: CancellationSignal,
 ): Promise<Challenge> {
   return inUseCaseSpan(deps.tracer, 'beginSignIn', async () => {
     const challenge = issueChallenge(deps, { kind: 'sign-in' });
-    await deps.store.saveChallenge(challenge);
+    await deps.store.saveChallenge(challenge, signal);
     return challenge;
   });
 }
@@ -46,17 +47,18 @@ export interface SignedIn {
 export function completeSignIn<Assertion extends CredentialResponse>(
   deps: SignInDeps<Assertion>,
   input: { readonly challengeId: ChallengeId; readonly assertion: Assertion },
+  signal: CancellationSignal,
 ): Promise<Result<SignedIn, ChallengeInvalid | SignInFailed>> {
   return inUseCaseSpan(deps.tracer, 'completeSignIn', async () => {
     const challenge = acceptChallenge(
-      await deps.store.takeChallenge(input.challengeId),
+      await deps.store.takeChallenge(input.challengeId, signal),
       { kind: 'sign-in' },
       deps.clock.nowEpochMs(),
     );
     if (!challenge.ok) {
       return challenge;
     }
-    const passkey = await deps.store.findPasskey(input.assertion.credentialId);
+    const passkey = await deps.store.findPasskey(input.assertion.credentialId, signal);
     if (passkey === undefined) {
       return err(signInFailed);
     }
@@ -64,12 +66,15 @@ export function completeSignIn<Assertion extends CredentialResponse>(
     if (!verified.ok) {
       return err(signInFailed);
     }
-    const person = await deps.store.findPerson(passkey.userId);
+    const person = await deps.store.findPerson(passkey.userId, signal);
     if (person === undefined) {
       throw new Error('A passkey belongs to a person who does not exist.');
     }
     const started = startSession(deps, { userId: passkey.userId, passkeyId: passkey.id });
-    await deps.store.recordSignIn({ passkey, signCount: verified.value.signCount, started });
+    await deps.store.recordSignIn(
+      { passkey, signCount: verified.value.signCount, started },
+      signal,
+    );
     return ok({ person, started });
   });
 }
