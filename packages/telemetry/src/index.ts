@@ -8,3 +8,4 @@ export { traceLogFields, type TraceLogFields } from './log-fields.ts';
 export { recordRequestRoute } from './request-route.ts';
 export { recordSpanAttributes } from './span-attributes.ts';
 export { startTelemetry, type Telemetry, type TelemetryOptions } from './telemetry.ts';
+export { createUseCaseTracer } from './use-case-tracer.ts';
