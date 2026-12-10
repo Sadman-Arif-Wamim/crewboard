@@ -3,9 +3,11 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   createEventStore,
+  createListenConnection,
   createPool,
   deliverOutboxBatch,
   outboxBacklog,
+  startOutboxNotifications,
   withOrgTransaction,
   type OutboxConsumer,
 } from '@crewboard/db';
@@ -82,11 +84,11 @@ interface Run {
   readonly errors: Record<string, unknown>[];
 }
 
-/** Starts the loop over `orgIds` only, with fast polling and retries. */
-function run(orgIds: readonly OrgId[], consumer: OutboxConsumer): Run {
+/** Starts the loop over `orgIds` only, with fast retries and, unless given, fast polling. */
+function run(orgIds: readonly OrgId[], consumer: OutboxConsumer, pollIntervalMs = 50): Run {
   const errors: Record<string, unknown>[] = [];
   const options: OutboxDispatcherOptions = {
-    pollIntervalMs: 50,
+    pollIntervalMs,
     drainTimeoutMs: 5_000,
     // Every organization, so a backlog other tests leave behind never crowds these out.
     maxOrgsPerRound: 10_000,
@@ -193,6 +195,49 @@ describe('the outbox dispatcher', () => {
     expect(errors).toEqual([
       expect.objectContaining({ org_id: failing, seq: 1, consumer: 'fails-once', attempt: 1 }),
     ]);
+  });
+
+  it('wakes on a notification instead of waiting out the poll interval', async () => {
+    const orgId = await anOrganization();
+    const { consumer, arrived } = recording();
+    const { dispatcher } = run([orgId], consumer, 60_000);
+    let listenings = 0;
+    const notifications = startOutboxNotifications({
+      connect: () =>
+        createListenConnection({
+          connectionString: databaseUrl,
+          applicationName: 'crewboard-worker-notify-test',
+        }),
+      onNotification: () => {
+        dispatcher.wake();
+      },
+      onListening: () => {
+        listenings += 1;
+        dispatcher.wake();
+      },
+      random: systemRandom,
+      sleep: (durationMs, sleepSignal) => sleep(durationMs, undefined, { signal: sleepSignal }),
+      log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+    });
+    try {
+      await vi.waitFor(
+        () => {
+          expect(listenings).toBe(1);
+        },
+        { timeout: 10_000, interval: 25 },
+      );
+      await appendEvents(orgId, 2);
+      // Far less than the 60 second poll interval: only the notification can explain it.
+      await vi.waitFor(
+        () => {
+          expect(arrived.get(orgId)).toEqual([1, 2]);
+        },
+        { timeout: 5_000, interval: 25 },
+      );
+    } finally {
+      await notifications.stop();
+      await dispatcher.stop();
+    }
   });
 
   it('on stop, lets the batch in flight commit before it resolves', async () => {

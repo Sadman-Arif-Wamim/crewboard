@@ -243,6 +243,53 @@ describe('startOutboxDispatcher', () => {
     await dispatcher.stop();
   });
 
+  it('starts the next round at once when woken during the wait', async () => {
+    const { dispatcher, calls, logs, nextSleep } = aDispatcher({ backlog: () => [orgA] });
+
+    await nextSleep();
+    dispatcher.wake();
+    await nextSleep();
+    expect(calls).toEqual([orgA, orgA]);
+    expect(logs).toEqual([]);
+    await dispatcher.stop();
+  });
+
+  it('adds one round, however many wakes arrive during a round', async () => {
+    let wakeTwice = (): void => undefined;
+    const { dispatcher, calls, nextSleep } = aDispatcher({
+      backlog: () => [orgA],
+      steps: {
+        [orgA]: [
+          () => {
+            wakeTwice();
+            return Promise.resolve(delivered);
+          },
+        ],
+      },
+    });
+    wakeTwice = () => {
+      dispatcher.wake();
+      dispatcher.wake();
+    };
+
+    await nextSleep();
+    expect(calls).toEqual([orgA, orgA]);
+    await dispatcher.stop();
+  });
+
+  it('keeps a backing-off organization waiting when woken', async () => {
+    const { dispatcher, calls, nextSleep } = aDispatcher({
+      backlog: () => [orgA],
+      steps: { [orgA]: [failed] },
+    });
+
+    await nextSleep();
+    dispatcher.wake();
+    await nextSleep();
+    expect(calls).toEqual([orgA]);
+    await dispatcher.stop();
+  });
+
   it('stops waiting at once when stopped between rounds', async () => {
     const { dispatcher, calls, nextSleep } = aDispatcher({ backlog: () => [] });
 
