@@ -8,7 +8,11 @@ export interface WorkerConfig {
   readonly temporalNamespace: string;
   readonly taskQueue: string;
   readonly logLevel: LogLevel;
-  /** How long in-flight activities may run after shutdown starts before they are cancelled. */
+  /**
+   * How long draining may take once shutdown starts: the outbox dispatcher's batch in flight
+   * first, for up to `outbox.drainTimeoutMs`, then in-flight activities, which are cancelled when
+   * the rest has passed.
+   */
   readonly shutdownTimeoutMs: number;
   /** Where the health check (health.ts) listens. */
   readonly health: { readonly host: string; readonly port: number };
@@ -16,6 +20,12 @@ export interface WorkerConfig {
   readonly databaseUrl: string;
   /** How long to keep retrying an unreachable database at startup. */
   readonly databaseStartupTimeoutMs: number;
+  readonly outbox: {
+    /** The wait between dispatcher rounds when no batch came back full. */
+    readonly pollIntervalMs: number;
+    /** During shutdown, how long a batch in flight may run before it is aborted. */
+    readonly drainTimeoutMs: number;
+  };
 }
 
 const logLevels = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -48,13 +58,24 @@ const environmentSchema = z.object({
     error: 'Expected a postgres:// URL.',
   }),
   CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
+  CREWBOARD_OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(1_000),
+  CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
 });
+
+// The drain is part of the shutdown timeout, and the activities need some of it too.
+const checkedSchema = environmentSchema.refine(
+  (values) => values.CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS < values.CREWBOARD_SHUTDOWN_TIMEOUT_MS,
+  {
+    path: ['CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS'],
+    error: 'Expected less than CREWBOARD_SHUTDOWN_TIMEOUT_MS, which the drain is part of.',
+  },
+);
 
 /** Parses the worker's `CREWBOARD_*` variables; other variables are ignored. */
 export function parseConfig(
   environment: Readonly<Record<string, string | undefined>>,
 ): Result<WorkerConfig, InvalidConfig> {
-  const parsed = environmentSchema.safeParse(environment);
+  const parsed = checkedSchema.safeParse(environment);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((issue) => ({
       variable: String(issue.path[0] ?? '(environment)'),
@@ -79,5 +100,9 @@ export function parseConfig(
     },
     databaseUrl: values.CREWBOARD_DATABASE_URL,
     databaseStartupTimeoutMs: values.CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS,
+    outbox: {
+      pollIntervalMs: values.CREWBOARD_OUTBOX_POLL_INTERVAL_MS,
+      drainTimeoutMs: values.CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS,
+    },
   });
 }

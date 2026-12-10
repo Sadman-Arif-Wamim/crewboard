@@ -14,6 +14,7 @@ ADR 0003 writes an outbox row with every event and has a dispatcher deliver each
 - **Failures.** Each event runs inside a savepoint. If a consumer throws, only that event is rolled back: the events before it are committed, and the batch stops, so no event is ever skipped. The batch reports the failed event and consumer to its caller, which retries the organization later. A crash or abort rolls back the whole batch, and its events arrive again, in order.
 - **One dispatcher per organization.** A batch first takes `pg_try_advisory_xact_lock(21, hashtext(org_id))`. If another dispatcher holds it, the batch returns at once and delivers nothing, while other organizations keep flowing. The two-integer key space never overlaps the single-bigint keys of idempotency records and migrations (ADR 0018). The class `21` is reserved for the outbox.
 - **Finding work.** `public.crewboard_outbox_backlog(max_orgs)` lists organizations with undelivered events and when their oldest was queued, oldest first. Like the idempotency cleanup function, it is `SECURITY DEFINER`, pins its `search_path`, refuses to run if its owner is subject to row-level security, and only `crewboard_app` may run it. It returns organization IDs and times, never an event.
+- **Running the dispatcher.** The worker runs a loop that reads the backlog, then delivers one batch per organization per round, oldest backlog first, and polls again after an interval unless a batch came back full. Organizations are served one after another, each batch with a timeout. An organization whose batch fails or throws backs off on its own, with exponential backoff and jitter, and each failure is logged once, so it never holds back the others. On shutdown the loop starts no new batch and lets the one in flight run until a drain deadline shorter than the worker's shutdown timeout, then aborts it; the batch rolls back and is delivered again later. With no consumer registered, the worker logs that the dispatcher is idle and does not start the loop, so no event is marked delivered that nothing received.
 - **Least privilege.** `crewboard_app` may update `outbox.delivered_at` and no other column, and still cannot delete outbox rows.
 
 ## Consequences
@@ -21,6 +22,7 @@ ADR 0003 writes an outbox row with every event and has a dispatcher deliver each
 - A crash never loses or reorders an organization's events. It only redelivers, which idempotent consumers absorb.
 - An event that always fails holds back its organization, by design, until it is fixed. It never holds back other organizations.
 - A consumer with effects outside the database may repeat them after a crash. Those effects carry their own idempotency key (architecture rule 6).
+- A consumer added later receives events from the moment it is registered. It reads earlier history from the event log, not from the outbox.
 - Delivered rows stay in the table. Removing them is a follow-up, done by a cleanup function like the idempotency one.
 - The backlog function is the second place that reads across organizations, and changes to it need the same care as a change to the policies.
 

@@ -3,7 +3,15 @@
 // telemetry is running.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { checkDatabaseRole, createPool, waitForSafeDatabaseRole } from '@crewboard/db';
+import {
+  checkDatabaseRole,
+  createPool,
+  deliverOutboxBatch,
+  outboxBacklog,
+  waitForSafeDatabaseRole,
+  type OutboxConsumer,
+} from '@crewboard/db';
+import { eventCatalogue } from '@crewboard/domain';
 import { assertNever } from '@crewboard/kernel';
 import { systemClock, systemRandom } from '@crewboard/kernel/system';
 import type { Telemetry } from '@crewboard/telemetry';
@@ -12,11 +20,18 @@ import { createExampleActivities } from './activities/example-activities.ts';
 import type { WorkerConfig } from './config.ts';
 import { startHealthServer, type HealthServer } from './health.ts';
 import { coreLogLevel, createLogger, toTemporalLogger } from './logger.ts';
+import { startOutboxDispatcher, type RunningDispatcher } from './outbox-dispatcher.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
 import { performStandInStage } from './stand-in-stage.ts';
 
 /** Time beyond the activities' grace period for the worker to wind down and the connection to close. */
 const closeMarginMs = 5_000;
+
+/**
+ * Every outbox consumer, in delivery order. P1-09 adds the first. Until then the dispatcher stays
+ * idle, so no event is marked delivered that nothing received (ADR 0021).
+ */
+const outboxConsumers: readonly OutboxConsumer[] = [];
 
 export async function startWorker(config: WorkerConfig, telemetry: Telemetry): Promise<void> {
   const {
@@ -28,7 +43,9 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     health,
     databaseUrl,
     databaseStartupTimeoutMs,
+    outbox,
   } = config;
+  const dispatcherRuns = outboxConsumers.length > 0;
 
   const logger = createLogger({ level: logLevel });
 
@@ -133,8 +150,11 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       taskQueue,
       workflowsPath: fileURLToPath(new URL('./workflows/index.ts', import.meta.url)),
       activities: createExampleActivities({ performStage: performStandInStage }),
-      // In-flight activities get this long to finish after shutdown starts; then they are cancelled.
-      shutdownGraceTime: shutdownTimeoutMs,
+      // In-flight activities get what is left of the shutdown timeout after the outbox drain;
+      // then they are cancelled.
+      shutdownGraceTime: dispatcherRuns
+        ? shutdownTimeoutMs - outbox.drainTimeoutMs
+        : shutdownTimeoutMs,
     });
   } catch (error) {
     logger.fatal({ err: error, namespace: temporalNamespace }, 'could not create the worker');
@@ -146,6 +166,29 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
   created.worker = worker;
 
   const running = worker.run();
+
+  let dispatcher: RunningDispatcher | undefined;
+  if (dispatcherRuns) {
+    dispatcher = startOutboxDispatcher(
+      {
+        backlog: (options) => outboxBacklog(pool, options),
+        deliverBatch: (orgId, signal) =>
+          deliverOutboxBatch(
+            { pool, catalogue: eventCatalogue, consumers: outboxConsumers },
+            orgId,
+            signal,
+          ),
+        clock: systemClock,
+        random: systemRandom,
+        sleep: (durationMs, signal) => sleep(durationMs, undefined, { signal }),
+        log: logger,
+      },
+      outbox,
+    );
+  } else {
+    logger.info('the outbox dispatcher is idle: no consumer is registered');
+  }
+
   let shutdown: Promise<ShutdownOutcome> | undefined;
 
   function onSignal(signal: NodeJS.Signals): void {
@@ -155,6 +198,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     logger.info({ signal }, 'shutting down');
     shutdown = shutDown(
       {
+        stopDispatcher: () => dispatcher?.stop() ?? Promise.resolve(),
         stopWorker: async () => {
           worker.shutdown();
           await running;
@@ -189,6 +233,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     // During shutdown the same failure fails the stopWorker step, which logs it once.
     if (shutdown === undefined) {
       logger.fatal({ err: error }, 'the worker stopped unexpectedly');
+      await dispatcher?.stop();
       await healthServer.close();
       await connection.close();
       await pool.end();
