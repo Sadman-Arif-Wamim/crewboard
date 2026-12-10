@@ -46,6 +46,7 @@ export { migrate, migrationsDirectory, type MigrateOptions } from './migrations/
 export {
   deliverOutboxBatch,
   outboxBacklog,
+  outboxLagSeconds,
   type OutboxBacklog,
   type OutboxBatchOutcome,
   type OutboxConsumer,

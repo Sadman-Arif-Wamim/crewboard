@@ -2,7 +2,7 @@ import type { EventCatalogue } from '@crewboard/domain';
 import { OrgId, type EventId } from '@crewboard/kernel';
 import { readEvent, type ReadEvent } from '../events/event-store.ts';
 import { queryOnce, type Pingable } from '../pool.ts';
-import { booleanField, dateField, stringField } from '../rows.ts';
+import { booleanField, dateField, numberField, stringField } from '../rows.ts';
 import {
   queryRunnerOf,
   withOrgTransaction,
@@ -189,4 +189,23 @@ export async function outboxBacklog(
     }
     return { orgId: orgId.value, oldestQueuedAtMs: dateField(row, 'oldest_created_at').getTime() };
   });
+}
+
+/**
+ * How long the oldest undelivered event, across organizations, has waited, in seconds; 0 when
+ * none is waiting. Measured by Postgres against the clock that queued the events, through a
+ * function that returns this one number (ADR 0021).
+ */
+export async function outboxLagSeconds(pool: Pingable, signal: AbortSignal): Promise<number> {
+  const result = await queryOnce(
+    pool,
+    'SELECT public.crewboard_outbox_lag_seconds() AS lag_seconds',
+    signal,
+  );
+  const rows =
+    typeof result === 'object' && result !== null && 'rows' in result ? result.rows : undefined;
+  if (!Array.isArray(rows) || rows.length !== 1) {
+    throw new Error('Expected the lag function to return exactly one row.');
+  }
+  return numberField(rows[0], 'lag_seconds');
 }

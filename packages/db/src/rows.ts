@@ -55,6 +55,15 @@ export function dateField(row: unknown, column: string): Date {
   return value;
 }
 
+/** A `double precision` column, which pg returns as a number. */
+export function numberField(row: unknown, column: string): number {
+  const value = fieldOf(row, column);
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`Expected ${column} to be a finite number.`);
+  }
+  return value;
+}
+
 /** A `json` or `jsonb` column, which pg has already parsed. */
 export function jsonField(row: unknown, column: string): unknown {
   return fieldOf(row, column);
