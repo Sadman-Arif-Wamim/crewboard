@@ -60,6 +60,14 @@ export {
 } from './pool.ts';
 export { checkDatabaseRole, type RlsBypass, type UnsafeDatabaseRole } from './role-check.ts';
 export {
+  retryDelayMs,
+  waitForSafeDatabaseRole,
+  type StartupCheckDeps,
+  type StartupCheckOptions,
+  type StartupLog,
+  type StartupRoleCheck,
+} from './startup.ts';
+export {
   withOrgTransaction,
   type OrgTransaction,
   type OrgTransactionOptions,

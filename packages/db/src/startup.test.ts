@@ -1,7 +1,7 @@
-import type { UnsafeDatabaseRole } from '@crewboard/db';
 import { err, ok, type Random, type Result } from '@crewboard/kernel';
 import { createManualClock, createSeededRandom } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
+import type { UnsafeDatabaseRole } from './role-check.ts';
 import { retryDelayMs, waitForSafeDatabaseRole, type StartupCheckDeps } from './startup.ts';
 
 type Verdict = Result<string, UnsafeDatabaseRole>;

@@ -1,5 +1,5 @@
-import type { UnsafeDatabaseRole } from '@crewboard/db';
 import type { Clock, Random, Result } from '@crewboard/kernel';
+import type { UnsafeDatabaseRole } from './role-check.ts';
 
 /** What the startup check concluded about the database role. */
 export type StartupRoleCheck =
