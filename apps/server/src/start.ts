@@ -10,6 +10,7 @@ import {
   deleteExpiredIdempotencyRecords,
   pingDatabase,
   signedInStoreIn,
+  waitForSafeDatabaseRole,
   type TransactionPool,
 } from '@crewboard/db';
 import { eventCatalogue } from '@crewboard/domain';
@@ -21,7 +22,6 @@ import { startIdempotencyCleanup } from './idempotency-cleanup.ts';
 import { currentTraceId } from './http/trace-id.ts';
 import { buildServer } from './server.ts';
 import { shutDown } from './shutdown.ts';
-import { waitForSafeDatabaseRole } from './startup.ts';
 
 export async function startServer(config: ServerConfig, telemetry: Telemetry): Promise<void> {
   const { host, port, logLevel, shutdownTimeoutMs, databaseStartupTimeoutMs, databaseUrl } = config;
