@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 describe('shutDown', () => {
-  it('stops the worker, then the health check, then closes the connection, then flushes telemetry', async () => {
+  it('stops the worker and the health check, closes the connection and the pool, then flushes telemetry', async () => {
     const calls: string[] = [];
     const outcome = await shutDown(
       {
@@ -26,6 +26,10 @@ describe('shutDown', () => {
           calls.push('closeConnection');
           return Promise.resolve();
         },
+        closePool: () => {
+          calls.push('closePool');
+          return Promise.resolve();
+        },
         flushTelemetry: () => {
           calls.push('flushTelemetry');
           return Promise.resolve();
@@ -34,7 +38,13 @@ describe('shutDown', () => {
       1_000,
     );
     expect(outcome).toBe('stopped');
-    expect(calls).toEqual(['stopWorker', 'stopHealthChecks', 'closeConnection', 'flushTelemetry']);
+    expect(calls).toEqual([
+      'stopWorker',
+      'stopHealthChecks',
+      'closeConnection',
+      'closePool',
+      'flushTelemetry',
+    ]);
   });
 
   it('keeps the health check open until the worker has drained', async () => {
@@ -54,6 +64,7 @@ describe('shutDown', () => {
           return Promise.resolve();
         },
         closeConnection: () => Promise.resolve(),
+        closePool: () => Promise.resolve(),
         flushTelemetry: () => Promise.resolve(),
       },
       1_000,
@@ -79,6 +90,7 @@ describe('shutDown', () => {
               resolve();
             };
           }),
+        closePool: () => Promise.resolve(),
         flushTelemetry: () => {
           calls.push('flushTelemetry');
           return Promise.resolve();
@@ -110,6 +122,7 @@ describe('shutDown', () => {
           calls.push('closeConnection');
           return Promise.resolve();
         },
+        closePool: () => Promise.resolve(),
         flushTelemetry: () => Promise.resolve(),
       },
       1_000,
@@ -123,12 +136,14 @@ describe('shutDown', () => {
 
   it('gives up when a step takes longer than the timeout', async () => {
     const closeConnection = vi.fn(() => Promise.resolve());
+    const closePool = vi.fn(() => Promise.resolve());
     const flushTelemetry = vi.fn(() => Promise.resolve());
     const outcome = shutDown(
       {
         stopWorker: () => new Promise<void>(() => undefined),
         stopHealthChecks: () => Promise.resolve(),
         closeConnection,
+        closePool,
         flushTelemetry,
       },
       1_000,
@@ -136,6 +151,7 @@ describe('shutDown', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await expect(outcome).resolves.toBe('timed-out');
     expect(closeConnection).not.toHaveBeenCalled();
+    expect(closePool).not.toHaveBeenCalled();
     expect(flushTelemetry).not.toHaveBeenCalled();
   });
 
@@ -145,6 +161,7 @@ describe('shutDown', () => {
         stopWorker: () => Promise.resolve(),
         stopHealthChecks: () => Promise.resolve(),
         closeConnection: () => Promise.resolve(),
+        closePool: () => Promise.resolve(),
         flushTelemetry: () => Promise.resolve(),
       },
       1_000,

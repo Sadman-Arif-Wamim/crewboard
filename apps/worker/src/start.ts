@@ -1,7 +1,11 @@
-// The worker's composition root: connects to Temporal, wires the activities to their real
-// dependencies, and shuts down gracefully on SIGTERM or SIGINT. main.ts loads it once telemetry
-// is running.
+// The worker's composition root: connects to Postgres and Temporal, wires the activities to their
+// real dependencies, and shuts down gracefully on SIGTERM or SIGINT. main.ts loads it once
+// telemetry is running.
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { checkDatabaseRole, createPool, waitForSafeDatabaseRole } from '@crewboard/db';
+import { assertNever } from '@crewboard/kernel';
+import { systemClock, systemRandom } from '@crewboard/kernel/system';
 import type { Telemetry } from '@crewboard/telemetry';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
 import { createExampleActivities } from './activities/example-activities.ts';
@@ -15,8 +19,16 @@ import { performStandInStage } from './stand-in-stage.ts';
 const closeMarginMs = 5_000;
 
 export async function startWorker(config: WorkerConfig, telemetry: Telemetry): Promise<void> {
-  const { temporalAddress, temporalNamespace, taskQueue, logLevel, shutdownTimeoutMs, health } =
-    config;
+  const {
+    temporalAddress,
+    temporalNamespace,
+    taskQueue,
+    logLevel,
+    shutdownTimeoutMs,
+    health,
+    databaseUrl,
+    databaseStartupTimeoutMs,
+  } = config;
 
   const logger = createLogger({ level: logLevel });
 
@@ -49,6 +61,58 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     process.exit(1);
   }
 
+  const pool = createPool({
+    connectionString: databaseUrl,
+    applicationName: 'crewboard-worker',
+    maxConnections: 5,
+    onIdleConnectionError: (error) => {
+      logger.error({ err: error }, 'an idle database connection failed');
+    },
+  });
+
+  // As in the server: tenancy depends on row-level security, so the worker never connects as a
+  // role that escapes it (architecture rule 4). An unreachable database is retried for a while;
+  // a role confirmed unsafe, or a database that never answers, stops the process.
+  const roleCheck = await waitForSafeDatabaseRole(
+    {
+      checkRole: (signal) => checkDatabaseRole(pool, signal),
+      clock: systemClock,
+      random: systemRandom,
+      sleep: (durationMs) => sleep(durationMs),
+      log: logger,
+    },
+    { timeoutMs: databaseStartupTimeoutMs },
+  );
+  switch (roleCheck.kind) {
+    case 'safe':
+      logger.info({ role: roleCheck.role }, 'the database role is subject to row-level security');
+      break;
+    case 'unsafe':
+      logger.fatal(
+        { role: roleCheck.error.role, bypasses: roleCheck.error.bypasses },
+        roleCheck.error.message,
+      );
+      await healthServer.close();
+      await pool.end();
+      process.exit(1);
+      break;
+    case 'unreachable':
+      logger.fatal(
+        {
+          err: roleCheck.lastError,
+          attempts: roleCheck.attempts,
+          database_startup_timeout_ms: databaseStartupTimeoutMs,
+        },
+        'could not reach the database to check its role; refusing to start',
+      );
+      await healthServer.close();
+      await pool.end();
+      process.exit(1);
+      break;
+    default:
+      assertNever(roleCheck);
+  }
+
   let connection: NativeConnection;
   try {
     connection = await NativeConnection.connect({ address: temporalAddress });
@@ -58,6 +122,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       'could not connect to Temporal',
     );
     await healthServer.close();
+    await pool.end();
     process.exit(1);
   }
   let worker: Worker;
@@ -75,6 +140,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     logger.fatal({ err: error, namespace: temporalNamespace }, 'could not create the worker');
     await healthServer.close();
     await connection.close();
+    await pool.end();
     process.exit(1);
   }
   created.worker = worker;
@@ -95,6 +161,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
         },
         stopHealthChecks: () => healthServer.close(),
         closeConnection: () => connection.close(),
+        closePool: () => pool.end(),
         flushTelemetry: () => telemetry.shutdown(),
       },
       shutdownTimeoutMs + closeMarginMs,
@@ -124,6 +191,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       logger.fatal({ err: error }, 'the worker stopped unexpectedly');
       await healthServer.close();
       await connection.close();
+      await pool.end();
       process.exit(1);
     }
   }

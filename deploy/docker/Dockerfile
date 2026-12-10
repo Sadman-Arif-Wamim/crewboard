@@ -66,6 +66,9 @@ FROM runtime AS worker
 COPY --from=worker-deps /app/package.json /app/package.json
 COPY --from=worker-deps /app/node_modules /app/node_modules
 COPY --from=worker-deps /app/packages/kernel /app/packages/kernel
+COPY --from=worker-deps /app/packages/domain /app/packages/domain
+COPY --from=worker-deps /app/packages/app /app/packages/app
+COPY --from=worker-deps /app/packages/db /app/packages/db
 COPY --from=worker-deps /app/packages/telemetry /app/packages/telemetry
 COPY --from=worker-deps /app/apps/worker /app/apps/worker
 ENV CREWBOARD_WORKER_HEALTH_HOST=0.0.0.0 \

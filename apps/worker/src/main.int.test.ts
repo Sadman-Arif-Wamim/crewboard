@@ -13,6 +13,16 @@ import { examplePipeline } from './workflows/example-pipeline.ts';
 const temporalAddress = process.env['CREWBOARD_TEMPORAL_ADDRESS'] ?? '127.0.0.1:7233';
 const mainPath = fileURLToPath(new URL('./main.ts', import.meta.url));
 
+// The stack's Postgres, which CI also starts: CREWBOARD_DATABASE_URL for crewboard_app,
+// CREWBOARD_MIGRATION_DATABASE_URL for the superuser.
+const databaseUrl = process.env['CREWBOARD_DATABASE_URL'];
+const superuserUrl = process.env['CREWBOARD_MIGRATION_DATABASE_URL'];
+if (databaseUrl === undefined || superuserUrl === undefined) {
+  throw new Error(
+    'Set CREWBOARD_DATABASE_URL and CREWBOARD_MIGRATION_DATABASE_URL to run the worker integration tests.',
+  );
+}
+
 /**
  * The worker process logs the real host name in pino's base fields. Captured output is scrubbed
  * of it, so neither assertion messages nor anything copied from them can carry it.
@@ -38,6 +48,7 @@ function startWorker(environment: Record<string, string>) {
       PATH: process.env['PATH'],
       CREWBOARD_WORKER_HEALTH_HOST: '127.0.0.1',
       CREWBOARD_WORKER_HEALTH_PORT: '0',
+      CREWBOARD_DATABASE_URL: databaseUrl,
       ...environment,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -225,6 +236,27 @@ describe('worker process', () => {
       await taken.release();
     }
   }, 30_000);
+
+  it('refuses to start as a superuser, before connecting to Temporal', async () => {
+    const worker = startWorker({
+      CREWBOARD_TEMPORAL_ADDRESS: temporalAddress,
+      CREWBOARD_DATABASE_URL: superuserUrl,
+    });
+    try {
+      const exit = await worker.exited;
+      expect(exit.code).toBe(1);
+      const fatal = logLines(exit.output).find((line) =>
+        String(line['msg']).includes('is a superuser'),
+      );
+      expect(fatal?.['bypasses'], `a log line names the bypass. Output:\n${exit.output}`).toContain(
+        'superuser',
+      );
+      expect(exit.output).not.toContain('could not connect to Temporal');
+      expect(exit.output).not.toContain('worker started');
+    } finally {
+      worker.child.kill('SIGKILL');
+    }
+  }, 60_000);
 
   it('exits with the names of invalid variables', async () => {
     const worker = startWorker({ CREWBOARD_SHUTDOWN_TIMEOUT_MS: 'soon' });
