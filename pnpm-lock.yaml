@@ -145,6 +145,9 @@ importers:
       '@crewboard/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@crewboard/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@crewboard/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
