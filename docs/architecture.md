@@ -45,7 +45,7 @@ Postgres is the only database ([ADR 0003](adr/0003-postgres-event-log-and-outbox
 
 - **Tenancy.** Every organization-scoped table has an `org_id`, and row-level security enforces it under the application's role. The server refuses to connect as a superuser.
 - **Event log.** Events are appended only through the event store. Each organization's events form a SHA-256 hash chain ([ADR 0009](adr/0009-tamper-evident-event-log)), in the exact format of [ADR 0017](adr/0017-event-hash-format), and a verifier can recompute any chain. Events are versioned ([ADR 0010](adr/0010-versioned-events-with-upcasters)).
-- **Outbox.** The event store writes an outbox row in the same transaction as each event. A dispatcher in the worker delivers each event to registered consumers at least once, in order within an organization ([ADR 0021](adr/0021-outbox-delivery)).
+- **Outbox.** The event store writes an outbox row in the same transaction as each event. A dispatcher in the worker delivers each event to registered consumers at least once, in order within an organization ([ADR 0021](adr/0021-outbox-delivery)). Its lag is a metric that the worker serves at `/metrics` ([ADR 0022](adr/0022-metrics-on-the-health-port)).
 - **Idempotency.** API writes accept an `Idempotency-Key` and replay the stored response, scoped to the organization and the caller ([ADR 0014](adr/0014-idempotency-keys-with-stored-responses), [ADR 0018](adr/0018-idempotency-scope-locking-and-cleanup)).
 - **Sign-in.** People sign in with passkeys only, and sessions live in a `__Host-` cookie ([ADR 0020](adr/0020-passkeys-for-sign-in)).
 
