@@ -201,7 +201,8 @@ function storedActor(row: unknown): EventActor {
   throw new Error('Stored actor is neither a user nor a system component.');
 }
 
-function readEvent(catalogue: EventCatalogue, row: unknown): ReadEvent {
+/** For this package's readers: a stored event row, upcast to the latest version of its type. */
+export function readEvent(catalogue: EventCatalogue, row: unknown): ReadEvent {
   const seq = integerField(row, 'seq');
   const id = EventId.parse(stringField(row, 'id'));
   if (!id.ok) {
