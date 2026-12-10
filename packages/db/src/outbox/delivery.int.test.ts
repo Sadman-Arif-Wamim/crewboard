@@ -19,6 +19,7 @@ import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
 import {
   deliverOutboxBatch,
   outboxBacklog,
+  outboxLagSeconds,
   undeliveredSql,
   type OutboxConsumer,
   type OutboxDeliveryDeps,
@@ -286,19 +287,42 @@ describe('outboxBacklog', () => {
     await deliverAll(older, deps());
     expect(await ours([older, newer])).toEqual([newer]);
   });
+});
 
-  it('refuses to run when its owner is subject to row-level security', async () => {
+describe('outboxLagSeconds', () => {
+  it('is how long the oldest undelivered event has waited, by the database clock', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    await appendEvents(orgId, 1);
+    await postgres.owner.query(
+      "UPDATE outbox SET created_at = now() - interval '1 hour' WHERE org_id = $1",
+      [orgId],
+    );
+
+    const waited = await outboxLagSeconds(postgres.app, signal());
+    expect(waited).toBeGreaterThanOrEqual(3_600);
+    expect(waited).toBeLessThan(3_660);
+    await deliverAll(orgId, deps());
+    expect(await outboxLagSeconds(postgres.app, signal())).toBeLessThan(3_600);
+  });
+});
+
+describe('the cross-organization outbox functions', () => {
+  it.each([
+    [
+      'public.crewboard_outbox_backlog(integer)',
+      'SELECT * FROM public.crewboard_outbox_backlog(10)',
+    ],
+    ['public.crewboard_outbox_lag_seconds()', 'SELECT public.crewboard_outbox_lag_seconds()'],
+  ])('%s refuses to run when its owner is subject to row-level security', async (name, call) => {
     const client = await postgres.owner.connect();
     try {
       await client.query('BEGIN');
       await client.query('CREATE ROLE example_plain_owner NOLOGIN NOSUPERUSER NOBYPASSRLS');
-      await client.query(
-        'ALTER FUNCTION public.crewboard_outbox_backlog(integer) OWNER TO example_plain_owner',
-      );
+      await client.query(`ALTER FUNCTION ${name} OWNER TO example_plain_owner`);
       await client.query('SET LOCAL ROLE crewboard_app');
-      await expect(
-        client.query('SELECT * FROM public.crewboard_outbox_backlog(10)'),
-      ).rejects.toThrow('must be owned by a role that bypasses row-level security');
+      await expect(client.query(call)).rejects.toThrow(
+        'must be owned by a role that bypasses row-level security',
+      );
     } finally {
       await client.query('ROLLBACK');
       client.release();
