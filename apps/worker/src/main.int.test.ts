@@ -109,6 +109,19 @@ async function expectHealthy(output: string): Promise<void> {
   );
 }
 
+/** Scrapes /metrics on the same port: served, but without the lag while the dispatcher is idle. */
+async function expectMetricsWithoutLag(output: string): Promise<void> {
+  const started = logLines(output).find((line) => line['msg'] === 'worker started');
+  const response = await fetch(`http://127.0.0.1:${String(started?.['health_port'])}/metrics`, {
+    signal: AbortSignal.timeout(5_000),
+  });
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toBe('text/plain; version=0.0.4; charset=utf-8');
+  const text = await response.text();
+  expect(text).toContain('service_name="crewboard-worker"');
+  expect(text).not.toContain('crewboard_outbox_lag_seconds');
+}
+
 /** Holds a loopback port open, as another process would, and resolves with its number. */
 async function takePort(): Promise<{
   readonly port: number;
@@ -150,6 +163,7 @@ describe('worker process', () => {
       try {
         await worker.waitFor('worker started', 30_000);
         await expectHealthy(worker.output());
+        await expectMetricsWithoutLag(worker.output());
         const client = new Client({ connection, identity: testClientIdentity });
         const handle = await client.workflow.start(examplePipeline, {
           taskQueue,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { respondToHealthCheck, type WorkerState } from './health.ts';
+import { isMetricsScrape, respondToHealthCheck, type WorkerState } from './health.ts';
 
 describe('respondToHealthCheck', () => {
   it('reports healthy while the worker is running', () => {
@@ -41,9 +41,30 @@ describe('respondToHealthCheck', () => {
     expect(response.contentType).toBe('application/problem+json');
   });
 
-  it.each(['/', '/healthz/', '/readyz', undefined])('answers 404 for the path %s', (url) => {
-    const response = respondToHealthCheck('GET', url, 'RUNNING');
-    expect(response.statusCode).toBe(404);
-    expect(response.body['status']).toBe(404);
+  it.each(['/', '/healthz/', '/readyz', '/metrics/', undefined])(
+    'answers 404 for the path %s',
+    (url) => {
+      const response = respondToHealthCheck('GET', url, 'RUNNING');
+      expect(response.statusCode).toBe(404);
+      expect(response.body['detail']).toBe('Only /healthz and /metrics are served here.');
+    },
+  );
+
+  it('refuses a method other than GET or HEAD on /metrics with 405', () => {
+    const response = respondToHealthCheck('POST', '/metrics', 'RUNNING');
+    expect(response.statusCode).toBe(405);
+    expect(response.body['detail']).toBe('/metrics accepts GET and HEAD only.');
+  });
+});
+
+describe('isMetricsScrape', () => {
+  it.each([
+    ['GET', '/metrics', true],
+    ['HEAD', '/metrics?format=text', true],
+    ['POST', '/metrics', false],
+    ['GET', '/healthz', false],
+    ['GET', '/metrics/', false],
+  ] as const)('%s %s is a scrape: %s', (method, url, expected) => {
+    expect(isMetricsScrape(method, url)).toBe(expected);
   });
 });

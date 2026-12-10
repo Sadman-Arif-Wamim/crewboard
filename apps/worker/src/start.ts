@@ -9,6 +9,7 @@ import {
   createPool,
   deliverOutboxBatch,
   outboxBacklog,
+  outboxLagSeconds,
   startOutboxNotifications,
   waitForSafeDatabaseRole,
   type OutboxConsumer,
@@ -17,13 +18,14 @@ import {
 import { eventCatalogue } from '@crewboard/domain';
 import { assertNever } from '@crewboard/kernel';
 import { systemClock, systemRandom } from '@crewboard/kernel/system';
-import type { Telemetry } from '@crewboard/telemetry';
+import { registerGauge, type Telemetry } from '@crewboard/telemetry';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
 import { createExampleActivities } from './activities/example-activities.ts';
 import type { WorkerConfig } from './config.ts';
 import { startHealthServer, type HealthServer } from './health.ts';
 import { coreLogLevel, createLogger, toTemporalLogger } from './logger.ts';
 import { startOutboxDispatcher, type RunningDispatcher } from './outbox-dispatcher.ts';
+import { outboxLagReader } from './outbox-lag.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
 import { performStandInStage } from './stand-in-stage.ts';
 
@@ -72,6 +74,10 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     healthServer = await startHealthServer({
       ...health,
       workerState: () => created.worker?.getState() ?? 'INITIALIZED',
+      metrics: () => telemetry.metricsText(),
+      onMetricsError: (error) => {
+        logger.error({ err: error }, 'could not read the metrics for a scrape');
+      },
     });
   } catch (error) {
     logger.fatal(
@@ -190,6 +196,18 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       outbox,
     );
     dispatcher = started;
+    // Read from Postgres on every scrape, so it keeps rising if the loop stalls or dies. Only
+    // while the dispatcher runs: idle, the lag would only grow and would alert on nothing.
+    registerGauge({
+      name: 'crewboard.outbox.lag_seconds',
+      description:
+        'How long the oldest undelivered outbox event has waited; 0 when none is waiting.',
+      unit: 's',
+      observe: outboxLagReader({
+        lagSeconds: (signal) => outboxLagSeconds(pool, signal),
+        log: logger,
+      }),
+    });
     // A notification starts a round early; polling still delivers whatever one misses. Every
     // reconnect starts a round too, for events written while the listener was away.
     notifications = startOutboxNotifications({
