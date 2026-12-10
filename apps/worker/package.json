@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@crewboard/db": "workspace:*",
+    "@crewboard/domain": "workspace:*",
     "@crewboard/kernel": "workspace:*",
     "@crewboard/telemetry": "workspace:*",
     "@temporalio/activity": "1.27.0",
