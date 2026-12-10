@@ -178,6 +178,7 @@ describe('worker process', () => {
         const lines = logLines(exit.output);
         expect(lines.map((line) => line['msg'])).toEqual(
           expect.arrayContaining([
+            'the outbox dispatcher is idle: no consumer is registered',
             'worker started',
             'stage started',
             'shutting down',

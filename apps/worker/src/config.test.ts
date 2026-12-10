@@ -18,6 +18,7 @@ describe('parseConfig', () => {
         health: { host: '127.0.0.1', port: 8081 },
         databaseUrl,
         databaseStartupTimeoutMs: 30_000,
+        outbox: { pollIntervalMs: 1_000, drainTimeoutMs: 2_000 },
       },
     });
   });
@@ -33,6 +34,8 @@ describe('parseConfig', () => {
       CREWBOARD_WORKER_HEALTH_PORT: '9091',
       CREWBOARD_DATABASE_URL: databaseUrl,
       CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '5000',
+      CREWBOARD_OUTBOX_POLL_INTERVAL_MS: '250',
+      CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS: '1500',
       UNRELATED: 'ignored',
     });
     expect(config).toEqual({
@@ -46,6 +49,7 @@ describe('parseConfig', () => {
         health: { host: '0.0.0.0', port: 9091 },
         databaseUrl,
         databaseStartupTimeoutMs: 5000,
+        outbox: { pollIntervalMs: 250, drainTimeoutMs: 1500 },
       },
     });
   });
@@ -73,6 +77,25 @@ describe('parseConfig', () => {
       'CREWBOARD_WORKER_HEALTH_HOST',
       'CREWBOARD_WORKER_HEALTH_PORT',
     ]);
+  });
+
+  it('rejects an outbox drain deadline at or above the shutdown timeout', () => {
+    for (const drain of ['3000', '4000']) {
+      const config = parseConfig({
+        ...database,
+        CREWBOARD_SHUTDOWN_TIMEOUT_MS: '3000',
+        CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS: drain,
+      });
+      expect(config.ok ? [] : config.error.issues.map((issue) => issue.variable)).toEqual([
+        'CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS',
+      ]);
+    }
+    const below = parseConfig({
+      ...database,
+      CREWBOARD_SHUTDOWN_TIMEOUT_MS: '3000',
+      CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS: '2999',
+    });
+    expect(below.ok).toBe(true);
   });
 
   it('accepts health port 0, which lets the operating system pick a free port', () => {

@@ -3,6 +3,11 @@ import { runShutdown, type ShutdownLog } from '@crewboard/kernel/system';
 /** The steps of a graceful shutdown, in the order they must run. */
 export interface ShutdownSteps {
   /**
+   * Stops the outbox dispatcher, first, while the Temporal worker its consumers may use is still
+   * running. Resolves once the batch in flight has finished or been aborted at the drain deadline.
+   */
+  readonly stopDispatcher: () => Promise<unknown>;
+  /**
    * Stops polling for new tasks and resolves once in-flight activities have finished, or have
    * been cancelled after the worker's shutdown grace time.
    */
@@ -25,7 +30,7 @@ export type ShutdownOutcome = 'stopped' | 'timed-out' | 'failed';
 const silentLog: ShutdownLog = { info: () => undefined, error: () => undefined };
 
 /**
- * Runs the shutdown steps in order: stop accepting work, drain it, close the health check, the
+ * Runs the shutdown steps in order: stop the outbox dispatcher, stop accepting work, drain it, close the health check, the
  * Temporal connection and the database pool, then flush telemetry. Gives up once `timeoutMs` has passed for the whole sequence,
  * so a stuck step cannot keep the process alive forever. Each step that runs is logged once to
  * `log`, which only tests leave out.
@@ -37,6 +42,7 @@ export async function shutDown(
 ): Promise<ShutdownOutcome> {
   const result = await runShutdown(
     [
+      { name: 'stopDispatcher', run: steps.stopDispatcher },
       { name: 'stopWorker', run: steps.stopWorker },
       { name: 'stopHealthChecks', run: steps.stopHealthChecks },
       { name: 'closeConnection', run: steps.closeConnection },
