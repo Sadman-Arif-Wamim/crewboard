@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { watchConnectionErrors, type ConnectionEvents } from './connection-errors.ts';
 
 /** A pool of Postgres connections. */
 export type DatabasePool = pg.Pool;
@@ -36,10 +37,13 @@ export function createPool(options: PoolOptions): DatabasePool {
 
 /** The part of a pool `pingDatabase` and `queryOnce` need. */
 export interface Pingable {
-  connect(): Promise<{
-    query(sql: string, values?: unknown[]): Promise<unknown>;
-    release(destroy?: boolean): void;
-  }>;
+  connect(): Promise<
+    ConnectionEvents & {
+      query(sql: string, values?: unknown[]): Promise<unknown>;
+      /** Returns the connection to the pool, or closes it when given an error or `true`. */
+      release(destroy?: Error | boolean): void;
+    }
+  >;
 }
 
 /**
@@ -89,6 +93,7 @@ export async function queryOnce(
       throw error;
     }
 
+    const watch = watchConnectionErrors(client);
     let result: unknown;
     try {
       result = await Promise.race([
@@ -97,10 +102,12 @@ export async function queryOnce(
       ]);
     } catch (error) {
       // The query may still be running on this connection, so destroy it instead of reusing it.
+      watch.stop();
       client.release(true);
       throw error;
     }
-    client.release();
+    watch.stop();
+    client.release(watch.error());
     return result;
   } finally {
     signal.removeEventListener('abort', onAbort);

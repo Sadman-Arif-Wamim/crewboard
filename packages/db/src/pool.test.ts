@@ -3,7 +3,7 @@ import { pingDatabase, type Pingable } from './pool.ts';
 
 interface FakeClient {
   readonly queries: string[];
-  readonly releases: (boolean | undefined)[];
+  readonly releases: (Error | boolean | undefined)[];
 }
 
 /** A pool whose connection and query each settle when the test says so. */
@@ -31,6 +31,8 @@ function aControllablePool() {
               release: (destroy) => {
                 client.releases.push(destroy);
               },
+              on: () => undefined,
+              off: () => undefined,
             });
           },
           reject,

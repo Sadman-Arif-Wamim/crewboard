@@ -15,6 +15,8 @@ const pretendPool: TransactionPool = {
     Promise.resolve({
       query: () => Promise.resolve({ rows: [] }),
       release: () => undefined,
+      on: () => undefined,
+      off: () => undefined,
     }),
 };
 

@@ -1,4 +1,5 @@
 import type { OrgId, UserId } from '@crewboard/kernel';
+import { watchConnectionErrors, type ConnectionEvents } from './connection-errors.ts';
 
 declare const orgTransaction: unique symbol;
 
@@ -29,7 +30,7 @@ export function queryRunnerOf(transaction: OrgTransaction): QueryRunner {
 }
 
 /** The part of a pooled connection `withOrgTransaction` and `migrate` use. */
-export interface TransactionClient {
+export interface TransactionClient extends ConnectionEvents {
   query(text: string, values?: unknown[]): Promise<{ readonly rows: unknown[] }>;
   /** Returns the connection to the pool, or closes it when given an error or `true`. */
   release(destroy?: Error | boolean): void;
@@ -72,13 +73,16 @@ async function runTransaction<T>(
   }
   signal.throwIfAborted();
   const client = await pool.connect();
+  const watch = watchConnectionErrors(client);
 
   // An object, not a `let`: the abort listener changes it, which narrowing cannot see.
   const connection = { released: false };
   const release = (destroy?: Error): void => {
     if (!connection.released) {
       connection.released = true;
-      client.release(destroy);
+      watch.stop();
+      // A connection that emitted an error is dead: the pool must discard it, never reuse it.
+      client.release(destroy ?? watch.error());
     }
   };
   // Closing the connection is the only way to stop a statement that is already running; Postgres
@@ -108,7 +112,8 @@ async function runTransaction<T>(
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    if (!connection.released) {
+    // A dead connection cannot roll back; Postgres does that itself once the session ends.
+    if (!connection.released && watch.error() === undefined) {
       try {
         await client.query('ROLLBACK');
       } catch (rollbackError) {

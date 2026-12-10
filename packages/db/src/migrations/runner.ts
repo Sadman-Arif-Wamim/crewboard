@@ -1,5 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { ok, type Result } from '@crewboard/kernel';
+import { watchConnectionErrors } from '../connection-errors.ts';
 import { integerField, stringField } from '../rows.ts';
 import type { TransactionPool } from '../transaction.ts';
 import {
@@ -63,12 +64,15 @@ export async function migrate(
   }
 
   const client = await options.pool.connect();
+  // Closing below discards the connection anyway; this only keeps a failure from crashing.
+  const watch = watchConnectionErrors(client);
   // The connection is always closed at the end, never returned to the pool: that frees the
   // advisory lock and drops the session's lock_timeout on every path, including errors.
   let closed = false;
   const close = (): void => {
     if (!closed) {
       closed = true;
+      watch.stop();
       client.release(true);
     }
   };
