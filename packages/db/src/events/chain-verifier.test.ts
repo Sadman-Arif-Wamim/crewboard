@@ -42,6 +42,8 @@ function aPoolAnswering(answers: { readonly heads: readonly Rows[]; readonly bey
           return Promise.resolve({ rows: [] });
         },
         release: () => undefined,
+        on: () => undefined,
+        off: () => undefined,
       }),
   };
   return { pool, statements };

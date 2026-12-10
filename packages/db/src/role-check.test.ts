@@ -42,6 +42,8 @@ function aPoolReturning(result: unknown): Pingable & { readonly queries: string[
           return Promise.resolve(result);
         },
         release: () => undefined,
+        on: () => undefined,
+        off: () => undefined,
       }),
   };
 }

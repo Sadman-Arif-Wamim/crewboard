@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { OrgId, UserId } from '@crewboard/kernel';
 import { describe, expect, it } from 'vitest';
 import {
@@ -21,13 +22,22 @@ interface Recorded {
   readonly releases: (Error | boolean | undefined)[];
 }
 
-/** A pool with one connection that records what it runs; `failOn` makes a statement fail. */
+/**
+ * A pool with one connection that records what it runs; `failOn` makes a statement fail.
+ * `failConnection` makes the connection emit `error` as pg does when it dies, after which every
+ * statement fails; with no listener, the emit throws, as an uncaught exception would.
+ */
 function aRecordingPool(options: { readonly failOn?: string; readonly hangOn?: string } = {}) {
   const recorded: Recorded = { statements: [], values: [], releases: [] };
+  const events = new EventEmitter();
+  let dead = false;
   const client: TransactionClient = {
     query: (text, values) => {
       recorded.statements.push(text);
       recorded.values.push(values);
+      if (dead) {
+        return Promise.reject(new Error('Client has encountered a connection error'));
+      }
       if (options.failOn !== undefined && text.startsWith(options.failOn)) {
         return Promise.reject(new Error(`${options.failOn} failed`));
       }
@@ -39,9 +49,16 @@ function aRecordingPool(options: { readonly failOn?: string; readonly hangOn?: s
     release: (destroy) => {
       recorded.releases.push(destroy);
     },
+    on: (event, listener) => events.on(event, listener),
+    off: (event, listener) => events.off(event, listener),
   };
   const pool: TransactionPool = { connect: () => Promise.resolve(client) };
-  return { pool, recorded };
+  const failConnection = (error: Error): void => {
+    dead = true;
+    events.emit('error', error);
+  };
+  const errorListeners = (): number => events.listenerCount('error');
+  return { pool, recorded, failConnection, errorListeners };
 }
 
 const signal = (): AbortSignal => new AbortController().signal;
@@ -68,6 +85,28 @@ describe('withOrgTransaction', () => {
     ]);
     expect(recorded.values[1]).toEqual([orgId, '1500ms']);
     expect(recorded.releases).toEqual([undefined]);
+  });
+
+  it('survives its connection dying, and releases it with the error so the pool discards it', async () => {
+    const { pool, recorded, failConnection, errorListeners } = aRecordingPool();
+    const terminated = new Error('terminating connection due to administrator command');
+
+    await expect(
+      withOrgTransaction(
+        pool,
+        orgId,
+        async (transaction) => {
+          expect(errorListeners()).toBe(1);
+          failConnection(terminated);
+          await queryRunnerOf(transaction).query('SELECT 42', []);
+        },
+        { signal: signal() },
+      ),
+    ).rejects.toThrow('Client has encountered a connection error');
+
+    expect(recorded.releases).toEqual([terminated]);
+    expect(recorded.statements).not.toContain('ROLLBACK');
+    expect(errorListeners()).toBe(0);
   });
 
   it('defaults to a 5 second statement timeout', async () => {
