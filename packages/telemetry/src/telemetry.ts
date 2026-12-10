@@ -1,4 +1,5 @@
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
+import { PrometheusExporter, PrometheusSerializer } from '@opentelemetry/exporter-prometheus';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
@@ -35,6 +36,11 @@ export interface TelemetryOptions {
 export interface Telemetry {
   /** Exports the spans still buffered, then stops recording. */
   shutdown(): Promise<void>;
+  /**
+   * Reads every metric and returns them in Prometheus text format, for the process's own HTTP
+   * server to serve at `/metrics`; telemetry opens no port. Rejects if any metric failed to read.
+   */
+  metricsText(): Promise<string>;
 }
 
 /** Whether an incoming request's URL, such as `/healthz?probe=1`, is on an untraced path. */
@@ -65,6 +71,10 @@ export function startTelemetry(options: TelemetryOptions): Telemetry {
       timeoutMillis: exportTimeoutMs,
     });
 
+  // Metrics are read on each scrape, never pushed: the Compose stack's Jaeger takes traces only.
+  const metricsReader = new PrometheusExporter({ preventServerStart: true });
+  const serializer = new PrometheusSerializer();
+
   // Every component is given explicitly. Left out, the SDK would build it from OTEL_* variables:
   // resource detectors that record the host name and OS user, extra propagators, and metric and
   // log exporters nobody configured.
@@ -80,7 +90,7 @@ export function startTelemetry(options: TelemetryOptions): Telemetry {
       root: new TraceIdRatioBasedSampler(config.traceSampleRatio),
     }),
     traceExporter: sanitizingExporter(exporter),
-    metricReaders: [],
+    metricReaders: [metricsReader],
     logRecordProcessors: [],
     instrumentations: [
       new HttpInstrumentation({
@@ -95,5 +105,14 @@ export function startTelemetry(options: TelemetryOptions): Telemetry {
     ],
   });
   sdk.start();
-  return { shutdown: () => sdk.shutdown() };
+  return {
+    shutdown: () => sdk.shutdown(),
+    metricsText: async () => {
+      const { resourceMetrics, errors } = await metricsReader.collect();
+      if (errors.length > 0) {
+        throw new AggregateError(errors, 'Some metrics could not be read.');
+      }
+      return serializer.serialize(resourceMetrics);
+    },
+  };
 }

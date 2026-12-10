@@ -15,6 +15,7 @@
     "@crewboard/kernel": "workspace:*",
     "@opentelemetry/api": "1.10.0",
     "@opentelemetry/core": "3.1.2",
+    "@opentelemetry/exporter-prometheus": "0.302.0",
     "@opentelemetry/exporter-trace-otlp-proto": "0.302.0",
     "@opentelemetry/instrumentation": "0.302.0",
     "@opentelemetry/instrumentation-http": "0.302.0",

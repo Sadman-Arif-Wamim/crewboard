@@ -5,6 +5,7 @@ export {
   type TelemetryConfigIssue,
 } from './config.ts';
 export { traceLogFields, type TraceLogFields } from './log-fields.ts';
+export { registerGauge, type GaugeOptions } from './metrics.ts';
 export { recordRequestRoute } from './request-route.ts';
 export { recordSpanAttributes } from './span-attributes.ts';
 export { startTelemetry, type Telemetry, type TelemetryOptions } from './telemetry.ts';
