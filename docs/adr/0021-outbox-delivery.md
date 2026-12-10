@@ -1,0 +1,33 @@
+# 21. Delivering the outbox
+
+- Status: Accepted
+- Date: 2026-12-10
+
+## Context
+
+ADR 0003 writes an outbox row with every event and has a dispatcher deliver each event at least once. It leaves open what a delivery is, how order survives a crash, how two dispatchers stay out of each other's way, and how the dispatcher finds work when row-level security shows the application only one organization at a time. Several events appended in one transaction share their outbox `created_at`, so that column cannot order them.
+
+## Decision
+
+- **Consumers.** An outbox consumer receives the organization's transaction and the event, upcast to its type's latest version. It must be idempotent by event ID. Its database effects go through that transaction; effects outside the database happen before it returns.
+- **Batches.** A batch is one transaction for one organization. It reads up to a batch size of undelivered events, ordered by the events' `seq`, and hands each one to every consumer in turn. An event is marked delivered (`outbox.delivered_at`) in the same transaction as its consumers' effects.
+- **Failures.** Each event runs inside a savepoint. If a consumer throws, only that event is rolled back: the events before it are committed, and the batch stops, so no event is ever skipped. The batch reports the failed event and consumer to its caller, which retries the organization later. A crash or abort rolls back the whole batch, and its events arrive again, in order.
+- **One dispatcher per organization.** A batch first takes `pg_try_advisory_xact_lock(21, hashtext(org_id))`. If another dispatcher holds it, the batch returns at once and delivers nothing, while other organizations keep flowing. The two-integer key space never overlaps the single-bigint keys of idempotency records and migrations (ADR 0018). The class `21` is reserved for the outbox.
+- **Finding work.** `public.crewboard_outbox_backlog(max_orgs)` lists organizations with undelivered events and when their oldest was queued, oldest first. Like the idempotency cleanup function, it is `SECURITY DEFINER`, pins its `search_path`, refuses to run if its owner is subject to row-level security, and only `crewboard_app` may run it. It returns organization IDs and times, never an event.
+- **Least privilege.** `crewboard_app` may update `outbox.delivered_at` and no other column, and still cannot delete outbox rows.
+
+## Consequences
+
+- A crash never loses or reorders an organization's events. It only redelivers, which idempotent consumers absorb.
+- An event that always fails holds back its organization, by design, until it is fixed. It never holds back other organizations.
+- A consumer with effects outside the database may repeat them after a crash. Those effects carry their own idempotency key (architecture rule 6).
+- Delivered rows stay in the table. Removing them is a follow-up, done by a cleanup function like the idempotency one.
+- The backlog function is the second place that reads across organizations, and changes to it need the same care as a change to the policies.
+
+## Alternatives considered
+
+- **Order by `outbox.created_at`.** Events from one transaction share a timestamp, so their order would be undefined.
+- **Roll back the whole batch on a consumer failure.** Simpler, but every event before the failure would be redelivered on each retry.
+- **`FOR UPDATE SKIP LOCKED` on outbox rows.** Lets two dispatchers take different rows of the same organization, which reorders its events.
+- **Delete rows once delivered.** Keeps the table small, but leaves no record of when an event was delivered, which the lag metric and debugging need.
+- **A row-level security policy that shows `crewboard_app` every organization's outbox rows.** It would let the application read other organizations' queued events.
