@@ -52,6 +52,17 @@ export {
   type OutboxDeliveryDeps,
 } from './outbox/delivery.ts';
 export {
+  createListenConnection,
+  outboxChannel,
+  startOutboxNotifications,
+  type ListenConnection,
+  type ListenHandlers,
+  type OutboxNotificationsDeps,
+  type OutboxNotificationsLog,
+  type OutboxNotificationsOptions,
+  type RunningNotifications,
+} from './outbox/notifications.ts';
+export {
   createPool,
   pingDatabase,
   type DatabasePool,

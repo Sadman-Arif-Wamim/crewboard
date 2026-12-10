@@ -29,6 +29,8 @@ export interface TestPostgres {
   readonly owner: DatabasePool;
   /** The application's role, crewboard_app, which row-level security applies to. */
   readonly app: DatabasePool;
+  /** crewboard_app's connection string, for connections outside a pool. */
+  readonly appUrl: string;
   /** Another pool as crewboard_app, with room for `maxConnections` at once. */
   appPool(maxConnections: number): DatabasePool;
   /** A new empty database on the same server, reached as its owner. */
@@ -84,6 +86,7 @@ export async function startMigratedPostgres(): Promise<TestPostgres> {
   return {
     owner,
     app: pool(appUrl),
+    appUrl,
     appPool: (maxConnections) => pool(appUrl, maxConnections),
     createDatabase: async (name) => {
       if (!/^[a-z_][a-z0-9_]*$/.test(name)) {
