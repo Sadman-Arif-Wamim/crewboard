@@ -10,6 +10,7 @@
     "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@crewboard/db": "workspace:*",
     "@crewboard/kernel": "workspace:*",
     "@crewboard/telemetry": "workspace:*",
     "@temporalio/activity": "1.27.0",

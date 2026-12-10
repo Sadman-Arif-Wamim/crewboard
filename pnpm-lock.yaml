@@ -142,6 +142,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@crewboard/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@crewboard/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

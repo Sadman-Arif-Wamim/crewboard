@@ -14,6 +14,8 @@ export interface ShutdownSteps {
   readonly stopHealthChecks: () => Promise<unknown>;
   /** Closes the connection to Temporal, once the worker no longer uses it. */
   readonly closeConnection: () => Promise<unknown>;
+  /** Closes the database pool, once nothing that queries it is still running. */
+  readonly closePool: () => Promise<unknown>;
   /** Exports the spans still buffered, last, so the spans of the steps above are included. */
   readonly flushTelemetry: () => Promise<unknown>;
 }
@@ -23,8 +25,8 @@ export type ShutdownOutcome = 'stopped' | 'timed-out' | 'failed';
 const silentLog: ShutdownLog = { info: () => undefined, error: () => undefined };
 
 /**
- * Runs the shutdown steps in order: stop accepting work, drain it, close the health check and the
- * connection, then flush telemetry. Gives up once `timeoutMs` has passed for the whole sequence,
+ * Runs the shutdown steps in order: stop accepting work, drain it, close the health check, the
+ * Temporal connection and the database pool, then flush telemetry. Gives up once `timeoutMs` has passed for the whole sequence,
  * so a stuck step cannot keep the process alive forever. Each step that runs is logged once to
  * `log`, which only tests leave out.
  */
@@ -38,6 +40,7 @@ export async function shutDown(
       { name: 'stopWorker', run: steps.stopWorker },
       { name: 'stopHealthChecks', run: steps.stopHealthChecks },
       { name: 'closeConnection', run: steps.closeConnection },
+      { name: 'closePool', run: steps.closePool },
       { name: 'flushTelemetry', run: steps.flushTelemetry },
     ],
     { graceMs: timeoutMs, log },

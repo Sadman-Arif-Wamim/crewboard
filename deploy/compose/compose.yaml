@@ -224,11 +224,14 @@ services:
       dockerfile: deploy/docker/Dockerfile
       target: worker
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       temporal-namespace:
         condition: service_completed_successfully
       jaeger:
         condition: service_healthy
     environment:
+      CREWBOARD_DATABASE_URL: postgres://crewboard_app:${CREWBOARD_APP_DB_PASSWORD:-dev-only-app-password}@postgres:5432/${CREWBOARD_POSTGRES_DB:-crewboard}
       CREWBOARD_TEMPORAL_ADDRESS: temporal:7233
       CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
       CREWBOARD_ENVIRONMENT: development

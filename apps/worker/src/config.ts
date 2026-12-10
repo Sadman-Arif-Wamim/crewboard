@@ -12,6 +12,10 @@ export interface WorkerConfig {
   readonly shutdownTimeoutMs: number;
   /** Where the health check (health.ts) listens. */
   readonly health: { readonly host: string; readonly port: number };
+  /** A `postgres://` URL for crewboard_app. It contains a password: never log it. */
+  readonly databaseUrl: string;
+  /** How long to keep retrying an unreachable database at startup. */
+  readonly databaseStartupTimeoutMs: number;
 }
 
 const logLevels = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -39,6 +43,11 @@ const environmentSchema = z.object({
   CREWBOARD_WORKER_HEALTH_HOST: z.string().min(1).default('127.0.0.1'),
   // 0 lets the operating system pick a free port, as tests do; the log line names it.
   CREWBOARD_WORKER_HEALTH_PORT: z.coerce.number().int().min(0).max(65_535).default(8081),
+  CREWBOARD_DATABASE_URL: z.url({
+    protocol: /^postgres(ql)?$/,
+    error: 'Expected a postgres:// URL.',
+  }),
+  CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
 });
 
 /** Parses the worker's `CREWBOARD_*` variables; other variables are ignored. */
@@ -68,5 +77,7 @@ export function parseConfig(
       host: values.CREWBOARD_WORKER_HEALTH_HOST,
       port: values.CREWBOARD_WORKER_HEALTH_PORT,
     },
+    databaseUrl: values.CREWBOARD_DATABASE_URL,
+    databaseStartupTimeoutMs: values.CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS,
   });
 }
