@@ -6,7 +6,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore, type ReadEvent } from '../events/event-store.ts';
-import { stringField } from '../rows.ts';
+import { booleanField, integerField, stringField } from '../rows.ts';
 import { testCatalogue } from '../test-support/catalogue.ts';
 import {
   startMigratedPostgres,
@@ -160,25 +160,31 @@ describe('deliverOutboxBatch', () => {
   it('redelivers a batch killed midway, so after a restart every event arrives in order', async () => {
     const orgId = await anOrganization(postgres.owner, ids);
     await appendEvents(orgId, 5);
-    const killed = new AbortController();
     const record = recordingConsumer();
+    const terminated: unknown[] = [];
     const dying: OutboxConsumer = {
       name: 'dying',
-      consume: async (transaction, event) => {
-        await record.consume(transaction, event, killed.signal);
+      consume: async (transaction, event, signal) => {
+        await record.consume(transaction, event, signal);
         if (event.seq === 3) {
-          // The dispatcher dies while a statement runs: its connection closes mid-transaction.
-          setTimeout(() => {
-            killed.abort(new Error('dispatcher killed'));
-          }, 50);
-          await queryRunnerOf(transaction).query('SELECT pg_sleep(5)', []);
+          // The dispatcher's session dies mid-transaction. Given a timeout, pg_terminate_backend
+          // returns only once the session has exited, so its advisory lock is released too.
+          const runner = queryRunnerOf(transaction);
+          const self = await runner.query('SELECT pg_backend_pid() AS pid', []);
+          const killed = await postgres.owner.query(
+            'SELECT pg_terminate_backend($1, 10000) AS terminated',
+            [integerField(self.rows[0], 'pid')],
+          );
+          terminated.push(booleanField(killed.rows[0], 'terminated'));
+          await runner.query('SELECT 1', []);
         }
       },
     };
 
     await expect(
-      deliverOutboxBatch({ ...deps(dying), batchSize: 5 }, orgId, killed.signal),
-    ).rejects.toThrow('dispatcher killed');
+      deliverOutboxBatch({ ...deps(dying), batchSize: 5 }, orgId, signal()),
+    ).rejects.toThrow();
+    expect(terminated).toEqual([true]);
     expect(await undelivered(orgId)).toEqual([1, 2, 3, 4, 5]);
     expect(await effects(orgId)).toEqual([]);
 
