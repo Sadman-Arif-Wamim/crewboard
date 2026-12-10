@@ -18,7 +18,7 @@ describe('parseConfig', () => {
         health: { host: '127.0.0.1', port: 8081 },
         databaseUrl,
         databaseStartupTimeoutMs: 30_000,
-        outbox: { pollIntervalMs: 1_000, drainTimeoutMs: 2_000 },
+        outbox: { pollIntervalMs: 5_000, drainTimeoutMs: 2_000 },
       },
     });
   });

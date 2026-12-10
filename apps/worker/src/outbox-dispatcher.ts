@@ -47,6 +47,12 @@ export interface RunningDispatcher {
    * resolves once the loop has stopped.
    */
   stop(): Promise<void>;
+  /**
+   * Starts the next round now instead of after the wait, as when a notification says events are
+   * waiting. Wakes that arrive during a round add one round after it, however many there are.
+   * Organizations that are backing off still wait.
+   */
+  wake(): void;
 }
 
 interface Retry {
@@ -92,6 +98,12 @@ export function startOutboxDispatcher(
 
   const retries = new Map<OrgId, Retry>();
   let backlogFailures = 0;
+  // wake() changes this while the loop awaits, so the loop reads it through isWakeRequested.
+  const wakes: { requested: boolean; current: AbortController | undefined } = {
+    requested: false,
+    current: undefined,
+  };
+  const isWakeRequested = (): boolean => wakes.requested;
 
   function backOff(orgId: OrgId, details: Record<string, unknown>, error: unknown): void {
     const attempt = (retries.get(orgId)?.attempt ?? 0) + 1;
@@ -181,24 +193,33 @@ export function startOutboxDispatcher(
 
   const loop = (async (): Promise<void> => {
     while (!isStopping()) {
+      wakes.requested = false;
       const waitMs = await round();
-      if (isStopping() || waitMs === 0) {
+      if (isStopping() || waitMs === 0 || isWakeRequested()) {
         continue;
       }
+      const woken = new AbortController();
+      wakes.current = woken;
       try {
-        await deps.sleep(waitMs, stopping.signal);
+        await deps.sleep(waitMs, AbortSignal.any([stopping.signal, woken.signal]));
       } catch (error) {
-        // An abort ends the wait early, and the loop condition then stops the loop. Any other
+        // Stopping or a wake ends the wait early, and the loop goes on or stops. Any other
         // failure would make the loop spin without waiting, so it stops instead.
-        if (!isStopping()) {
+        if (!isStopping() && !woken.signal.aborted) {
           deps.log.error({ err: error }, 'the outbox dispatcher stopped: its timer failed');
           return;
         }
+      } finally {
+        wakes.current = undefined;
       }
     }
   })();
 
   return {
+    wake: () => {
+      wakes.requested = true;
+      wakes.current?.abort();
+    },
     stop: async () => {
       stopping.abort();
       const stopped = new AbortController();

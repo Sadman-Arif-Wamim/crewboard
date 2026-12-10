@@ -5,11 +5,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
   checkDatabaseRole,
+  createListenConnection,
   createPool,
   deliverOutboxBatch,
   outboxBacklog,
+  startOutboxNotifications,
   waitForSafeDatabaseRole,
   type OutboxConsumer,
+  type RunningNotifications,
 } from '@crewboard/db';
 import { eventCatalogue } from '@crewboard/domain';
 import { assertNever } from '@crewboard/kernel';
@@ -168,8 +171,9 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
   const running = worker.run();
 
   let dispatcher: RunningDispatcher | undefined;
+  let notifications: RunningNotifications | undefined;
   if (dispatcherRuns) {
-    dispatcher = startOutboxDispatcher(
+    const started = startOutboxDispatcher(
       {
         backlog: (options) => outboxBacklog(pool, options),
         deliverBatch: (orgId, signal) =>
@@ -185,6 +189,25 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       },
       outbox,
     );
+    dispatcher = started;
+    // A notification starts a round early; polling still delivers whatever one misses. Every
+    // reconnect starts a round too, for events written while the listener was away.
+    notifications = startOutboxNotifications({
+      connect: () =>
+        createListenConnection({
+          connectionString: databaseUrl,
+          applicationName: 'crewboard-worker-listen',
+        }),
+      onNotification: () => {
+        started.wake();
+      },
+      onListening: () => {
+        started.wake();
+      },
+      random: systemRandom,
+      sleep: (durationMs, signal) => sleep(durationMs, undefined, { signal }),
+      log: logger,
+    });
   } else {
     logger.info('the outbox dispatcher is idle: no consumer is registered');
   }
@@ -198,6 +221,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     logger.info({ signal }, 'shutting down');
     shutdown = shutDown(
       {
+        stopNotifications: () => notifications?.stop() ?? Promise.resolve(),
         stopDispatcher: () => dispatcher?.stop() ?? Promise.resolve(),
         stopWorker: async () => {
           worker.shutdown();
@@ -233,6 +257,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     // During shutdown the same failure fails the stopWorker step, which logs it once.
     if (shutdown === undefined) {
       logger.fatal({ err: error }, 'the worker stopped unexpectedly');
+      await notifications?.stop();
       await dispatcher?.stop();
       await healthServer.close();
       await connection.close();

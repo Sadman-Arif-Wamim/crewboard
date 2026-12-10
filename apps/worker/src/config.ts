@@ -21,7 +21,10 @@ export interface WorkerConfig {
   /** How long to keep retrying an unreachable database at startup. */
   readonly databaseStartupTimeoutMs: number;
   readonly outbox: {
-    /** The wait between dispatcher rounds when no batch came back full. */
+    /**
+     * The wait between dispatcher rounds when no batch came back full. A notification starts a
+     * round sooner, so this only bounds the delay when one is missed.
+     */
     readonly pollIntervalMs: number;
     /** During shutdown, how long a batch in flight may run before it is aborted. */
     readonly drainTimeoutMs: number;
@@ -58,7 +61,7 @@ const environmentSchema = z.object({
     error: 'Expected a postgres:// URL.',
   }),
   CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
-  CREWBOARD_OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(1_000),
+  CREWBOARD_OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(5_000),
   CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
 });
 
