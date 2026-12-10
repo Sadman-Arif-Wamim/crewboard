@@ -44,6 +44,14 @@ export type {
 } from './migrations/plan.ts';
 export { migrate, migrationsDirectory, type MigrateOptions } from './migrations/runner.ts';
 export {
+  deliverOutboxBatch,
+  outboxBacklog,
+  type OutboxBacklog,
+  type OutboxBatchOutcome,
+  type OutboxConsumer,
+  type OutboxDeliveryDeps,
+} from './outbox/delivery.ts';
+export {
   createPool,
   pingDatabase,
   type DatabasePool,
