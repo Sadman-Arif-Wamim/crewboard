@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-04
+- Amended by: [ADR 0023](0023-live-event-feed.md)
 
 ## Context
 
