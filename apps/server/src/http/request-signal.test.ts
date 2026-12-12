@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { unavailableAuthDeps } from '../auth/unavailable.ts';
+import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { ClientDisconnected, RequestTimedOut, requestSignalOf } from './request-signal.ts';
 
@@ -24,7 +24,11 @@ beforeEach(async () => {
   signals = [];
   server = await buildServer(
     { logLevel: 'silent', requestTimeoutMs: timeoutMs },
-    { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
+    {
+      checkDatabase: () => Promise.resolve(),
+      auth: unavailableAuthDeps(),
+      feed: unavailableFeedDeps(),
+    },
   );
   server.get('/quick', (request) => {
     signals.push(requestSignalOf(request));
@@ -34,6 +38,12 @@ beforeEach(async () => {
     const signal = requestSignalOf(request);
     signals.push(signal);
     return untilAborted(signal);
+  });
+  server.get('/streams', { config: { streaming: true } }, async (request) => {
+    const signal = requestSignalOf(request);
+    signals.push(signal);
+    await vi.advanceTimersByTimeAsync(timeoutMs * 2);
+    return { aborted: signal.aborted };
   });
   server.get('/disconnects', (request, reply) => {
     signals.push(requestSignalOf(request));
@@ -54,6 +64,12 @@ describe('the request signal', () => {
 
     expect(response.statusCode).toBe(200);
     expect(signals[0]?.aborted).toBe(false);
+  });
+
+  it('never times out the signal of a streaming route', async () => {
+    const response = await server.inject({ method: 'GET', url: '/streams' });
+
+    expect(response.json()).toEqual({ aborted: false });
   });
 
   it('aborts a request that runs past the timeout, which is answered with 503', async () => {
