@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createPool, pingDatabase } from '@crewboard/db';
 import { describe, expect, it, vi } from 'vitest';
 import { buildServer } from './server.ts';
-import { unavailableAuthDeps } from './auth/unavailable.ts';
+import { unavailableAuthDeps, unavailableFeedDeps } from './auth/unavailable.ts';
 
 // Runs against the Compose stack. CI sets both URLs to the stack's placeholder credentials:
 // CREWBOARD_DATABASE_URL for crewboard_app, CREWBOARD_MIGRATION_DATABASE_URL for the superuser.
@@ -55,7 +55,11 @@ describe('server against real Postgres', () => {
     });
     const server = await buildServer(
       { logLevel: 'silent', requestTimeoutMs: 10_000 },
-      { checkDatabase: (signal) => pingDatabase(pool, signal), auth: unavailableAuthDeps() },
+      {
+        checkDatabase: (signal) => pingDatabase(pool, signal),
+        auth: unavailableAuthDeps(),
+        feed: unavailableFeedDeps(),
+      },
     );
     try {
       const response = await server.inject({ method: 'GET', url: '/readyz' });

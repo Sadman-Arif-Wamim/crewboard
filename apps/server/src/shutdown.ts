@@ -4,7 +4,7 @@ import { runShutdown, type ShutdownLog } from '@crewboard/kernel/system';
 export interface ShutdownSteps {
   /** Stops accepting connections and waits for requests in flight to finish. */
   readonly stopServer: () => Promise<unknown>;
-  /** Stops background loops that use the pool, such as the idempotency cleanup. */
+  /** Stops background work: the idempotency cleanup, and the live feed's listening connection. */
   readonly stopBackgroundWork: () => Promise<unknown>;
   /** Closes the database pool, once nothing can use it any more. */
   readonly closePool: () => Promise<unknown>;

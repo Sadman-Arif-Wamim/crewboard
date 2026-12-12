@@ -1,0 +1,142 @@
+import { checkMember, resolveMember, type SessionDeps } from '@crewboard/app';
+import { OrgId } from '@crewboard/kernel';
+import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import { sessionTokenOf } from '../auth/cookies.ts';
+import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
+import { requestSignalOf } from '../http/request-signal.ts';
+import type { FeedHub } from './hub.ts';
+import { feedStart } from './position.ts';
+import { startEventStream, type FeedEvents } from './stream.ts';
+
+/** What the live feed needs from the composition root. */
+export interface FeedDeps {
+  /** Fed by the server's one listening connection (start.ts). */
+  readonly hub: FeedHub;
+  readonly events: FeedEvents;
+}
+
+export interface FeedRouteDeps extends FeedDeps {
+  readonly sessions: SessionDeps;
+  /** The longest one read or authorization check may take. */
+  readonly ioTimeoutMs: number;
+}
+
+const seqText = z.string().max(32);
+
+/** Registers `GET /v1/orgs/{org_id}/events/stream`, the live feed (ADR 0023). */
+export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDeps): void {
+  // Streams never finish on their own, so they are ended before the server waits for requests
+  // to drain. Clients reconnect with Last-Event-ID and lose nothing.
+  app.addHook('preClose', (done) => {
+    deps.hub.closeAll();
+    done();
+  });
+
+  app.withTypeProvider<ZodTypeProvider>().get(
+    '/v1/orgs/:org_id/events/stream',
+    {
+      config: { streaming: true },
+      schema: {
+        summary: "Streams the organization's events, live, as server-sent events",
+        description:
+          "Each event's `id` is its `seq` and its `data` is the event envelope as JSON, upcast to " +
+          'the latest version of its type. Starts after `Last-Event-ID`, else after `after`, else ' +
+          "after the organization's latest event. Only members may read it.",
+        tags: ['events'],
+        params: z.object({ org_id: z.string() }),
+        querystring: z.object({
+          after: seqText
+            .optional()
+            .describe(
+              'Start after this seq, such as the one a page loaded at. First connection only.',
+            ),
+        }),
+        headers: z.object({
+          'last-event-id': seqText
+            .optional()
+            .describe('The seq of the last event received; browsers send it when they reconnect.'),
+        }),
+        response: {
+          200: {
+            description: 'A stream of server-sent events',
+            content: { 'text/event-stream': { schema: z.string() } },
+          },
+          400: problemResponse('The organization ID or the start position is invalid'),
+          401: problemResponse('Nobody is signed in'),
+          403: problemResponse('The signed-in person is not a member of the organization'),
+        },
+      },
+    },
+    async (request, reply) => {
+      const orgId = OrgId.parse(request.params.org_id);
+      if (!orgId.ok) {
+        return sendProblem(reply, domainProblem(request, orgId.error));
+      }
+      const start = feedStart({
+        lastEventId: request.headers['last-event-id'],
+        after: request.query.after,
+      });
+      if (!start.ok) {
+        return sendProblem(
+          reply,
+          serverProblem(request, 'InvalidFeedPosition', start.error.message),
+        );
+      }
+      const token = sessionTokenOf(request);
+      if (token === undefined) {
+        return sendProblem(
+          reply,
+          serverProblem(request, 'Unauthenticated', 'Sign in to continue.'),
+        );
+      }
+      const signal = AbortSignal.any([
+        requestSignalOf(request),
+        AbortSignal.timeout(deps.ioTimeoutMs),
+      ]);
+      const member = await resolveMember(deps.sessions, { token, orgId: orgId.value }, signal);
+      if (!member.ok) {
+        return sendProblem(reply, serverProblem(request, member.error.code, member.error.message));
+      }
+      const afterSeq =
+        start.value.kind === 'after'
+          ? start.value.seq
+          : await deps.events.lastSeq(orgId.value, signal);
+
+      reply.hijack();
+      reply.raw.setHeader('x-request-id', request.id);
+      // The stream can close before it is subscribed, if the client leaves at once.
+      const subscription: { closed: boolean; unsubscribe?: () => void } = { closed: false };
+      const subscriber = startEventStream(
+        {
+          events: deps.events,
+          isAuthorized: async (checkSignal) =>
+            (await checkMember(deps.sessions, { token, orgId: orgId.value }, checkSignal)).ok,
+          ioTimeoutMs: deps.ioTimeoutMs,
+          log: request.log,
+        },
+        {
+          orgId: orgId.value,
+          afterSeq,
+          response: reply.raw,
+          signal: requestSignalOf(request),
+          onClose: () => {
+            subscription.closed = true;
+            subscription.unsubscribe?.();
+          },
+        },
+      );
+      const unsubscribe = deps.hub.subscribe(orgId.value, subscriber);
+      if (subscription.closed) {
+        unsubscribe();
+        return reply;
+      }
+      subscription.unsubscribe = unsubscribe;
+      request.log.info({ after_seq: afterSeq }, 'live feed opened');
+      // Events written between reading the position and subscribing raised no wake here.
+      subscriber.wake();
+      return reply;
+    },
+  );
+}

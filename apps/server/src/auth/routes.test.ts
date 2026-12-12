@@ -23,6 +23,7 @@ import {
 } from '../test-support/software-authenticator.ts';
 import { inMemoryIdempotentWrites } from '../test-support/writes.ts';
 import { sessionCookieName } from './cookies.ts';
+import { unavailableFeedDeps } from './unavailable.ts';
 
 let server: FastifyInstance;
 let store: InMemoryIdentityStore;
@@ -47,6 +48,7 @@ beforeEach(async () => {
         traceId: () => '0af7651916cd43dd8448eb211c80319c',
         tracer: createRecordingTracer(),
       },
+      feed: unavailableFeedDeps(),
     },
   );
 });

@@ -2,6 +2,8 @@ import type { IdentityStore, SignedInStore } from '@crewboard/app';
 import type { IdempotentWrites } from '@crewboard/db';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createUseCaseTracer } from '@crewboard/telemetry';
+import { createFeedHub } from '../feed/hub.ts';
+import type { FeedDeps } from '../feed/routes.ts';
 import type { AuthDeps } from './routes.ts';
 
 function unavailable(): Promise<never> {
@@ -47,5 +49,16 @@ export function unavailableAuthDeps(): AuthDeps {
     idempotentWrites: writes,
     traceId: () => '0af7651916cd43dd8448eb211c80319c',
     tracer: createUseCaseTracer(),
+  };
+}
+
+/** Feed dependencies whose event log fails if read, for building the server without a database. */
+export function unavailableFeedDeps(): FeedDeps {
+  return {
+    hub: createFeedHub(),
+    events: {
+      read: () => Promise.reject(new Error('The event log is not available here.')),
+      lastSeq: () => Promise.reject(new Error('The event log is not available here.')),
+    },
   };
 }
