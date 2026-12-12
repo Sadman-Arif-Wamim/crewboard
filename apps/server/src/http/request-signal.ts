@@ -10,6 +10,16 @@ export class ClientDisconnected extends Error {
   override readonly name = 'ClientDisconnected';
 }
 
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    /**
+     * The route streams its response for as long as the client stays, as the live feed does. Its
+     * signal never times out, so the route bounds each of its own I/O calls instead.
+     */
+    readonly streaming?: boolean;
+  }
+}
+
 const signals = new WeakMap<FastifyRequest, AbortSignal>();
 
 export interface RequestSignalOptions {
@@ -18,8 +28,8 @@ export interface RequestSignalOptions {
 }
 
 /**
- * Gives every request one `AbortSignal`, which aborts when the request runs past `timeoutMs` or
- * the client disconnects, with a `RequestTimedOut` or `ClientDisconnected` reason. Every I/O call
+ * Gives every request one `AbortSignal`, which aborts when the request runs past `timeoutMs`
+ * (unless its route is `streaming`) or the client disconnects, with a `RequestTimedOut` or `ClientDisconnected` reason. Every I/O call
  * a request makes takes this signal. Aborting is cooperative: it stops I/O, not computation.
  *
  * Fastify's own `request.signal` is not used: it listens for the request's `close` event, which
@@ -28,11 +38,14 @@ export interface RequestSignalOptions {
 export function registerRequestSignal(app: FastifyInstance, options: RequestSignalOptions): void {
   app.addHook('onRequest', async (request, reply) => {
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      controller.abort(
-        new RequestTimedOut(`The request ran longer than ${String(options.timeoutMs)} ms.`),
-      );
-    }, options.timeoutMs);
+    const timer =
+      request.routeOptions.config.streaming === true
+        ? undefined
+        : setTimeout(() => {
+            controller.abort(
+              new RequestTimedOut(`The request ran longer than ${String(options.timeoutMs)} ms.`),
+            );
+          }, options.timeoutMs);
     // The response closes once it is sent, or earlier when the connection goes away. A response
     // already ended has been answered, even if the client left before receiving all of it.
     reply.raw.once('close', () => {
