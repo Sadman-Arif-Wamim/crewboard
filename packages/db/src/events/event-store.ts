@@ -95,6 +95,8 @@ export interface EventStore {
     transaction: OrgTransaction,
     options: ReadEventsOptions,
   ): Promise<readonly ReadEvent[]>;
+  /** The sequence number of the organization's latest event, or 0 if it has none yet. */
+  lastSeq(transaction: OrgTransaction): Promise<number>;
 }
 
 /** The default largest batch `readEvents` returns. */
@@ -267,7 +269,8 @@ UPDATE org_event_heads SET last_seq = $3, last_hash = $11
 WHERE org_id = $2
 RETURNING last_seq`;
 
-const readSql = `
+/** For this package's tests too, which print its query plan. */
+export const readSql = `
 SELECT id, seq, type, version, occurred_at, actor, trace_id, payload
 FROM events
 WHERE org_id = $1 AND seq > $2
@@ -337,6 +340,15 @@ export function createEventStore(deps: EventStoreDeps): EventStore {
         Math.min(limit, maxReadBatch),
       ]);
       return rows.rows.map((row) => readEvent(deps.catalogue, row));
+    },
+
+    lastSeq: async (transaction) => {
+      const head = await queryRunnerOf(transaction).query(
+        'SELECT last_seq FROM org_event_heads WHERE org_id = $1',
+        [transaction.orgId],
+      );
+      const row = head.rows[0];
+      return row === undefined ? 0 : integerField(row, 'last_seq');
     },
   };
 }

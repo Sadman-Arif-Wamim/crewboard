@@ -1,9 +1,44 @@
 // Checks for tests of code built on this package, such as every outbox consumer.
 import { isDeepStrictEqual } from 'node:util';
 import type { OrgId } from '@crewboard/kernel';
-import type { ReadEvent } from './events/event-store.ts';
+import { readSql, type ReadEvent } from './events/event-store.ts';
 import type { OutboxConsumer } from './outbox/delivery.ts';
-import { withOrgTransaction, type OrgTransaction, type TransactionPool } from './transaction.ts';
+import {
+  queryRunnerOf,
+  withOrgTransaction,
+  type OrgTransaction,
+  type TransactionPool,
+} from './transaction.ts';
+
+/**
+ * The plan of `readEvents`' query, run with `EXPLAIN (ANALYZE, BUFFERS)` as the given pool's role
+ * acting for `orgId`, so row-level security is part of it: for pull requests that put the query
+ * on a hot path. It runs the query, so give it a role that may.
+ */
+export async function explainReadEvents(
+  pool: TransactionPool,
+  query: { readonly orgId: OrgId; readonly afterSeq: number; readonly limit: number },
+): Promise<string> {
+  return withOrgTransaction(
+    pool,
+    query.orgId,
+    async (transaction) => {
+      const plan = await queryRunnerOf(transaction).query(`EXPLAIN (ANALYZE, BUFFERS) ${readSql}`, [
+        query.orgId,
+        query.afterSeq,
+        query.limit,
+      ]);
+      return plan.rows
+        .map((row) =>
+          typeof row === 'object' && row !== null && 'QUERY PLAN' in row
+            ? String(row['QUERY PLAN'])
+            : '',
+        )
+        .join('\n');
+    },
+    { signal: AbortSignal.timeout(30_000) },
+  );
+}
 
 export interface ConsumerIdempotencyCheck<Observed> {
   readonly pool: TransactionPool;

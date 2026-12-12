@@ -313,6 +313,26 @@ describe('readEvents', () => {
   });
 });
 
+describe('lastSeq', () => {
+  const lastSeqOf = (orgId: OrgId) =>
+    withOrgTransaction(postgres.app, orgId, (transaction) => store.lastSeq(transaction), options());
+
+  it("is 0 before the organization's first event, then its latest seq", async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    await expect(lastSeqOf(orgId)).resolves.toBe(0);
+    await appendOne(orgId);
+    await appendOne(orgId);
+    await expect(lastSeqOf(orgId)).resolves.toBe(2);
+  });
+
+  it("sees only the transaction's organization", async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const otherOrgId = await anOrganization(postgres.owner, ids);
+    await appendOne(otherOrgId);
+    await expect(lastSeqOf(orgId)).resolves.toBe(0);
+  });
+});
+
 describe('stored events cannot be changed by the application', () => {
   let orgId: OrgId;
 
