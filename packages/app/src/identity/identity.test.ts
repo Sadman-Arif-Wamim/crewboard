@@ -22,7 +22,7 @@ import {
 } from '../testing.ts';
 import { errorCodeAttribute } from '../tracing.ts';
 import { beginAddPasskey, completeAddPasskey, listPasskeys, removePasskey } from './passkeys.ts';
-import { describeMe, resolveMember, resolveSession, signOut } from './sessions.ts';
+import { checkMember, describeMe, resolveMember, resolveSession, signOut } from './sessions.ts';
 import { beginSignIn, completeSignIn } from './sign-in.ts';
 import { beginSignUp, completeSignUp, type SignedUp } from './sign-up.ts';
 import { aCredentialId, aFakeVerifier, exampleTraceId, type FakeVerifier } from './test-support.ts';
@@ -428,6 +428,32 @@ describe('sessions', () => {
     expect(resolved).toMatchObject({ ok: false, error: { code: 'Unauthenticated' } });
   });
 
+  it('checks a member again without recording activity, so the session still idles out', async () => {
+    const { started, organization } = await aSignedUpPerson();
+    const input = { token: started.token, orgId: organization.orgId };
+    deps.clock.advanceMs(sessionIdleTimeoutMs - 1);
+    expect(await checkMember(deps, input, signal)).toEqual({
+      ok: true,
+      value: { session: started.session, role: 'owner' },
+    });
+    expect((await store.findSession(started.token, signal))?.lastSeenAtEpochMs).toBe(
+      started.session.lastSeenAtEpochMs,
+    );
+    deps.clock.advanceMs(1);
+    expect(await checkMember(deps, input, signal)).toMatchObject({
+      ok: false,
+      error: { code: 'Unauthenticated' },
+    });
+  });
+
+  it('refuses on a check of a person who is not a member', async () => {
+    const { started } = await aSignedUpPerson(1);
+    const other = await aSignedUpPerson(2, 'Another Person');
+    expect(
+      await checkMember(deps, { token: started.token, orgId: other.organization.orgId }, signal),
+    ).toMatchObject({ ok: false, error: { code: 'NotAMember' } });
+  });
+
   it('describes the signed-in person and every organization they belong to', async () => {
     const { started, person, organization } = await aSignedUpPerson();
     const otherOrg = OrgId.generate(deps.ids);
@@ -558,6 +584,7 @@ describe('spans', () => {
     const signedIn = expectOk(await aSignIn(1));
     await resolveSession(deps, signedIn.started.token, signal);
     await resolveMember(deps, { token: started.token, orgId: organization.orgId }, signal);
+    await checkMember(deps, { token: started.token, orgId: organization.orgId }, signal);
     await describeMe(deps, started.session, signal);
     const begun = await beginAddPasskey(deps, person.id);
     expectOk(
@@ -581,6 +608,7 @@ describe('spans', () => {
       'app.completeSignIn',
       'app.resolveSession',
       'app.resolveMember',
+      'app.checkMember',
       'app.describeMe',
       'app.beginAddPasskey',
       'app.completeAddPasskey',

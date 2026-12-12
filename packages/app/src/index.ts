@@ -28,6 +28,7 @@ export type {
   SignedInStore,
 } from './identity/ports.ts';
 export {
+  checkMember,
   describeMe,
   resolveMember,
   resolveSession,

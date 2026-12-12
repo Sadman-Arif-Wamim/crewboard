@@ -23,11 +23,15 @@ export interface SessionDeps {
   readonly tracer: Tracer;
 }
 
+/** Whether a check counts as the person using their session, which keeps it from idling. */
+type Activity = 'record' | 'ignore';
+
 /** `resolveSession` without its span, so `resolveMember` records one span, not two. */
 async function sessionOf(
   deps: SessionDeps,
   token: Uint8Array,
   signal: CancellationSignal,
+  activity: Activity,
 ): Promise<Result<Session, Unauthenticated>> {
   const session = await deps.store.findSession(token, signal);
   if (session === undefined) {
@@ -39,7 +43,7 @@ async function sessionOf(
     case 'idle':
       return err(unauthenticated);
     case 'active':
-      if (verdict.recordActivity) {
+      if (verdict.recordActivity && activity === 'record') {
         await deps.store.recordActivity(session.id, deps.clock.nowEpochMs(), signal);
       }
       return ok(session);
@@ -57,12 +61,28 @@ export function resolveSession(
   token: Uint8Array,
   signal: CancellationSignal,
 ): Promise<Result<Session, Unauthenticated>> {
-  return inUseCaseSpan(deps.tracer, 'resolveSession', () => sessionOf(deps, token, signal));
+  return inUseCaseSpan(deps.tracer, 'resolveSession', () =>
+    sessionOf(deps, token, signal, 'record'),
+  );
 }
 
 export interface Member {
   readonly session: Session;
   readonly role: MembershipRole;
+}
+
+async function memberOf(
+  deps: SessionDeps,
+  input: { readonly token: Uint8Array; readonly orgId: OrgId },
+  signal: CancellationSignal,
+  activity: Activity,
+): Promise<Result<Member, Unauthenticated | NotAMember>> {
+  const session = await sessionOf(deps, input.token, signal, activity);
+  if (!session.ok) {
+    return session;
+  }
+  const role = await deps.store.roleOf(input.orgId, session.value.userId, signal);
+  return role === undefined ? err(notAMember) : ok({ session: session.value, role });
 }
 
 /** Finds who a session token signs in, and checks that they belong to `orgId`. */
@@ -71,14 +91,20 @@ export function resolveMember(
   input: { readonly token: Uint8Array; readonly orgId: OrgId },
   signal: CancellationSignal,
 ): Promise<Result<Member, Unauthenticated | NotAMember>> {
-  return inUseCaseSpan(deps.tracer, 'resolveMember', async () => {
-    const session = await sessionOf(deps, input.token, signal);
-    if (!session.ok) {
-      return session;
-    }
-    const role = await deps.store.roleOf(input.orgId, session.value.userId, signal);
-    return role === undefined ? err(notAMember) : ok({ session: session.value, role });
-  });
+  return inUseCaseSpan(deps.tracer, 'resolveMember', () => memberOf(deps, input, signal, 'record'));
+}
+
+/**
+ * Checks again that a session still signs someone in who belongs to `orgId`, for work that
+ * continues after a request, such as the live feed. It records no activity, so a connection left
+ * open does not keep an unused session from idling out.
+ */
+export function checkMember(
+  deps: SessionDeps,
+  input: { readonly token: Uint8Array; readonly orgId: OrgId },
+  signal: CancellationSignal,
+): Promise<Result<Member, Unauthenticated | NotAMember>> {
+  return inUseCaseSpan(deps.tracer, 'checkMember', () => memberOf(deps, input, signal, 'ignore'));
 }
 
 export interface Me {
