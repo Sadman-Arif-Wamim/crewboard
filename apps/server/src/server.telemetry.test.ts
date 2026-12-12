@@ -3,7 +3,7 @@ import { startTelemetry, type Telemetry } from '@crewboard/telemetry';
 import { createRecordingExporter, inTracedRequest } from '@crewboard/telemetry/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildServer } from './server.ts';
-import { unavailableAuthDeps } from './auth/unavailable.ts';
+import { unavailableAuthDeps, unavailableFeedDeps } from './auth/unavailable.ts';
 
 let telemetry: Telemetry;
 
@@ -45,6 +45,7 @@ describe('server telemetry', () => {
       {
         checkDatabase: () => Promise.reject(new Error('example outage')),
         auth: unavailableAuthDeps(),
+        feed: unavailableFeedDeps(),
       },
     );
     try {
@@ -69,7 +70,11 @@ describe('server telemetry', () => {
     const logs = aLogCollector();
     const server = await buildServer(
       { logLevel: 'info', requestTimeoutMs: 10_000, logStream: logs.stream },
-      { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
+      {
+        checkDatabase: () => Promise.resolve(),
+        auth: unavailableAuthDeps(),
+        feed: unavailableFeedDeps(),
+      },
     );
     try {
       server.log.info('outside any request');
@@ -83,7 +88,11 @@ describe('server telemetry', () => {
   it('names the request span after the route template, not the URL', async () => {
     const server = await buildServer(
       { logLevel: 'silent', requestTimeoutMs: 10_000 },
-      { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
+      {
+        checkDatabase: () => Promise.resolve(),
+        auth: unavailableAuthDeps(),
+        feed: unavailableFeedDeps(),
+      },
     );
     try {
       const request = await inTracedRequest(() =>
@@ -98,7 +107,11 @@ describe('server telemetry', () => {
   it('records no route for a request that matches none', async () => {
     const server = await buildServer(
       { logLevel: 'silent', requestTimeoutMs: 10_000 },
-      { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
+      {
+        checkDatabase: () => Promise.resolve(),
+        auth: unavailableAuthDeps(),
+        feed: unavailableFeedDeps(),
+      },
     );
     try {
       const request = await inTracedRequest(() =>

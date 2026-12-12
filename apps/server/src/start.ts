@@ -18,6 +18,8 @@ import { assertNever } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createUseCaseTracer, type Telemetry } from '@crewboard/telemetry';
 import type { ServerConfig } from './config.ts';
+import { createFeedHub } from './feed/hub.ts';
+import { createFeedEvents, startFeedNotifications } from './feed/wiring.ts';
 import { startIdempotencyCleanup } from './idempotency-cleanup.ts';
 import { currentTraceId } from './http/trace-id.ts';
 import { buildServer } from './server.ts';
@@ -28,6 +30,12 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
 
   // The pool is created once the server's logger exists; until then nothing can query it.
   const lazyPool: TransactionPool = { connect: () => pool.connect() };
+  const eventStore = createEventStore({
+    clock: systemClock,
+    ids: systemIdGenerator,
+    catalogue: eventCatalogue,
+  });
+  const feedHub = createFeedHub();
   const app = await buildServer(
     {
       logLevel,
@@ -43,11 +51,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         random: systemRandom,
         identityStore: createIdentityStore({
           pool: lazyPool,
-          eventStore: createEventStore({
-            clock: systemClock,
-            ids: systemIdGenerator,
-            catalogue: eventCatalogue,
-          }),
+          eventStore,
           clock: systemClock,
         }),
         signedInStoreIn: (transaction) => signedInStoreIn(transaction, systemClock),
@@ -55,6 +59,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         traceId: currentTraceId,
         tracer: createUseCaseTracer(),
       },
+      feed: { hub: feedHub, events: createFeedEvents(lazyPool, eventStore) },
     },
   );
   const pool = createPool({
@@ -109,6 +114,14 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
     log: app.log,
   });
 
+  const feedNotifications = startFeedNotifications({
+    connectionString: databaseUrl,
+    applicationName: 'crewboard-server-feed',
+    hub: feedHub,
+    random: systemRandom,
+    log: app.log,
+  });
+
   let shuttingDown = false;
   function onSignal(signal: NodeJS.Signals): void {
     if (shuttingDown) {
@@ -119,7 +132,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
     void shutDown(
       {
         stopServer: () => app.close(),
-        stopBackgroundWork: () => cleanup.stop(),
+        stopBackgroundWork: () => Promise.all([cleanup.stop(), feedNotifications.stop()]),
         closePool: () => pool.end(),
         flushTelemetry: () => telemetry.shutdown(),
       },

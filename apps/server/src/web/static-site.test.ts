@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { unavailableAuthDeps } from '../auth/unavailable.ts';
+import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { buildPreviewServer } from './preview.ts';
 
@@ -36,7 +36,11 @@ async function aBuiltBoard(files: Readonly<Record<string, string>> = {}): Promis
 async function aServer(webRoot: string | undefined): Promise<FastifyInstance> {
   const server = await buildServer(
     { logLevel: 'silent', requestTimeoutMs: 10_000, ...(webRoot === undefined ? {} : { webRoot }) },
-    { checkDatabase: () => Promise.resolve(), auth: unavailableAuthDeps() },
+    {
+      checkDatabase: () => Promise.resolve(),
+      auth: unavailableAuthDeps(),
+      feed: unavailableFeedDeps(),
+    },
   );
   cleanups.push(() => server.close());
   return server;

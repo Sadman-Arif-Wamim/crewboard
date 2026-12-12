@@ -10,6 +10,7 @@ import {
 } from 'fastify-type-provider-zod';
 import { registerOriginCheck } from './auth/origin.ts';
 import { registerAuthRoutes, type AuthDeps } from './auth/routes.ts';
+import { registerFeedRoutes, type FeedDeps } from './feed/routes.ts';
 import type { LogLevel } from './config.ts';
 import {
   clientErrorHandler,
@@ -35,6 +36,7 @@ export interface ServerOptions {
 
 export interface ServerDeps extends HealthDeps {
   readonly auth: AuthDeps;
+  readonly feed: FeedDeps;
 }
 
 /** Accepted from an incoming `x-request-id`; anything else is replaced by a new UUID. */
@@ -105,6 +107,11 @@ export async function buildServer(
 
   registerHealthRoutes(app, deps);
   registerAuthRoutes(app, deps.auth);
+  registerFeedRoutes(app, {
+    ...deps.feed,
+    sessions: { clock: deps.auth.clock, store: deps.auth.identityStore, tracer: deps.auth.tracer },
+    ioTimeoutMs: options.requestTimeoutMs,
+  });
   app.get('/openapi.json', { schema: { hide: true } }, () => app.swagger());
   if (options.webRoot !== undefined) {
     await registerStaticSite(app, { rootDir: options.webRoot });
