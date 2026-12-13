@@ -1,8 +1,14 @@
 import { resolveMember, resolveSession, type SessionDeps } from '@crewboard/app';
 import type { Session } from '@crewboard/domain';
-import { OrgId, err, ok, type Result } from '@crewboard/kernel';
+import { OrgId, assertNever, err, ok, type Result } from '@crewboard/kernel';
 import type { FastifyRequest } from 'fastify';
-import type { RequestContextOf, Unauthenticated } from '../http/request-context.ts';
+import type {
+  OrganizationMismatch,
+  OrganizationRequired,
+  OrganizationSource,
+  RequestContextOf,
+  Unauthenticated,
+} from '../http/request-context.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
 import { sessionTokenOf } from './cookies.ts';
 
@@ -10,6 +16,55 @@ import { sessionTokenOf } from './cookies.ts';
 export const organizationHeader = 'crewboard-org-id';
 
 const noSession: Unauthenticated = { code: 'Unauthenticated', message: 'Sign in to continue.' };
+
+/** The `org_id` path parameter, as routed: a string, not yet checked. */
+function pathOrgIdOf(request: FastifyRequest): unknown {
+  const params: unknown = request.params;
+  return typeof params === 'object' && params !== null && 'org_id' in params
+    ? params.org_id
+    : undefined;
+}
+
+/**
+ * The organization a request selects. A path that names one also checks the header: a client
+ * whose header names another organization has a bug, and acting for either could be wrong.
+ */
+function selectedOrganization(
+  request: FastifyRequest,
+  source: OrganizationSource,
+): Result<OrgId, OrganizationRequired | OrganizationMismatch> {
+  const header = request.headers[organizationHeader];
+  switch (source) {
+    case 'header': {
+      const orgId = OrgId.parse(header);
+      return orgId.ok
+        ? orgId
+        : err({
+            code: 'OrganizationRequired',
+            message: 'Select an organization with the Crewboard-Org-Id header.',
+          });
+    }
+    case 'path': {
+      const orgId = OrgId.parse(pathOrgIdOf(request));
+      if (!orgId.ok) {
+        return err({
+          code: 'OrganizationRequired',
+          message: 'The path must name an organization by its ID.',
+        });
+      }
+      if (header !== undefined && header !== orgId.value) {
+        return err({
+          code: 'OrganizationMismatch',
+          message:
+            'The Crewboard-Org-Id header names another organization than the path. Send the same one, or leave the header out.',
+        });
+      }
+      return orgId;
+    }
+    default:
+      return assertNever(source);
+  }
+}
 
 export interface SessionResolvers {
   /** The signed-in person's session, for requests that act for no organization. */
@@ -27,17 +82,14 @@ export function createSessionResolvers(deps: SessionDeps): SessionResolvers {
         ? err(noSession)
         : resolveSession(deps, token, requestSignalOf(request));
     },
-    requestContextOf: async (request, signal) => {
+    requestContextOf: async (request, signal, source) => {
       const token = sessionTokenOf(request);
       if (token === undefined) {
         return err(noSession);
       }
-      const orgId = OrgId.parse(request.headers[organizationHeader]);
+      const orgId = selectedOrganization(request, source);
       if (!orgId.ok) {
-        return err({
-          code: 'OrganizationRequired',
-          message: 'Select an organization with the Crewboard-Org-Id header.',
-        });
+        return orgId;
       }
       const member = await resolveMember(deps, { token, orgId: orgId.value }, signal);
       if (!member.ok) {

@@ -1,5 +1,10 @@
 import { STATUS_CODES } from 'node:http';
-import type { PasskeyAlreadyRegistered, PasskeyRejected, SignInFailed } from '@crewboard/app';
+import type {
+  PasskeyAlreadyRegistered,
+  PasskeyRejected,
+  ProjectKeyTaken,
+  SignInFailed,
+} from '@crewboard/app';
 import type * as domain from '@crewboard/domain';
 import type * as kernel from '@crewboard/kernel';
 import type { ModuleFailures, Result } from '@crewboard/kernel';
@@ -64,13 +69,14 @@ export function problemResponse(description: string) {
 
 /**
  * Every expected failure the domain and kernel can return, derived from their exports, and the
- * failures the identity use cases add.
+ * failures the use cases add.
  */
 export type KnownDomainError =
   | ModuleFailures<typeof domain>
   | ModuleFailures<typeof kernel>
   | PasskeyAlreadyRegistered
   | PasskeyRejected
+  | ProjectKeyTaken
   | SignInFailed;
 
 /** `never` if any code has widened to `string`, which would leave the table below unchecked. */
@@ -95,6 +101,8 @@ const statusByCode = {
   PasskeyAlreadyRegistered: 409,
   PasskeyRejected: 400,
   SignInFailed: 401,
+  InvalidProjectKey: 422,
+  ProjectKeyTaken: 409,
   // crewboard builds every event itself, so an event the catalogue refuses is a server bug.
   UnknownEventType: 500,
   EventVersionNotLatest: 500,
@@ -144,6 +152,7 @@ export function domainProblem(request: FastifyRequest, error: KnownDomainError):
 const serverStatusByCode = {
   Unauthenticated: 401,
   OrganizationRequired: 400,
+  OrganizationMismatch: 400,
   NotAMember: 403,
   OriginNotAllowed: 403,
   IdempotencyKeyRequired: 400,

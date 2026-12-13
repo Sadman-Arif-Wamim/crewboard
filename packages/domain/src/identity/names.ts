@@ -12,13 +12,20 @@ export const maxNameLength = 200;
 
 const controlCharacter = /\p{Cc}/u;
 
-function parseName(field: NameField, input: string): Result<string, InvalidName> {
+const fieldLabels = {
+  displayName: 'display name',
+  organizationName: 'organization name',
+  projectName: 'project name',
+} as const satisfies Record<NameField, string>;
+
+/** The rules every name follows, for this package's parsers of names. */
+export function parseName(field: NameField, input: string): Result<string, InvalidName> {
   const name = input.normalize('NFC').trim();
   const length = Array.from(name).length;
   if (length === 0 || length > maxNameLength || controlCharacter.test(name)) {
     return err({
       code: 'InvalidName',
-      message: `The ${field === 'displayName' ? 'display name' : 'organization name'} must be 1 to ${String(maxNameLength)} characters, without control characters.`,
+      message: `The ${fieldLabels[field]} must be 1 to ${String(maxNameLength)} characters, without control characters.`,
       field,
     });
   }

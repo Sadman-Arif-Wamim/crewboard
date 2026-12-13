@@ -4,7 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { createPool, pingDatabase } from '@crewboard/db';
 import { describe, expect, it, vi } from 'vitest';
 import { buildServer } from './server.ts';
-import { unavailableAuthDeps, unavailableFeedDeps } from './auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableProjectDeps,
+} from './auth/unavailable.ts';
 
 // Runs against the Compose stack. CI sets both URLs to the stack's placeholder credentials:
 // CREWBOARD_DATABASE_URL for crewboard_app, CREWBOARD_MIGRATION_DATABASE_URL for the superuser.
@@ -59,6 +63,7 @@ describe('server against real Postgres', () => {
         checkDatabase: (signal) => pingDatabase(pool, signal),
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
+        projects: unavailableProjectDeps(),
       },
     );
     try {

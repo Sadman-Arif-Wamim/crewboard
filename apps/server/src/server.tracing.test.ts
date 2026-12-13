@@ -2,7 +2,11 @@ import { createRequire } from 'node:module';
 import { startTelemetry, type Telemetry } from '@crewboard/telemetry';
 import { createRecordingExporter, type RecordingExporter } from '@crewboard/telemetry/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { unavailableAuthDeps, unavailableFeedDeps } from './auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableProjectDeps,
+} from './auth/unavailable.ts';
 
 let telemetry: Telemetry;
 let recording: RecordingExporter;
@@ -34,6 +38,7 @@ describe('request tracing over a real socket', () => {
         checkDatabase: () => Promise.resolve(),
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
+        projects: unavailableProjectDeps(),
       },
     );
     await server.listen({ host: '127.0.0.1', port: 0 });

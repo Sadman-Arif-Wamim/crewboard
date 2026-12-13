@@ -63,6 +63,7 @@ export {
   type OutboxNotificationsOptions,
   type RunningNotifications,
 } from './outbox/notifications.ts';
+export { projectStoreIn } from './projects/project-store.ts';
 export {
   createPool,
   pingDatabase,

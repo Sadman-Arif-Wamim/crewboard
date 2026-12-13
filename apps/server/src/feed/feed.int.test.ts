@@ -9,22 +9,21 @@ import {
   type RunningNotifications,
 } from '@crewboard/db';
 import { explainReadEvents } from '@crewboard/db/testing';
-import {
-  decideSignUp,
-  eventCatalogue,
-  eventType,
-  parseDisplayName,
-  startSession,
-} from '@crewboard/domain';
-import { UserId, type OrgId } from '@crewboard/kernel';
+import { eventCatalogue, eventType } from '@crewboard/domain';
+import type { OrgId } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { sessionCookieName } from '../auth/cookies.ts';
-import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableProjectDeps,
+} from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { createFeedHub } from './hub.ts';
+import { aSignedUpPerson } from '../test-support/sign-up.ts';
 import { systemFeedTimers } from './timers.ts';
 import { createFeedEvents, startFeedNotifications } from './wiring.ts';
 
@@ -76,6 +75,7 @@ beforeAll(async () => {
         limits: { ...unavailableFeedDeps().limits, heartbeatIntervalMs: 1_000 },
         timers: systemFeedTimers,
       },
+      projects: unavailableProjectDeps(),
     },
   );
   notifications = startFeedNotifications({
@@ -112,46 +112,6 @@ async function listeningConnections(count: number): Promise<number> {
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-}
-
-let nextCredential = 1;
-
-/** Signs a new person up, which creates their organization and its first two events. */
-async function aSignedUpPerson() {
-  nextCredential += 1;
-  const displayName = parseDisplayName('Example Person');
-  if (!displayName.ok) {
-    throw new Error(displayName.error.message);
-  }
-  const deps = { clock: systemClock, ids: systemIdGenerator, random: systemRandom };
-  const decision = decideSignUp(deps, {
-    ceremony: {
-      kind: 'sign-up',
-      userId: UserId.generate(systemIdGenerator),
-      displayName: displayName.value,
-    },
-    organizationName: undefined,
-    credential: {
-      credentialId: crypto.getRandomValues(new Uint8Array(16)),
-      publicKey: new Uint8Array(77).fill(nextCredential % 256),
-      signCount: 0,
-      transports: ['internal'],
-    },
-  });
-  const started = startSession(deps, { userId: decision.user.id, passkeyId: decision.passkey.id });
-  const stored = await identityStore().signUp(
-    decision,
-    started,
-    traceId,
-    AbortSignal.timeout(10_000),
-  );
-  if (!stored.ok) {
-    throw new Error(stored.error.message);
-  }
-  return {
-    orgId: decision.organization.id,
-    cookie: Buffer.from(started.token).toString('base64url'),
-  };
 }
 
 /** Appends `count` events to the organization, each in its own committed transaction. */
@@ -256,8 +216,8 @@ async function openFeed(
 
 describe('the live feed against real Postgres', { timeout: 60_000 }, () => {
   it('shows each organization only its own events, over one listening connection, and resumes', async () => {
-    const alice = await aSignedUpPerson();
-    const bob = await aSignedUpPerson();
+    const alice = await aSignedUpPerson(identityStore());
+    const bob = await aSignedUpPerson(identityStore());
     const at = (orgId: OrgId, ...seqs: number[]) => seqs.map((seq) => `${String(seq)}@${orgId}`);
 
     const aliceFeed = await openFeed(alice.orgId, alice.cookie, { after: '0' });
@@ -296,14 +256,14 @@ describe('the live feed against real Postgres', { timeout: 60_000 }, () => {
   });
 
   it('refuses a person who is not a member of the organization', async () => {
-    const alice = await aSignedUpPerson();
-    const bob = await aSignedUpPerson();
+    const alice = await aSignedUpPerson(identityStore());
+    const bob = await aSignedUpPerson(identityStore());
     const feed = await openFeed(alice.orgId, bob.cookie);
     expect(feed.response.status).toBe(403);
   });
 
   it('ends an idle stream within a heartbeat once its session is revoked', async () => {
-    const alice = await aSignedUpPerson();
+    const alice = await aSignedUpPerson(identityStore());
     const feed = await openFeed(alice.orgId, alice.cookie);
     expect(feed.response.status).toBe(200);
 
@@ -323,8 +283,8 @@ describe('the live feed against real Postgres', { timeout: 60_000 }, () => {
   });
 
   it('prints the query plan of the read the feed runs', async () => {
-    const busy = await aSignedUpPerson();
-    const other = await aSignedUpPerson();
+    const busy = await aSignedUpPerson(identityStore());
+    const other = await aSignedUpPerson(identityStore());
     await appendInOneTransaction(busy.orgId, 2_000);
     await appendInOneTransaction(other.orgId, 2_000);
     await superuser.query('ANALYZE events');

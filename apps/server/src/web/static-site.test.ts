@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
-import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableProjectDeps,
+} from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { buildPreviewServer } from './preview.ts';
 
@@ -40,6 +44,7 @@ async function aServer(webRoot: string | undefined): Promise<FastifyInstance> {
       checkDatabase: () => Promise.resolve(),
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
+      projects: unavailableProjectDeps(),
     },
   );
   cleanups.push(() => server.close());

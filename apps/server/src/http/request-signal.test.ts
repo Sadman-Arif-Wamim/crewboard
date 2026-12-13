@@ -1,6 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableProjectDeps,
+} from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { ClientDisconnected, RequestTimedOut, requestSignalOf } from './request-signal.ts';
 
@@ -28,6 +32,7 @@ beforeEach(async () => {
       checkDatabase: () => Promise.resolve(),
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
+      projects: unavailableProjectDeps(),
     },
   );
   server.get('/quick', (request) => {

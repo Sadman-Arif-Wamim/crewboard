@@ -25,6 +25,20 @@ export {
   type SelfDependency,
   type TicketGraph,
 } from './graph/graph.ts';
+export {
+  decideCreateProject,
+  maxProjectKeyLength,
+  minProjectKeyLength,
+  parseProjectKey,
+  parseProjectName,
+  type InvalidProjectKey,
+  type Project,
+  type ProjectCreated,
+  type ProjectDecision,
+  type ProjectDeps,
+  type ProjectKey,
+  type ProjectName,
+} from './project/project.ts';
 export type {
   BlockReasonRequired,
   BlockersNotDone,

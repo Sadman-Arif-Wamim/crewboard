@@ -4,16 +4,18 @@ import { eventCatalogue } from './schemas.ts';
 
 const orgId = '01936d8a-0000-7000-8000-000000000001';
 const userId = '01936d8a-0000-7000-8000-000000000002';
+const projectId = '01936d8a-0000-7000-8000-000000000003';
 
-// The payloads the identity store writes at sign-up.
+// The payloads the identity store writes at sign-up, and the project store at creation.
 const valid = [
   ['organization.created', { org_id: orgId, created_by: userId }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'owner' }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'admin' }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'member' }],
+  ['project.created', { org_id: orgId, project_id: projectId, created_by: userId }],
 ] as const;
 
-describe('the phase 0 event types', () => {
+describe('the catalogue event types', () => {
   it.each(valid)('accept a %s payload at version 1', (type, payload) => {
     expect(checkNewEvent(eventCatalogue, { type, version: 1, payload }).ok).toBe(true);
   });
@@ -28,6 +30,12 @@ describe('the phase 0 event types', () => {
     ['member.added', { org_id: orgId, user_id: userId, role: 'guest' }, 'payload.role'],
     ['member.added', { org_id: orgId, user_id: userId }, 'payload.role'],
     ['member.added', { org_id: orgId, user_id: userId, role: 'owner', name: 'Example' }, 'payload'],
+    ['project.created', { org_id: orgId, created_by: userId }, 'payload.project_id'],
+    [
+      'project.created',
+      { org_id: orgId, project_id: projectId, created_by: userId, key: 'CREW' },
+      'payload',
+    ],
   ])('refuse an invalid %s payload at %j', (type, payload, path) => {
     expect(checkNewEvent(eventCatalogue, { type, version: 1, payload })).toMatchObject({
       ok: false,
@@ -36,6 +44,8 @@ describe('the phase 0 event types', () => {
   });
 
   it('have no version past 1 yet', () => {
-    expect(Object.values(eventCatalogue).map((versions) => versions.latestVersion)).toEqual([1, 1]);
+    expect(Object.values(eventCatalogue).map((versions) => versions.latestVersion)).toEqual([
+      1, 1, 1,
+    ]);
   });
 });

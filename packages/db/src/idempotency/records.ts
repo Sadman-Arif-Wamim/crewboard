@@ -25,7 +25,7 @@ export const idempotencyKeyLifetimeMs = 24 * 60 * 60 * 1_000;
  * carries the same `Location`. No other header is ever stored. Adding one here also needs a
  * migration that widens the `response_headers` check on `idempotency_records`.
  */
-export const replayableHeaders = ['location'] as const;
+export const replayableHeaders = ['location', 'crewboard-event-seq'] as const;
 
 export type ReplayableHeader = (typeof replayableHeaders)[number];
 

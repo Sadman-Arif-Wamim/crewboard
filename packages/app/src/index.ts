@@ -37,6 +37,18 @@ export {
   type Member,
   type SessionDeps,
 } from './identity/sessions.ts';
+export {
+  createProject,
+  type CreateProjectDeps,
+  type CreateProjectFailure,
+  type CreatedProject,
+} from './projects/create-project.ts';
+export {
+  projectKeyTaken,
+  type ProjectKeyTaken,
+  type ProjectStore,
+  type RecordedProject,
+} from './projects/ports.ts';
 export { beginSignIn, completeSignIn, type SignInDeps, type SignedIn } from './identity/sign-in.ts';
 export {
   beginSignUp,

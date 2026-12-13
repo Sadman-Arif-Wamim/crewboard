@@ -14,7 +14,11 @@ import { writeRoute } from './http/idempotency.ts';
 import { sendResult, type KnownDomainError } from './http/problems.ts';
 import { buildServer, type ServerDeps } from './server.ts';
 import { anExampleContext, exampleWriteDeps } from './test-support/writes.ts';
-import { unavailableAuthDeps, unavailableFeedDeps } from './auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableProjectDeps,
+} from './auth/unavailable.ts';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -52,6 +56,7 @@ async function aServer(
       ...deps,
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
+      projects: unavailableProjectDeps(),
     },
   );
   servers.push(server);
@@ -134,6 +139,7 @@ describe('server', () => {
         checkDatabase: () => Promise.reject(new Error('down')),
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
+        projects: unavailableProjectDeps(),
       });
       const response = await server.inject({ method: 'GET', url: '/healthz' });
       expect(response.statusCode).toBe(200);
@@ -167,6 +173,7 @@ describe('server', () => {
           checkDatabase: () => Promise.reject(new Error('connection refused')),
           auth: unavailableAuthDeps(),
           feed: unavailableFeedDeps(),
+          projects: unavailableProjectDeps(),
         },
         logs.stream,
       );
@@ -210,6 +217,7 @@ describe('server', () => {
         '/v1/me/passkeys/options',
         '/v1/me/passkeys/{passkey_id}',
         '/v1/orgs/{org_id}/events/stream',
+        '/v1/orgs/{org_id}/projects',
       ]);
       expect(document.paths['/healthz']).toMatchObject({
         get: {

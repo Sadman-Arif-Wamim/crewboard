@@ -3,7 +3,11 @@ import { startTelemetry, type Telemetry } from '@crewboard/telemetry';
 import { createRecordingExporter, inTracedRequest } from '@crewboard/telemetry/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildServer } from './server.ts';
-import { unavailableAuthDeps, unavailableFeedDeps } from './auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableProjectDeps,
+} from './auth/unavailable.ts';
 
 let telemetry: Telemetry;
 
@@ -46,6 +50,7 @@ describe('server telemetry', () => {
         checkDatabase: () => Promise.reject(new Error('example outage')),
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
+        projects: unavailableProjectDeps(),
       },
     );
     try {
@@ -74,6 +79,7 @@ describe('server telemetry', () => {
         checkDatabase: () => Promise.resolve(),
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
+        projects: unavailableProjectDeps(),
       },
     );
     try {
@@ -92,6 +98,7 @@ describe('server telemetry', () => {
         checkDatabase: () => Promise.resolve(),
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
+        projects: unavailableProjectDeps(),
       },
     );
     try {
@@ -111,6 +118,7 @@ describe('server telemetry', () => {
         checkDatabase: () => Promise.resolve(),
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
+        projects: unavailableProjectDeps(),
       },
     );
     try {

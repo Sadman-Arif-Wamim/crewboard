@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildServer } from '../server.ts';
-import { unavailableAuthDeps, unavailableFeedDeps } from './unavailable.ts';
+import { unavailableAuthDeps, unavailableFeedDeps, unavailableProjectDeps } from './unavailable.ts';
 import { preAuthRoute, preAuthWrites, type PreAuthWrite } from './pre-auth-route.ts';
 
 const servers: FastifyInstance[] = [];
@@ -17,6 +17,7 @@ async function aServer(): Promise<FastifyInstance> {
       checkDatabase: () => Promise.resolve(),
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
+      projects: unavailableProjectDeps(),
     },
   );
   servers.push(server);

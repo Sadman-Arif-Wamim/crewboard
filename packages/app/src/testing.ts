@@ -5,6 +5,7 @@
 import type {
   Challenge,
   MembershipRole,
+  Project,
   OrganizationName,
   Passkey,
   Session,
@@ -22,6 +23,7 @@ import {
 } from '@crewboard/kernel';
 import { passkeyAlreadyRegistered } from './identity/errors.ts';
 import type { IdentityStore, Person, SignedInStore } from './identity/ports.ts';
+import { projectKeyTaken, type ProjectStore } from './projects/ports.ts';
 import type { Tracer } from './tracing.ts';
 
 function hexOf(bytes: Uint8Array): string {
@@ -208,6 +210,38 @@ export function createInMemoryIdentityStore(): InMemoryIdentityStore {
     },
   };
 }
+/** Projects in memory, with every organization's events numbered from 1, as the event log does. */
+export interface InMemoryProjectStore extends ProjectStore {
+  readonly projects: readonly Project[];
+  /** The events recorded per organization, as `type@seq` with their trace IDs. */
+  readonly events: Map<
+    OrgId,
+    { readonly type: string; readonly seq: number; readonly traceId: string }[]
+  >;
+}
+
+/** Creates an empty in-memory project store. Keys are unique per organization, as in Postgres. */
+export function createInMemoryProjectStore(): InMemoryProjectStore {
+  const projects: Project[] = [];
+  const events: InMemoryProjectStore['events'] = new Map();
+  return {
+    projects,
+    events,
+    create: (decision, traceId) => {
+      const { project } = decision;
+      if (projects.some((other) => other.orgId === project.orgId && other.key === project.key)) {
+        return Promise.resolve(err(projectKeyTaken));
+      }
+      projects.push(project);
+      const log = events.get(project.orgId) ?? [];
+      const seq = log.length + 1;
+      log.push({ type: decision.event.type, seq, traceId });
+      events.set(project.orgId, log);
+      return Promise.resolve(ok({ eventSeq: seq }));
+    },
+  };
+}
+
 /** A span the recording tracer kept. */
 export interface RecordedSpan {
   readonly name: string;
