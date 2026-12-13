@@ -13,7 +13,11 @@ import { z } from 'zod';
 import { writeRoute } from './http/idempotency.ts';
 import type { RequestContext } from './http/request-context.ts';
 import { buildServer } from './server.ts';
-import { unavailableAuthDeps, unavailableFeedDeps } from './auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableProjectDeps,
+} from './auth/unavailable.ts';
 
 // Runs against the migrated Compose stack, like server.int.test.ts. The application pool is
 // crewboard_app; the superuser pool only seeds organizations and counts what was written.
@@ -82,6 +86,7 @@ async function aServer(
       checkDatabase: () => Promise.resolve(),
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
+      projects: unavailableProjectDeps(),
     },
   );
   writeRoute(

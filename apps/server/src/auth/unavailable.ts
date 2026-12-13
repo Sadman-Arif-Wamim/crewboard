@@ -5,6 +5,7 @@ import { createUseCaseTracer } from '@crewboard/telemetry';
 import { createFeedHub } from '../feed/hub.ts';
 import type { FeedDeps } from '../feed/routes.ts';
 import { systemFeedTimers } from '../feed/timers.ts';
+import type { ProjectDeps } from '../routes/projects.ts';
 import type { AuthDeps } from './routes.ts';
 
 function unavailable(): Promise<never> {
@@ -68,5 +69,14 @@ export function unavailableFeedDeps(): FeedDeps {
       maxConcurrentReads: 4,
     },
     timers: systemFeedTimers,
+  };
+}
+
+/** Project dependencies whose storage fails if used, for building the server without a database. */
+export function unavailableProjectDeps(): ProjectDeps {
+  return {
+    projectStoreIn: () => ({
+      create: () => Promise.reject(new Error('Project storage is not available here.')),
+    }),
   };
 }

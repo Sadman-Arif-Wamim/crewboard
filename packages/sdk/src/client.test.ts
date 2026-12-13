@@ -46,8 +46,8 @@ type UntypedWrite = (
 ) => Promise<{ readonly response: Response; readonly idempotencyKey: string }>;
 
 /**
- * The API has no write endpoint yet, so the typed write methods accept no path. Safe: at run time
- * they forward any path to openapi-fetch.
+ * The write methods with their types removed, so these tests can exercise them on an example path
+ * that is not in the API's description. Safe: at run time they forward any path to openapi-fetch.
  */
 function untypedPost(client: CrewboardClient): UntypedWrite {
   return client.POST as unknown as UntypedWrite;

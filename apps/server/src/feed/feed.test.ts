@@ -11,7 +11,11 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { sessionCookieName } from '../auth/cookies.ts';
-import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableProjectDeps,
+} from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { createManualFeedTimers, type ManualFeedTimers } from '../test-support/feed-timers.ts';
 import { createFeedHub, type FeedHub } from './hub.ts';
@@ -54,6 +58,7 @@ beforeEach(async () => {
       checkDatabase: () => Promise.resolve(),
       auth: { ...unavailableAuthDeps(), clock, identityStore: store },
       feed: { ...unavailableFeedDeps(), hub, events: fakeEvents, timers },
+      projects: unavailableProjectDeps(),
     },
   );
   baseUrl = await server.listen({ host: '127.0.0.1', port: 0 });

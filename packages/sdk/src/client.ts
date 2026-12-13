@@ -132,12 +132,7 @@ export function createCrewboardClient(options: CrewboardClientOptions): Crewboar
         throw new IdempotentWriteError(idempotencyKey, error);
       }
     };
-    // Safe: `call` takes and returns exactly what openapi-fetch's typed method would, plus the
-    // idempotency key that WriteMethodCall adds to the result. The API has no write endpoint
-    // yet, so every write path is `never` and the rule sees the assertion as redundant; it stops
-    // being redundant with the first write endpoint.
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-    return call as unknown as WriteMethodCall<Method>;
+    return call;
   }
 
   return {

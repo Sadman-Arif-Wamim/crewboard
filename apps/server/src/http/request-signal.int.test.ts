@@ -13,7 +13,11 @@ import {
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableProjectDeps,
+} from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { anExampleContext, exampleWriteDeps } from '../test-support/writes.ts';
 import { writeRoute } from './idempotency.ts';
@@ -61,6 +65,7 @@ beforeEach(async () => {
       checkDatabase: () => Promise.resolve(),
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
+      projects: unavailableProjectDeps(),
     },
   );
   server.addHook('onRequest', async (_request, reply) => {

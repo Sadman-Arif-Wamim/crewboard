@@ -1,4 +1,4 @@
-import { OrgId, UserId, type IdKind } from '@crewboard/kernel';
+import { OrgId, ProjectId, UserId, type IdKind } from '@crewboard/kernel';
 import { z } from 'zod';
 import type { MembershipRole } from '../identity/sign-up.ts';
 import { eventType, type EventCatalogue } from './catalogue.ts';
@@ -18,5 +18,8 @@ export const eventCatalogue = {
   'organization.created': eventType(z.strictObject({ org_id: id(OrgId), created_by: id(UserId) })),
   'member.added': eventType(
     z.strictObject({ org_id: id(OrgId), user_id: id(UserId), role: membershipRole }),
+  ),
+  'project.created': eventType(
+    z.strictObject({ org_id: id(OrgId), project_id: id(ProjectId), created_by: id(UserId) }),
   ),
 } as const satisfies EventCatalogue;

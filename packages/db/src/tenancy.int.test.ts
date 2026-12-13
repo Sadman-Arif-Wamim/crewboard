@@ -162,8 +162,8 @@ describe('row-level security', () => {
       orgA,
       (transaction) =>
         queryRunnerOf(transaction).query(
-          'INSERT INTO projects (id, org_id, name) VALUES ($1, $2, $3)',
-          [ids.next(), orgB, 'Sneaky Project'],
+          'INSERT INTO projects (id, org_id, key, name) VALUES ($1, $2, $3, $4)',
+          [ids.next(), orgB, 'SNEAKY', 'Sneaky Project'],
         ),
       options(),
     );

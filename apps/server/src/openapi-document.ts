@@ -1,4 +1,8 @@
-import { unavailableAuthDeps, unavailableFeedDeps } from './auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableProjectDeps,
+} from './auth/unavailable.ts';
 import { buildServer } from './server.ts';
 
 /**
@@ -13,6 +17,7 @@ export async function buildOpenApiDocument(): Promise<unknown> {
         Promise.reject(new Error('The OpenAPI document is built without a database.')),
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
+      projects: unavailableProjectDeps(),
     },
   );
   try {

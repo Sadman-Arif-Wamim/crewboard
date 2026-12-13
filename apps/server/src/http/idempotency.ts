@@ -26,7 +26,7 @@ import {
   serverProblem,
   type KnownDomainError,
 } from './problems.ts';
-import type { RequestContext, RequestContextOf } from './request-context.ts';
+import type { OrganizationSource, RequestContext, RequestContextOf } from './request-context.ts';
 import { requestSignalOf } from './request-signal.ts';
 import { isRegisteredWriteHandler, registerIdempotentHandler } from './write-registry.ts';
 
@@ -67,6 +67,11 @@ export interface WriteRouteOptions<
 > {
   readonly method: WriteMethod;
   readonly url: string;
+  /**
+   * Where the organization comes from: `path` for routes under `/v1/orgs/:org_id/`, which every
+   * new organization-scoped route is (ADR 0020). Defaults to the `Crewboard-Org-Id` header.
+   */
+  readonly organization?: OrganizationSource;
   readonly summary: string;
   readonly tags?: readonly string[];
   readonly body?: BodySchema;
@@ -185,19 +190,31 @@ function sendRecorded(
     .send(JSON.stringify(response.body));
 }
 
-const idempotencyHeaders = z.looseObject({
-  'idempotency-key': z
-    .string()
-    .describe(
-      'A key unique to this write, such as a UUID, sent again unchanged on every retry. Keys are remembered for 24 hours per caller.',
-    ),
-  'crewboard-org-id': z
-    .string()
-    .optional()
-    .describe(
-      'The organization the write acts for, one the signed-in person belongs to; GET /v1/me lists them. Required with a session cookie.',
-    ),
-});
+const idempotencyKeyHeader = z
+  .string()
+  .describe(
+    'A key unique to this write, such as a UUID, sent again unchanged on every retry. Keys are remembered for 24 hours per caller.',
+  );
+
+/** The headers a write route documents, by where it finds its organization. */
+const writeHeaders = {
+  header: z.looseObject({
+    'idempotency-key': idempotencyKeyHeader,
+    'crewboard-org-id': z
+      .string()
+      .optional()
+      .describe(
+        'The organization the write acts for, one the signed-in person belongs to; GET /v1/me lists them. Required with a session cookie.',
+      ),
+  }),
+  path: z.looseObject({
+    'idempotency-key': idempotencyKeyHeader,
+    'crewboard-org-id': z
+      .string()
+      .optional()
+      .describe('Not needed: the path names the organization. If sent, it must name the same one.'),
+  }),
+} as const satisfies Record<OrganizationSource, z.ZodType>;
 
 /** Registers a write endpoint. Its handler runs at most once per caller and `Idempotency-Key`. */
 export function writeRoute<
@@ -208,6 +225,7 @@ export function writeRoute<
   deps: WriteDeps,
   options: WriteRouteOptions<BodySchema, ParamsSchema>,
 ): void {
+  const organization = options.organization ?? 'header';
   const admitted = new WeakMap<
     FastifyRequest,
     { readonly context: RequestContext; readonly key: string }
@@ -278,11 +296,15 @@ export function writeRoute<
     schema: {
       summary: options.summary,
       ...(options.tags === undefined ? {} : { tags: [...options.tags] }),
-      headers: idempotencyHeaders,
+      headers: writeHeaders[organization],
       ...(options.body === undefined ? {} : { body: options.body }),
       ...(options.params === undefined ? {} : { params: options.params }),
       response: {
-        400: problemResponse('The request, its Idempotency-Key or its Crewboard-Org-Id is invalid'),
+        400: problemResponse(
+          organization === 'path'
+            ? 'The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization'
+            : 'The request, its Idempotency-Key or its Crewboard-Org-Id is invalid',
+        ),
         401: problemResponse('The request does not say who sent it'),
         403: problemResponse(
           'The caller is not a member of the selected organization, or the Origin is not allowed',
@@ -300,7 +322,7 @@ export function writeRoute<
     },
     // Before the body is read: a request that cannot be run is refused without parsing it.
     onRequest: async (request, reply) => {
-      const context = await deps.requestContextOf(request, requestSignalOf(request));
+      const context = await deps.requestContextOf(request, requestSignalOf(request), organization);
       if (!context.ok) {
         return sendProblem(
           reply,

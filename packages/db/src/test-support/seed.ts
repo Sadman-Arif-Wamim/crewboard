@@ -28,9 +28,10 @@ export async function aPopulatedOrganization(
     userId,
     'owner',
   ]);
-  await owner.query('INSERT INTO projects (id, org_id, name) VALUES ($1, $2, $3)', [
+  await owner.query('INSERT INTO projects (id, org_id, key, name) VALUES ($1, $2, $3, $4)', [
     projectId,
     orgId,
+    'EXAMPLE',
     'Example Project',
   ]);
   await owner.query(

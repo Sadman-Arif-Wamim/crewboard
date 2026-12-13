@@ -23,6 +23,7 @@ describe('buildOpenApiDocument', () => {
       '/v1/me/passkeys/options',
       '/v1/me/passkeys/{passkey_id}',
       '/v1/orgs/{org_id}/events/stream',
+      '/v1/orgs/{org_id}/projects',
     ]);
   });
 

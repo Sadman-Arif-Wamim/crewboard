@@ -18,14 +18,14 @@ import {
 } from '@crewboard/app';
 import type { IdempotentWrites, OrgTransaction } from '@crewboard/db';
 import type { Passkey } from '@crewboard/domain';
-import { ChallengeId, PasskeyId, assertNever, map, type UserId } from '@crewboard/kernel';
+import { ChallengeId, PasskeyId, map } from '@crewboard/kernel';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { WebAuthnConfig } from '../config.ts';
 import { resultResponse, writeRoute, type WriteDeps } from '../http/idempotency.ts';
 import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
-import type { RequestContext } from '../http/request-context.ts';
+import { signedInUserOf } from '../http/request-context.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
 import { clearSessionCookie, sessionTokenOf, setSessionCookie } from './cookies.ts';
 import { preAuthRoute } from './pre-auth-route.ts';
@@ -71,18 +71,6 @@ function passkeyBody(passkey: Passkey) {
       passkey.lastUsedAtEpochMs === null ? null : new Date(passkey.lastUsedAtEpochMs).toISOString(),
     transports: [...passkey.transports],
   };
-}
-
-/** The person a write route acts for. Only sessions reach these routes, never agents. */
-function signedInUserOf(context: RequestContext): UserId {
-  switch (context.principal.kind) {
-    case 'user':
-      return context.principal.userId;
-    case 'agent':
-      throw new Error('An agent reached a route for signed-in people.');
-    default:
-      return assertNever(context.principal);
-  }
 }
 
 /** Registers sign-up, sign-in, sign-out and the signed-in person's own endpoints. */

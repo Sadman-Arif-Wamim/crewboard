@@ -23,7 +23,7 @@ import {
 } from '../test-support/software-authenticator.ts';
 import { inMemoryIdempotentWrites } from '../test-support/writes.ts';
 import { sessionCookieName } from './cookies.ts';
-import { unavailableFeedDeps } from './unavailable.ts';
+import { unavailableFeedDeps, unavailableProjectDeps } from './unavailable.ts';
 
 let server: FastifyInstance;
 let store: InMemoryIdentityStore;
@@ -49,6 +49,7 @@ beforeEach(async () => {
         tracer: createRecordingTracer(),
       },
       feed: unavailableFeedDeps(),
+      projects: unavailableProjectDeps(),
     },
   );
 });
