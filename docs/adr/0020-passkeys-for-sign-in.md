@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-06
+- Amended: 2026-12-12, organizations named in the path
 
 ## Context
 
@@ -21,7 +22,7 @@ Passkeys (WebAuthn) need no third party and cost nothing. They are phishing-resi
 - **Sessions.** Every sign-in starts a new session; none is reused. The token is 32 random bytes, and only its SHA-256 hash is stored. A session ends 7 days after sign-in, or after 24 hours unused; activity is recorded at most once a minute. Signing out revokes the session. Removing a passkey revokes every session it signed in, and a person can never remove their last passkey.
 - **The cookie** is `__Host-crewboard_session`: `HttpOnly`, `Secure`, `SameSite=Strict` and `Path=/`, with no `Domain`. Browsers treat `http://localhost` as secure, so it works in local development.
 - **Origin checks.** A write that sends an `Origin` must send an allowed one. A write that carries the session cookie, and every sign-up and sign-in request, must send one. Writes from the SDK outside a browser send neither and pass.
-- **Selecting an organization.** A request acts for the organization its `Crewboard-Org-Id` header names. `requestContextOf` resolves the session (`401` without one) and checks membership inside that organization's row-level security (`403 NotAMember` otherwise). `GET /v1/me` lists the person's organizations so a client can choose one.
+- **Selecting an organization.** From now on, every new organization-scoped route names its organization in the path, as `/v1/orgs/{org_id}/...`, which the live feed (ADR 0023) and the project endpoints already do. The routes that came before it, such as `/v1/me/passkeys`, act for the organization their `Crewboard-Org-Id` header names. Either way, `requestContextOf` resolves the session (`401` without one) and checks membership inside that organization's row-level security (`403 NotAMember` otherwise). On a route with the organization in its path, a `Crewboard-Org-Id` header is not needed, and one that names another organization gets `400 OrganizationMismatch`: a client that disagrees with itself has a bug, and acting for either organization could be wrong. `GET /v1/me` lists the person's organizations so a client can choose one.
 - **Pre-auth writes.** Four endpoints run before the caller is known: the options and completion steps of sign-up and sign-in. `writeRoute` cannot scope an idempotency key to an unknown caller, so these are registered through `preAuthRoute`, which accepts only a fixed allowlist. They are safe to retry without a key: an options request only issues a fresh challenge, and a completion uses its challenge up. Every other write still goes through `writeRoute`, including sign-out and the passkey endpoints, whose changes commit in the same transaction as their idempotency record.
 - **Storage scoped to a person.** `passkey_credentials`, `webauthn_challenges` and `sessions` belong to a person, not an organization, so like `users` they have no `org_id` and no row-level security. A `crewboard.user_id` setting and two `SELECT` policies let a person read their own memberships, and the organizations they belong to, before choosing one.
 
@@ -33,8 +34,11 @@ Passkeys (WebAuthn) need no third party and cost nothing. They are phishing-resi
 - A retried sign-up or sign-in may be refused (its challenge is used up), and the client starts the ceremony again. A retried sign-up whose first attempt succeeded is told to sign in.
 - The application role can read every person's passkeys and sessions, as it can `users`. Sessions hold only token hashes, so reading the table signs nobody in.
 - Expired sessions and revoked ones stay in the table until a cleanup job removes them, which is a follow-up.
+- Two ways of naming the organization stay in the API until the older routes move under `/v1/orgs/{org_id}/`, which needs new paths beside the old ones, since a released API never breaks.
 
 ## Alternatives considered
+
+- **The header for every route, the path for none.** One rule, but `EventSource` cannot send headers, and a path that names the organization keeps links, logs and caches unambiguous.
 
 - **GitHub sign-in (OAuth).** Requires a GitHub account for every user, an OAuth application and a client secret per install, and an outside service in the sign-in path.
 - **Email and password.** Needs password storage, reset emails and a mail service, and phishing remains possible.
