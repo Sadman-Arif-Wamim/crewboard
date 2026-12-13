@@ -14,7 +14,10 @@ export interface ServerConfig {
   readonly databaseStartupTimeoutMs: number;
   /** Contains a password: never log it. */
   readonly databaseUrl: string;
+  /** How many connections the server's pool may open at once. */
+  readonly databasePoolSize: number;
   readonly webAuthn: WebAuthnConfig;
+  readonly feed: FeedConfig;
   /** The folder holding the board's production build. Without it the server serves no pages. */
   readonly webRoot?: string;
 }
@@ -28,6 +31,28 @@ export interface WebAuthnConfig {
   /** Origins whose pages may sign in, and send write requests from a browser. */
   readonly allowedOrigins: readonly string[];
 }
+
+/** Limits on the live feed (ADR 0023). */
+export interface FeedConfig {
+  /** How often each stream sends a comment, checks access again and catches up. */
+  readonly heartbeatIntervalMs: number;
+  /** How much a stream may hold unsent before it waits for the client to read. */
+  readonly maxBufferedBytes: number;
+  /** How long a stream waits for a client to read before closing it as too slow. */
+  readonly drainTimeoutMs: number;
+  /** How many of the pool's connections the feed's reads and checks may use at once. */
+  readonly maxConcurrentReads: number;
+}
+
+/** Not configurable yet; the feed's share of it is checked against it. */
+export const databasePoolSize = 10;
+
+/**
+ * Node signals that a response has drained only after refusing a write, which it does once the
+ * buffer reaches its high-water mark: 16 KiB by default. A smaller cap could wait for a signal
+ * that never comes.
+ */
+const writeHighWaterMarkBytes = 16_384;
 
 const logLevels = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof logLevels)[number];
@@ -66,6 +91,28 @@ const environmentSchema = z.object({
   CREWBOARD_ALLOWED_ORIGINS: z
     .string({ error: 'Expected a comma-separated list of origins, such as http://localhost:5173.' })
     .min(1, 'Expected at least one origin.'),
+  CREWBOARD_FEED_HEARTBEAT_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    // Proxies commonly close a connection that has been idle for 60 seconds.
+    .max(60_000)
+    .default(15_000),
+  CREWBOARD_FEED_MAX_BUFFERED_BYTES: z.coerce
+    .number()
+    .int()
+    .min(writeHighWaterMarkBytes)
+    .default(262_144),
+  CREWBOARD_FEED_DRAIN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  CREWBOARD_FEED_MAX_CONCURRENT_READS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(
+      databasePoolSize - 1,
+      `Expected at most ${String(databasePoolSize - 1)}, leaving at least one of the server's ${String(databasePoolSize)} database connections for requests.`,
+    )
+    .default(4),
   CREWBOARD_WEB_ROOT: z
     .string()
     .refine(isAbsolute, 'Expected an absolute path to the board’s build folder, apps/web/dist.')
@@ -148,10 +195,17 @@ export function parseConfig(
     requestTimeoutMs: values.CREWBOARD_REQUEST_TIMEOUT_MS,
     databaseStartupTimeoutMs: values.CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS,
     databaseUrl: values.CREWBOARD_DATABASE_URL,
+    databasePoolSize,
     webAuthn: {
       rpId: values.CREWBOARD_WEBAUTHN_RP_ID,
       rpName: values.CREWBOARD_WEBAUTHN_RP_NAME,
       allowedOrigins: origins.value,
+    },
+    feed: {
+      heartbeatIntervalMs: values.CREWBOARD_FEED_HEARTBEAT_INTERVAL_MS,
+      maxBufferedBytes: values.CREWBOARD_FEED_MAX_BUFFERED_BYTES,
+      drainTimeoutMs: values.CREWBOARD_FEED_DRAIN_TIMEOUT_MS,
+      maxConcurrentReads: values.CREWBOARD_FEED_MAX_CONCURRENT_READS,
     },
     ...(values.CREWBOARD_WEB_ROOT === undefined ? {} : { webRoot: values.CREWBOARD_WEB_ROOT }),
   });
