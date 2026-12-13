@@ -19,6 +19,7 @@ import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/
 import { createUseCaseTracer, type Telemetry } from '@crewboard/telemetry';
 import type { ServerConfig } from './config.ts';
 import { createFeedHub } from './feed/hub.ts';
+import { systemFeedTimers } from './feed/timers.ts';
 import { createFeedEvents, startFeedNotifications } from './feed/wiring.ts';
 import { startIdempotencyCleanup } from './idempotency-cleanup.ts';
 import { currentTraceId } from './http/trace-id.ts';
@@ -59,12 +60,18 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         traceId: currentTraceId,
         tracer: createUseCaseTracer(),
       },
-      feed: { hub: feedHub, events: createFeedEvents(lazyPool, eventStore) },
+      feed: {
+        hub: feedHub,
+        events: createFeedEvents(lazyPool, eventStore),
+        limits: config.feed,
+        timers: systemFeedTimers,
+      },
     },
   );
   const pool = createPool({
     connectionString: databaseUrl,
     applicationName: 'crewboard-server',
+    maxConnections: config.databasePoolSize,
     onIdleConnectionError: (error) => {
       app.log.error({ err: error }, 'an idle database connection failed');
     },

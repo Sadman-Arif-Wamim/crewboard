@@ -1110,7 +1110,7 @@ export interface paths {
         };
         /**
          * Streams the organization's events, live, as server-sent events
-         * @description Each event's `id` is its `seq` and its `data` is the event envelope as JSON, upcast to the latest version of its type. Starts after `Last-Event-ID`, else after `after`, else after the organization's latest event. Only members may read it.
+         * @description Each event's `id` is its `seq` and its `data` is the event envelope as JSON, upcast to the latest version of its type. Starts after `Last-Event-ID`, else after `after`, else after the organization's latest event. Only members may read it. A comment line arrives at least every heartbeat interval, so an idle connection stays open.
          */
         get: {
             parameters: {

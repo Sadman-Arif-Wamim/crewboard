@@ -110,6 +110,7 @@ export async function buildServer(
   registerFeedRoutes(app, {
     ...deps.feed,
     sessions: { clock: deps.auth.clock, store: deps.auth.identityStore, tracer: deps.auth.tracer },
+    random: deps.auth.random,
     ioTimeoutMs: options.requestTimeoutMs,
   });
   app.get('/openapi.json', { schema: { hide: true } }, () => app.swagger());
