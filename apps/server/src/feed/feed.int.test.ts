@@ -3,6 +3,7 @@ import {
   createIdentityStore,
   createPool,
   outboxChannel,
+  signedInStoreIn,
   withOrgTransaction,
   type DatabasePool,
   type RunningNotifications,
@@ -21,9 +22,10 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { sessionCookieName } from '../auth/cookies.ts';
-import { unavailableAuthDeps } from '../auth/unavailable.ts';
+import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { createFeedHub } from './hub.ts';
+import { systemFeedTimers } from './timers.ts';
 import { createFeedEvents, startFeedNotifications } from './wiring.ts';
 
 // Runs against the migrated Compose stack, like server.int.test.ts: people sign up for real, so
@@ -67,7 +69,13 @@ beforeAll(async () => {
     {
       checkDatabase: () => Promise.resolve(),
       auth: { ...unavailableAuthDeps(), identityStore: identityStore() },
-      feed: { hub, events: createFeedEvents(app, eventStore) },
+      feed: {
+        hub,
+        events: createFeedEvents(app, eventStore),
+        // Short, so a revoked session is noticed within the test's time.
+        limits: { ...unavailableFeedDeps().limits, heartbeatIntervalMs: 1_000 },
+        timers: systemFeedTimers,
+      },
     },
   );
   notifications = startFeedNotifications({
@@ -191,15 +199,22 @@ async function openFeed(
     },
     signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
   });
-  const buffered: { text: string; reader?: ReadableStreamDefaultReader<string> | undefined } = {
-    text: '',
-  };
+  const buffered: {
+    text: string;
+    comments: number;
+    reader?: ReadableStreamDefaultReader<string> | undefined;
+  } = { text: '', comments: 0 };
+  /** The next event; heartbeat comments are counted and skipped. */
   async function next(): Promise<Frame> {
     for (;;) {
       const end = buffered.text.indexOf('\n\n');
       if (end !== -1) {
         const block = buffered.text.slice(0, end);
         buffered.text = buffered.text.slice(end + 2);
+        if (block.startsWith(':')) {
+          buffered.comments += 1;
+          continue;
+        }
         const field = (name: string) =>
           block
             .split('\n')
@@ -231,6 +246,8 @@ async function openFeed(
   return {
     response,
     take,
+    next,
+    comments: () => buffered.comments,
     close: () => {
       controller.abort();
     },
@@ -283,6 +300,26 @@ describe('the live feed against real Postgres', { timeout: 60_000 }, () => {
     const bob = await aSignedUpPerson();
     const feed = await openFeed(alice.orgId, bob.cookie);
     expect(feed.response.status).toBe(403);
+  });
+
+  it('ends an idle stream within a heartbeat once its session is revoked', async () => {
+    const alice = await aSignedUpPerson();
+    const feed = await openFeed(alice.orgId, alice.cookie);
+    expect(feed.response.status).toBe(200);
+
+    await withOrgTransaction(
+      app,
+      alice.orgId,
+      (transaction) =>
+        signedInStoreIn(transaction, systemClock).revokeSession(
+          Buffer.from(alice.cookie, 'base64url'),
+          Date.now(),
+        ),
+      { signal: AbortSignal.timeout(10_000) },
+    );
+    // Nothing is written to the organization, so only a heartbeat can notice.
+    await expect(feed.next()).rejects.toThrow('The feed ended.');
+    expect(feed.comments()).toBeGreaterThanOrEqual(1);
   });
 
   it('prints the query plan of the read the feed runs', async () => {

@@ -4,6 +4,7 @@ import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/
 import { createUseCaseTracer } from '@crewboard/telemetry';
 import { createFeedHub } from '../feed/hub.ts';
 import type { FeedDeps } from '../feed/routes.ts';
+import { systemFeedTimers } from '../feed/timers.ts';
 import type { AuthDeps } from './routes.ts';
 
 function unavailable(): Promise<never> {
@@ -60,5 +61,12 @@ export function unavailableFeedDeps(): FeedDeps {
       read: () => Promise.reject(new Error('The event log is not available here.')),
       lastSeq: () => Promise.reject(new Error('The event log is not available here.')),
     },
+    limits: {
+      heartbeatIntervalMs: 15_000,
+      maxBufferedBytes: 262_144,
+      drainTimeoutMs: 10_000,
+      maxConcurrentReads: 4,
+    },
+    timers: systemFeedTimers,
   };
 }

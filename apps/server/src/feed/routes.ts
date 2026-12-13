@@ -1,24 +1,30 @@
 import { checkMember, resolveMember, type SessionDeps } from '@crewboard/app';
-import { OrgId } from '@crewboard/kernel';
+import { OrgId, type Random } from '@crewboard/kernel';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { sessionTokenOf } from '../auth/cookies.ts';
+import type { FeedConfig } from '../config.ts';
 import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
 import type { FeedHub } from './hub.ts';
 import { feedStart } from './position.ts';
+import { createReadLimiter } from './read-limiter.ts';
 import { startEventStream, type FeedEvents } from './stream.ts';
+import type { FeedTimers } from './timers.ts';
 
 /** What the live feed needs from the composition root. */
 export interface FeedDeps {
   /** Fed by the server's one listening connection (start.ts). */
   readonly hub: FeedHub;
   readonly events: FeedEvents;
+  readonly limits: FeedConfig;
+  readonly timers: FeedTimers;
 }
 
 export interface FeedRouteDeps extends FeedDeps {
   readonly sessions: SessionDeps;
+  readonly random: Random;
   /** The longest one read or authorization check may take. */
   readonly ioTimeoutMs: number;
 }
@@ -33,6 +39,14 @@ export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDeps): v
     deps.hub.closeAll();
     done();
   });
+  // One for the server: together, its streams use at most this many pool connections.
+  const reads = createReadLimiter({
+    maxConcurrent: deps.limits.maxConcurrentReads,
+    clock: deps.sessions.clock,
+    // A read or check that waits longer for a slot than it may take to run is starved.
+    slowWaitMs: deps.ioTimeoutMs,
+    log: app.log,
+  });
 
   app.withTypeProvider<ZodTypeProvider>().get(
     '/v1/orgs/:org_id/events/stream',
@@ -43,7 +57,8 @@ export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDeps): v
         description:
           "Each event's `id` is its `seq` and its `data` is the event envelope as JSON, upcast to " +
           'the latest version of its type. Starts after `Last-Event-ID`, else after `after`, else ' +
-          "after the organization's latest event. Only members may read it.",
+          "after the organization's latest event. Only members may read it. A comment line " +
+          'arrives at least every heartbeat interval, so an idle connection stays open.',
         tags: ['events'],
         params: z.object({ org_id: z.string() }),
         querystring: z.object({
@@ -113,7 +128,11 @@ export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDeps): v
           events: deps.events,
           isAuthorized: async (checkSignal) =>
             (await checkMember(deps.sessions, { token, orgId: orgId.value }, checkSignal)).ok,
+          reads,
+          limits: deps.limits,
           ioTimeoutMs: deps.ioTimeoutMs,
+          timers: deps.timers,
+          random: deps.random,
           log: request.log,
         },
         {

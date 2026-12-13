@@ -11,8 +11,9 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { sessionCookieName } from '../auth/cookies.ts';
-import { unavailableAuthDeps } from '../auth/unavailable.ts';
+import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
+import { createManualFeedTimers, type ManualFeedTimers } from '../test-support/feed-timers.ts';
 import { createFeedHub, type FeedHub } from './hub.ts';
 import { feedBatchSize, type FeedEvents } from './stream.ts';
 
@@ -28,6 +29,7 @@ let hub: FeedHub;
 /** Each organization's events, as the event log would return them. */
 let log: Map<OrgId, ReadEvent[]>;
 let failReads: boolean;
+let timers: ManualFeedTimers;
 const openFeeds: AbortController[] = [];
 
 const fakeEvents: FeedEvents = {
@@ -45,12 +47,13 @@ beforeEach(async () => {
   hub = createFeedHub();
   log = new Map();
   failReads = false;
+  timers = createManualFeedTimers();
   server = await buildServer(
     { logLevel: 'silent', requestTimeoutMs: 10_000 },
     {
       checkDatabase: () => Promise.resolve(),
       auth: { ...unavailableAuthDeps(), clock, identityStore: store },
-      feed: { hub, events: fakeEvents },
+      feed: { ...unavailableFeedDeps(), hub, events: fakeEvents, timers },
     },
   );
   baseUrl = await server.listen({ host: '127.0.0.1', port: 0 });
