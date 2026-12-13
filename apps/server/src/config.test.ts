@@ -28,7 +28,14 @@ describe('parseConfig', () => {
         requestTimeoutMs: 10_000,
         databaseStartupTimeoutMs: 30_000,
         databaseUrl,
+        databasePoolSize: 10,
         webAuthn: localWebAuthn,
+        feed: {
+          heartbeatIntervalMs: 15_000,
+          maxBufferedBytes: 262_144,
+          drainTimeoutMs: 10_000,
+          maxConcurrentReads: 4,
+        },
       },
     });
   });
@@ -46,6 +53,10 @@ describe('parseConfig', () => {
       CREWBOARD_WEBAUTHN_RP_NAME: 'Example crewboard',
       CREWBOARD_ALLOWED_ORIGINS:
         'https://crewboard.example.com, https://app.crewboard.example.com:8443',
+      CREWBOARD_FEED_HEARTBEAT_INTERVAL_MS: '20000',
+      CREWBOARD_FEED_MAX_BUFFERED_BYTES: '65536',
+      CREWBOARD_FEED_DRAIN_TIMEOUT_MS: '5000',
+      CREWBOARD_FEED_MAX_CONCURRENT_READS: '2',
       UNRELATED: 'ignored',
     });
     expect(config).toEqual({
@@ -58,6 +69,7 @@ describe('parseConfig', () => {
         requestTimeoutMs: 4000,
         databaseStartupTimeoutMs: 45_000,
         databaseUrl: 'postgresql://db.example.com/crewboard',
+        databasePoolSize: 10,
         webAuthn: {
           rpId: 'crewboard.example.com',
           rpName: 'Example crewboard',
@@ -65,6 +77,12 @@ describe('parseConfig', () => {
             'https://crewboard.example.com',
             'https://app.crewboard.example.com:8443',
           ],
+        },
+        feed: {
+          heartbeatIntervalMs: 20_000,
+          maxBufferedBytes: 65_536,
+          drainTimeoutMs: 5_000,
+          maxConcurrentReads: 2,
         },
       },
     });
@@ -122,6 +140,38 @@ describe('parseConfig', () => {
   it('rejects a port that is not a whole number', () => {
     const config = parseConfig({ ...required, CREWBOARD_PORT: '80.5' });
     expect(config.ok).toBe(false);
+  });
+
+  describe('live feed limits', () => {
+    const feedIssues = (environment: Record<string, string>) => {
+      const config = parseConfig({ ...required, ...environment });
+      return config.ok ? [] : config.error.issues;
+    };
+
+    it.each([
+      ['a heartbeat under a second', 'CREWBOARD_FEED_HEARTBEAT_INTERVAL_MS', '999'],
+      ['a heartbeat over a minute', 'CREWBOARD_FEED_HEARTBEAT_INTERVAL_MS', '60001'],
+      ['a byte cap below the write high-water mark', 'CREWBOARD_FEED_MAX_BUFFERED_BYTES', '16383'],
+      ['a drain timeout of 0', 'CREWBOARD_FEED_DRAIN_TIMEOUT_MS', '0'],
+      ['no concurrent reads', 'CREWBOARD_FEED_MAX_CONCURRENT_READS', '0'],
+    ])('refuses %s', (_case, variable, value) => {
+      expect(feedIssues({ [variable]: value }).map((issue) => issue.variable)).toEqual([variable]);
+    });
+
+    it('accepts concurrent reads that leave one pool connection for requests', () => {
+      const config = parseConfig({ ...required, CREWBOARD_FEED_MAX_CONCURRENT_READS: '9' });
+      expect(config.ok ? config.value.feed.maxConcurrentReads : undefined).toBe(9);
+    });
+
+    it('refuses concurrent reads that would take the whole pool, naming its size', () => {
+      expect(feedIssues({ CREWBOARD_FEED_MAX_CONCURRENT_READS: '10' })).toEqual([
+        {
+          variable: 'CREWBOARD_FEED_MAX_CONCURRENT_READS',
+          message:
+            "Expected at most 9, leaving at least one of the server's 10 database connections for requests.",
+        },
+      ]);
+    });
   });
 
   describe('where passkeys are used', () => {
