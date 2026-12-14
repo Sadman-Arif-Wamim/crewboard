@@ -63,6 +63,7 @@ export {
   type OutboxNotificationsOptions,
   type RunningNotifications,
 } from './outbox/notifications.ts';
+export { createProjectReader } from './projects/project-reader.ts';
 export { projectStoreIn } from './projects/project-store.ts';
 export {
   createPool,
@@ -84,6 +85,7 @@ export {
   withOrgTransaction,
   type OrgTransaction,
   type OrgTransactionOptions,
+  type TransactionAccess,
   type TransactionClient,
   type TransactionPool,
 } from './transaction.ts';

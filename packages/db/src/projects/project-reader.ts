@@ -1,0 +1,69 @@
+import type { ProjectReader } from '@crewboard/app';
+import { parseProjectKey, parseProjectName, type Project } from '@crewboard/domain';
+import { OrgId, ProjectId } from '@crewboard/kernel';
+import { withAbortSignal } from '../abort-signal.ts';
+import type { EventStore } from '../events/event-store.ts';
+import { dateField, stringField } from '../rows.ts';
+import { queryRunnerOf, withOrgTransaction, type TransactionPool } from '../transaction.ts';
+
+const columns = 'id, org_id, key, name, created_at';
+
+// Two statements rather than `$2 IS NULL OR id > $2`: each is one range of the (org_id, id)
+// index. org_id is named as well as left to row-level security, so tenancy holds twice.
+/** The first page. */
+export const firstPageSql = `SELECT ${columns} FROM projects WHERE org_id = $1 ORDER BY id LIMIT $2`;
+/** A page after the project in $2. */
+export const nextPageSql = `SELECT ${columns} FROM projects WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3`;
+
+function projectFrom(row: unknown): Project {
+  const id = ProjectId.parse(stringField(row, 'id'));
+  const orgId = OrgId.parse(stringField(row, 'org_id'));
+  const key = parseProjectKey(stringField(row, 'key'));
+  const name = parseProjectName(stringField(row, 'name'));
+  if (!id.ok || !orgId.ok || !key.ok || !name.ok) {
+    throw new Error('A stored project does not parse.');
+  }
+  return {
+    id: id.value,
+    orgId: orgId.value,
+    key: key.value,
+    name: name.value,
+    createdAtEpochMs: dateField(row, 'created_at').getTime(),
+  };
+}
+
+/**
+ * The Postgres `ProjectReader`. Each page is one read-only REPEATABLE READ transaction, so its
+ * projects and its event log position come from the same snapshot (ADR 0024).
+ */
+export function createProjectReader(deps: {
+  readonly pool: TransactionPool;
+  readonly eventStore: EventStore;
+  /** The longest one page may take, even if its caller's signal never aborts. Defaults to 5 seconds. */
+  readonly timeoutMs?: number;
+}): ProjectReader {
+  const timeoutMs = deps.timeoutMs ?? 5_000;
+  return {
+    list: (orgId, { afterId, limit }, signal) =>
+      withAbortSignal(signal, (caller) =>
+        withOrgTransaction(
+          deps.pool,
+          orgId,
+          async (transaction) => {
+            const runner = queryRunnerOf(transaction);
+            // The snapshot starts before this, so the seq and the page agree exactly.
+            const eventSeq = await deps.eventStore.lastSeq(transaction);
+            const found =
+              afterId === undefined
+                ? await runner.query(firstPageSql, [orgId, limit])
+                : await runner.query(nextPageSql, [orgId, afterId, limit]);
+            return { projects: found.rows.map(projectFrom), eventSeq };
+          },
+          {
+            signal: AbortSignal.any([caller, AbortSignal.timeout(timeoutMs)]),
+            access: 'snapshot',
+          },
+        ),
+      ),
+  };
+}

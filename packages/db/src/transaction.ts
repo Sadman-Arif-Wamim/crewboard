@@ -46,7 +46,19 @@ export interface OrgTransactionOptions {
   readonly signal: AbortSignal;
   /** The longest any one statement may run. Defaults to 5 seconds. */
   readonly statementTimeoutMs?: number;
+  /**
+   * `read-write` (the default) is READ COMMITTED. `snapshot` is REPEATABLE READ, READ ONLY: every
+   * statement sees the database as of the first one, so several reads agree with each other.
+   */
+  readonly access?: TransactionAccess;
 }
+
+export type TransactionAccess = 'read-write' | 'snapshot';
+
+const beginStatements = {
+  'read-write': 'BEGIN ISOLATION LEVEL READ COMMITTED',
+  snapshot: 'BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY',
+} as const satisfies Record<TransactionAccess, string>;
 
 /** The `set_config` statement a transaction starts with, and its values. */
 interface TransactionSettings {
@@ -104,7 +116,7 @@ async function runTransaction<T>(
 
   try {
     signal.throwIfAborted();
-    await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+    await client.query(beginStatements[options.access ?? 'read-write']);
     const start = settings(`${String(statementTimeoutMs)}ms`);
     await client.query(start.sql, [...start.values]);
     const result = await work(runner);
