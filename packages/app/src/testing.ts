@@ -23,7 +23,7 @@ import {
 } from '@crewboard/kernel';
 import { passkeyAlreadyRegistered } from './identity/errors.ts';
 import type { IdentityStore, Person, SignedInStore } from './identity/ports.ts';
-import { projectKeyTaken, type ProjectStore } from './projects/ports.ts';
+import { projectKeyTaken, type ProjectReader, type ProjectStore } from './projects/ports.ts';
 import type { Tracer } from './tracing.ts';
 
 function hexOf(bytes: Uint8Array): string {
@@ -239,6 +239,24 @@ export function createInMemoryProjectStore(): InMemoryProjectStore {
       events.set(project.orgId, log);
       return Promise.resolve(ok({ eventSeq: seq }));
     },
+  };
+}
+
+/**
+ * Reads what `store` holds, as the Postgres reader does: one organization's projects, in id
+ * order, with that organization's latest event `seq`.
+ */
+export function createInMemoryProjectReader(store: InMemoryProjectStore): ProjectReader {
+  return {
+    list: (orgId, { afterId, limit }, signal) =>
+      unlessAborted(signal, () => ({
+        projects: store.projects
+          .filter((project) => project.orgId === orgId)
+          .filter((project) => afterId === undefined || project.id > afterId)
+          .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+          .slice(0, limit),
+        eventSeq: store.events.get(orgId)?.length ?? 0,
+      })),
   };
 }
 

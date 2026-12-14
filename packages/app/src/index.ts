@@ -44,8 +44,17 @@ export {
   type CreatedProject,
 } from './projects/create-project.ts';
 export {
+  defaultProjectPageSize,
+  listProjects,
+  maxProjectPageSize,
+  type ProjectPage,
+} from './projects/list-projects.ts';
+export {
   projectKeyTaken,
   type ProjectKeyTaken,
+  type ProjectPageRequest,
+  type ProjectReader,
+  type ProjectSnapshot,
   type ProjectStore,
   type RecordedProject,
 } from './projects/ports.ts';

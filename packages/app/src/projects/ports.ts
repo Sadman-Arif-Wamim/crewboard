@@ -1,5 +1,5 @@
-import type { ProjectDecision } from '@crewboard/domain';
-import type { DomainError, Result } from '@crewboard/kernel';
+import type { Project, ProjectDecision } from '@crewboard/domain';
+import type { CancellationSignal, DomainError, OrgId, ProjectId, Result } from '@crewboard/kernel';
 
 /**
  * The organization already has a project with this key. Keys are compared after the domain has
@@ -30,4 +30,34 @@ export interface ProjectStore {
     decision: ProjectDecision,
     traceId: string,
   ): Promise<Result<RecordedProject, ProjectKeyTaken>>;
+}
+
+/** Where a page of projects starts, and how long it is. */
+export interface ProjectPageRequest {
+  /** The page starts after this project; without it, at the organization's first project. */
+  readonly afterId: ProjectId | undefined;
+  readonly limit: number;
+}
+
+/** Projects read in one snapshot, with the organization's event log position in it. */
+export interface ProjectSnapshot {
+  /**
+   * In id order. Project IDs are UUIDv7, so that is the order they were created in, to the
+   * millisecond; within one millisecond it is random but stable.
+   */
+  readonly projects: readonly Project[];
+  /**
+   * The `seq` of the organization's latest event in the same snapshot, or 0 before its first: a
+   * live feed opened after it misses nothing the projects do not already show.
+   */
+  readonly eventSeq: number;
+}
+
+/** Reads the organization's projects, each call in its own read-only transaction. */
+export interface ProjectReader {
+  list(
+    orgId: OrgId,
+    page: ProjectPageRequest,
+    signal: CancellationSignal,
+  ): Promise<ProjectSnapshot>;
 }
