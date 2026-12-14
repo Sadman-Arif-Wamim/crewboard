@@ -9,6 +9,7 @@ import {
   createPool,
   deleteExpiredIdempotencyRecords,
   pingDatabase,
+  createProjectReader,
   projectStoreIn,
   signedInStoreIn,
   waitForSafeDatabaseRole,
@@ -67,7 +68,10 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         limits: config.feed,
         timers: systemFeedTimers,
       },
-      projects: { projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore) },
+      projects: {
+        projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore),
+        projectReader: createProjectReader({ pool: lazyPool, eventStore }),
+      },
     },
   );
   const pool = createPool({

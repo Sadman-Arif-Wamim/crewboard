@@ -1,16 +1,36 @@
-import { createProject, type CreatedProject, type ProjectStore, type Tracer } from '@crewboard/app';
+import {
+  createProject,
+  defaultProjectPageSize,
+  listProjects,
+  maxProjectPageSize,
+  type CreatedProject,
+  type ProjectReader,
+  type ProjectStore,
+  type Tracer,
+} from '@crewboard/app';
 import type { OrgTransaction } from '@crewboard/db';
 import { maxNameLength, type Project } from '@crewboard/domain';
-import { map, type Clock, type IdGenerator } from '@crewboard/kernel';
+import { map, ok, type Clock, type IdGenerator } from '@crewboard/kernel';
 import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { resultResponse, writeRoute, type WriteDeps } from '../http/idempotency.ts';
+import {
+  pathRouteOrganizationHeader,
+  resultResponse,
+  writeRoute,
+  type WriteDeps,
+} from '../http/idempotency.ts';
+import { problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import { signedInUserOf } from '../http/request-context.ts';
+import { requestSignalOf } from '../http/request-signal.ts';
+import { parseProjectCursor, projectCursor } from './project-cursor.ts';
 
 /** What the project routes need from the composition root. */
 export interface ProjectDeps {
   /** Projects inside a write route's transaction, which also records its idempotency key. */
   readonly projectStoreIn: (transaction: OrgTransaction) => ProjectStore;
+  /** Pages of projects, each read in a transaction of its own. */
+  readonly projectReader: ProjectReader;
 }
 
 export interface ProjectRouteDeps extends ProjectDeps {
@@ -99,4 +119,75 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
       );
     },
   });
+
+  app.withTypeProvider<ZodTypeProvider>().get(
+    '/v1/orgs/:org_id/projects',
+    {
+      schema: {
+        summary: 'Lists the organization’s projects, a page at a time',
+        tags,
+        params: z.object({ org_id: z.string() }),
+        headers: z.looseObject({ 'crewboard-org-id': pathRouteOrganizationHeader }),
+        querystring: z.object({
+          limit: z.coerce
+            .number()
+            .int()
+            .min(1)
+            .max(maxProjectPageSize)
+            .default(defaultProjectPageSize)
+            .describe('How many projects the page holds at most.'),
+          cursor: z
+            .string()
+            .max(200)
+            .optional()
+            .describe(
+              'The next_cursor of the previous page, unchanged. Leave it out for the first.',
+            ),
+        }),
+        response: {
+          200: z
+            .object({
+              items: z.array(projectSchema).describe('In the order the projects were created.'),
+              next_cursor: z
+                .string()
+                .nullable()
+                .describe('Where the next page starts; null on the last page.'),
+            })
+            .describe(
+              'A page. Crewboard-Event-Seq holds the seq of the organization’s latest event when it was read: open the live feed with ?after= set to it to miss nothing.',
+            ),
+          400: problemResponse(
+            'The limit or the cursor is invalid, or Crewboard-Org-Id names another organization',
+          ),
+          401: problemResponse('The request does not say who sent it'),
+          403: problemResponse('The caller is not a member of the organization'),
+        },
+      },
+    },
+    async (request, reply) => {
+      const signal = requestSignalOf(request);
+      const context = await deps.writeDeps.requestContextOf(request, signal, 'path');
+      if (!context.ok) {
+        return sendProblem(
+          reply,
+          serverProblem(request, context.error.code, context.error.message),
+        );
+      }
+      const { cursor, limit } = request.query;
+      const afterId = cursor === undefined ? ok(undefined) : parseProjectCursor(cursor);
+      if (!afterId.ok) {
+        return sendProblem(reply, serverProblem(request, 'InvalidCursor', afterId.error.message));
+      }
+      const page = await listProjects(
+        { reader: deps.projectReader, tracer: deps.tracer },
+        { orgId: context.value.orgId, afterId: afterId.value, limit },
+        signal,
+      );
+      reply.header(eventSeqHeader, String(page.eventSeq));
+      return {
+        items: page.projects.map(projectBody),
+        next_cursor: page.nextAfterId === undefined ? null : projectCursor(page.nextAfterId),
+      };
+    },
+  );
 }

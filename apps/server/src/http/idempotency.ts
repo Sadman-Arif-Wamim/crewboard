@@ -196,6 +196,12 @@ const idempotencyKeyHeader = z
     'A key unique to this write, such as a UUID, sent again unchanged on every retry. Keys are remembered for 24 hours per caller.',
   );
 
+/** `Crewboard-Org-Id` on a route whose path names the organization (ADR 0020). */
+export const pathRouteOrganizationHeader = z
+  .string()
+  .optional()
+  .describe('Not needed: the path names the organization. If sent, it must name the same one.');
+
 /** The headers a write route documents, by where it finds its organization. */
 const writeHeaders = {
   header: z.looseObject({
@@ -209,10 +215,7 @@ const writeHeaders = {
   }),
   path: z.looseObject({
     'idempotency-key': idempotencyKeyHeader,
-    'crewboard-org-id': z
-      .string()
-      .optional()
-      .describe('Not needed: the path names the organization. If sent, it must name the same one.'),
+    'crewboard-org-id': pathRouteOrganizationHeader,
   }),
 } as const satisfies Record<OrganizationSource, z.ZodType>;
 

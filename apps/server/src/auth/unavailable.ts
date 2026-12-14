@@ -78,5 +78,8 @@ export function unavailableProjectDeps(): ProjectDeps {
     projectStoreIn: () => ({
       create: () => Promise.reject(new Error('Project storage is not available here.')),
     }),
+    projectReader: {
+      list: () => Promise.reject(new Error('Project storage is not available here.')),
+    },
   };
 }
