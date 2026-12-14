@@ -160,6 +160,7 @@ const serverStatusByCode = {
   IdempotencyKeyReused: 422,
   IdempotencyKeyInFlight: 409,
   InvalidFeedPosition: 400,
+  InvalidCursor: 400,
 } as const;
 
 export type ServerProblemCode = keyof typeof serverStatusByCode;

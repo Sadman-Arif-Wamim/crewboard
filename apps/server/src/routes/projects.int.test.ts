@@ -3,6 +3,7 @@ import {
   createIdempotentWrites,
   createIdentityStore,
   createPool,
+  createProjectReader,
   projectStoreIn,
   type DatabasePool,
 } from '@crewboard/db';
@@ -59,7 +60,10 @@ beforeAll(async () => {
         idempotentWrites: createIdempotentWrites({ pool: app, clock: systemClock }),
       },
       feed: unavailableFeedDeps(),
-      projects: { projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore) },
+      projects: {
+        projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore),
+        projectReader: createProjectReader({ pool: app, eventStore }),
+      },
     },
   );
 });
@@ -155,5 +159,77 @@ describe('creating projects against real Postgres', { timeout: 60_000 }, () => {
     expect((await createProject(bob.orgId, bob.cookie, aKey())).statusCode).toBe(201);
     expect(await written(alice.orgId)).toEqual({ projects: 1, events: 3 });
     expect(await written(bob.orgId)).toEqual({ projects: 1, events: 3 });
+  });
+});
+
+function listProjects(orgId: string, cookie: string, query = '') {
+  return server.inject({
+    method: 'GET',
+    url: `/v1/orgs/${orgId}/projects${query}`,
+    headers: { cookie: `${sessionCookieName}=${cookie}` },
+  });
+}
+
+interface Page {
+  readonly items: readonly { readonly id: string; readonly key: string }[];
+  readonly next_cursor: string | null;
+}
+
+describe('listing projects against real Postgres', { timeout: 60_000 }, () => {
+  it('pages through every project once, at the seq of the last write', async () => {
+    const alice = await aSignedUpPerson(identityStore());
+    const keys = ['ALPHA', 'BRAVO', 'CHARLIE', 'DELTA', 'ECHO'];
+    const created: string[] = [];
+    for (const key of keys) {
+      const response = await createProject(alice.orgId, alice.cookie, aKey(), {
+        name: 'Example Project',
+        key,
+      });
+      created.push(response.json<{ id: string }>().id);
+    }
+
+    const seen: string[] = [];
+    let query = '?limit=2';
+    for (;;) {
+      const response = await listProjects(alice.orgId, alice.cookie, query);
+      expect(response.statusCode).toBe(200);
+      // Sign-up's two events and five projects'.
+      expect(response.headers['crewboard-event-seq']).toBe('7');
+      const page = response.json<Page>();
+      seen.push(...page.items.map((item) => item.id));
+      if (page.next_cursor === null) {
+        break;
+      }
+      query = `?limit=2&cursor=${page.next_cursor}`;
+    }
+    expect(seen).toEqual(created.toSorted());
+  });
+
+  it('shows each organization only its own projects, whatever cursor it is sent', async () => {
+    const alice = await aSignedUpPerson(identityStore());
+    const bob = await aSignedUpPerson(identityStore());
+    await createProject(alice.orgId, alice.cookie, aKey(), {
+      name: 'Example Project',
+      key: 'ALICE',
+    });
+    const bobs = await createProject(bob.orgId, bob.cookie, aKey(), {
+      name: 'Example Project',
+      key: 'BOB',
+    });
+    const bobId = bobs.json<{ id: string }>().id;
+
+    const alicePage = (await listProjects(alice.orgId, alice.cookie)).json<Page>();
+    expect(alicePage.items.map((item) => item.key)).toEqual(['ALICE']);
+
+    // Bob may not read Alice's list.
+    const intruding = await listProjects(alice.orgId, bob.cookie);
+    expect(intruding.statusCode).toBe(403);
+    expect(intruding.headers['crewboard-event-seq']).toBeUndefined();
+
+    // A cursor naming one of Alice's projects only moves where Bob's own list starts.
+    const aliceId = alicePage.items[0]?.id ?? '';
+    const cursor = Buffer.from(`v1:${aliceId}`).toString('base64url');
+    const bobPage = (await listProjects(bob.orgId, bob.cookie, `?cursor=${cursor}`)).json<Page>();
+    expect(bobPage.items.map((item) => item.id)).toEqual(bobId > aliceId ? [bobId] : []);
   });
 });

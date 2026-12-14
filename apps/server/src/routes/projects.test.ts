@@ -1,5 +1,6 @@
 import {
   createInMemoryIdentityStore,
+  createInMemoryProjectReader,
   createInMemoryProjectStore,
   createRecordingTracer,
   type InMemoryIdentityStore,
@@ -49,7 +50,10 @@ beforeEach(async () => {
         tracer,
       },
       feed: unavailableFeedDeps(),
-      projects: { projectStoreIn: () => projects },
+      projects: {
+        projectStoreIn: () => projects,
+        projectReader: createInMemoryProjectReader(projects),
+      },
     },
   );
 });
@@ -204,5 +208,155 @@ describe('POST /v1/orgs/{org_id}/projects', () => {
       payload: { name: 'Example Project', key: 'CREW' },
     });
     expect(response.statusCode).toBe(401);
+  });
+});
+
+function listProjects(
+  orgId: string,
+  caller: { cookie?: string; orgHeader?: string },
+  query = '',
+): Promise<LightMyRequestResponse> {
+  return server.inject({
+    method: 'GET',
+    url: `/v1/orgs/${orgId}/projects${query}`,
+    headers: {
+      ...(caller.cookie === undefined ? {} : { cookie: `${sessionCookieName}=${caller.cookie}` }),
+      ...(caller.orgHeader === undefined ? {} : { 'crewboard-org-id': caller.orgHeader }),
+    },
+  });
+}
+
+/** Creates `count` projects through the API, returning their IDs in id order. */
+async function someProjects(member: { orgId: OrgId; cookie: string }, count: number) {
+  for (let index = 0; index < count; index += 1) {
+    const created = await createProject(member.orgId, member, {
+      name: `Example Project ${String(index)}`,
+      key: `P${String(index)}`,
+    });
+    expect(created.statusCode).toBe(201);
+  }
+  return projects.projects
+    .filter((project) => project.orgId === member.orgId)
+    .map((project) => project.id)
+    .toSorted();
+}
+
+interface Page {
+  readonly items: readonly { readonly id: string }[];
+  readonly next_cursor: string | null;
+}
+
+describe('GET /v1/orgs/{org_id}/projects', () => {
+  it('returns a page of projects, the next cursor and the organization’s event seq', async () => {
+    const member = aMember();
+    const projectIds = await someProjects(member, 3);
+    const response = await listProjects(member.orgId, member, '?limit=2');
+
+    expect(response.statusCode).toBe(200);
+    const page = response.json<Page>();
+    expect(page.items.map((item) => item.id)).toEqual(projectIds.slice(0, 2));
+    const first = projects.projects.find((project) => project.id === projectIds[0]);
+    expect(page.items[0]).toEqual({
+      id: first?.id,
+      key: first?.key,
+      name: first?.name,
+      created_at: '2027-01-15T08:00:00.000Z',
+    });
+    expect(typeof page.next_cursor).toBe('string');
+    expect(response.headers['crewboard-event-seq']).toBe('3');
+    expect(tracer.spans.map((span) => span.name)).toContain('app.listProjects');
+  });
+
+  it('follows the cursors to every project exactly once, ending with a null cursor', async () => {
+    const member = aMember();
+    const projectIds = await someProjects(member, 5);
+    const seen: string[] = [];
+    let query = '?limit=2';
+    for (let pages = 1; ; pages += 1) {
+      const page = (await listProjects(member.orgId, member, query)).json<Page>();
+      seen.push(...page.items.map((item) => item.id));
+      if (page.next_cursor === null) {
+        expect(pages).toBe(3);
+        break;
+      }
+      query = `?limit=2&cursor=${page.next_cursor}`;
+    }
+    expect(seen).toEqual(projectIds);
+  });
+
+  it('returns 50 projects when no limit is given', async () => {
+    const member = aMember();
+    await someProjects(member, 51);
+    const page = (await listProjects(member.orgId, member)).json<Page>();
+    expect(page.items).toHaveLength(50);
+    expect(page.next_cursor).not.toBeNull();
+  });
+
+  it('returns an empty last page, at seq 0, for an organization with no projects', async () => {
+    const member = aMember();
+    const response = await listProjects(member.orgId, member);
+    expect(response.json()).toEqual({ items: [], next_cursor: null });
+    expect(response.headers['crewboard-event-seq']).toBe('0');
+  });
+
+  it('shows only the organization’s own projects', async () => {
+    const member = aMember();
+    const other = aMember();
+    await someProjects(other, 2);
+    const own = await someProjects(member, 1);
+    const page = (await listProjects(member.orgId, member)).json<Page>();
+    expect(page.items.map((item) => item.id)).toEqual(own);
+  });
+
+  it.each(['0', '101', '1.5', 'many'])('refuses a limit of %s', async (limit) => {
+    const member = aMember();
+    const response = await listProjects(member.orgId, member, `?limit=${limit}`);
+    expect(response.statusCode).toBe(400);
+    expect(tracer.spans.map((span) => span.name)).not.toContain('app.listProjects');
+  });
+
+  it('accepts a limit of 100', async () => {
+    const member = aMember();
+    const response = await listProjects(member.orgId, member, '?limit=100');
+    expect(response.statusCode).toBe(200);
+  });
+
+  it.each([
+    ['not base64url', '!!!'],
+    [
+      'without the version',
+      Buffer.from('01936d8a-0000-7000-8000-000000000001').toString('base64url'),
+    ],
+    ['not naming a project ID', Buffer.from('v1:example').toString('base64url')],
+  ])('refuses a cursor %s', async (_case, cursor) => {
+    const member = aMember();
+    const response = await listProjects(member.orgId, member, `?cursor=${cursor}`);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'InvalidCursor' });
+  });
+
+  it('refuses a person who is not a member of the organization in the path', async () => {
+    const member = aMember();
+    const other = aMember();
+    await someProjects(other, 1);
+    const response = await listProjects(other.orgId, member);
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ code: 'NotAMember' });
+    expect(response.headers['crewboard-event-seq']).toBeUndefined();
+  });
+
+  it('refuses a Crewboard-Org-Id header naming another organization than the path', async () => {
+    const member = aMember();
+    const other = aMember();
+    const response = await listProjects(member.orgId, { ...member, orgHeader: other.orgId });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'OrganizationMismatch' });
+  });
+
+  it('refuses a request without a session', async () => {
+    const member = aMember();
+    const response = await listProjects(member.orgId, {});
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toMatchObject({ code: 'Unauthenticated' });
   });
 });
