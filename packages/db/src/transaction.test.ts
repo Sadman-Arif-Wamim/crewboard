@@ -109,6 +109,15 @@ describe('withOrgTransaction', () => {
     expect(errorListeners()).toBe(0);
   });
 
+  it('runs a snapshot as a read-only repeatable read', async () => {
+    const { pool, recorded } = aRecordingPool();
+    await withOrgTransaction(pool, orgId, () => Promise.resolve(), {
+      signal: signal(),
+      access: 'snapshot',
+    });
+    expect(recorded.statements[0]).toBe('BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+  });
+
   it('defaults to a 5 second statement timeout', async () => {
     const { pool, recorded } = aRecordingPool();
     await withOrgTransaction(pool, orgId, () => Promise.resolve(), { signal: signal() });
