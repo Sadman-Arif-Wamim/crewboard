@@ -1,4 +1,5 @@
 import {
+  blockerStoreIn,
   createEventStore,
   createIdempotentWrites,
   createIdentityStore,
@@ -68,6 +69,7 @@ beforeAll(async () => {
       },
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
+        blockerStoreIn: (transaction) => blockerStoreIn(transaction, eventStore),
         ticketReader: createTicketReader({ pool: app, eventStore }),
       },
     },
@@ -220,5 +222,69 @@ describe('reading tickets against real Postgres', { timeout: 60_000 }, () => {
     expect(across.statusCode).toBe(404);
     expect(across.json()).toMatchObject({ code: 'ProjectNotFound' });
     expect((await get(alice.ticketsUrl, bob.cookie)).statusCode).toBe(403);
+  });
+});
+
+function changeBlocker(method: 'PUT' | 'DELETE', url: string, cookie: string, key = aKey()) {
+  return server.inject({
+    method,
+    url,
+    headers: { origin, cookie: `${sessionCookieName}=${cookie}`, 'idempotency-key': `"${key}"` },
+  });
+}
+
+/** Two tickets in a person's project, and the URL that makes the first wait for the second. */
+async function twoTickets() {
+  const alice = await aPersonWithAProject();
+  const [first, second] = [
+    await post(alice.ticketsUrl, alice.cookie, aKey(), aTicket),
+    await post(alice.ticketsUrl, alice.cookie, aKey(), aTicket),
+  ].map((created) => created.json<{ id: string }>().id);
+  return {
+    alice,
+    first: first ?? '',
+    second: second ?? '',
+    url: (ticket = first, blocker = second) =>
+      `${alice.ticketsUrl}/${ticket ?? ''}/blockers/${blocker ?? ''}`,
+  };
+}
+
+describe('changing blockers against real Postgres', { timeout: 60_000 }, () => {
+  it('adds, replays, reads and removes a blocker, each change with its own event', async () => {
+    const { alice, first, second, url } = await twoTickets();
+    const key = aKey();
+    const added = await changeBlocker('PUT', url(), alice.cookie, key);
+    expect(added.statusCode).toBe(200);
+    expect(added.json()).toMatchObject({ id: first, blocker_ids: [second] });
+    // Sign-up 1 and 2, the project 3, the tickets 4 and 5.
+    expect(added.headers['crewboard-event-seq']).toBe('6');
+
+    const replay = await changeBlocker('PUT', url(), alice.cookie, key);
+    expect(replay.headers['idempotent-replayed']).toBe('true');
+    expect(await written(alice.orgId)).toEqual({ tickets: 2, events: 6 });
+
+    const one = await get(`${alice.ticketsUrl}/${first}`, alice.cookie);
+    expect(one.json()).toMatchObject({ blocker_ids: [second] });
+
+    const removed = await changeBlocker('DELETE', url(), alice.cookie);
+    expect(removed.json()).toMatchObject({ blocker_ids: [] });
+    expect(removed.headers['crewboard-event-seq']).toBe('7');
+    const again = await changeBlocker('DELETE', url(), alice.cookie);
+    expect(again.statusCode).toBe(200);
+    expect(again.headers['crewboard-event-seq']).toBe('7');
+  });
+
+  it('refuses the edge that would close a cycle with 409, and a ticket elsewhere with 404', async () => {
+    const { alice, first, second, url } = await twoTickets();
+    expect((await changeBlocker('PUT', url(), alice.cookie)).statusCode).toBe(200);
+    const back = await changeBlocker('PUT', url(second, first), alice.cookie);
+    expect(back.statusCode).toBe(409);
+    expect(back.json()).toMatchObject({ code: 'CycleDetected', cycle: [second, first, second] });
+
+    const bob = await twoTickets();
+    const across = await changeBlocker('PUT', url(first, bob.first), alice.cookie);
+    expect(across.statusCode).toBe(404);
+    expect(across.json()).toMatchObject({ code: 'TicketNotFound' });
+    expect(await written(alice.orgId)).toEqual({ tickets: 2, events: 6 });
   });
 });

@@ -1612,6 +1612,228 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/blockers/{blocker_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Makes a ticket wait for another ticket of its project
+         * @description Answers 200 with the ticket and everything it now waits for. Adding a blocker it already waits for changes nothing and records no event. Crewboard-Event-Seq holds the seq of its event, or, when nothing changed, the seq of the organization’s latest event.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    ticket_id: string;
+                    blocker_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Ticket"];
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no project with that ID, or the project no such ticket; the detail names the missing ticket */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The ticket would end up waiting for itself through other tickets; the cycle lists them */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The ticket and the blocker are the same ticket, or the Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Stops a ticket waiting for another ticket
+         * @description Answers 200 with the ticket and everything it still waits for. Removing a blocker it does not wait for changes nothing and records no event. Crewboard-Event-Seq holds the seq of its event, or, when nothing changed, the seq of the organization’s latest event.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    ticket_id: string;
+                    blocker_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Ticket"];
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no project with that ID, or the project no such ticket; the detail names the missing ticket */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A request with the same Idempotency-Key is still being processed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/orgs/{org_id}/events/stream": {
         parameters: {
             query?: never;
@@ -1732,6 +1954,8 @@ export interface components {
             lane: "backend" | "frontend" | "infra" | "docs";
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
+            /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
+            blocker_ids: string[];
         } | {
             /** @enum {string} */
             status: "ready";
@@ -1747,6 +1971,8 @@ export interface components {
             lane: "backend" | "frontend" | "infra" | "docs";
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
+            /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
+            blocker_ids: string[];
             /** @description When it became ready. UTC, ISO 8601. */
             ready_at: string;
         } | {
@@ -1764,6 +1990,8 @@ export interface components {
             lane: "backend" | "frontend" | "infra" | "docs";
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
+            /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
+            blocker_ids: string[];
             /** @description The build run working on it. */
             run_id: string;
             /** @description When the run started. UTC, ISO 8601. */
@@ -1783,6 +2011,8 @@ export interface components {
             lane: "backend" | "frontend" | "infra" | "docs";
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
+            /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
+            blocker_ids: string[];
             /** @description The QA run checking it. */
             run_id: string;
             /** @description When QA started. UTC, ISO 8601. */
@@ -1802,6 +2032,8 @@ export interface components {
             lane: "backend" | "frontend" | "infra" | "docs";
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
+            /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
+            blocker_ids: string[];
             /** @description When review was requested. UTC, ISO 8601. */
             review_requested_at: string;
         } | {
@@ -1819,6 +2051,8 @@ export interface components {
             lane: "backend" | "frontend" | "infra" | "docs";
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
+            /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
+            blocker_ids: string[];
             /** @description The person who approved it. */
             approved_by: string;
             /** @description When it was approved. UTC, ISO 8601. */
@@ -1838,6 +2072,8 @@ export interface components {
             lane: "backend" | "frontend" | "infra" | "docs";
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
+            /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
+            blocker_ids: string[];
             /** @description Why it is blocked. */
             reason: string;
             /** @description When it was blocked. UTC, ISO 8601. */

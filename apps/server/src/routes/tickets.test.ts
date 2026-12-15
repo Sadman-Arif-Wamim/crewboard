@@ -62,6 +62,7 @@ beforeEach(async () => {
       },
       tickets: {
         ticketStoreIn: (transaction) => tickets.storeIn(transaction.orgId),
+        blockerStoreIn: (transaction) => tickets.blockerStoreIn(transaction.orgId),
         ticketReader: createInMemoryTicketReader(projects, tickets),
       },
     },
@@ -143,6 +144,7 @@ describe('POST /v1/orgs/{org_id}/projects/{project_id}/tickets', () => {
       description: 'Answer GET /healthz with 200.',
       lane: 'backend',
       created_at: '2027-01-15T08:00:00.000Z',
+      blocker_ids: [],
     });
     expect(response.headers['location']).toBe(
       `/v1/orgs/${member.orgId}/projects/${member.projectId}/tickets/${String(ticket?.id)}`,
@@ -459,5 +461,165 @@ describe('GET /v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}', () =
     const [ticketId] = await someTickets(other, 1);
     expect((await read(`${ticketsUrl(other)}/${String(ticketId)}`, member)).statusCode).toBe(403);
     expect((await read(`${ticketsUrl(other)}/${String(ticketId)}`, {})).statusCode).toBe(401);
+  });
+});
+
+function changeBlocker(
+  method: 'PUT' | 'DELETE',
+  member: { orgId: string; projectId: string; cookie?: string },
+  ticketId: string,
+  blockerId: string,
+  key?: string,
+): Promise<LightMyRequestResponse> {
+  keys += 1;
+  return server.inject({
+    method,
+    url: `${ticketsUrl(member)}/${ticketId}/blockers/${blockerId}`,
+    headers: {
+      origin,
+      ...(member.cookie === undefined ? {} : { cookie: `${sessionCookieName}=${member.cookie}` }),
+      'idempotency-key': key ?? `"example-key-${String(keys)}"`,
+    },
+  });
+}
+
+describe('PUT and DELETE /v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/blockers/{blocker_id}', () => {
+  it('adds a blocker, answering the ticket with it and the seq of its event', async () => {
+    const member = await aMemberWithAProject();
+    const [a, b] = await someTickets(member, 2);
+    const response = await changeBlocker('PUT', member, a ?? '', b ?? '');
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ id: a, status: 'draft', blocker_ids: [b] });
+    // The project's event is 1, the tickets' 2 and 3.
+    expect(response.headers['crewboard-event-seq']).toBe('4');
+    expect(projects.events.get(member.orgId)?.at(-1)?.type).toBe('ticket.blocker_added');
+  });
+
+  it('shows the blocker on the list and on the ticket, and an empty list on a new ticket', async () => {
+    const member = await aMemberWithAProject();
+    const [a, b] = await someTickets(member, 2);
+    await changeBlocker('PUT', member, a ?? '', b ?? '');
+    const list = await read(ticketsUrl(member), member);
+    expect(list.json<{ items: unknown[] }>().items).toEqual([
+      expect.objectContaining({ id: a, blocker_ids: [b] }),
+      expect.objectContaining({ id: b, blocker_ids: [] }),
+    ]);
+    const one = await read(`${ticketsUrl(member)}/${a ?? ''}`, member);
+    expect(one.json()).toMatchObject({ blocker_ids: [b] });
+    const created = await createTicket(member, member);
+    expect(created.json()).toMatchObject({ blocker_ids: [] });
+  });
+
+  it('answers 200 with the latest seq and records nothing when nothing changes', async () => {
+    const member = await aMemberWithAProject();
+    const [a, b] = await someTickets(member, 2);
+    await changeBlocker('PUT', member, a ?? '', b ?? '');
+    const again = await changeBlocker('PUT', member, a ?? '', b ?? '');
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toMatchObject({ blocker_ids: [b] });
+    expect(again.headers['crewboard-event-seq']).toBe('4');
+    const absent = await changeBlocker('DELETE', member, b ?? '', a ?? '');
+    expect(absent.statusCode).toBe(200);
+    expect(absent.json()).toMatchObject({ id: b, blocker_ids: [] });
+    expect(absent.headers['crewboard-event-seq']).toBe('4');
+    expect(projects.events.get(member.orgId)).toHaveLength(4);
+  });
+
+  it('removes a blocker, answering the ticket without it and the seq of its event', async () => {
+    const member = await aMemberWithAProject();
+    const [a, b] = await someTickets(member, 2);
+    await changeBlocker('PUT', member, a ?? '', b ?? '');
+    const response = await changeBlocker('DELETE', member, a ?? '', b ?? '');
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ id: a, blocker_ids: [] });
+    expect(response.headers['crewboard-event-seq']).toBe('5');
+    expect(projects.events.get(member.orgId)?.at(-1)?.type).toBe('ticket.blocker_removed');
+  });
+
+  it('replays a change under the same key without making it again', async () => {
+    const member = await aMemberWithAProject();
+    const [a, b] = await someTickets(member, 2);
+    const first = await changeBlocker('PUT', member, a ?? '', b ?? '', '"example-blocker-key"');
+    await changeBlocker('DELETE', member, a ?? '', b ?? '');
+    const replay = await changeBlocker('PUT', member, a ?? '', b ?? '', '"example-blocker-key"');
+    expect(replay.statusCode).toBe(200);
+    expect(replay.headers['idempotent-replayed']).toBe('true');
+    expect(replay.json()).toEqual(first.json());
+    expect(tickets.blockers.has(a as TicketId)).toBe(false);
+  });
+
+  it('refuses a blocker that would close a cycle with 409 CycleDetected, listing it', async () => {
+    const member = await aMemberWithAProject();
+    const [a, b, c] = await someTickets(member, 3);
+    await changeBlocker('PUT', member, a ?? '', b ?? '');
+    await changeBlocker('PUT', member, b ?? '', c ?? '');
+    const response = await changeBlocker('PUT', member, c ?? '', a ?? '');
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: 'CycleDetected', cycle: [c, a, b, c] });
+  });
+
+  it('refuses a ticket waiting for itself with 422 SelfDependency', async () => {
+    const member = await aMemberWithAProject();
+    const [a] = await someTickets(member, 1);
+    const response = await changeBlocker('PUT', member, a ?? '', a ?? '');
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ code: 'SelfDependency' });
+  });
+
+  it.each(['PUT', 'DELETE'] as const)(
+    '%s refuses a blocker the project lacks with 404 TicketNotFound, naming it',
+    async (method) => {
+      const member = await aMemberWithAProject();
+      const [a] = await someTickets(member, 1);
+      const missing = TicketId.generate(ids);
+      const response = await changeBlocker(method, member, a ?? '', missing);
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toMatchObject({
+        code: 'TicketNotFound',
+        detail: `The project has no ticket ${missing}.`,
+      });
+    },
+  );
+
+  it('refuses a project the organization does not have with 404 ProjectNotFound', async () => {
+    const member = await aMemberWithAProject();
+    const [a, b] = await someTickets(member, 2);
+    const response = await changeBlocker(
+      'PUT',
+      { ...member, projectId: ProjectId.generate(ids) },
+      a ?? '',
+      b ?? '',
+    );
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({ code: 'ProjectNotFound' });
+  });
+
+  it.each([
+    ['project', 0],
+    ['ticket', 1],
+    ['blocker', 2],
+  ] as const)('refuses a %s ID that is not an ID with 400 InvalidId', async (_case, position) => {
+    const member = await aMemberWithAProject();
+    const [a = '', b = ''] = await someTickets(member, 2);
+    const path = [member.projectId as string, a, b].map((id, index) =>
+      index === position ? 'not-an-id' : id,
+    );
+    const response = await changeBlocker(
+      'PUT',
+      { ...member, projectId: path[0] ?? '' },
+      path[1] ?? '',
+      path[2] ?? '',
+    );
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'InvalidId' });
+  });
+
+  it('refuses a caller who is not signed in with 401, changing nothing', async () => {
+    const member = await aMemberWithAProject();
+    const [a, b] = await someTickets(member, 2);
+    const anonymous = { orgId: member.orgId, projectId: member.projectId };
+    const response = await changeBlocker('PUT', anonymous, a ?? '', b ?? '');
+    expect(response.statusCode).toBe(401);
+    expect(tickets.blockers.size).toBe(0);
   });
 });

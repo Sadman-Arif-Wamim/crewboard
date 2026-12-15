@@ -4,6 +4,7 @@ import {
   getTicket,
   listTickets,
   maxPageSize,
+  type BlockerStore,
   type TicketReader,
   type TicketStore,
   type Tracer,
@@ -31,6 +32,8 @@ import { ticketBody, ticketSchema } from './ticket-body.ts';
 export interface TicketDeps {
   /** Tickets inside a write route's transaction, which also records its idempotency key. */
   readonly ticketStoreIn: (transaction: OrgTransaction) => TicketStore;
+  /** A project's blockers inside a write route's transaction, which also records its key. */
+  readonly blockerStoreIn: (transaction: OrgTransaction) => BlockerStore;
   /** Tickets read in a snapshot of their own, one per request. */
   readonly ticketReader: TicketReader;
 }
@@ -110,7 +113,8 @@ export function registerTicketRoutes(app: FastifyInstance, deps: TicketRouteDeps
       );
       return resultResponse(
         request,
-        map(created, ({ ticket }) => ticketBody(ticket)),
+        // A new ticket waits for nothing yet.
+        map(created, ({ ticket }) => ticketBody(ticket, [])),
         {
           status: 201,
           ...(created.ok
@@ -197,9 +201,9 @@ export function registerTicketRoutes(app: FastifyInstance, deps: TicketRouteDeps
         return sendResult(request, reply, page);
       }
       reply.header(eventSeqHeader, String(page.value.eventSeq));
-      const { tickets, nextAfterId } = page.value;
+      const { tickets, blockers, nextAfterId } = page.value;
       return {
-        items: tickets.map(ticketBody),
+        items: tickets.map((ticket) => ticketBody(ticket, blockers.get(ticket.id) ?? [])),
         next_cursor: nextAfterId === undefined ? null : idCursor(nextAfterId),
       };
     },
@@ -250,7 +254,7 @@ export function registerTicketRoutes(app: FastifyInstance, deps: TicketRouteDeps
         return sendResult(request, reply, found);
       }
       reply.header(eventSeqHeader, String(found.value.eventSeq));
-      return ticketBody(found.value.ticket);
+      return ticketBody(found.value.ticket, found.value.blockerIds);
     },
   );
 }
