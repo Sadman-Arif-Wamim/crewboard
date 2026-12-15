@@ -35,6 +35,48 @@ test.describe('with the keyboard alone', () => {
     await expect(page).toHaveURL('/sign-in');
   });
 
+  test('creates a project', async ({ page }) => {
+    const api = await aFakeApi(page, { signedIn: true });
+    await page.goto('/board');
+    await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible();
+
+    await tabTo(page, 'Create project');
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Create project' });
+    await expect(dialog.getByLabel('Name')).toBeFocused();
+    await expectVisibleFocus(page);
+    await page.keyboard.type('Checkout service');
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByLabel('Key')).toBeFocused();
+    await expect(dialog.getByLabel('Key')).toHaveValue('CS');
+
+    // The radio group is one Tab stop; the arrow keys move between starting points.
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('radio', { name: /^Empty repository/ })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(dialog.getByRole('radio', { name: /^Node\.js starter/ })).toBeChecked();
+    await expectVisibleFocus(page);
+
+    await tabTo(page, 'Create project');
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    expect(api.projectCreations.map((creation) => creation.body)).toEqual([
+      { name: 'Checkout service', key: 'CS', seed: 'node-starter' },
+    ]);
+    await expect(page.getByRole('heading', { name: 'Setting up the repository' })).toBeVisible();
+  });
+
+  test('closes the create-project dialog with Escape, back where it started', async ({ page }) => {
+    await aFakeApi(page, { signedIn: true });
+    await page.goto('/board');
+    await tabTo(page, 'New project');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Create project' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'New project' })).toBeFocused();
+  });
+
   test('creates an account', async ({ page }) => {
     await aFakeApi(page);
     await addVirtualAuthenticator(page);
