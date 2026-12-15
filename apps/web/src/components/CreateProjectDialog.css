@@ -1,0 +1,157 @@
+/* The create-project dialog, in the design's tokens: 1px lines, 8px controls, 10px panels, and
+   no shadows. The backdrop dims the board without a gradient. */
+.project-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--fg);
+}
+
+.project-dialog::backdrop {
+  background: rgb(14 14 17 / 45%);
+}
+
+.project-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.project-dialog-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.project-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.project-input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 400;
+}
+
+.project-input.mono {
+  font-family: var(--font-mono);
+}
+
+.project-input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+
+.project-hint {
+  color: var(--fg3);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.project-field-error {
+  color: var(--bad);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.project-alert {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.project-starting-points {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.project-starting-points legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 500;
+}
+
+.project-starting-point {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.project-starting-point:hover {
+  border-color: var(--line2);
+}
+
+.project-starting-point:has(input:checked) {
+  border-color: var(--acc);
+  background: var(--acc-bg);
+}
+
+.project-starting-point input {
+  margin: 2px 0 0;
+  accent-color: var(--acc);
+}
+
+.project-starting-point-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.project-starting-point-title {
+  font-weight: 500;
+}
+
+.project-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.project-primary,
+.project-secondary {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-weight: 500;
+}
+
+.project-primary {
+  border: 0;
+  background: var(--acc);
+  color: var(--panel);
+}
+
+.project-primary:disabled {
+  opacity: 0.7;
+}
+
+.project-secondary {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--fg2);
+}
+
+.project-secondary:hover {
+  background: var(--sunken);
+}
