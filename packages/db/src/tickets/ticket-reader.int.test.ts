@@ -1,0 +1,250 @@
+import type { TicketReader } from '@crewboard/app';
+import { createTicket, eventCatalogue, type DraftTicket } from '@crewboard/domain';
+import { ProjectId, TicketId, type OrgId, type UserId } from '@crewboard/kernel';
+import {
+  createManualClock,
+  createSeededIdGenerator,
+  createSeededRandom,
+} from '@crewboard/kernel/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createEventStore } from '../events/event-store.ts';
+import { stringField } from '../rows.ts';
+import { aPopulatedOrganization } from '../test-support/seed.ts';
+import {
+  startMigratedPostgres,
+  startupTimeoutMs,
+  type TestPostgres,
+} from '../test-support/postgres.ts';
+import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
+import { createTicketReader, firstPageSql, nextPageSql, oneTicketSql } from './ticket-reader.ts';
+import { ticketStoreIn } from './ticket-store.ts';
+
+const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
+const ids = createSeededIdGenerator(clock, createSeededRandom(45));
+const eventStore = createEventStore({ clock, ids, catalogue: eventCatalogue });
+const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+const signal = () => AbortSignal.timeout(10_000);
+
+let postgres: TestPostgres;
+let reader: TicketReader;
+
+beforeAll(async () => {
+  postgres = await startMigratedPostgres();
+  reader = createTicketReader({ pool: postgres.app, eventStore });
+}, startupTimeoutMs);
+
+afterAll(async () => {
+  await postgres.stop();
+});
+
+/** An organization with a project, whose seeded ticket the owner wrote without an event. */
+async function anOrganizationWithAProject() {
+  const seeded = await aPopulatedOrganization(postgres.owner, ids);
+  const existing = await postgres.owner.query('SELECT id FROM tickets WHERE project_id = $1', [
+    seeded.projectId,
+  ]);
+  return { ...seeded, seededTicketId: stringField(existing.rows[0], 'id') };
+}
+
+/** Creates tickets through the store, each with its event, as the create route does. */
+async function someTickets(
+  orgId: OrgId,
+  projectId: ProjectId,
+  createdBy: UserId,
+  count: number,
+): Promise<readonly DraftTicket[]> {
+  const created: DraftTicket[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const decision = createTicket(
+      { clock, ids },
+      { projectId, createdBy, title: `Ticket ${String(index)}`, description: '', lane: 'docs' },
+    );
+    if (!decision.ok) {
+      throw new Error('Expected a valid ticket.');
+    }
+    await withOrgTransaction(
+      postgres.app,
+      orgId,
+      (transaction) => ticketStoreIn(transaction, eventStore).create(decision.value, traceId),
+      { signal: signal() },
+    );
+    created.push(decision.value.ticket);
+  }
+  return created;
+}
+
+describe('createTicketReader', () => {
+  it('lists a project’s tickets in id order, with the event seq of the same snapshot', async () => {
+    const { orgId, userId, projectId, seededTicketId } = await anOrganizationWithAProject();
+    const created = await someTickets(orgId, projectId, userId, 3);
+    const all = await reader.list(orgId, projectId, { afterId: undefined, limit: 10 }, signal());
+    if (!all.ok) {
+      throw new Error('Expected a page.');
+    }
+    expect(all.value.eventSeq).toBe(3);
+    expect(all.value.tickets.map((ticket) => ticket.id)).toEqual(
+      [seededTicketId, ...created.map((ticket) => ticket.id)].sort(),
+    );
+    expect(all.value.tickets).toEqual(expect.arrayContaining([...created]));
+  });
+
+  it('starts a page after the ticket it is given, and stops at its limit', async () => {
+    const { orgId, userId, projectId } = await anOrganizationWithAProject();
+    await someTickets(orgId, projectId, userId, 4);
+    const all = await reader.list(orgId, projectId, { afterId: undefined, limit: 10 }, signal());
+    const ordered = all.ok ? all.value.tickets.map((ticket) => ticket.id) : [];
+    const page = await reader.list(orgId, projectId, { afterId: ordered[1], limit: 2 }, signal());
+    expect(page.ok && page.value.tickets.map((ticket) => ticket.id)).toEqual(ordered.slice(2, 4));
+  });
+
+  it('gets one ticket with the event seq of its snapshot', async () => {
+    const { orgId, userId, projectId } = await anOrganizationWithAProject();
+    const [ticket] = await someTickets(orgId, projectId, userId, 2);
+    const found = await reader.get(
+      orgId,
+      projectId,
+      ticket?.id ?? TicketId.generate(ids),
+      signal(),
+    );
+    expect(found).toEqual({ ok: true, value: { ticket, eventSeq: 2 } });
+  });
+
+  it('refuses a project the organization does not have, on both reads', async () => {
+    const { orgId, seededTicketId } = await anOrganizationWithAProject();
+    const unknown = ProjectId.generate(ids);
+    const page = { afterId: undefined, limit: 10 };
+    expect(await reader.list(orgId, unknown, page, signal())).toMatchObject({
+      ok: false,
+      error: { code: 'ProjectNotFound' },
+    });
+    // Parsed, because the reader takes a TicketId; the seeded ticket is a real one elsewhere.
+    const ticketId = TicketId.parse(seededTicketId);
+    if (!ticketId.ok) {
+      throw new Error('Expected a ticket ID.');
+    }
+    expect(await reader.get(orgId, unknown, ticketId.value, signal())).toMatchObject({
+      ok: false,
+      error: { code: 'ProjectNotFound' },
+    });
+  });
+
+  it('refuses another organization’s project and tickets as if they did not exist', async () => {
+    const own = await anOrganizationWithAProject();
+    const other = await anOrganizationWithAProject();
+    const [othersTicket] = await someTickets(other.orgId, other.projectId, other.userId, 1);
+    const page = { afterId: undefined, limit: 10 };
+    expect(await reader.list(own.orgId, other.projectId, page, signal())).toMatchObject({
+      ok: false,
+      error: { code: 'ProjectNotFound' },
+    });
+    const ticketId = othersTicket?.id ?? TicketId.generate(ids);
+    expect(await reader.get(own.orgId, other.projectId, ticketId, signal())).toMatchObject({
+      ok: false,
+      error: { code: 'ProjectNotFound' },
+    });
+    expect(await reader.get(own.orgId, own.projectId, ticketId, signal())).toMatchObject({
+      ok: false,
+      error: { code: 'TicketNotFound' },
+    });
+  });
+
+  it('refuses a ticket of another of the organization’s projects with TicketNotFound', async () => {
+    const { orgId, userId, projectId } = await anOrganizationWithAProject();
+    const otherProject = ProjectId.generate(ids);
+    await postgres.owner.query(
+      "INSERT INTO projects (id, org_id, key, name) VALUES ($1, $2, 'OTHER', 'Other Project')",
+      [otherProject, orgId],
+    );
+    const [ticket] = await someTickets(orgId, otherProject, userId, 1);
+    expect(
+      await reader.get(orgId, projectId, ticket?.id ?? TicketId.generate(ids), signal()),
+    ).toMatchObject({ ok: false, error: { code: 'TicketNotFound' } });
+  });
+
+  it('throws on a stored ticket in a state this version cannot read yet', async () => {
+    const { orgId, projectId } = await anOrganizationWithAProject();
+    await postgres.owner.query("UPDATE tickets SET status = 'Ready' WHERE project_id = $1", [
+      projectId,
+    ]);
+    await expect(
+      reader.list(orgId, projectId, { afterId: undefined, limit: 10 }, signal()),
+    ).rejects.toThrow('A stored ticket is Ready, which this version cannot read yet.');
+  });
+
+  it('rejects when its caller’s signal has aborted', async () => {
+    const { orgId, projectId } = await anOrganizationWithAProject();
+    await expect(
+      reader.list(
+        orgId,
+        projectId,
+        { afterId: undefined, limit: 10 },
+        AbortSignal.abort(new Error('the request ended')),
+      ),
+    ).rejects.toThrow('the request ended');
+  });
+
+  it('prints the plans of its queries, for the pull request, and uses the indexes', async () => {
+    // Enough rows in two organizations and ten projects each that the planner prefers indexes.
+    const orgs = [await anOrganizationWithAProject(), await anOrganizationWithAProject()];
+    for (const { orgId } of orgs) {
+      const projectIds = Array.from({ length: 10 }, () => ProjectId.generate(ids));
+      await postgres.owner.query(
+        `INSERT INTO projects (id, org_id, key, name)
+         SELECT id, $1, 'P' || ordinality, 'Example Project'
+         FROM unnest($2::uuid[]) WITH ORDINALITY AS seeded (id, ordinality)`,
+        [orgId, projectIds],
+      );
+      const ticketIds = Array.from({ length: 1_000 }, () => TicketId.generate(ids));
+      await postgres.owner.query(
+        `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at)
+         SELECT id, $1, ($2::uuid[])[1 + ordinality % 10], 'Example ticket', '', 'backend', now()
+         FROM unnest($3::uuid[]) WITH ORDINALITY AS seeded (id, ordinality)`,
+        [orgId, projectIds, ticketIds],
+      );
+    }
+    await postgres.owner.query('ANALYZE projects, tickets');
+    const orgId = orgs[0]?.orgId;
+    if (orgId === undefined) {
+      throw new Error('Expected an organization.');
+    }
+    const busiest = await postgres.owner.query(
+      `SELECT project_id FROM tickets WHERE org_id = $1
+       GROUP BY project_id ORDER BY count(*) DESC LIMIT 1`,
+      [orgId],
+    );
+    const listedProject = stringField(busiest.rows[0], 'project_id');
+    const middle = await postgres.owner.query(
+      'SELECT id FROM tickets WHERE org_id = $1 AND project_id = $2 ORDER BY id OFFSET 50 LIMIT 1',
+      [orgId, listedProject],
+    );
+    const afterId = stringField(middle.rows[0], 'id');
+
+    const explain = (sql: string, values: readonly unknown[]) =>
+      withOrgTransaction(
+        postgres.app,
+        orgId,
+        async (transaction) => {
+          const plan = await queryRunnerOf(transaction).query(
+            `EXPLAIN (ANALYZE, BUFFERS) ${sql}`,
+            values,
+          );
+          return plan.rows.map((row) => stringField(row, 'QUERY PLAN')).join('\n');
+        },
+        { signal: signal(), access: 'snapshot' },
+      );
+    const first = await explain(firstPageSql, [orgId, listedProject, 51]);
+    const next = await explain(nextPageSql, [orgId, listedProject, afterId, 51]);
+    const one = await explain(oneTicketSql, [orgId, listedProject, afterId]);
+    process.stdout.write(
+      `\n--- EXPLAIN (ANALYZE, BUFFERS) of the first page of a project's tickets, as crewboard_app, limit 51 ---\n${first}\n` +
+        `--- EXPLAIN (ANALYZE, BUFFERS) of a later page of a project's tickets, as crewboard_app, limit 51 ---\n${next}\n` +
+        `--- EXPLAIN (ANALYZE, BUFFERS) of one ticket with its project, as crewboard_app ---\n${one}\n---\n`,
+    );
+    for (const plan of [first, next]) {
+      expect(plan).toContain('tickets_org_id_project_id_id_idx');
+    }
+    for (const plan of [first, next, one]) {
+      expect(plan).not.toContain('Seq Scan');
+    }
+  });
+});
