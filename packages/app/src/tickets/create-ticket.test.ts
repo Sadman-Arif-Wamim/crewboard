@@ -8,10 +8,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createProject } from '../projects/create-project.ts';
 import {
   createInMemoryProjectStore,
-  createInMemoryTicketStore,
+  createInMemoryTickets,
   createRecordingTracer,
   type InMemoryProjectStore,
-  type InMemoryTicketStore,
+  type InMemoryTickets,
   type RecordingTracer,
 } from '../testing.ts';
 import { createTicket } from './create-ticket.ts';
@@ -21,7 +21,7 @@ const ids = createSeededIdGenerator(clock, createSeededRandom(44));
 const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
 
 let projects: InMemoryProjectStore;
-let store: InMemoryTicketStore;
+let tickets: InMemoryTickets;
 let tracer: RecordingTracer;
 let orgId: OrgId;
 let createdBy: UserId;
@@ -43,7 +43,7 @@ beforeEach(async () => {
   tracer = createRecordingTracer();
   orgId = OrgId.generate(ids);
   createdBy = UserId.generate(ids);
-  store = createInMemoryTicketStore(projects, orgId);
+  tickets = createInMemoryTickets(projects);
   projectId = await aProjectIn(orgId);
 });
 
@@ -51,7 +51,7 @@ function create(
   input: { title?: string; description?: string; lane?: string; projectId?: ProjectId } = {},
 ) {
   return createTicket(
-    { clock, ids, store, tracer },
+    { clock, ids, store: tickets.storeIn(orgId), tracer },
     {
       projectId: input.projectId ?? projectId,
       createdBy,
@@ -76,7 +76,7 @@ describe('createTicket', () => {
       createdAtEpochMs: clock.nowEpochMs(),
     };
     expect(created).toEqual({ ok: true, value: { ticket, eventSeq: 2 } });
-    expect(store.tickets).toEqual([ticket]);
+    expect(tickets.tickets).toEqual([ticket]);
     expect(projects.events.get(orgId)?.at(-1)).toEqual({ type: 'TicketCreated', seq: 2, traceId });
   });
 
@@ -97,7 +97,7 @@ describe('createTicket', () => {
     ['the QA lane, which is a pipeline stage', { lane: 'qa' }, 'UnknownLane'],
   ])('refuses %s, stores nothing and records the code on the span', async (_case, input, code) => {
     expect(await create(input)).toMatchObject({ ok: false, error: { code } });
-    expect(store.tickets).toEqual([]);
+    expect(tickets.tickets).toEqual([]);
     expect(projects.events.get(orgId)).toHaveLength(1);
     expect(tracer.spans).toEqual([
       {
@@ -114,7 +114,7 @@ describe('createTicket', () => {
       ok: false,
       error: { code: 'ProjectNotFound' },
     });
-    expect(store.tickets).toEqual([]);
+    expect(tickets.tickets).toEqual([]);
   });
 
   it('refuses another organization’s project with ProjectNotFound', async () => {
@@ -123,7 +123,7 @@ describe('createTicket', () => {
       ok: false,
       error: { code: 'ProjectNotFound' },
     });
-    expect(store.tickets).toEqual([]);
+    expect(tickets.tickets).toEqual([]);
   });
 
   it('marks the span as failed when the store throws, and rethrows', async () => {

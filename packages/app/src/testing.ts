@@ -308,37 +308,39 @@ export function createInMemoryRepositoryStore(
 }
 
 /** Tickets in memory, beside the projects and events of `projects`. */
-export interface InMemoryTicketStore extends TicketStore {
+export interface InMemoryTickets {
+  /** Every organization's tickets, in the order they were created. */
   readonly tickets: readonly DraftTicket[];
+  /**
+   * The store for one organization's transaction. Like Postgres, it sees only that
+   * organization's projects, and appends to its event log in `projects`.
+   */
+  storeIn(orgId: OrgId): TicketStore;
 }
 
-/**
- * Creates an in-memory ticket store for one organization's transaction, over `projects`, whose
- * event log it appends to. Like Postgres, it sees only that organization's projects.
- */
-export function createInMemoryTicketStore(
-  projects: InMemoryProjectStore,
-  orgId: OrgId,
-): InMemoryTicketStore {
+/** Creates empty in-memory ticket storage over `projects`. */
+export function createInMemoryTickets(projects: InMemoryProjectStore): InMemoryTickets {
   const tickets: DraftTicket[] = [];
   return {
     tickets,
-    create: (decision, traceId) => {
-      const { ticket } = decision;
-      const hasProject = projects.projects.some(
-        (project) => project.orgId === orgId && project.id === ticket.projectId,
-      );
-      if (!hasProject) {
-        return Promise.resolve(err(projectNotFound));
-      }
-      tickets.push(ticket);
-      const log = projects.events.get(orgId) ?? [];
-      for (const event of decision.events) {
-        log.push({ type: event.type, seq: log.length + 1, traceId });
-      }
-      projects.events.set(orgId, log);
-      return Promise.resolve(ok({ eventSeq: log.length }));
-    },
+    storeIn: (orgId) => ({
+      create: (decision, traceId) => {
+        const { ticket } = decision;
+        const hasProject = projects.projects.some(
+          (project) => project.orgId === orgId && project.id === ticket.projectId,
+        );
+        if (!hasProject) {
+          return Promise.resolve(err(projectNotFound));
+        }
+        tickets.push(ticket);
+        const log = projects.events.get(orgId) ?? [];
+        for (const event of decision.events) {
+          log.push({ type: event.type, seq: log.length + 1, traceId });
+        }
+        projects.events.set(orgId, log);
+        return Promise.resolve(ok({ eventSeq: log.length }));
+      },
+    }),
   };
 }
 
