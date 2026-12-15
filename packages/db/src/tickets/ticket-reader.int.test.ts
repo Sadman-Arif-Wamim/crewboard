@@ -184,7 +184,7 @@ describe('createTicketReader', () => {
   });
 
   it('prints the plans of its queries, for the pull request, and uses the indexes', async () => {
-    // Enough rows in two organizations and ten projects each that the planner prefers indexes.
+    // Enough tickets in two organizations, ten projects each, that the planner prefers an index.
     const orgs = [await anOrganizationWithAProject(), await anOrganizationWithAProject()];
     for (const { orgId } of orgs) {
       const projectIds = Array.from({ length: 10 }, () => ProjectId.generate(ids));
@@ -240,11 +240,15 @@ describe('createTicketReader', () => {
         `--- EXPLAIN (ANALYZE, BUFFERS) of a later page of a project's tickets, as crewboard_app, limit 51 ---\n${next}\n` +
         `--- EXPLAIN (ANALYZE, BUFFERS) of one ticket with its project, as crewboard_app ---\n${one}\n---\n`,
     );
+    // Only the tickets side is asserted. Projects stay few in a test database, so a sequential
+    // scan of them is the planner's right choice there, and the plan says nothing about tickets.
+    for (const plan of [first, next, one]) {
+      expect(plan).not.toContain('Seq Scan on tickets');
+    }
     for (const plan of [first, next]) {
       expect(plan).toContain('tickets_org_id_project_id_id_idx');
     }
-    for (const plan of [first, next, one]) {
-      expect(plan).not.toContain('Seq Scan');
-    }
+    // get-one finds the ticket through either index that leads with org_id and covers its ID.
+    expect(one).toMatch(/tickets_org_id_id_key|tickets_org_id_project_id_id_idx/);
   });
 });
