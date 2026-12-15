@@ -10,7 +10,7 @@ import {
   type Ticket,
   type TicketDecision,
 } from '@crewboard/domain';
-import { ProjectId, UserId, type Result } from '@crewboard/kernel';
+import { ProjectId, TicketId, UserId, type Result } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -57,7 +57,16 @@ function ticketsInEveryState(): Record<TicketStatus, Ticket> {
   };
 }
 
-const sharedFields = ['created_at', 'description', 'id', 'lane', 'project_id', 'status', 'title'];
+const sharedFields = [
+  'blocker_ids',
+  'created_at',
+  'description',
+  'id',
+  'lane',
+  'project_id',
+  'status',
+  'title',
+];
 
 /** The fields each state adds to the shared ones. */
 const stateFields: Record<TicketStatus, readonly string[]> = {
@@ -76,16 +85,17 @@ describe('ticketBody', () => {
   it.each(Object.values(TicketStatus))(
     'gives a %s ticket its snake-case status and only the fields of that state',
     (status) => {
-      const body = ticketBody(tickets[status]);
+      const body = ticketBody(tickets[status], []);
       expect(body.status).toBe(apiTicketStatus[status]);
       expect(Object.keys(body).sort()).toEqual([...sharedFields, ...stateFields[status]].sort());
       expect(ticketSchema.parse(body)).toStrictEqual(body);
     },
   );
 
-  it('writes a draft exactly', () => {
+  it('writes a draft and what it waits for exactly, keeping the order given', () => {
     const draft = tickets.Draft;
-    expect(ticketBody(draft)).toStrictEqual({
+    const blockerIds = [TicketId.generate(ids), TicketId.generate(ids)];
+    expect(ticketBody(draft, blockerIds)).toStrictEqual({
       status: 'draft',
       id: draft.id,
       project_id: draft.projectId,
@@ -93,31 +103,32 @@ describe('ticketBody', () => {
       description: 'Answer GET /healthz with 200.',
       lane: 'backend',
       created_at: '2027-01-15T08:00:00.000Z',
+      blocker_ids: blockerIds,
     });
   });
 
   it('writes the run, reviewer, reason and times of the states that have them', () => {
     const { InProgress, InQa, Done, Blocked } = tickets;
-    expect(ticketBody(InProgress)).toMatchObject({
+    expect(ticketBody(InProgress, [])).toMatchObject({
       run_id: InProgress.status === 'InProgress' ? InProgress.runId : undefined,
       started_at: '2027-01-15T08:00:02.000Z',
     });
-    expect(ticketBody(InQa)).toMatchObject({
+    expect(ticketBody(InQa, [])).toMatchObject({
       run_id: InQa.status === 'InQa' ? InQa.runId : undefined,
       qa_started_at: '2027-01-15T08:00:03.000Z',
     });
-    expect(ticketBody(Done)).toMatchObject({
+    expect(ticketBody(Done, [])).toMatchObject({
       approved_by: Done.status === 'Done' ? Done.approvedBy : undefined,
       done_at: '2027-01-15T08:00:05.000Z',
     });
-    expect(ticketBody(Blocked)).toMatchObject({
+    expect(ticketBody(Blocked, [])).toMatchObject({
       reason: 'Waiting for the design review',
       blocked_at: '2027-01-15T08:00:06.000Z',
     });
   });
 
   it('never sends a field of another state, because the schema drops it', () => {
-    const body = { ...ticketBody(tickets.Draft), run_id: 'example-run' };
+    const body = { ...ticketBody(tickets.Draft, []), run_id: 'example-run' };
     expect(ticketSchema.parse(body)).not.toHaveProperty('run_id');
   });
 });
@@ -131,7 +142,7 @@ describe('the Ticket component', () => {
       components: { schemas: Record<string, unknown> };
     };
     const ticketRefs = JSON.stringify(document.paths).split('"#/components/schemas/Ticket"');
-    expect(ticketRefs).toHaveLength(4);
+    expect(ticketRefs).toHaveLength(6);
     expect(document.components.schemas['Ticket']).toMatchObject({
       oneOf: expect.any(Array) as unknown,
     });

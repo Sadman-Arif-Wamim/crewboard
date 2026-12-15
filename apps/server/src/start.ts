@@ -13,6 +13,7 @@ import {
   createTicketReader,
   projectStoreIn,
   ticketStoreIn,
+  blockerStoreIn,
   signedInStoreIn,
   waitForSafeDatabaseRole,
   type TransactionPool,
@@ -76,6 +77,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
       },
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
+        blockerStoreIn: (transaction) => blockerStoreIn(transaction, eventStore),
         ticketReader: createTicketReader({ pool: lazyPool, eventStore }),
       },
     },

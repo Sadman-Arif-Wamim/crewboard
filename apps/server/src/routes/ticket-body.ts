@@ -1,5 +1,5 @@
 import { lanes, TicketStatus, type Ticket } from '@crewboard/domain';
-import { assertNever } from '@crewboard/kernel';
+import { assertNever, type TicketId } from '@crewboard/kernel';
 import type { OpenAPIV3_1 } from 'openapi-types';
 import { z } from 'zod';
 import { openApiComponents } from '../http/problems.ts';
@@ -29,6 +29,11 @@ const base = {
     .enum(lanes)
     .describe('The kind of work the ticket needs. QA is not a lane but a stage of every pipeline.'),
   created_at: time('When the ticket was created'),
+  blocker_ids: z
+    .array(z.string())
+    .describe(
+      'The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none.',
+    ),
 };
 
 /**
@@ -108,8 +113,8 @@ function iso(epochMs: number): string {
   return new Date(epochMs).toISOString();
 }
 
-/** The API's view of a ticket: the fields of its state, and no others. */
-export function ticketBody(ticket: Ticket): TicketBody {
+/** The API's view of a ticket and what it waits for: the fields of its state, and no others. */
+export function ticketBody(ticket: Ticket, blockerIds: readonly TicketId[]): TicketBody {
   const shared = {
     id: ticket.id,
     project_id: ticket.projectId,
@@ -117,6 +122,7 @@ export function ticketBody(ticket: Ticket): TicketBody {
     description: ticket.description,
     lane: ticket.lane,
     created_at: iso(ticket.createdAtEpochMs),
+    blocker_ids: [...blockerIds],
   };
   switch (ticket.status) {
     case TicketStatus.Draft:

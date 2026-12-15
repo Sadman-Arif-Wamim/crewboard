@@ -95,5 +95,14 @@ export function unavailableTicketDeps(): TicketDeps {
       list: () => Promise.reject(new Error('Ticket storage is not available here.')),
       get: () => Promise.reject(new Error('Ticket storage is not available here.')),
     },
+    blockerStoreIn: () => {
+      const unavailable = () => Promise.reject(new Error('Ticket storage is not available here.'));
+      return {
+        lockProject: unavailable,
+        add: unavailable,
+        remove: unavailable,
+        latestEventSeq: unavailable,
+      };
+    },
   };
 }
