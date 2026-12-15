@@ -25,6 +25,15 @@ export type Seed = JsonOf<paths['/v1/seeds']['get']['responses'][200]>['items'][
 export type Ticket = JsonOf<
   paths['/v1/orgs/{org_id}/projects/{project_id}/tickets']['get']['responses'][200]
 >['items'][number];
+export type TicketEvent = JsonOf<
+  paths['/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/events']['get']['responses'][200]
+>['items'][number];
+
+/** A page of a ticket's history, newest first, and where the next, older one starts. */
+export interface TicketHistoryPage {
+  readonly events: readonly TicketEvent[];
+  readonly nextCursor: string | undefined;
+}
 
 /** What the board sends to create a project. No seed means an empty repository. */
 export interface NewProject {
@@ -190,6 +199,49 @@ export function createApi(client: CrewboardClient) {
         cursor = result.data.next_cursor ?? undefined;
       } while (cursor !== undefined);
       return tickets;
+    },
+
+    /** One ticket, or undefined if the project has no such ticket. */
+    async ticket(
+      organizationId: string,
+      projectId: string,
+      ticketId: string,
+    ): Promise<Ticket | undefined> {
+      const result = await client.GET(
+        '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}',
+        {
+          params: { path: { org_id: organizationId, project_id: projectId, ticket_id: ticketId } },
+        },
+      );
+      if (result.response.status === 404) {
+        return undefined;
+      }
+      if (result.data === undefined) {
+        throw new UnexpectedResponseError('Reading a ticket', result.response.status);
+      }
+      return result.data;
+    },
+
+    /** One page of a ticket's history, newest first; without a cursor, its newest events. */
+    async ticketHistory(
+      organizationId: string,
+      projectId: string,
+      ticketId: string,
+      cursor: string | undefined,
+    ): Promise<TicketHistoryPage> {
+      const result = await client.GET(
+        '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/events',
+        {
+          params: {
+            path: { org_id: organizationId, project_id: projectId, ticket_id: ticketId },
+            query: { limit: 50, ...(cursor === undefined ? {} : { cursor }) },
+          },
+        },
+      );
+      if (result.data === undefined) {
+        throw new UnexpectedResponseError('Reading a ticket’s history', result.response.status);
+      }
+      return { events: result.data.items, nextCursor: result.data.next_cursor ?? undefined };
     },
 
     async seeds(): Promise<readonly Seed[]> {

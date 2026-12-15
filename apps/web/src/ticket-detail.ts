@@ -1,0 +1,89 @@
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import type { Api, Ticket, TicketEvent } from './api.ts';
+
+export function ticketQuery(api: Api, organizationId: string, projectId: string, ticketId: string) {
+  return queryOptions({
+    queryKey: ['ticket', organizationId, projectId, ticketId] as const,
+    queryFn: () => api.ticket(organizationId, projectId, ticketId),
+  });
+}
+
+/** A ticket's history, newest first, a page at a time: each next page holds older events. */
+export function ticketHistoryQuery(
+  api: Api,
+  organizationId: string,
+  projectId: string,
+  ticketId: string,
+) {
+  return infiniteQueryOptions({
+    queryKey: ['ticket-history', organizationId, projectId, ticketId] as const,
+    queryFn: ({ pageParam }) => api.ticketHistory(organizationId, projectId, ticketId, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.nextCursor,
+  });
+}
+
+/** A ticket this one is linked to: its ID, and the ticket itself if the board has it. */
+export interface LinkedTicket {
+  readonly id: string;
+  readonly ticket: Ticket | undefined;
+}
+
+/** What `ticket` waits for, in the order the API sends them. */
+export function blockersOf(ticket: Ticket, tickets: readonly Ticket[]): readonly LinkedTicket[] {
+  return ticket.blocker_ids.map((id) => ({
+    id,
+    ticket: tickets.find((candidate) => candidate.id === id),
+  }));
+}
+
+/** The tickets that wait for `ticketId`: those it blocks. */
+export function dependentsOf(ticketId: string, tickets: readonly Ticket[]): readonly Ticket[] {
+  return tickets.filter((candidate) => candidate.blocker_ids.includes(ticketId));
+}
+
+/**
+ * Who caused an event, as the history names them. Events hold IDs only, and the board can't
+ * look up other people's names yet, so it names only you.
+ */
+export function actorName(actor: TicketEvent['actor'], myUserId: string): string {
+  if (actor.kind === 'system') {
+    return actor.component;
+  }
+  return actor.user_id === myUserId ? 'You' : 'Another member';
+}
+
+function quoted(title: string | undefined): string {
+  return title === undefined ? 'a ticket not on this board' : `“${title}”`;
+}
+
+/**
+ * What an event did, in words, by its stored type. Blockers are named by their titles when the
+ * board has them. A type this version doesn't know is shown by its name.
+ */
+export function eventWords(event: TicketEvent, titleOf: (ticketId: string) => string | undefined) {
+  const blockerId = event.payload['blocker_id'];
+  const blocker = typeof blockerId === 'string' ? quoted(titleOf(blockerId)) : 'a ticket';
+  switch (event.type) {
+    case 'ticket.created':
+      return 'Created';
+    case 'ticket.blocker_added':
+      return `Now waits for ${blocker}`;
+    case 'ticket.blocker_removed':
+      return `No longer waits for ${blocker}`;
+    default:
+      return event.type;
+  }
+}
+
+/** When an event happened, for people: day, month, year and time, in their own time zone. */
+export function formatWhen(
+  iso: string,
+  options: { readonly locale?: string; readonly timeZone?: string } = {},
+): string {
+  return new Intl.DateTimeFormat(options.locale, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
+  }).format(new Date(iso));
+}
