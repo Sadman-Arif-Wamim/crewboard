@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseStartingPoint, seedNames, seedOf } from './starting-point.ts';
+import { parseStartingPoint, seedNames, seedOf, seeds } from './starting-point.ts';
 
 describe('parseStartingPoint', () => {
   it('starts empty when no seed is named', () => {
@@ -39,5 +39,24 @@ describe('seedNames', () => {
   // The database refuses any other seed name, so a new seed fits it without a migration.
   it.each(seedNames)('%s fits the pattern the database checks', (seed) => {
     expect(seed).toMatch(/^[a-z][a-z0-9-]{0,39}$/);
+  });
+});
+
+describe('seeds', () => {
+  it('describes every shipped seed once, in the order of seedNames', () => {
+    expect(seeds.map((seed) => seed.name)).toEqual([...seedNames]);
+  });
+
+  it('gives the node starter its title and one line on what it holds', () => {
+    expect(seeds).toContainEqual({
+      name: 'node-starter',
+      title: 'Node.js starter',
+      description: 'A small Node.js project with tests and no dependencies.',
+    });
+  });
+
+  it.each(seeds)('gives $name a title and a description of one short line', (seed) => {
+    expect(seed.title.length).toBeGreaterThan(0);
+    expect(seed.description).toMatch(/^[^\n]{1,100}$/);
   });
 });

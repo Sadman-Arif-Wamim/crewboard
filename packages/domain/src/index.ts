@@ -62,6 +62,8 @@ export {
   parseStartingPoint,
   seedNames,
   seedOf,
+  seeds,
+  type Seed,
   type SeedName,
   type StartingPoint,
   type UnknownSeed,
