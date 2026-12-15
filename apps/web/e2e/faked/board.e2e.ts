@@ -9,7 +9,7 @@ function column(page: Page, name: string) {
 }
 
 function card(page: Page, title: string) {
-  return page.getByRole('article', { name: title });
+  return page.getByRole('link', { name: title });
 }
 
 test.describe('the board', () => {
@@ -35,7 +35,7 @@ test.describe('the board', () => {
       'Done 1 ticket',
       'Blocked 0 tickets',
     ]);
-    await expect(column(page, 'Ready').getByRole('article')).toHaveCount(2);
+    await expect(column(page, 'Ready').getByRole('link')).toHaveCount(2);
     await expect(column(page, 'Draft')).toContainText('No tickets');
     await expect(column(page, 'Done')).toContainText('Create the repository');
   });

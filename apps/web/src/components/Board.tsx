@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { useRouteContext } from '@tanstack/react-router';
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Link, getRouteApi, useMatch, useRouteContext } from '@tanstack/react-router';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   boardColumns,
   cardAt,
@@ -14,6 +14,17 @@ import {
 import './Board.css';
 import { EmptyState } from './EmptyState.tsx';
 import { BoardIcon } from './icons.tsx';
+
+const projectRoute = getRouteApi('/_signed-in/_workspace/projects/$projectId');
+
+/** The ticket whose panel is open over the board, if one is. */
+function useOpenTicketId(): string | undefined {
+  const panel = useMatch({
+    from: '/_signed-in/_workspace/projects/$projectId/tickets/$ticketId',
+    shouldThrow: false,
+  });
+  return panel?.params.ticketId;
+}
 
 /** A project's tickets, one column per state. */
 export function Board({
@@ -83,6 +94,18 @@ function Columns({ columns }: { readonly columns: readonly BoardColumn[] }) {
     setActiveId(card.id);
     cards.current.get(card.id)?.focus();
   }
+
+  // When the panel closes, by Escape, Close or the browser's Back, focus returns to the card of
+  // the ticket it showed rather than to the page. Focusing the card makes it the Tab stop too.
+  const openTicketId = useOpenTicketId();
+  const lastOpen = useRef<string>(undefined);
+  useEffect(() => {
+    const closed = lastOpen.current;
+    lastOpen.current = openTicketId;
+    if (openTicketId === undefined && closed !== undefined) {
+      cards.current.get(closed)?.focus();
+    }
+  }, [openTicketId]);
 
   return (
     <section className="board" aria-label="Board" aria-describedby={hintId}>
@@ -160,7 +183,7 @@ function Column({
   );
 }
 
-/** A ticket on the board. Focusable for moving around; opening a ticket comes with its page. */
+/** A ticket on the board: a link to its panel, which Enter opens. */
 function Card({
   card,
   isTabStop,
@@ -173,10 +196,13 @@ function Card({
   readonly cardRef: (element: HTMLElement | null) => void;
 }) {
   const id = useId();
+  const { projectId } = projectRoute.useParams();
   const described = [`${id}-facts`, ...(card.run === undefined ? [] : [`${id}-run`])];
   return (
-    <article
+    <Link
       ref={cardRef}
+      to="/projects/$projectId/tickets/$ticketId"
+      params={{ projectId, ticketId: card.id }}
       className="board-card"
       tabIndex={isTabStop ? 0 : -1}
       data-ticket-id={card.id}
@@ -202,6 +228,6 @@ function Card({
           {card.run}
         </p>
       )}
-    </article>
+    </Link>
   );
 }

@@ -42,6 +42,21 @@ export interface FakeTicket {
   readonly [stateField: string]: unknown;
 }
 
+/** An event as the API sends it: the envelope, with a payload of IDs only. */
+export interface FakeEvent {
+  readonly id: string;
+  readonly org_id: string;
+  readonly seq: number;
+  readonly type: string;
+  readonly version: number;
+  readonly occurred_at: string;
+  readonly actor:
+    | { readonly kind: 'user'; readonly user_id: string }
+    | { readonly kind: 'system'; readonly component: string };
+  readonly trace_id: string;
+  readonly payload: { readonly ticket_id: string; readonly [field: string]: unknown };
+}
+
 export interface RecordedRequest {
   readonly method: string;
   readonly path: string;
@@ -61,6 +76,8 @@ interface FakeState {
   readonly seeds: readonly FakeSeed[];
   /** The tickets of every project, in creation order. */
   tickets: FakeTicket[];
+  /** The events about tickets, in any order; a ticket's history is those naming it. */
+  events: FakeEvent[];
 }
 
 export interface FakeApi {
@@ -95,6 +112,34 @@ const stateFields: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
   done: { approved_by: 'user-example-1', done_at: fakeTime },
   blocked: { reason: 'Waiting for a decision', blocked_at: fakeTime },
 };
+
+let eventCount = 0;
+
+/**
+ * An event about a ticket, by the example person unless told otherwise. Each gets the next seq,
+ * so events made later are newer.
+ */
+export function aFakeEvent(
+  ticket: Pick<FakeTicket, 'id'>,
+  type: string,
+  overrides: {
+    readonly payload?: Record<string, unknown>;
+    readonly actor?: FakeEvent['actor'];
+  } = {},
+): FakeEvent {
+  eventCount += 1;
+  return {
+    id: `0193a000-0000-7000-a000-${String(eventCount).padStart(12, '0')}`,
+    org_id: 'org-example-1',
+    seq: eventCount,
+    type,
+    version: 1,
+    occurred_at: fakeTime,
+    actor: overrides.actor ?? { kind: 'user', user_id: 'user-example-1' },
+    trace_id: '4bf92f3577b34da6a3ce929d0e0e4736',
+    payload: { ticket_id: ticket.id, ...overrides.payload },
+  };
+}
 
 /** A ticket of the project in the given state, with that state's fields. */
 export function aFakeTicket(
@@ -181,7 +226,39 @@ function textOf(body: Readonly<Record<string, unknown>>, field: string): string 
 }
 
 const projectsPath = /^\/v1\/orgs\/([^/]+)\/projects$/;
-const ticketsPath = /^\/v1\/orgs\/([^/]+)\/projects\/([^/]+)\/tickets$/;
+const ticketsPath = /^\/v1\/orgs\/([^/]+)\/projects\/([^/]+)\/tickets(?:\/([^/]+)(\/events)?)?$/;
+
+/** A ticket, its history a page at a time, or the project's tickets, as the path asks. */
+function readTickets(
+  state: FakeState,
+  url: URL,
+  [, , projectId, ticketId, events]: RegExpExecArray,
+): ReturnType<typeof json> {
+  const inProject = state.tickets.filter((ticket) => ticket.project_id === projectId);
+  if (ticketId === undefined) {
+    // One page holds them all: the board's tests don't need a second one.
+    return json(200, { items: inProject, next_cursor: null });
+  }
+  const ticket = inProject.find((candidate) => candidate.id === ticketId);
+  if (ticket === undefined) {
+    return problem(404, 'TicketNotFound', 'The project has no ticket with that ID.');
+  }
+  if (events === undefined) {
+    return json(200, ticket);
+  }
+  // The fake's cursor is readable; the real one is opaque, and the board never builds one.
+  const before = Number(url.searchParams.get('cursor')?.replace('before-', '') ?? Infinity);
+  const limit = Number(url.searchParams.get('limit') ?? 50);
+  const older = state.events
+    .filter((event) => event.payload.ticket_id === ticketId && event.seq < before)
+    .toSorted((left, right) => right.seq - left.seq);
+  const items = older.slice(0, limit);
+  const last = items.at(-1);
+  return json(200, {
+    items,
+    next_cursor: older.length > limit && last !== undefined ? `before-${String(last.seq)}` : null,
+  });
+}
 
 function createProject(api: FakeApi, request: Request): ReturnType<typeof json> {
   const body = bodyOf(request);
@@ -221,9 +298,7 @@ function answer(api: FakeApi, request: Request): ReturnType<typeof json> {
     if (!state.organizations.some((organization) => organization.id === tickets[1])) {
       return problem(403, 'NotAMember', 'The person is not a member of this organization.');
     }
-    // One page holds them all: the board's tests don't need a second one.
-    const items = state.tickets.filter((ticket) => ticket.project_id === tickets[2]);
-    return json(200, { items, next_cursor: null });
+    return readTickets(state, new URL(request.url()), tickets);
   }
   const organizationId = projectsPath.exec(path)?.[1];
   if (organizationId !== undefined) {
@@ -356,6 +431,7 @@ export async function aFakeApi(
       projects: [],
       seeds: exampleSeeds,
       tickets: [],
+      events: [],
       ...overrides,
     },
     requests: [],
