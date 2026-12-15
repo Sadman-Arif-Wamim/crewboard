@@ -18,6 +18,7 @@ import {
   type InMemoryTickets,
   type RecordingTracer,
 } from '../testing.ts';
+import { addBlocker } from './blockers.ts';
 import { createTicket } from './create-ticket.ts';
 import type { TicketReader } from './ports.ts';
 import { getTicket, listTickets } from './read-tickets.ts';
@@ -80,6 +81,26 @@ async function someTickets(
   return created.toSorted((left, right) => (left.id < right.id ? -1 : 1));
 }
 
+/** Makes `ticket` wait for `blocker`, failing the test if that is refused. */
+async function waitFor(ticket: Ticket | undefined, blocker: Ticket | undefined): Promise<void> {
+  if (ticket === undefined || blocker === undefined) {
+    throw new Error('Expected two tickets.');
+  }
+  const added = await addBlocker(
+    { clock, store: tickets.blockerStoreIn(orgId), tracer: createRecordingTracer() },
+    {
+      projectId,
+      ticketId: ticket.id,
+      blockerId: blocker.id,
+      changedBy: UserId.generate(ids),
+      traceId,
+    },
+  );
+  if (!added.ok) {
+    throw new Error(`Expected the blocker to be added: ${added.error.code}`);
+  }
+}
+
 beforeEach(async () => {
   projects = createInMemoryProjectStore();
   tickets = createInMemoryTickets(projects);
@@ -108,8 +129,23 @@ describe('listTickets', () => {
     // The project's event is 1; the tickets' are 2 to 4.
     await expect(list()).resolves.toEqual({
       ok: true,
-      value: { tickets: all.slice(0, 2), nextAfterId: all[1]?.id, eventSeq: 4 },
+      value: {
+        tickets: all.slice(0, 2),
+        nextAfterId: all[1]?.id,
+        blockers: new Map(),
+        eventSeq: 4,
+      },
     });
+  });
+
+  it('carries what each ticket on the page waits for, and nothing about the next page', async () => {
+    const [first, second, third] = await someTickets(3);
+    await waitFor(first, third);
+    await waitFor(first, second);
+    await waitFor(third, second);
+    const page = await list();
+    expect(page.ok && page.value.blockers).toEqual(new Map([[first?.id, [second?.id, third?.id]]]));
+    expect(page.ok && page.value.eventSeq).toBe(7);
   });
 
   it('follows the pages to every ticket exactly once, ending without a next ID', async () => {
@@ -131,7 +167,10 @@ describe('listTickets', () => {
   });
 
   it('returns an empty last page for a project with no tickets', async () => {
-    await expect(list()).resolves.toEqual({ ok: true, value: { tickets: [], eventSeq: 1 } });
+    await expect(list()).resolves.toEqual({
+      ok: true,
+      value: { tickets: [], blockers: new Map(), eventSeq: 1 },
+    });
   });
 
   it('shows only the project’s own tickets', async () => {
@@ -200,9 +239,19 @@ describe('getTicket', () => {
     }
     await expect(get({ ticketId: ticket.id })).resolves.toEqual({
       ok: true,
-      value: { ticket, eventSeq: 2 },
+      value: { ticket, blockerIds: [], eventSeq: 2 },
     });
     expect(tracer.spans.map((span) => span.name)).toEqual(['app.getTicket']);
+  });
+
+  it('returns what the ticket waits for, in id order', async () => {
+    const [first, second, third] = await someTickets(3);
+    await waitFor(first, third);
+    await waitFor(first, second);
+    await expect(get({ ticketId: first?.id ?? TicketId.generate(ids) })).resolves.toMatchObject({
+      ok: true,
+      value: { blockerIds: [second?.id, third?.id], eventSeq: 6 },
+    });
   });
 
   it('refuses a ticket the project does not have with TicketNotFound', async () => {

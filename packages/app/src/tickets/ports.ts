@@ -1,4 +1,11 @@
-import type { DraftTicket, Ticket, TicketDecision } from '@crewboard/domain';
+import type {
+  BlockerAdded,
+  BlockerRemoved,
+  DependencyEdges,
+  DraftTicket,
+  Ticket,
+  TicketDecision,
+} from '@crewboard/domain';
 import type {
   CancellationSignal,
   DomainError,
@@ -16,6 +23,14 @@ export const ticketNotFound: TicketNotFound = {
   code: 'TicketNotFound',
   message: 'The project has no ticket with that ID.',
 };
+
+/** The project has no ticket `ticketId`, when a request names two tickets and must say which. */
+export function missingTicket(ticketId: TicketId): TicketNotFound {
+  return { code: 'TicketNotFound', message: `The project has no ticket ${ticketId}.` };
+}
+
+/** The tickets each ticket waits for, in id order. A ticket that waits for none is absent. */
+export type BlockerLists = ReadonlyMap<TicketId, readonly TicketId[]>;
 
 /** Where the ticket's event landed in the organization's log: its consistency token. */
 export interface RecordedTicket {
@@ -53,6 +68,8 @@ export interface TicketSnapshot {
    * millisecond; within one millisecond it is random but stable.
    */
   readonly tickets: readonly Ticket[];
+  /** What each of those tickets waits for, read in the same snapshot. */
+  readonly blockers: BlockerLists;
   /** The `seq` of the organization's latest event in the same snapshot, or 0 before its first. */
   readonly eventSeq: number;
 }
@@ -60,6 +77,8 @@ export interface TicketSnapshot {
 /** One ticket, with the organization's event log position in the snapshot it was read in. */
 export interface FoundTicket {
   readonly ticket: Ticket;
+  /** The tickets it waits for, in id order. */
+  readonly blockerIds: readonly TicketId[];
   readonly eventSeq: number;
 }
 
@@ -81,4 +100,39 @@ export interface TicketReader {
     ticketId: TicketId,
     signal: CancellationSignal,
   ): Promise<Result<FoundTicket, ProjectNotFound | TicketNotFound>>;
+}
+
+/** A project's dependency edges and some of its tickets, read while holding its lock. */
+export interface LockedProject {
+  readonly edges: DependencyEdges;
+  /** Those of the tickets asked for that the project has. */
+  readonly tickets: ReadonlyMap<TicketId, Ticket>;
+}
+
+/** Where a blocker change's event landed in the organization's log: its consistency token. */
+export interface RecordedBlockerChange {
+  readonly eventSeq: number;
+}
+
+/**
+ * A project's blockers, inside one transaction of the organization that owns it: the write
+ * route's, which also stores its idempotency record.
+ */
+export interface BlockerStore {
+  /**
+   * Locks the project until the transaction ends, so that a project's blocker changes happen one
+   * after another and a cycle check always sees every edge committed before it (rule 5). Then
+   * reads the project's edges and the tickets in `ticketIds` that it has. Refuses a project the
+   * organization does not have, locking nothing.
+   */
+  lockProject(
+    projectId: ProjectId,
+    ticketIds: readonly TicketId[],
+  ): Promise<Result<LockedProject, ProjectNotFound>>;
+  /** Stores the edge the event names and appends the event. */
+  add(event: BlockerAdded, traceId: string): Promise<RecordedBlockerChange>;
+  /** Deletes the edge the event names and appends the event. */
+  remove(event: BlockerRemoved, traceId: string): Promise<RecordedBlockerChange>;
+  /** The `seq` of the organization's latest event, the token of a change that changed nothing. */
+  latestEventSeq(): Promise<number>;
 }

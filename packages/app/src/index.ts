@@ -66,14 +66,28 @@ export {
   type RepositoryStore,
 } from './projects/repository-ports.ts';
 export {
+  addBlocker,
+  removeBlocker,
+  type AddBlockerFailure,
+  type BlockerDeps,
+  type BlockerInput,
+  type ChangedBlockers,
+  type RemoveBlockerFailure,
+} from './tickets/blockers.ts';
+export {
   createTicket,
   type CreateTicketDeps,
   type CreateTicketFailure,
   type CreatedTicket,
 } from './tickets/create-ticket.ts';
 export {
+  missingTicket,
   ticketNotFound,
+  type BlockerLists,
+  type BlockerStore,
   type FoundTicket,
+  type LockedProject,
+  type RecordedBlockerChange,
   type RecordedTicket,
   type TicketNotFound,
   type TicketPageRequest,

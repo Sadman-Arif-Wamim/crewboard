@@ -1,4 +1,9 @@
-import { projectNotFound, ticketNotFound, type TicketReader } from '@crewboard/app';
+import {
+  projectNotFound,
+  ticketNotFound,
+  type BlockerLists,
+  type TicketReader,
+} from '@crewboard/app';
 import {
   parseLane,
   parseTicketDescription,
@@ -20,22 +25,28 @@ import { dateField, nullableStringField, stringField } from '../rows.ts';
 import {
   queryRunnerOf,
   withOrgTransaction,
+  type QueryRunner,
   type OrgTransaction,
   type TransactionPool,
 } from '../transaction.ts';
 
-const columns = 'id, project_id, title, description, lane, status, created_at';
+/** The columns `ticketFrom` reads. */
+export const ticketColumns = 'id, project_id, title, description, lane, status, created_at';
 
 // org_id is named as well as left to row-level security, so tenancy holds twice. Two statements
 // rather than `$3 IS NULL OR id > $3`: each is one range of the (org_id, project_id, id) index.
 /** The first page of a project's tickets. */
-export const firstPageSql = `SELECT ${columns} FROM tickets
+export const firstPageSql = `SELECT ${ticketColumns} FROM tickets
 WHERE org_id = $1 AND project_id = $2 ORDER BY id LIMIT $3`;
 /** A page after the ticket in $3. */
-export const nextPageSql = `SELECT ${columns} FROM tickets
+export const nextPageSql = `SELECT ${ticketColumns} FROM tickets
 WHERE org_id = $1 AND project_id = $2 AND id > $3 ORDER BY id LIMIT $4`;
 
 const projectSql = 'SELECT id FROM projects WHERE org_id = $1 AND id = $2';
+
+/** What the tickets in $2 wait for: one range of the primary key per ticket. */
+export const blockersSql = `SELECT ticket_id, blocker_id FROM ticket_blockers
+WHERE org_id = $1 AND ticket_id = ANY($2::uuid[]) ORDER BY ticket_id, blocker_id`;
 
 /**
  * One ticket, and whether its project exists, in one statement: no row means no such project,
@@ -51,7 +62,7 @@ WHERE p.org_id = $1 AND p.id = $2`;
  * A stored ticket. Only drafts can be stored until transitions are (architecture rule 1); the
  * columns holding each later state's data arrive with them, and so does reading those states.
  */
-function ticketFrom(row: unknown): DraftTicket {
+export function ticketFrom(row: unknown): DraftTicket {
   const status = stringField(row, 'status');
   if (status !== TicketStatus.Draft) {
     throw new Error(`A stored ticket is ${status}, which this version cannot read yet.`);
@@ -73,6 +84,30 @@ function ticketFrom(row: unknown): DraftTicket {
     lane: lane.value,
     createdAtEpochMs: dateField(row, 'created_at').getTime(),
   };
+}
+
+/** A ticket ID column of a stored row, which always parses. */
+export function ticketIdField(row: unknown, column: string): TicketId {
+  const parsed = TicketId.parse(stringField(row, column));
+  if (!parsed.ok) {
+    throw new Error(`A stored ${column} is not a ticket ID.`);
+  }
+  return parsed.value;
+}
+
+/** What each of `ticketIds` waits for, in id order, read with `runner`. */
+async function blockersOf(
+  runner: QueryRunner,
+  orgId: OrgId,
+  ticketIds: readonly TicketId[],
+): Promise<BlockerLists> {
+  const found = await runner.query(blockersSql, [orgId, ticketIds]);
+  const lists = new Map<TicketId, TicketId[]>();
+  for (const row of found.rows) {
+    const ticketId = ticketIdField(row, 'ticket_id');
+    lists.set(ticketId, [...(lists.get(ticketId) ?? []), ticketIdField(row, 'blocker_id')]);
+  }
+  return lists;
 }
 
 /**
@@ -111,23 +146,28 @@ export function createTicketReader(deps: {
           afterId === undefined
             ? await runner.query(firstPageSql, [orgId, projectId, limit])
             : await runner.query(nextPageSql, [orgId, projectId, afterId, limit]);
-        return ok({ tickets: found.rows.map(ticketFrom), eventSeq });
+        const tickets = found.rows.map(ticketFrom);
+        const blockers = await blockersOf(
+          runner,
+          orgId,
+          tickets.map((ticket) => ticket.id),
+        );
+        return ok({ tickets, blockers, eventSeq });
       }),
     get: (orgId, projectId, ticketId, signal) =>
       inSnapshot(orgId, signal, async (transaction) => {
+        const runner = queryRunnerOf(transaction);
         const eventSeq = await deps.eventStore.lastSeq(transaction);
-        const found = await queryRunnerOf(transaction).query(oneTicketSql, [
-          orgId,
-          projectId,
-          ticketId,
-        ]);
+        const found = await runner.query(oneTicketSql, [orgId, projectId, ticketId]);
         const [row] = found.rows;
         if (row === undefined) {
           return err(projectNotFound);
         }
-        return nullableStringField(row, 'id') === null
-          ? err(ticketNotFound)
-          : ok({ ticket: ticketFrom(row), eventSeq });
+        if (nullableStringField(row, 'id') === null) {
+          return err(ticketNotFound);
+        }
+        const blockers = await blockersOf(runner, orgId, [ticketId]);
+        return ok({ ticket: ticketFrom(row), blockerIds: blockers.get(ticketId) ?? [], eventSeq });
       }),
   };
 }
