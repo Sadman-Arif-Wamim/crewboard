@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouteContext } from '@tanstack/react-router';
 import { EmptyState } from '../components/EmptyState.tsx';
+import { StepHeading } from '../components/StepHeading.tsx';
 import { BoardIcon } from '../components/icons.tsx';
 import { TopBar } from '../components/TopBar.tsx';
 import { isSettingUp, projectsQuery } from '../projects.ts';
@@ -23,8 +24,10 @@ export function ProjectPage() {
     return (
       <>
         <title>crewboard · Project not found</title>
+        <StepHeading key={`missing-${projectId}`} className="visually-hidden">
+          Project not found
+        </StepHeading>
         <TopBar page="Project not found" />
-        <h1 className="visually-hidden">Project not found</h1>
         <EmptyState icon={<BoardIcon />} title="This project doesn’t exist">
           It may belong to another organization. Choose a project from the sidebar.
         </EmptyState>
@@ -34,8 +37,11 @@ export function ProjectPage() {
   return (
     <>
       <title>{`crewboard · ${project.name}`}</title>
+      {/* Keyed by project, so moving to another project mounts a heading that takes focus. */}
+      <StepHeading key={projectId} className="visually-hidden">
+        {`${project.name} board`}
+      </StepHeading>
       <TopBar project={project.name} page="Board" />
-      <h1 className="visually-hidden">{`${project.name} board`}</h1>
       {/* Polite, so the change from "Setting up" to ready is announced without a reload. */}
       <div aria-live="polite">
         {isSettingUp(project) ? (
