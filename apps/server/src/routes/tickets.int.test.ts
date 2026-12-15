@@ -4,6 +4,7 @@ import {
   createIdentityStore,
   createPool,
   createProjectReader,
+  createTicketReader,
   projectStoreIn,
   ticketStoreIn,
   type DatabasePool,
@@ -65,7 +66,10 @@ beforeAll(async () => {
         projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore),
         projectReader: createProjectReader({ pool: app, eventStore }),
       },
-      tickets: { ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore) },
+      tickets: {
+        ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
+        ticketReader: createTicketReader({ pool: app, eventStore }),
+      },
     },
   );
 });
@@ -162,5 +166,59 @@ describe('creating tickets against real Postgres', { timeout: 60_000 }, () => {
     expect(unknownLane.json()).toMatchObject({ code: 'UnknownLane' });
 
     expect(await written(alice.orgId)).toEqual({ tickets: 0, events: 3 });
+  });
+});
+
+function get(url: string, cookie: string) {
+  return server.inject({
+    method: 'GET',
+    url,
+    headers: { cookie: `${sessionCookieName}=${cookie}` },
+  });
+}
+
+describe('reading tickets against real Postgres', { timeout: 60_000 }, () => {
+  it('lists and gets a created ticket, each with the seq of its own snapshot', async () => {
+    const alice = await aPersonWithAProject();
+    const created = await post(alice.ticketsUrl, alice.cookie, aKey(), aTicket);
+    expect(created.statusCode).toBe(201);
+
+    const listed = await get(alice.ticketsUrl, alice.cookie);
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json()).toEqual({ items: [created.json()], next_cursor: null });
+    expect(listed.headers['crewboard-event-seq']).toBe('4');
+
+    const one = await get(`${alice.ticketsUrl}/${created.json<{ id: string }>().id}`, alice.cookie);
+    expect(one.statusCode).toBe(200);
+    expect(one.json()).toEqual(created.json());
+    expect(one.headers['crewboard-event-seq']).toBe('4');
+  });
+
+  it('pages through a project’s tickets with the cursor it returns', async () => {
+    const alice = await aPersonWithAProject();
+    for (let index = 0; index < 3; index += 1) {
+      expect((await post(alice.ticketsUrl, alice.cookie, aKey(), aTicket)).statusCode).toBe(201);
+    }
+    const first = await get(`${alice.ticketsUrl}?limit=2`, alice.cookie);
+    const firstPage = first.json<{ items: { id: string }[]; next_cursor: string }>();
+    expect(firstPage.items).toHaveLength(2);
+    const second = await get(
+      `${alice.ticketsUrl}?limit=2&cursor=${firstPage.next_cursor}`,
+      alice.cookie,
+    );
+    const secondPage = second.json<{ items: { id: string }[]; next_cursor: string | null }>();
+    expect(secondPage.items).toHaveLength(1);
+    expect(secondPage.next_cursor).toBeNull();
+    expect(new Set([...firstPage.items, ...secondPage.items].map((item) => item.id)).size).toBe(3);
+  });
+
+  it('answers 404 for another organization’s project, and 403 to a non-member', async () => {
+    const alice = await aPersonWithAProject();
+    const bob = await aPersonWithAProject();
+    const bobsProject = bob.ticketsUrl.split('/projects/')[1] ?? '';
+    const across = await get(`/v1/orgs/${alice.orgId}/projects/${bobsProject}`, alice.cookie);
+    expect(across.statusCode).toBe(404);
+    expect(across.json()).toMatchObject({ code: 'ProjectNotFound' });
+    expect((await get(alice.ticketsUrl, bob.cookie)).statusCode).toBe(403);
   });
 });

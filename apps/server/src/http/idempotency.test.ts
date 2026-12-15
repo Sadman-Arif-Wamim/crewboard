@@ -72,6 +72,7 @@ async function aTicketServer(
     method: 'POST',
     url: '/tickets',
     summary: 'Creates a ticket',
+    description: 'Answers 201 with the example ticket.',
     body: ticketBody,
     response: { 201: ticketCreated },
     handler: (input) => {
@@ -382,5 +383,6 @@ describe('a write route', () => {
     expect(Object.keys(operation?.responses ?? {})).toEqual(
       expect.arrayContaining(['201', '400', '401', '409', '422']),
     );
+    expect(operation?.description).toBe('Answers 201 with the example ticket.');
   });
 });

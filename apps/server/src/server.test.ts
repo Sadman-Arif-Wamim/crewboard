@@ -223,6 +223,7 @@ describe('server', () => {
         '/v1/orgs/{org_id}/events/stream',
         '/v1/orgs/{org_id}/projects',
         '/v1/orgs/{org_id}/projects/{project_id}/tickets',
+        '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}',
       ]);
       expect(document.paths['/healthz']).toMatchObject({
         get: {
@@ -237,7 +238,7 @@ describe('server', () => {
         paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
         components: { schemas: Record<string, unknown> };
       }>();
-      expect(Object.keys(document.components.schemas)).toEqual(['Problem']);
+      expect(Object.keys(document.components.schemas)).toEqual(['Problem', 'Ticket']);
       expect(document.components.schemas['Problem']).toMatchObject({
         type: 'object',
         required: ['type', 'title', 'status', 'detail', 'request_id'],

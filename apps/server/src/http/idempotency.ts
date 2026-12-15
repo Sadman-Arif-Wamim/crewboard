@@ -73,6 +73,11 @@ export interface WriteRouteOptions<
    */
   readonly organization?: OrganizationSource;
   readonly summary: string;
+  /**
+   * What the operation does beyond its summary, for OpenAPI. Use it rather than `.describe()` on
+   * a response schema that is a named component, which would inline a copy of it.
+   */
+  readonly description?: string;
   readonly tags?: readonly string[];
   readonly body?: BodySchema;
   readonly params?: ParamsSchema;
@@ -298,6 +303,7 @@ export function writeRoute<
     ...(options.bodyLimit === undefined ? {} : { bodyLimit: options.bodyLimit }),
     schema: {
       summary: options.summary,
+      ...(options.description === undefined ? {} : { description: options.description }),
       ...(options.tags === undefined ? {} : { tags: [...options.tags] }),
       headers: writeHeaders[organization],
       ...(options.body === undefined ? {} : { body: options.body }),

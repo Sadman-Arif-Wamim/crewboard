@@ -1307,9 +1307,100 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Lists a project’s tickets, a page at a time
+         * @description Crewboard-Event-Seq holds the seq of the organization’s latest event when the page was read: open the live feed with ?after= set to it to miss nothing.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: components["schemas"]["Ticket"][];
+                            next_cursor: string | null;
+                        };
+                    };
+                };
+                /** @description An ID, the limit or the cursor is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no project with that ID */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         put?: never;
-        /** Creates a draft ticket in one of the organization’s projects */
+        /**
+         * Creates a draft ticket in one of the organization’s projects
+         * @description Answers 201 with the new draft. Crewboard-Event-Seq holds the seq of its ticket.created event.
+         */
         post: {
             parameters: {
                 query?: never;
@@ -1339,87 +1430,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": {
-                            /** @enum {string} */
-                            status: "draft";
-                            id: string;
-                            project_id: string;
-                            title: string;
-                            description: string;
-                            /** @enum {string} */
-                            lane: "backend" | "frontend" | "infra" | "docs";
-                            created_at: string;
-                        } | {
-                            /** @enum {string} */
-                            status: "ready";
-                            id: string;
-                            project_id: string;
-                            title: string;
-                            description: string;
-                            /** @enum {string} */
-                            lane: "backend" | "frontend" | "infra" | "docs";
-                            created_at: string;
-                            ready_at: string;
-                        } | {
-                            /** @enum {string} */
-                            status: "in_progress";
-                            id: string;
-                            project_id: string;
-                            title: string;
-                            description: string;
-                            /** @enum {string} */
-                            lane: "backend" | "frontend" | "infra" | "docs";
-                            created_at: string;
-                            run_id: string;
-                            started_at: string;
-                        } | {
-                            /** @enum {string} */
-                            status: "in_qa";
-                            id: string;
-                            project_id: string;
-                            title: string;
-                            description: string;
-                            /** @enum {string} */
-                            lane: "backend" | "frontend" | "infra" | "docs";
-                            created_at: string;
-                            run_id: string;
-                            qa_started_at: string;
-                        } | {
-                            /** @enum {string} */
-                            status: "in_review";
-                            id: string;
-                            project_id: string;
-                            title: string;
-                            description: string;
-                            /** @enum {string} */
-                            lane: "backend" | "frontend" | "infra" | "docs";
-                            created_at: string;
-                            review_requested_at: string;
-                        } | {
-                            /** @enum {string} */
-                            status: "done";
-                            id: string;
-                            project_id: string;
-                            title: string;
-                            description: string;
-                            /** @enum {string} */
-                            lane: "backend" | "frontend" | "infra" | "docs";
-                            created_at: string;
-                            approved_by: string;
-                            done_at: string;
-                        } | {
-                            /** @enum {string} */
-                            status: "blocked";
-                            id: string;
-                            project_id: string;
-                            title: string;
-                            description: string;
-                            /** @enum {string} */
-                            lane: "backend" | "frontend" | "infra" | "docs";
-                            created_at: string;
-                            reason: string;
-                            blocked_at: string;
-                        };
+                        "application/json": components["schemas"]["Ticket"];
                     };
                 };
                 /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
@@ -1496,6 +1507,105 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gets one of a project’s tickets
+         * @description Answers with the ticket in its current state. Crewboard-Event-Seq holds the seq of the organization’s latest event when it was read: open the live feed with ?after= set to it to miss nothing.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    ticket_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Ticket"];
+                    };
+                };
+                /** @description An ID, the limit or the cursor is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no project, or the project no ticket, with that ID */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1606,6 +1716,132 @@ export interface components {
             code?: string;
         } & {
             [key: string]: unknown;
+        };
+        Ticket: {
+            /** @enum {string} */
+            status: "draft";
+            id: string;
+            project_id: string;
+            title: string;
+            /** @description May be empty. */
+            description: string;
+            /**
+             * @description The kind of work the ticket needs. QA is not a lane but a stage of every pipeline.
+             * @enum {string}
+             */
+            lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description When the ticket was created. UTC, ISO 8601. */
+            created_at: string;
+        } | {
+            /** @enum {string} */
+            status: "ready";
+            id: string;
+            project_id: string;
+            title: string;
+            /** @description May be empty. */
+            description: string;
+            /**
+             * @description The kind of work the ticket needs. QA is not a lane but a stage of every pipeline.
+             * @enum {string}
+             */
+            lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description When the ticket was created. UTC, ISO 8601. */
+            created_at: string;
+            /** @description When it became ready. UTC, ISO 8601. */
+            ready_at: string;
+        } | {
+            /** @enum {string} */
+            status: "in_progress";
+            id: string;
+            project_id: string;
+            title: string;
+            /** @description May be empty. */
+            description: string;
+            /**
+             * @description The kind of work the ticket needs. QA is not a lane but a stage of every pipeline.
+             * @enum {string}
+             */
+            lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description When the ticket was created. UTC, ISO 8601. */
+            created_at: string;
+            /** @description The build run working on it. */
+            run_id: string;
+            /** @description When the run started. UTC, ISO 8601. */
+            started_at: string;
+        } | {
+            /** @enum {string} */
+            status: "in_qa";
+            id: string;
+            project_id: string;
+            title: string;
+            /** @description May be empty. */
+            description: string;
+            /**
+             * @description The kind of work the ticket needs. QA is not a lane but a stage of every pipeline.
+             * @enum {string}
+             */
+            lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description When the ticket was created. UTC, ISO 8601. */
+            created_at: string;
+            /** @description The QA run checking it. */
+            run_id: string;
+            /** @description When QA started. UTC, ISO 8601. */
+            qa_started_at: string;
+        } | {
+            /** @enum {string} */
+            status: "in_review";
+            id: string;
+            project_id: string;
+            title: string;
+            /** @description May be empty. */
+            description: string;
+            /**
+             * @description The kind of work the ticket needs. QA is not a lane but a stage of every pipeline.
+             * @enum {string}
+             */
+            lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description When the ticket was created. UTC, ISO 8601. */
+            created_at: string;
+            /** @description When review was requested. UTC, ISO 8601. */
+            review_requested_at: string;
+        } | {
+            /** @enum {string} */
+            status: "done";
+            id: string;
+            project_id: string;
+            title: string;
+            /** @description May be empty. */
+            description: string;
+            /**
+             * @description The kind of work the ticket needs. QA is not a lane but a stage of every pipeline.
+             * @enum {string}
+             */
+            lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description When the ticket was created. UTC, ISO 8601. */
+            created_at: string;
+            /** @description The person who approved it. */
+            approved_by: string;
+            /** @description When it was approved. UTC, ISO 8601. */
+            done_at: string;
+        } | {
+            /** @enum {string} */
+            status: "blocked";
+            id: string;
+            project_id: string;
+            title: string;
+            /** @description May be empty. */
+            description: string;
+            /**
+             * @description The kind of work the ticket needs. QA is not a lane but a stage of every pipeline.
+             * @enum {string}
+             */
+            lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description When the ticket was created. UTC, ISO 8601. */
+            created_at: string;
+            /** @description Why it is blocked. */
+            reason: string;
+            /** @description When it was blocked. UTC, ISO 8601. */
+            blocked_at: string;
         };
     };
     responses: never;

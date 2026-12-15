@@ -1,6 +1,8 @@
 import { lanes, TicketStatus, type Ticket } from '@crewboard/domain';
 import { assertNever } from '@crewboard/kernel';
+import type { OpenAPIV3_1 } from 'openapi-types';
 import { z } from 'zod';
+import { openApiComponents } from '../http/problems.ts';
 
 /**
  * The API's name for each ticket status: snake case, like lanes and roles. The only place the
@@ -86,6 +88,21 @@ export const ticketSchema = z.discriminatedUnion('status', [
 ]);
 
 export type TicketBody = z.input<typeof ticketSchema>;
+
+// Published once as the `Ticket` component, so every route that answers with a ticket refers to
+// it. Routes must use `ticketSchema` itself: `.describe()` makes a copy the registry does not
+// know, which would be inlined again.
+openApiComponents.add(ticketSchema, { id: 'Ticket' });
+
+/**
+ * The `Ticket` component. Safe to cast: OpenAPI 3.1's schema object is JSON Schema 2020-12, the
+ * dialect generated here; the `$schema` keyword is dropped as the document sets it.
+ */
+export const ticketJsonSchema = Object.fromEntries(
+  Object.entries(z.toJSONSchema(ticketSchema, { target: 'draft-2020-12', io: 'output' })).filter(
+    ([keyword]) => keyword !== '$schema',
+  ),
+) as OpenAPIV3_1.SchemaObject;
 
 function iso(epochMs: number): string {
   return new Date(epochMs).toISOString();

@@ -23,6 +23,7 @@ import { registerRequestSignal } from './http/request-signal.ts';
 import { openApiComponents, problemJsonSchema } from './http/problems.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
+import { ticketJsonSchema } from './routes/ticket-body.ts';
 import { registerTicketRoutes, type TicketDeps } from './routes/tickets.ts';
 import { registerStaticSite } from './web/static-site.ts';
 
@@ -99,6 +100,7 @@ export async function buildServer(
         schemas: {
           // Emitted once here; routes refer to it through openApiComponents.
           Problem: problemJsonSchema,
+          Ticket: ticketJsonSchema,
         },
       },
     },
