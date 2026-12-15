@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+import type { Ticket, TicketEvent } from './api.ts';
+import {
+  actorName,
+  blockersOf,
+  dependentsOf,
+  eventWords,
+  formatWhen,
+  ticketHistoryQuery,
+  ticketQuery,
+} from './ticket-detail.ts';
+
+const createdAt = '2027-01-15T08:00:00.000Z';
+const me = 'user-me';
+
+function aTicket(id: string, blockerIds: string[] = [], title = `Ticket ${id}`): Ticket {
+  return {
+    status: 'draft',
+    id,
+    project_id: 'project-1',
+    title,
+    description: '',
+    lane: 'backend',
+    created_at: createdAt,
+    blocker_ids: blockerIds,
+  };
+}
+
+function anEvent(type: string, payload: Record<string, unknown> = {}): TicketEvent {
+  return {
+    id: 'event-1',
+    org_id: 'org-1',
+    seq: 7,
+    type,
+    version: 1,
+    occurred_at: createdAt,
+    actor: { kind: 'user', user_id: me },
+    trace_id: '4bf92f3577b34da6a3ce929d0e0e4736',
+    payload: { ticket_id: 'a', ...payload },
+  };
+}
+
+describe('the query keys', () => {
+  it('name the organization, the project and the ticket', () => {
+    const api = {} as never;
+    expect(ticketQuery(api, 'org-1', 'project-1', 'a').queryKey).toEqual([
+      'ticket',
+      'org-1',
+      'project-1',
+      'a',
+    ]);
+    const history = ticketHistoryQuery(api, 'org-1', 'project-1', 'a');
+    expect(history.queryKey).toEqual(['ticket-history', 'org-1', 'project-1', 'a']);
+    expect(history.initialPageParam).toBeUndefined();
+  });
+
+  it('read the next, older page from the previous page’s cursor, and stop without one', () => {
+    const { getNextPageParam } = ticketHistoryQuery({} as never, 'org-1', 'project-1', 'a');
+    const next = (nextCursor: string | undefined) =>
+      getNextPageParam({ events: [], nextCursor }, [], undefined, [undefined]);
+    expect(next('older')).toBe('older');
+    expect(next(undefined)).toBeUndefined();
+  });
+});
+
+describe('blockersOf', () => {
+  it('lists what the ticket waits for, with each ticket the board has', () => {
+    const blocker = aTicket('b');
+    const waiting = aTicket('a', ['b', 'gone']);
+    expect(blockersOf(waiting, [waiting, blocker])).toEqual([
+      { id: 'b', ticket: blocker },
+      { id: 'gone', ticket: undefined },
+    ]);
+  });
+
+  it('lists nothing for a ticket that waits for none', () => {
+    expect(blockersOf(aTicket('a'), [aTicket('b')])).toEqual([]);
+  });
+});
+
+describe('dependentsOf', () => {
+  it('lists the tickets that wait for it, and no others', () => {
+    const first = aTicket('b', ['a']);
+    const second = aTicket('c', ['x', 'a']);
+    expect(dependentsOf('a', [aTicket('a'), first, aTicket('d', ['x']), second])).toEqual([
+      first,
+      second,
+    ]);
+  });
+});
+
+describe('actorName', () => {
+  it('names you, another member, and a part of crewboard', () => {
+    expect(actorName({ kind: 'user', user_id: me }, me)).toBe('You');
+    expect(actorName({ kind: 'user', user_id: 'user-other' }, me)).toBe('Another member');
+    expect(actorName({ kind: 'system', component: 'scheduler' }, me)).toBe('scheduler');
+  });
+});
+
+describe('eventWords', () => {
+  const titles: Record<string, string> = { b: 'Log each request' };
+  const titleOf = (id: string) => titles[id];
+
+  it.each([
+    ['ticket.created', {}, 'Created'],
+    ['ticket.blocker_added', { blocker_id: 'b' }, 'Now waits for “Log each request”'],
+    ['ticket.blocker_removed', { blocker_id: 'b' }, 'No longer waits for “Log each request”'],
+    ['ticket.blocker_added', { blocker_id: 'gone' }, 'Now waits for a ticket not on this board'],
+    ['ticket.blocker_removed', {}, 'No longer waits for a ticket'],
+    ['ticket.started', {}, 'ticket.started'],
+  ])('says %s with %o as “%s”', (type, payload, words) => {
+    expect(eventWords(anEvent(type, payload), titleOf)).toBe(words);
+  });
+});
+
+describe('formatWhen', () => {
+  it('gives the date and time in the time zone asked for', () => {
+    expect(formatWhen(createdAt, { locale: 'en-GB', timeZone: 'UTC' })).toBe('15 Jan 2027, 08:00');
+    expect(formatWhen(createdAt, { locale: 'en-GB', timeZone: 'Asia/Tokyo' })).toBe(
+      '15 Jan 2027, 17:00',
+    );
+  });
+});

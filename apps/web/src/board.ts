@@ -17,7 +17,8 @@ export function ticketsQuery(api: Api, organizationId: string, projectId: string
 /** The colour of a column's dot. Its name always says the state too. */
 export type ColumnTone = 'muted' | 'info' | 'acc' | 'warn' | 'ok' | 'bad';
 
-const columnLooks = {
+/** Each state's name and tone, as the board's columns and the ticket panel show it. */
+export const statusLooks = {
   draft: { name: 'Draft', tone: 'muted' },
   ready: { name: 'Ready', tone: 'info' },
   in_progress: { name: 'In progress', tone: 'acc' },
@@ -69,7 +70,7 @@ export function boardColumns(tickets: readonly Ticket[]): readonly BoardColumn[]
     ticket.blocker_ids.filter((id) => statusById.get(id) !== 'done').length;
   return ticketStatuses.map((status) => ({
     status,
-    ...columnLooks[status],
+    ...statusLooks[status],
     cards: tickets
       .filter((ticket) => ticket.status === status)
       .map((ticket) => ({
