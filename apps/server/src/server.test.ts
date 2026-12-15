@@ -498,7 +498,8 @@ describe('server', () => {
         409,
       ],
       [{ code: 'SelfDependency', message: 'Self.', ticketId: ticketId }, 422],
-      [{ code: 'TitleRequired', message: 'A ticket needs a title.' }, 422],
+      [{ code: 'InvalidTicketDescription', message: 'Too long.' }, 422],
+      [{ code: 'UnknownLane', message: 'No such lane.' }, 422],
       [{ code: 'BlockReasonRequired', message: 'Reason.', ticketId: ticketId }, 422],
       [{ code: 'InvalidId', message: 'Not a valid TicketId.', idKind: 'TicketId' }, 400],
     ];

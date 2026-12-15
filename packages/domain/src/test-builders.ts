@@ -22,7 +22,13 @@ function unwrap<T extends Ticket>(result: Result<TicketDecision<T>, unknown>): T
 /** Builds a ticket in the given state by running the real transitions, so it is always valid. */
 export function aTicketIn(deps: TicketDeps, status: TicketStatus): Ticket {
   const draft = unwrap(
-    createTicket(deps, { projectId: ProjectId.generate(deps.ids), title: 'Add a health endpoint' }),
+    createTicket(deps, {
+      projectId: ProjectId.generate(deps.ids),
+      createdBy: UserId.generate(deps.ids),
+      title: 'Add a health endpoint',
+      description: 'Answer GET /healthz with 200 while the server runs.',
+      lane: 'backend',
+    }),
   );
   const ready = (): Ticket => unwrap(markReady(deps, draft));
   const inProgress = (): Ticket => unwrap(startWork(deps, ready(), { unfinishedBlockerIds: [] }));

@@ -16,6 +16,7 @@ const fieldLabels = {
   displayName: 'display name',
   organizationName: 'organization name',
   projectName: 'project name',
+  ticketTitle: 'ticket title',
 } as const satisfies Record<NameField, string>;
 
 /** The rules every name follows, for this package's parsers of names. */

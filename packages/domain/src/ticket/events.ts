@@ -15,7 +15,7 @@ interface EventOf<Type extends string, Payload> {
 
 export type TicketCreated = EventOf<
   'TicketCreated',
-  { readonly ticketId: TicketId; readonly projectId: ProjectId }
+  { readonly ticketId: TicketId; readonly projectId: ProjectId; readonly createdBy: UserId }
 >;
 export type TicketMarkedReady = EventOf<'TicketMarkedReady', { readonly ticketId: TicketId }>;
 export type TicketStarted = EventOf<

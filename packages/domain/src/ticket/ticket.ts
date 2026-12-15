@@ -1,4 +1,5 @@
 import type { ProjectId, RunId, TicketId, UserId } from '@crewboard/kernel';
+import type { Lane, TicketDescription, TicketTitle } from './fields.ts';
 
 /** Every state a ticket can be in. A ticket's status changes only through a transition. */
 export const TicketStatus = {
@@ -17,7 +18,9 @@ export type TicketStatus = (typeof TicketStatus)[keyof typeof TicketStatus];
 interface TicketBase {
   readonly id: TicketId;
   readonly projectId: ProjectId;
-  readonly title: string;
+  readonly title: TicketTitle;
+  readonly description: TicketDescription;
+  readonly lane: Lane;
   readonly createdAtEpochMs: number;
 }
 

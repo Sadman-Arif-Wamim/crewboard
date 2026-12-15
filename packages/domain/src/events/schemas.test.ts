@@ -5,10 +5,11 @@ import { eventCatalogue } from './schemas.ts';
 const orgId = '01936d8a-0000-7000-8000-000000000001';
 const userId = '01936d8a-0000-7000-8000-000000000002';
 const projectId = '01936d8a-0000-7000-8000-000000000003';
+const ticketId = '01936d8a-0000-7000-8000-000000000004';
 const commit = '3b18e512dba79e4c8300dd08aeb37f8e728b8dad';
 
-// The payloads the identity store writes at sign-up, the project store at creation, and the
-// repository store when a project's repository is ready.
+// The payloads the identity store writes at sign-up, the project store at creation, the
+// repository store when a project's repository is ready, and the ticket store at creation.
 const valid = [
   ['organization.created', { org_id: orgId, created_by: userId }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'owner' }],
@@ -16,6 +17,10 @@ const valid = [
   ['member.added', { org_id: orgId, user_id: userId, role: 'member' }],
   ['project.created', { org_id: orgId, project_id: projectId, created_by: userId }],
   ['repository.ready', { org_id: orgId, project_id: projectId, initial_commit: commit }],
+  [
+    'ticket.created',
+    { org_id: orgId, project_id: projectId, ticket_id: ticketId, created_by: userId },
+  ],
 ] as const;
 
 describe('the catalogue event types', () => {
@@ -59,6 +64,27 @@ describe('the catalogue event types', () => {
       { org_id: orgId, project_id: projectId, initial_commit: commit, seed: 'node-starter' },
       'payload',
     ],
+    [
+      'ticket.created',
+      { org_id: orgId, project_id: projectId, created_by: userId },
+      'payload.ticket_id',
+    ],
+    [
+      'ticket.created',
+      { org_id: orgId, project_id: projectId, ticket_id: projectId.slice(1), created_by: userId },
+      'payload.ticket_id',
+    ],
+    [
+      'ticket.created',
+      {
+        org_id: orgId,
+        project_id: projectId,
+        ticket_id: ticketId,
+        created_by: userId,
+        title: 'Add a health endpoint',
+      },
+      'payload',
+    ],
   ])('refuse an invalid %s payload at %j', (type, payload, path) => {
     expect(checkNewEvent(eventCatalogue, { type, version: 1, payload })).toMatchObject({
       ok: false,
@@ -68,7 +94,7 @@ describe('the catalogue event types', () => {
 
   it('have no version past 1 yet', () => {
     expect(Object.values(eventCatalogue).map((versions) => versions.latestVersion)).toEqual([
-      1, 1, 1, 1,
+      1, 1, 1, 1, 1,
     ]);
   });
 });
