@@ -1,6 +1,6 @@
 // Builders for integration tests. They write as the schema owner, a superuser that row-level
 // security does not apply to, so a test can set up several organizations at once.
-import { OrgId, ProjectId, UserId, type IdGenerator } from '@crewboard/kernel';
+import { OrgId, ProjectId, TicketId, UserId, type IdGenerator } from '@crewboard/kernel';
 import type { DatabasePool } from '../pool.ts';
 
 export async function anOrganization(owner: DatabasePool, ids: IdGenerator): Promise<OrgId> {
@@ -15,7 +15,7 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
   return id;
 }
 
-/** An organization with a member, a project and an idempotency record. */
+/** An organization with a member, a project with a ticket, and an idempotency record. */
 export async function aPopulatedOrganization(
   owner: DatabasePool,
   ids: IdGenerator,
@@ -37,6 +37,11 @@ export async function aPopulatedOrganization(
   await owner.query(
     'INSERT INTO project_repositories (project_id, org_id, initial_commit, ready_at) VALUES ($1, $2, $3, now())',
     [projectId, orgId, '3b18e512dba79e4c8300dd08aeb37f8e728b8dad'],
+  );
+  await owner.query(
+    `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at)
+     VALUES ($1, $2, $3, 'Add a health endpoint', '', 'backend', now())`,
+    [TicketId.generate(ids), orgId, projectId],
   );
   await owner.query(
     `INSERT INTO idempotency_records (
