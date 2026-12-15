@@ -101,20 +101,17 @@ type StreamState =
 function actorJson(actor: EventActor) {
   switch (actor.kind) {
     case 'user':
-      return { kind: 'user', user_id: actor.userId };
+      return { kind: 'user' as const, user_id: actor.userId };
     case 'system':
-      return { kind: 'system', component: actor.component };
+      return { kind: 'system' as const, component: actor.component };
     default:
       return assertNever(actor);
   }
 }
 
-/**
- * One server-sent event: its ID is the event's `seq`, so a browser resumes with it, and its data
- * is the envelope of ADR 0010. `JSON.stringify` escapes line breaks, so the data is one line.
- */
-export function eventFrame(orgId: OrgId, event: ReadEvent): string {
-  const envelope = {
+/** An event as the API sends it, in the feed and in a ticket's history: ADR 0010's envelope. */
+export function eventEnvelope(orgId: OrgId, event: ReadEvent) {
+  return {
     id: event.id,
     org_id: orgId,
     seq: event.seq,
@@ -125,7 +122,14 @@ export function eventFrame(orgId: OrgId, event: ReadEvent): string {
     trace_id: event.traceId,
     payload: event.payload,
   };
-  return `id: ${String(event.seq)}\ndata: ${JSON.stringify(envelope)}\n\n`;
+}
+
+/**
+ * One server-sent event: its ID is the event's `seq`, so a browser resumes with it, and its data
+ * is the envelope. `JSON.stringify` escapes line breaks, so the data is one line.
+ */
+export function eventFrame(orgId: OrgId, event: ReadEvent): string {
+  return `id: ${String(event.seq)}\ndata: ${JSON.stringify(eventEnvelope(orgId, event))}\n\n`;
 }
 
 /** Resolves true once the response drains, or false if `signal` aborts first. */

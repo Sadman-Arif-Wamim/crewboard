@@ -25,6 +25,7 @@ import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
 import { registerSeedRoutes } from './routes/seeds.ts';
 import { registerTicketBlockerRoutes } from './routes/ticket-blockers.ts';
+import { registerTicketHistoryRoutes } from './routes/ticket-history.ts';
 import { ticketJsonSchema } from './routes/ticket-body.ts';
 import { registerTicketRoutes, type TicketDeps } from './routes/tickets.ts';
 import { registerStaticSite } from './web/static-site.ts';
@@ -125,6 +126,7 @@ export async function buildServer(
   registerProjectRoutes(app, { ...deps.projects, ...routeDeps });
   registerTicketRoutes(app, { ...deps.tickets, ...routeDeps });
   registerTicketBlockerRoutes(app, { ...deps.tickets, ...routeDeps });
+  registerTicketHistoryRoutes(app, { ...deps.tickets, ...routeDeps });
   registerSeedRoutes(app, {
     sessions: { clock: deps.auth.clock, store: deps.auth.identityStore, tracer: deps.auth.tracer },
   });

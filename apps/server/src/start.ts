@@ -10,6 +10,7 @@ import {
   deleteExpiredIdempotencyRecords,
   pingDatabase,
   createProjectReader,
+  createTicketHistoryReader,
   createTicketReader,
   projectStoreIn,
   ticketStoreIn,
@@ -79,6 +80,11 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
         blockerStoreIn: (transaction) => blockerStoreIn(transaction, eventStore),
         ticketReader: createTicketReader({ pool: lazyPool, eventStore }),
+        ticketHistoryReader: createTicketHistoryReader({
+          pool: lazyPool,
+          eventStore,
+          catalogue: eventCatalogue,
+        }),
       },
     },
   );
