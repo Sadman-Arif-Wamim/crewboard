@@ -235,6 +235,10 @@ services:
       CREWBOARD_TEMPORAL_ADDRESS: temporal:7233
       CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
       CREWBOARD_ENVIRONMENT: development
+    volumes:
+      # Every project's bare git repository (ADR 0025). Runners will share it until git over
+      # HTTP replaces the volume.
+      - repositories:/var/lib/crewboard/repos
     ports:
       - 127.0.0.1:${CREWBOARD_WORKER_HEALTH_PORT:-8081}:8081
     healthcheck:
@@ -256,3 +260,4 @@ services:
 volumes:
   postgres-data:
   object-storage-data:
+  repositories:

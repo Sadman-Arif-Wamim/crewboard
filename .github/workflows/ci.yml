@@ -157,6 +157,12 @@ jobs:
              FROM pg_database WHERE datname LIKE 'temporal%'")
           echo "Temporal databases: $owners"
           test "$owners" = "temporal:temporal,temporal_visibility:temporal"
+      # The worker hosts the repositories (ADR 0025): the named volume must start out owned by the
+      # user it runs as. It also checked this itself before it became healthy.
+      - name: Check the worker owns and can write its repositories volume
+        run: |
+          docker compose exec -T worker sh -c \
+            'test -w /var/lib/crewboard/repos && test "$(stat -c %U /var/lib/crewboard/repos)" = node'
       # The stack's migrate job has applied the migrations. The database package's own tests
       # start their Postgres with Testcontainers.
       - run: pnpm test:integration

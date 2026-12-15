@@ -48,9 +48,9 @@ docker compose -f deploy/compose/compose.yaml down -v    # stop and delete all d
 
 The `server` serves the board and the API on <http://localhost:8080>. Passkeys are scoped to `localhost`, so open the board there, not on `127.0.0.1`; the [quickstart](../../docs/quickstart.md) walks through signing in with a virtual passkey. `/readyz` reports whether the server reaches Postgres.
 
-The `worker` registers its workflows on the `crewboard-pipelines` task queue in the `default` namespace; runs show up in the Temporal UI. It connects to Postgres as `crewboard_app` and, like the server, refuses to start as a role that escapes row-level security. Its health check, <http://127.0.0.1:8081/healthz>, answers `200` only while it polls Temporal for tasks, and `503` naming its state otherwise. The same port serves its metrics in Prometheus text format at <http://127.0.0.1:8081/metrics>.
+The `worker` registers its workflows on the `crewboard-pipelines` task queue in the `default` namespace; runs show up in the Temporal UI. It connects to Postgres as `crewboard_app` and, like the server, refuses to start as a role that escapes row-level security. Its health check, <http://127.0.0.1:8081/healthz>, answers `200` only while it polls Temporal for tasks, and `503` naming its state otherwise. The same port serves its metrics in Prometheus text format at <http://127.0.0.1:8081/metrics>. It keeps every project's git repository in the `repositories` volume, at `/var/lib/crewboard/repos` inside its container, and refuses to start if it cannot write there or git does not run ([ADR 0025](../../docs/adr/0025-local-repository-hosting.md)).
 
-To run either from source with hot reload, stop the stack's copy first so its port is free, then start it with pnpm. The worker needs only its database URL against this stack, which the example file already holds:
+To run either from source with hot reload, stop the stack's copy first so its port is free, then start it with pnpm. The worker needs its database URL against this stack, which the example file already holds, and a folder for repositories, `CREWBOARD_REPOS_DIR`, which you can point anywhere outside the checkout:
 
 ```bash
 docker compose -f deploy/compose/compose.yaml stop worker

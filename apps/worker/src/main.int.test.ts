@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { hostname } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Client, Connection } from '@temporalio/client';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { exampleTicketId, testClientIdentity, uniqueTaskQueue } from './test-support/temporal.ts';
 import { examplePipeline } from './workflows/example-pipeline.ts';
 
@@ -22,6 +24,17 @@ if (databaseUrl === undefined || superuserUrl === undefined) {
     'Set CREWBOARD_DATABASE_URL and CREWBOARD_MIGRATION_DATABASE_URL to run the worker integration tests.',
   );
 }
+
+/** A repositories folder of the tests' own, removed afterwards. */
+let reposDir: string;
+
+beforeAll(async () => {
+  reposDir = await mkdtemp(join(tmpdir(), 'crewboard-worker-repos-'));
+});
+
+afterAll(async () => {
+  await rm(reposDir, { recursive: true, force: true });
+});
 
 /**
  * The worker process logs the real host name in pino's base fields. Captured output is scrubbed
@@ -49,6 +62,7 @@ function startWorker(environment: Record<string, string>) {
       CREWBOARD_WORKER_HEALTH_HOST: '127.0.0.1',
       CREWBOARD_WORKER_HEALTH_PORT: '0',
       CREWBOARD_DATABASE_URL: databaseUrl,
+      CREWBOARD_REPOS_DIR: reposDir,
       ...environment,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -267,6 +281,26 @@ describe('worker process', () => {
         'superuser',
       );
       expect(exit.output).not.toContain('could not connect to Temporal');
+      expect(exit.output).not.toContain('worker started');
+    } finally {
+      worker.child.kill('SIGKILL');
+    }
+  }, 60_000);
+
+  it('refuses to start when it cannot write to the repositories folder', async () => {
+    const notAFolder = join(reposDir, 'not-a-folder');
+    await writeFile(notAFolder, '');
+    const worker = startWorker({
+      CREWBOARD_TEMPORAL_ADDRESS: temporalAddress,
+      CREWBOARD_REPOS_DIR: notAFolder,
+    });
+    try {
+      const exit = await worker.exited;
+      expect(exit.code).toBe(1);
+      expect(
+        logLines(exit.output).find((line) => line['reason'] === 'not-writable')?.['msg'],
+        `Output:\n${exit.output}`,
+      ).toBe('cannot write to the repositories folder, CREWBOARD_REPOS_DIR');
       expect(exit.output).not.toContain('worker started');
     } finally {
       worker.child.kill('SIGKILL');

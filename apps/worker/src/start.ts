@@ -27,6 +27,8 @@ import { coreLogLevel, createLogger, toTemporalLogger } from './logger.ts';
 import { startOutboxDispatcher, type RunningDispatcher } from './outbox-dispatcher.ts';
 import { outboxLagReader } from './outbox-lag.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
+import { createGit } from './repositories/git.ts';
+import { checkRepositoriesDir } from './repositories/repos-dir.ts';
 import { performStandInStage } from './stand-in-stage.ts';
 
 /** Time beyond the activities' grace period for the worker to wind down and the connection to close. */
@@ -49,6 +51,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     databaseUrl,
     databaseStartupTimeoutMs,
     outbox,
+    repositories,
   } = config;
   const dispatcherRuns = outboxConsumers.length > 0;
 
@@ -138,6 +141,26 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     default:
       assertNever(roleCheck);
   }
+
+  // A volume the worker cannot write, or an image without git, would fail every project's
+  // repository; refuse to start instead, so the health check shows it (ADR 0025).
+  const git = createGit({ timeoutMs: repositories.gitTimeoutMs, host: process.env });
+  const usable = await checkRepositoriesDir(
+    { git, dir: repositories.dir },
+    AbortSignal.timeout(repositories.gitTimeoutMs),
+  );
+  if (!usable.ok) {
+    logger.fatal(
+      { err: usable.error.cause, reason: usable.error.kind },
+      usable.error.kind === 'not-writable'
+        ? 'cannot write to the repositories folder, CREWBOARD_REPOS_DIR'
+        : 'git does not run',
+    );
+    await healthServer.close();
+    await pool.end();
+    process.exit(1);
+  }
+  logger.info({ git_version: usable.value }, 'the repositories folder is writable');
 
   let connection: NativeConnection;
   try {

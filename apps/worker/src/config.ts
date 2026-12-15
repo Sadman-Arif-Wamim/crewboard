@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { err, ok, type DomainError, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
 
@@ -28,6 +29,15 @@ export interface WorkerConfig {
     readonly pollIntervalMs: number;
     /** During shutdown, how long a batch in flight may run before it is aborted. */
     readonly drainTimeoutMs: number;
+  };
+  readonly repositories: {
+    /**
+     * The folder that holds every project's bare repository, as `<org_id>/<project_id>.git`
+     * (ADR 0025). An absolute path; the worker checks at startup that it can write there.
+     */
+    readonly dir: string;
+    /** The longest one git command may run before it is stopped. */
+    readonly gitTimeoutMs: number;
   };
 }
 
@@ -63,6 +73,11 @@ const environmentSchema = z.object({
   CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   CREWBOARD_OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().positive().default(5_000),
   CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS: z.coerce.number().int().positive().default(2_000),
+  // No default: a relative or guessed path would mean a different folder on every machine.
+  CREWBOARD_REPOS_DIR: z
+    .string()
+    .refine(isAbsolute, 'Expected an absolute path, such as /var/lib/crewboard/repos.'),
+  CREWBOARD_GIT_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
 });
 
 // The drain is part of the shutdown timeout, and the activities need some of it too.
@@ -106,6 +121,10 @@ export function parseConfig(
     outbox: {
       pollIntervalMs: values.CREWBOARD_OUTBOX_POLL_INTERVAL_MS,
       drainTimeoutMs: values.CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS,
+    },
+    repositories: {
+      dir: values.CREWBOARD_REPOS_DIR,
+      gitTimeoutMs: values.CREWBOARD_GIT_TIMEOUT_MS,
     },
   });
 }
