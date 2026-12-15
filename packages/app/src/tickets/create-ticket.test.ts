@@ -1,0 +1,145 @@
+import { OrgId, ProjectId, UserId } from '@crewboard/kernel';
+import {
+  createManualClock,
+  createSeededIdGenerator,
+  createSeededRandom,
+} from '@crewboard/kernel/testing';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createProject } from '../projects/create-project.ts';
+import {
+  createInMemoryProjectStore,
+  createInMemoryTicketStore,
+  createRecordingTracer,
+  type InMemoryProjectStore,
+  type InMemoryTicketStore,
+  type RecordingTracer,
+} from '../testing.ts';
+import { createTicket } from './create-ticket.ts';
+
+const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
+const ids = createSeededIdGenerator(clock, createSeededRandom(44));
+const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+
+let projects: InMemoryProjectStore;
+let store: InMemoryTicketStore;
+let tracer: RecordingTracer;
+let orgId: OrgId;
+let createdBy: UserId;
+let projectId: ProjectId;
+
+async function aProjectIn(org: OrgId): Promise<ProjectId> {
+  const created = await createProject(
+    { clock, ids, store: projects, tracer: createRecordingTracer() },
+    { orgId: org, createdBy, name: 'Example Project', key: 'CREW', seed: undefined, traceId },
+  );
+  if (!created.ok) {
+    throw new Error('Expected the project to be created.');
+  }
+  return created.value.project.id;
+}
+
+beforeEach(async () => {
+  projects = createInMemoryProjectStore();
+  tracer = createRecordingTracer();
+  orgId = OrgId.generate(ids);
+  createdBy = UserId.generate(ids);
+  store = createInMemoryTicketStore(projects, orgId);
+  projectId = await aProjectIn(orgId);
+});
+
+function create(
+  input: { title?: string; description?: string; lane?: string; projectId?: ProjectId } = {},
+) {
+  return createTicket(
+    { clock, ids, store, tracer },
+    {
+      projectId: input.projectId ?? projectId,
+      createdBy,
+      title: input.title ?? 'Add a health endpoint',
+      description: input.description ?? 'Answer GET /healthz with 200 while the server runs.',
+      lane: input.lane ?? 'backend',
+      traceId,
+    },
+  );
+}
+
+describe('createTicket', () => {
+  it('stores a draft with its title, description and lane, and returns its event seq', async () => {
+    const created = await create({ title: ' Add a health endpoint ', lane: 'infra' });
+    const ticket = {
+      status: 'Draft',
+      id: created.ok ? created.value.ticket.id : undefined,
+      projectId,
+      title: 'Add a health endpoint',
+      description: 'Answer GET /healthz with 200 while the server runs.',
+      lane: 'infra',
+      createdAtEpochMs: clock.nowEpochMs(),
+    };
+    expect(created).toEqual({ ok: true, value: { ticket, eventSeq: 2 } });
+    expect(store.tickets).toEqual([ticket]);
+    expect(projects.events.get(orgId)?.at(-1)).toEqual({ type: 'TicketCreated', seq: 2, traceId });
+  });
+
+  it('runs in the app.createTicket span', async () => {
+    await create();
+    expect(tracer.spans).toEqual([
+      { name: 'app.createTicket', attributes: {}, exception: undefined, failed: false },
+    ]);
+  });
+
+  it.each([
+    ['a blank title', { title: '  ' }, 'InvalidName'],
+    [
+      'a description with a NUL character',
+      { description: 'nul\u0000here' },
+      'InvalidTicketDescription',
+    ],
+    ['the QA lane, which is a pipeline stage', { lane: 'qa' }, 'UnknownLane'],
+  ])('refuses %s, stores nothing and records the code on the span', async (_case, input, code) => {
+    expect(await create(input)).toMatchObject({ ok: false, error: { code } });
+    expect(store.tickets).toEqual([]);
+    expect(projects.events.get(orgId)).toHaveLength(1);
+    expect(tracer.spans).toEqual([
+      {
+        name: 'app.createTicket',
+        attributes: { 'crewboard.error.code': code },
+        exception: undefined,
+        failed: false,
+      },
+    ]);
+  });
+
+  it('refuses a project the organization does not have with ProjectNotFound', async () => {
+    expect(await create({ projectId: ProjectId.generate(ids) })).toMatchObject({
+      ok: false,
+      error: { code: 'ProjectNotFound' },
+    });
+    expect(store.tickets).toEqual([]);
+  });
+
+  it('refuses another organization’s project with ProjectNotFound', async () => {
+    const othersProject = await aProjectIn(OrgId.generate(ids));
+    expect(await create({ projectId: othersProject })).toMatchObject({
+      ok: false,
+      error: { code: 'ProjectNotFound' },
+    });
+    expect(store.tickets).toEqual([]);
+  });
+
+  it('marks the span as failed when the store throws, and rethrows', async () => {
+    const failure = new Error('connection lost');
+    const failing = createTicket(
+      { clock, ids, store: { create: () => Promise.reject(failure) }, tracer },
+      {
+        projectId,
+        createdBy,
+        title: 'Add a health endpoint',
+        description: '',
+        lane: 'backend',
+        traceId,
+      },
+    );
+    await expect(failing).rejects.toBe(failure);
+    expect(tracer.spans.at(-1)).toMatchObject({ name: 'app.createTicket', failed: true });
+  });
+});
