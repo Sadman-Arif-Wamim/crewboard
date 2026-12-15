@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Navigate, getRouteApi, useRouteContext } from '@tanstack/react-router';
 import { useOpenCreateProject } from '../components/create-project.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
+import { StepHeading } from '../components/StepHeading.tsx';
 import { BoardIcon, PlusIcon } from '../components/icons.tsx';
 import { TopBar } from '../components/TopBar.tsx';
 import { projectsQuery } from '../projects.ts';
@@ -22,8 +23,8 @@ export function BoardPage() {
   return (
     <>
       <title>crewboard · Board</title>
+      <StepHeading className="visually-hidden">Board</StepHeading>
       <TopBar page="Board" />
-      <h1 className="visually-hidden">Board</h1>
       <EmptyState
         icon={<BoardIcon />}
         title="No projects yet"

@@ -14,11 +14,15 @@ test.describe('with the keyboard alone', () => {
     await tabTo(page, 'Sign in with a passkey');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/board');
+    // Each page's heading takes focus once it is shown; Tab and Shift+Tab continue from it.
+    await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeFocused();
     await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible();
 
-    await tabTo(page, 'Agents and runs');
+    // The sidebar comes before the page heading, so the way to it is backwards.
+    await tabTo(page, 'Agents and runs', { backwards: true });
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/agents');
+    await expect(page.getByRole('heading', { name: 'Agents and runs' })).toBeFocused();
     await expect(page.getByRole('heading', { name: 'No agents connected yet' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Agents and runs' })).toHaveAttribute(
       'aria-current',
@@ -38,6 +42,8 @@ test.describe('with the keyboard alone', () => {
   test('creates a project', async ({ page }) => {
     const api = await aFakeApi(page, { signedIn: true });
     await page.goto('/board');
+    await expect(page).toHaveURL('/board');
+    await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeFocused();
     await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible();
 
     await tabTo(page, 'Create project');
@@ -69,7 +75,10 @@ test.describe('with the keyboard alone', () => {
   test('closes the create-project dialog with Escape, back where it started', async ({ page }) => {
     await aFakeApi(page, { signedIn: true });
     await page.goto('/board');
-    await tabTo(page, 'New project');
+    // Waits for the settled page: its heading takes focus only once it is shown.
+    await expect(page).toHaveURL('/board');
+    await expect(page.getByRole('heading', { name: 'Board', exact: true })).toBeFocused();
+    await tabTo(page, 'New project', { backwards: true });
     await page.keyboard.press('Enter');
     await expect(page.getByRole('dialog', { name: 'Create project' })).toBeVisible();
     await page.keyboard.press('Escape');
