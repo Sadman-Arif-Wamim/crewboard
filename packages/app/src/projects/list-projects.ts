@@ -1,12 +1,8 @@
 import type { Project } from '@crewboard/domain';
 import type { CancellationSignal, OrgId, ProjectId } from '@crewboard/kernel';
+import { checkPageSize, pageOf } from '../paging.ts';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
 import type { ProjectReader } from './ports.ts';
-
-/** The page length when a request names none. */
-export const defaultProjectPageSize = 50;
-/** The longest page of projects one request may ask for. */
-export const maxProjectPageSize = 100;
 
 export interface ProjectPage {
   /** At most the requested number, in id order (ProjectSnapshot). */
@@ -28,22 +24,13 @@ export function listProjects(
   signal: CancellationSignal,
 ): Promise<ProjectPage> {
   return inUseCaseSpan(deps.tracer, 'listProjects', async () => {
-    if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > maxProjectPageSize) {
-      throw new RangeError(
-        `Expected a page size from 1 to ${String(maxProjectPageSize)}, got ${String(input.limit)}.`,
-      );
-    }
-    // One more than the page holds: if it comes back, another page follows, so the last page
-    // never ends with a cursor to an empty one.
+    checkPageSize(input.limit);
     const snapshot = await deps.reader.list(
       input.orgId,
       { afterId: input.afterId, limit: input.limit + 1 },
       signal,
     );
-    const projects = snapshot.projects.slice(0, input.limit);
-    const last = projects.at(-1);
-    return snapshot.projects.length > input.limit && last !== undefined
-      ? { projects, nextAfterId: last.id, eventSeq: snapshot.eventSeq }
-      : { projects, eventSeq: snapshot.eventSeq };
+    const { items, ...next } = pageOf(snapshot.projects, input.limit);
+    return { projects: items, ...next, eventSeq: snapshot.eventSeq };
   });
 }

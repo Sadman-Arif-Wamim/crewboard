@@ -14,8 +14,9 @@ import {
   type InMemoryProjectStore,
   type RecordingTracer,
 } from '../testing.ts';
+import { maxPageSize } from '../paging.ts';
 import { createProject } from './create-project.ts';
-import { listProjects, maxProjectPageSize } from './list-projects.ts';
+import { listProjects } from './list-projects.ts';
 import type { ProjectReader } from './ports.ts';
 
 const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
@@ -113,11 +114,11 @@ describe('listProjects', () => {
 
   it('accepts the largest page size', async () => {
     await someProjects(1);
-    const page = await list({ limit: maxProjectPageSize });
+    const page = await list({ limit: maxPageSize });
     expect(page.projects).toHaveLength(1);
   });
 
-  it.each([0, -1, 1.5, maxProjectPageSize + 1])(
+  it.each([0, -1, 1.5, maxPageSize + 1])(
     'refuses a page size of %d as a bug in the caller',
     async (limit) => {
       await expect(list({ limit })).rejects.toThrow(RangeError);

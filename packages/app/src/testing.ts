@@ -27,7 +27,7 @@ import { passkeyAlreadyRegistered } from './identity/errors.ts';
 import type { IdentityStore, Person, SignedInStore } from './identity/ports.ts';
 import { projectKeyTaken, type ProjectReader, type ProjectStore } from './projects/ports.ts';
 import { projectNotFound, type RepositoryStore } from './projects/repository-ports.ts';
-import type { TicketStore } from './tickets/ports.ts';
+import { ticketNotFound, type TicketReader, type TicketStore } from './tickets/ports.ts';
 import type { Tracer } from './tracing.ts';
 
 function hexOf(bytes: Uint8Array): string {
@@ -341,6 +341,46 @@ export function createInMemoryTickets(projects: InMemoryProjectStore): InMemoryT
         return Promise.resolve(ok({ eventSeq: log.length }));
       },
     }),
+  };
+}
+
+/**
+ * Reads what `tickets` holds, as the Postgres reader does: only the organization's own projects,
+ * tickets in id order, and that organization's latest event `seq`.
+ */
+export function createInMemoryTicketReader(
+  projects: InMemoryProjectStore,
+  tickets: InMemoryTickets,
+): TicketReader {
+  const hasProject = (orgId: OrgId, projectId: string) =>
+    projects.projects.some((project) => project.orgId === orgId && project.id === projectId);
+  const eventSeqOf = (orgId: OrgId) => projects.events.get(orgId)?.length ?? 0;
+  return {
+    list: (orgId, projectId, { afterId, limit }, signal) =>
+      unlessAborted(signal, () =>
+        hasProject(orgId, projectId)
+          ? ok({
+              tickets: tickets.tickets
+                .filter((ticket) => ticket.projectId === projectId)
+                .filter((ticket) => afterId === undefined || ticket.id > afterId)
+                .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+                .slice(0, limit),
+              eventSeq: eventSeqOf(orgId),
+            })
+          : err(projectNotFound),
+      ),
+    get: (orgId, projectId, ticketId, signal) =>
+      unlessAborted(signal, () => {
+        if (!hasProject(orgId, projectId)) {
+          return err(projectNotFound);
+        }
+        const ticket = tickets.tickets.find(
+          (candidate) => candidate.projectId === projectId && candidate.id === ticketId,
+        );
+        return ticket === undefined
+          ? err(ticketNotFound)
+          : ok({ ticket, eventSeq: eventSeqOf(orgId) });
+      }),
   };
 }
 
