@@ -80,6 +80,7 @@
 }
 
 .board-card {
+  color: var(--fg);
   display: flex;
   flex-direction: column;
   gap: 8px;

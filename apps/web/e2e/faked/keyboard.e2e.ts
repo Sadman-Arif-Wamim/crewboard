@@ -107,7 +107,7 @@ test.describe('with the keyboard alone', () => {
         aFakeTicket(project, 'done', { title: titles.lastDone }),
       ],
     });
-    const card = (title: string) => page.getByRole('article', { name: title });
+    const card = (title: string) => page.getByRole('link', { name: title });
     const press = async (key: string, title: string) => {
       await page.keyboard.press(key);
       await expect(card(title)).toBeFocused();
@@ -135,6 +135,17 @@ test.describe('with the keyboard alone', () => {
     await page.keyboard.press('Shift+Tab');
     await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeFocused();
     await page.keyboard.press('Tab');
+    await expect(card(titles.building)).toBeFocused();
+
+    // Enter opens the ticket's panel, focus moves into it, and Escape brings it back.
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(
+      page.getByRole('dialog').getByRole('heading', { name: titles.building }),
+    ).toBeFocused();
+    await tabTo(page, 'Close', { backwards: true });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
     await expect(card(titles.building)).toBeFocused();
   });
 

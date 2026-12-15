@@ -1,6 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { aFakeApi, aFakeProject, aFakeTicket, exampleOrganizations } from '../support/fake-api.ts';
+import {
+  aFakeApi,
+  aFakeEvent,
+  aFakeProject,
+  aFakeTicket,
+  exampleOrganizations,
+} from '../support/fake-api.ts';
 import { expect, test } from '../support/test.ts';
 
 async function expectNoAxeViolations(page: Page): Promise<void> {
@@ -106,11 +112,33 @@ for (const colorScheme of ['light', 'dark'] as const) {
         ],
       });
       await page.goto(`/projects/${project.id}`);
-      await expect(page.getByRole('article', { name: 'Add a health endpoint' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Add a health endpoint' })).toBeVisible();
       await expectNoAxeViolations(page);
 
       // With a card focused, so the focus ring is checked too.
-      await page.getByRole('article', { name: 'Log each request' }).focus();
+      await page.getByRole('link', { name: 'Log each request' }).focus();
+      await expectNoAxeViolations(page);
+    });
+
+    test('an open ticket panel with dependencies and history', async ({ page }) => {
+      const project = aFakeProject({ name: 'Checkout service', repository_status: 'ready' });
+      const blocker = aFakeTicket(project, 'in_progress', { title: 'Set up the database' });
+      const ticket = aFakeTicket(project, 'blocked', {
+        title: 'Add a health endpoint',
+        description: 'Answer GET /healthz with 200.',
+        blocker_ids: [blocker.id],
+      });
+      await aFakeApi(page, {
+        signedIn: true,
+        projects: [project],
+        tickets: [blocker, ticket],
+        events: [
+          aFakeEvent(ticket, 'ticket.created'),
+          aFakeEvent(ticket, 'ticket.blocker_added', { payload: { blocker_id: blocker.id } }),
+        ],
+      });
+      await page.goto(`/projects/${project.id}/tickets/${ticket.id}`);
+      await expect(page.getByRole('dialog')).toContainText('Now waits for');
       await expectNoAxeViolations(page);
     });
 
