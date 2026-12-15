@@ -43,12 +43,8 @@ export {
   type CreateProjectFailure,
   type CreatedProject,
 } from './projects/create-project.ts';
-export {
-  defaultProjectPageSize,
-  listProjects,
-  maxProjectPageSize,
-  type ProjectPage,
-} from './projects/list-projects.ts';
+export { defaultPageSize, maxPageSize, type PageOf } from './paging.ts';
+export { listProjects, type ProjectPage } from './projects/list-projects.ts';
 export {
   projectKeyTaken,
   type ProjectKeyTaken,
@@ -75,7 +71,22 @@ export {
   type CreateTicketFailure,
   type CreatedTicket,
 } from './tickets/create-ticket.ts';
-export { type RecordedTicket, type TicketStore } from './tickets/ports.ts';
+export {
+  ticketNotFound,
+  type FoundTicket,
+  type RecordedTicket,
+  type TicketNotFound,
+  type TicketPageRequest,
+  type TicketReader,
+  type TicketSnapshot,
+  type TicketStore,
+} from './tickets/ports.ts';
+export {
+  getTicket,
+  listTickets,
+  type ReadTicketsDeps,
+  type TicketPage,
+} from './tickets/read-tickets.ts';
 export { beginSignIn, completeSignIn, type SignInDeps, type SignedIn } from './identity/sign-in.ts';
 export {
   beginSignUp,
