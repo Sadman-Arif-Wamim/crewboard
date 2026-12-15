@@ -10,7 +10,7 @@ afterEach(() => {
 });
 
 describe('shutDown', () => {
-  it('stops notifications, the dispatcher, the worker and the health check, closes the connection and the pool, then flushes telemetry', async () => {
+  it('stops notifications and the dispatcher, closes the client, stops the worker and the health check, closes the connection and the pool, then flushes telemetry', async () => {
     const calls: string[] = [];
     const outcome = await shutDown(
       {
@@ -20,6 +20,10 @@ describe('shutDown', () => {
         },
         stopDispatcher: () => {
           calls.push('stopDispatcher');
+          return Promise.resolve();
+        },
+        closeClient: () => {
+          calls.push('closeClient');
           return Promise.resolve();
         },
         stopWorker: () => {
@@ -49,6 +53,7 @@ describe('shutDown', () => {
     expect(calls).toEqual([
       'stopNotifications',
       'stopDispatcher',
+      'closeClient',
       'stopWorker',
       'stopHealthChecks',
       'closeConnection',
@@ -64,6 +69,7 @@ describe('shutDown', () => {
       {
         stopNotifications: () => Promise.resolve(),
         stopDispatcher: () => Promise.resolve(),
+        closeClient: () => Promise.resolve(),
         stopWorker: () =>
           new Promise<void>((resolve) => {
             finishDraining = () => {
@@ -95,6 +101,7 @@ describe('shutDown', () => {
       {
         stopNotifications: () => Promise.resolve(),
         stopDispatcher: () => Promise.resolve(),
+        closeClient: () => Promise.resolve(),
         stopWorker: () => Promise.resolve(),
         stopHealthChecks: () => Promise.resolve(),
         closeConnection: () =>
@@ -126,6 +133,7 @@ describe('shutDown', () => {
       {
         stopNotifications: () => Promise.resolve(),
         stopDispatcher: () => Promise.resolve(),
+        closeClient: () => Promise.resolve(),
         stopWorker: () =>
           new Promise<void>((resolve) => {
             finishDraining = () => {
@@ -158,6 +166,7 @@ describe('shutDown', () => {
       {
         stopNotifications: () => Promise.resolve(),
         stopDispatcher: () => Promise.resolve(),
+        closeClient: () => Promise.resolve(),
         stopWorker: () => new Promise<void>(() => undefined),
         stopHealthChecks: () => Promise.resolve(),
         closeConnection,
@@ -178,6 +187,7 @@ describe('shutDown', () => {
       {
         stopNotifications: () => Promise.resolve(),
         stopDispatcher: () => Promise.resolve(),
+        closeClient: () => Promise.resolve(),
         stopWorker: () => Promise.resolve(),
         stopHealthChecks: () => Promise.resolve(),
         closeConnection: () => Promise.resolve(),

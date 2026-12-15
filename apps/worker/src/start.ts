@@ -5,6 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
   checkDatabaseRole,
+  createEventStore,
   createListenConnection,
   createPool,
   deliverOutboxBatch,
@@ -17,28 +18,29 @@ import {
 } from '@crewboard/db';
 import { eventCatalogue } from '@crewboard/domain';
 import { assertNever } from '@crewboard/kernel';
-import { systemClock, systemRandom } from '@crewboard/kernel/system';
-import { registerGauge, type Telemetry } from '@crewboard/telemetry';
+import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
+import { createUseCaseTracer, registerGauge, type Telemetry } from '@crewboard/telemetry';
+import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
 import { createExampleActivities } from './activities/example-activities.ts';
+import {
+  createRepositoryActivities,
+  recordRepositoryInPostgres,
+} from './activities/repository-activities.ts';
 import type { WorkerConfig } from './config.ts';
 import { startHealthServer, type HealthServer } from './health.ts';
 import { coreLogLevel, createLogger, toTemporalLogger } from './logger.ts';
 import { startOutboxDispatcher, type RunningDispatcher } from './outbox-dispatcher.ts';
 import { outboxLagReader } from './outbox-lag.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
+import { createRepository, seedsDir } from './repositories/create-repository.ts';
 import { createGit } from './repositories/git.ts';
 import { checkRepositoriesDir } from './repositories/repos-dir.ts';
+import { repositoryProvisioner } from './repositories/repository-provisioner.ts';
 import { performStandInStage } from './stand-in-stage.ts';
 
 /** Time beyond the activities' grace period for the worker to wind down and the connection to close. */
 const closeMarginMs = 5_000;
-
-/**
- * Every outbox consumer, in delivery order. P1-09 adds the first. Until then the dispatcher stays
- * idle, so no event is marked delivered that nothing received (ADR 0021).
- */
-const outboxConsumers: readonly OutboxConsumer[] = [];
 
 export async function startWorker(config: WorkerConfig, telemetry: Telemetry): Promise<void> {
   const {
@@ -53,7 +55,6 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     outbox,
     repositories,
   } = config;
-  const dispatcherRuns = outboxConsumers.length > 0;
 
   const logger = createLogger({ level: logLevel });
 
@@ -174,6 +175,37 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     await pool.end();
     process.exit(1);
   }
+  // The outbox consumers start workflows through a client of their own, closed once the
+  // dispatcher has stopped.
+  let clientConnection: Connection;
+  try {
+    clientConnection = await Connection.connect({ address: temporalAddress });
+  } catch (error) {
+    logger.fatal(
+      { err: error, temporal_address: temporalAddress },
+      'could not connect to Temporal',
+    );
+    await healthServer.close();
+    await connection.close();
+    await pool.end();
+    process.exit(1);
+  }
+  const client = new Client({ connection: clientConnection, namespace: temporalNamespace });
+
+  const eventStore = createEventStore({
+    clock: systemClock,
+    ids: systemIdGenerator,
+    catalogue: eventCatalogue,
+  });
+  /**
+   * Every outbox consumer, in delivery order. With none, the dispatcher stays idle, so no event
+   * is marked delivered that nothing received (ADR 0021).
+   */
+  const outboxConsumers: readonly OutboxConsumer[] = [
+    repositoryProvisioner({ client, taskQueue, eventStore }),
+  ];
+  const dispatcherRuns = outboxConsumers.length > 0;
+
   let worker: Worker;
   try {
     worker = await Worker.create({
@@ -181,7 +213,19 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       namespace: temporalNamespace,
       taskQueue,
       workflowsPath: fileURLToPath(new URL('./workflows/index.ts', import.meta.url)),
-      activities: createExampleActivities({ performStage: performStandInStage }),
+      activities: {
+        ...createExampleActivities({ performStage: performStandInStage }),
+        ...createRepositoryActivities({
+          createRepository: (request, signal) =>
+            createRepository({ git, reposDir: repositories.dir, seedsDir }, request, signal),
+          recordRepository: recordRepositoryInPostgres({
+            pool,
+            eventStore,
+            clock: systemClock,
+            tracer: createUseCaseTracer(),
+          }),
+        }),
+      },
       // In-flight activities get what is left of the shutdown timeout after the outbox drain;
       // then they are cancelled.
       shutdownGraceTime: dispatcherRuns
@@ -191,6 +235,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
   } catch (error) {
     logger.fatal({ err: error, namespace: temporalNamespace }, 'could not create the worker');
     await healthServer.close();
+    await clientConnection.close();
     await connection.close();
     await pool.end();
     process.exit(1);
@@ -219,6 +264,10 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       outbox,
     );
     dispatcher = started;
+    logger.info(
+      { consumers: outboxConsumers.map((consumer) => consumer.name) },
+      'the outbox dispatcher started',
+    );
     // Read from Postgres on every scrape, so it keeps rising if the loop stalls or dies. Only
     // while the dispatcher runs: idle, the lag would only grow and would alert on nothing.
     registerGauge({
@@ -264,6 +313,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       {
         stopNotifications: () => notifications?.stop() ?? Promise.resolve(),
         stopDispatcher: () => dispatcher?.stop() ?? Promise.resolve(),
+        closeClient: () => clientConnection.close(),
         stopWorker: async () => {
           worker.shutdown();
           await running;
@@ -300,6 +350,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       logger.fatal({ err: error }, 'the worker stopped unexpectedly');
       await notifications?.stop();
       await dispatcher?.stop();
+      await clientConnection.close();
       await healthServer.close();
       await connection.close();
       await pool.end();

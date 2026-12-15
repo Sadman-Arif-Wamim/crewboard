@@ -5,6 +5,7 @@ import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { startMigratedPostgres, startupTimeoutMs, type TestPostgres } from '@crewboard/db/testing';
 import { Client, Connection } from '@temporalio/client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { exampleTicketId, testClientIdentity, uniqueTaskQueue } from './test-support/temporal.ts';
@@ -15,26 +16,26 @@ import { examplePipeline } from './workflows/example-pipeline.ts';
 const temporalAddress = process.env['CREWBOARD_TEMPORAL_ADDRESS'] ?? '127.0.0.1:7233';
 const mainPath = fileURLToPath(new URL('./main.ts', import.meta.url));
 
-// The stack's Postgres, which CI also starts: CREWBOARD_DATABASE_URL for crewboard_app,
-// CREWBOARD_MIGRATION_DATABASE_URL for the superuser.
-const databaseUrl = process.env['CREWBOARD_DATABASE_URL'];
-const superuserUrl = process.env['CREWBOARD_MIGRATION_DATABASE_URL'];
-if (databaseUrl === undefined || superuserUrl === undefined) {
-  throw new Error(
-    'Set CREWBOARD_DATABASE_URL and CREWBOARD_MIGRATION_DATABASE_URL to run the worker integration tests.',
-  );
-}
-
+/**
+ * A database of these tests' own, started with Testcontainers. A worker's outbox dispatcher
+ * delivers every organization's events, so one started on the Compose stack's database would
+ * take other tests' events.
+ */
+let db: TestPostgres;
 /** A repositories folder of the tests' own, removed afterwards. */
 let reposDir: string;
 
 beforeAll(async () => {
-  reposDir = await mkdtemp(join(tmpdir(), 'crewboard-worker-repos-'));
-});
+  [db, reposDir] = await Promise.all([
+    startMigratedPostgres(),
+    mkdtemp(join(tmpdir(), 'crewboard-worker-repos-')),
+  ]);
+}, startupTimeoutMs);
 
 afterAll(async () => {
+  await db.stop();
   await rm(reposDir, { recursive: true, force: true });
-});
+}, 60_000);
 
 /**
  * The worker process logs the real host name in pino's base fields. Captured output is scrubbed
@@ -61,7 +62,7 @@ function startWorker(environment: Record<string, string>) {
       PATH: process.env['PATH'],
       CREWBOARD_WORKER_HEALTH_HOST: '127.0.0.1',
       CREWBOARD_WORKER_HEALTH_PORT: '0',
-      CREWBOARD_DATABASE_URL: databaseUrl,
+      CREWBOARD_DATABASE_URL: db.appUrl,
       CREWBOARD_REPOS_DIR: reposDir,
       ...environment,
     },
@@ -123,8 +124,8 @@ async function expectHealthy(output: string): Promise<void> {
   );
 }
 
-/** Scrapes /metrics on the same port: served, but without the lag while the dispatcher is idle. */
-async function expectMetricsWithoutLag(output: string): Promise<void> {
+/** Scrapes /metrics on the same port, which includes the outbox lag while the dispatcher runs. */
+async function expectMetricsWithLag(output: string): Promise<void> {
   const started = logLines(output).find((line) => line['msg'] === 'worker started');
   const response = await fetch(`http://127.0.0.1:${String(started?.['health_port'])}/metrics`, {
     signal: AbortSignal.timeout(5_000),
@@ -133,7 +134,7 @@ async function expectMetricsWithoutLag(output: string): Promise<void> {
   expect(response.headers.get('content-type')).toBe('text/plain; version=0.0.4; charset=utf-8');
   const text = await response.text();
   expect(text).toContain('service_name="crewboard-worker"');
-  expect(text).not.toContain('crewboard_outbox_lag_seconds');
+  expect(text).toContain('crewboard_outbox_lag_seconds');
 }
 
 /** Holds a loopback port open, as another process would, and resolves with its number. */
@@ -177,7 +178,7 @@ describe('worker process', () => {
       try {
         await worker.waitFor('worker started', 30_000);
         await expectHealthy(worker.output());
-        await expectMetricsWithoutLag(worker.output());
+        await expectMetricsWithLag(worker.output());
         const client = new Client({ connection, identity: testClientIdentity });
         const handle = await client.workflow.start(examplePipeline, {
           taskQueue,
@@ -206,12 +207,15 @@ describe('worker process', () => {
         const lines = logLines(exit.output);
         expect(lines.map((line) => line['msg'])).toEqual(
           expect.arrayContaining([
-            'the outbox dispatcher is idle: no consumer is registered',
+            'the outbox dispatcher started',
             'worker started',
             'stage started',
             'shutting down',
             'worker stopped',
           ]),
+        );
+        expect(lines.find((line) => line['msg'] === 'the outbox dispatcher started')).toMatchObject(
+          { consumers: ['repository-provisioner'] },
         );
         // The activity's own log line came through Temporal's Runtime logger into pino.
         expect(lines.find((line) => line['msg'] === 'stage started')).toMatchObject({
@@ -269,7 +273,7 @@ describe('worker process', () => {
   it('refuses to start as a superuser, before connecting to Temporal', async () => {
     const worker = startWorker({
       CREWBOARD_TEMPORAL_ADDRESS: temporalAddress,
-      CREWBOARD_DATABASE_URL: superuserUrl,
+      CREWBOARD_DATABASE_URL: db.ownerUrl,
     });
     try {
       const exit = await worker.exited;

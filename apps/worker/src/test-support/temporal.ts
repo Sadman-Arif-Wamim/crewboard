@@ -16,7 +16,7 @@ export const testServerDownloadDir = fileURLToPath(
 let runtimeInstalled = false;
 
 /** Keeps the SDK to warnings and errors in test output; the Runtime can be installed only once. */
-function quietRuntime(): void {
+export function quietRuntime(): void {
   if (!runtimeInstalled) {
     Runtime.install({ logger: new DefaultLogger('WARN') });
     runtimeInstalled = true;
