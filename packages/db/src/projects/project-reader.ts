@@ -16,6 +16,10 @@ export const firstPageSql = `SELECT ${columns} FROM projects WHERE org_id = $1 O
 /** A page after the project in $2. */
 export const nextPageSql = `SELECT ${columns} FROM projects WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3`;
 
+/** Which of the projects in $2 have a ready repository: one primary-key lookup each. */
+export const readyRepositoriesSql = `SELECT project_id FROM project_repositories
+WHERE org_id = $1 AND project_id = ANY($2::uuid[])`;
+
 function projectFrom(row: unknown): Project {
   const id = ProjectId.parse(stringField(row, 'id'));
   const orgId = OrgId.parse(stringField(row, 'org_id'));
@@ -59,7 +63,21 @@ export function createProjectReader(deps: {
               afterId === undefined
                 ? await runner.query(firstPageSql, [orgId, limit])
                 : await runner.query(nextPageSql, [orgId, afterId, limit]);
-            return { projects: found.rows.map(projectFrom), eventSeq };
+            const projects = found.rows.map(projectFrom);
+            const ready = await runner.query(readyRepositoriesSql, [
+              orgId,
+              projects.map((project) => project.id),
+            ]);
+            const readyRepositories = new Set(
+              ready.rows.map((row) => {
+                const projectId = ProjectId.parse(stringField(row, 'project_id'));
+                if (!projectId.ok) {
+                  throw new Error('A stored repository names no project.');
+                }
+                return projectId.value;
+              }),
+            );
+            return { projects, readyRepositories, eventSeq };
           },
           {
             signal: AbortSignal.any([caller, AbortSignal.timeout(timeoutMs)]),

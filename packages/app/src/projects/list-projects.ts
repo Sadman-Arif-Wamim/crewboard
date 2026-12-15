@@ -9,6 +9,8 @@ export interface ProjectPage {
   readonly projects: readonly Project[];
   /** Where the next page starts; absent on the last page. */
   readonly nextAfterId?: ProjectId;
+  /** Those of the page's projects whose repository is ready, read with them. */
+  readonly readyRepositories: ReadonlySet<ProjectId>;
   /** The organization's event log position the page was read at (ProjectSnapshot). */
   readonly eventSeq: number;
 }
@@ -31,6 +33,10 @@ export function listProjects(
       signal,
     );
     const { items, ...next } = pageOf(snapshot.projects, input.limit);
-    return { projects: items, ...next, eventSeq: snapshot.eventSeq };
+    // Leaves out the extra row read only to learn whether a next page exists.
+    const readyRepositories = new Set(
+      items.map((project) => project.id).filter((id) => snapshot.readyRepositories.has(id)),
+    );
+    return { projects: items, ...next, readyRepositories, eventSeq: snapshot.eventSeq };
   });
 }
