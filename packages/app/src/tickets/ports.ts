@@ -9,10 +9,12 @@ import type {
 import type {
   CancellationSignal,
   DomainError,
+  EventId,
   OrgId,
   ProjectId,
   Result,
   TicketId,
+  UserId,
 } from '@crewboard/kernel';
 import type { ProjectNotFound } from '../projects/repository-ports.ts';
 
@@ -100,6 +102,55 @@ export interface TicketReader {
     ticketId: TicketId,
     signal: CancellationSignal,
   ): Promise<Result<FoundTicket, ProjectNotFound | TicketNotFound>>;
+}
+
+/** Who caused an event: a person or a part of crewboard, by ID only (ADR 0009). */
+export type HistoryActor =
+  | { readonly kind: 'user'; readonly userId: UserId }
+  | { readonly kind: 'system'; readonly component: string };
+
+/** A stored event about a ticket, upcast to the latest version of its type (ADR 0010). */
+export interface HistoryEvent {
+  readonly id: EventId;
+  readonly seq: number;
+  /** The stored type name, such as `ticket.created`. */
+  readonly type: string;
+  readonly version: number;
+  /** UTC, ISO 8601, to the millisecond. */
+  readonly occurredAt: string;
+  readonly actor: HistoryActor;
+  /** The W3C trace ID of the request that caused it. */
+  readonly traceId: string;
+  /** Valid for the latest version of its type. IDs only, never names. */
+  readonly payload: unknown;
+}
+
+/** Where a page of a ticket's history starts, and how long it is. */
+export interface TicketHistoryRequest {
+  /** The page holds events before this `seq`; without it, from the ticket's latest event. */
+  readonly beforeSeq: number | undefined;
+  readonly limit: number;
+}
+
+/** A page of a ticket's history, with the organization's event log position in its snapshot. */
+export interface TicketHistorySnapshot {
+  /** The events whose stored `ticket_id` is the ticket, newest first. */
+  readonly events: readonly HistoryEvent[];
+  readonly eventSeq: number;
+}
+
+/**
+ * Reads a ticket's history, each call in its own read-only snapshot (ADR 0024), in which the
+ * ticket is looked up too, so a missing ticket is told apart from one with no events.
+ */
+export interface TicketHistoryReader {
+  read(
+    orgId: OrgId,
+    projectId: ProjectId,
+    ticketId: TicketId,
+    page: TicketHistoryRequest,
+    signal: CancellationSignal,
+  ): Promise<Result<TicketHistorySnapshot, ProjectNotFound | TicketNotFound>>;
 }
 
 /** A project's dependency edges and some of its tickets, read while holding its lock. */

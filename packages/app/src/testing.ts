@@ -32,6 +32,8 @@ import { projectNotFound, type RepositoryStore } from './projects/repository-por
 import {
   ticketNotFound,
   type BlockerStore,
+  type HistoryEvent,
+  type TicketHistoryReader,
   type TicketReader,
   type TicketStore,
 } from './tickets/ports.ts';
@@ -447,6 +449,54 @@ export function createInMemoryTicketReader(
         return ticket === undefined
           ? err(ticketNotFound)
           : ok({ ticket, blockerIds: blockerIdsOf(ticket.id), eventSeq: eventSeqOf(orgId) });
+      }),
+  };
+}
+
+/** An event in memory, filed under the organization and the ticket its stored payload names. */
+export interface InMemoryHistoryEntry {
+  readonly orgId: OrgId;
+  readonly ticketId: TicketId;
+  readonly event: HistoryEvent;
+}
+
+export interface InMemoryTicketHistory extends TicketHistoryReader {
+  /** The events to read; tests add them in any order. */
+  readonly entries: InMemoryHistoryEntry[];
+}
+
+/**
+ * A ticket history reader over `tickets`, as the Postgres one reads: only the organization's own
+ * projects and tickets, newest first, before `beforeSeq`, and that organization's latest `seq`.
+ */
+export function createInMemoryTicketHistory(
+  projects: InMemoryProjectStore,
+  tickets: InMemoryTickets,
+): InMemoryTicketHistory {
+  const entries: InMemoryHistoryEntry[] = [];
+  return {
+    entries,
+    read: (orgId, projectId, ticketId, { beforeSeq, limit }, signal) =>
+      unlessAborted(signal, () => {
+        if (
+          !projects.projects.some((project) => project.orgId === orgId && project.id === projectId)
+        ) {
+          return err(projectNotFound);
+        }
+        if (
+          !tickets.tickets.some(
+            (ticket) => ticket.projectId === projectId && ticket.id === ticketId,
+          )
+        ) {
+          return err(ticketNotFound);
+        }
+        const events = entries
+          .filter((entry) => entry.orgId === orgId && entry.ticketId === ticketId)
+          .map((entry) => entry.event)
+          .filter((event) => beforeSeq === undefined || event.seq < beforeSeq)
+          .toSorted((left, right) => right.seq - left.seq)
+          .slice(0, limit);
+        return ok({ events, eventSeq: projects.events.get(orgId)?.length ?? 0 });
       }),
   };
 }

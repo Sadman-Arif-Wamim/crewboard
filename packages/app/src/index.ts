@@ -86,6 +86,11 @@ export {
   type BlockerLists,
   type BlockerStore,
   type FoundTicket,
+  type HistoryActor,
+  type HistoryEvent,
+  type TicketHistoryReader,
+  type TicketHistoryRequest,
+  type TicketHistorySnapshot,
   type LockedProject,
   type RecordedBlockerChange,
   type RecordedTicket,
@@ -101,6 +106,11 @@ export {
   type ReadTicketsDeps,
   type TicketPage,
 } from './tickets/read-tickets.ts';
+export {
+  readTicketHistory,
+  type ReadTicketHistoryDeps,
+  type TicketHistoryPage,
+} from './tickets/ticket-history.ts';
 export { beginSignIn, completeSignIn, type SignInDeps, type SignedIn } from './identity/sign-in.ts';
 export {
   beginSignUp,
