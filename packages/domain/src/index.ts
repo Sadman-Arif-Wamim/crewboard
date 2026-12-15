@@ -12,12 +12,21 @@ export {
 } from './events/catalogue.ts';
 export { eventCatalogue } from './events/schemas.ts';
 export {
+  decideAddBlocker,
+  decideRemoveBlocker,
+  type BlockerAdded,
+  type BlockerChange,
+  type BlockerDecision,
+  type BlockerRemoved,
+} from './graph/blockers.ts';
+export {
   addDependency,
   blockersOf,
   criticalPathLengths,
   emptyGraph,
   findCycle,
   findReadyTickets,
+  graphFromEdges,
   removeDependency,
   type CycleDetected,
   type Dependency,

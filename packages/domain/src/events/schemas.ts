@@ -8,6 +8,15 @@ function id<Id>(kind: IdKind<Id>) {
   return z.custom<Id>((value) => kind.parse(value).ok, 'must be a lowercase UUIDv7');
 }
 
+/** Which edge a blocker event is about: `ticket_id` waits for `blocker_id`. */
+const blockerChange = z.strictObject({
+  org_id: id(OrgId),
+  project_id: id(ProjectId),
+  ticket_id: id(TicketId),
+  blocker_id: id(TicketId),
+  changed_by: id(UserId),
+});
+
 const membershipRole = z.enum(['owner', 'admin', 'member']) satisfies z.ZodType<MembershipRole>;
 
 /**
@@ -41,4 +50,6 @@ export const eventCatalogue = {
       created_by: id(UserId),
     }),
   ),
+  'ticket.blocker_added': eventType(blockerChange),
+  'ticket.blocker_removed': eventType(blockerChange),
 } as const satisfies EventCatalogue;

@@ -6,10 +6,12 @@ const orgId = '01936d8a-0000-7000-8000-000000000001';
 const userId = '01936d8a-0000-7000-8000-000000000002';
 const projectId = '01936d8a-0000-7000-8000-000000000003';
 const ticketId = '01936d8a-0000-7000-8000-000000000004';
+const blockerId = '01936d8a-0000-7000-8000-000000000005';
 const commit = '3b18e512dba79e4c8300dd08aeb37f8e728b8dad';
 
 // The payloads the identity store writes at sign-up, the project store at creation, the
-// repository store when a project's repository is ready, and the ticket store at creation.
+// repository store when a project's repository is ready, and the ticket store at creation and
+// when a ticket's blockers change.
 const valid = [
   ['organization.created', { org_id: orgId, created_by: userId }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'owner' }],
@@ -21,6 +23,19 @@ const valid = [
     'ticket.created',
     { org_id: orgId, project_id: projectId, ticket_id: ticketId, created_by: userId },
   ],
+  ...(['ticket.blocker_added', 'ticket.blocker_removed'] as const).map(
+    (type) =>
+      [
+        type,
+        {
+          org_id: orgId,
+          project_id: projectId,
+          ticket_id: ticketId,
+          blocker_id: blockerId,
+          changed_by: userId,
+        },
+      ] as const,
+  ),
 ] as const;
 
 describe('the catalogue event types', () => {
@@ -85,6 +100,22 @@ describe('the catalogue event types', () => {
       },
       'payload',
     ],
+    [
+      'ticket.blocker_added',
+      { org_id: orgId, project_id: projectId, ticket_id: ticketId, changed_by: userId },
+      'payload.blocker_id',
+    ],
+    [
+      'ticket.blocker_removed',
+      {
+        org_id: orgId,
+        project_id: projectId,
+        ticket_id: ticketId,
+        blocker_id: 'not-an-id',
+        changed_by: userId,
+      },
+      'payload.blocker_id',
+    ],
   ])('refuse an invalid %s payload at %j', (type, payload, path) => {
     expect(checkNewEvent(eventCatalogue, { type, version: 1, payload })).toMatchObject({
       ok: false,
@@ -94,7 +125,7 @@ describe('the catalogue event types', () => {
 
   it('have no version past 1 yet', () => {
     expect(Object.values(eventCatalogue).map((versions) => versions.latestVersion)).toEqual([
-      1, 1, 1, 1, 1,
+      1, 1, 1, 1, 1, 1, 1,
     ]);
   });
 });
