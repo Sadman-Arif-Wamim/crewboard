@@ -98,3 +98,11 @@ export function SignOutIcon() {
     </Svg>
   );
 }
+
+export function PlusIcon({ size = 15 }: IconProps) {
+  return (
+    <Svg size={size} strokeWidth={2.2}>
+      <path d="M12 5v14M5 12h14" />
+    </Svg>
+  );
+}

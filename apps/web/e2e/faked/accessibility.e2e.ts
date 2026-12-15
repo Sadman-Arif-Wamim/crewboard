@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { aFakeApi, exampleOrganizations } from '../support/fake-api.ts';
+import { aFakeApi, aFakeProject, exampleOrganizations } from '../support/fake-api.ts';
 import { expect, test } from '../support/test.ts';
 
 async function expectNoAxeViolations(page: Page): Promise<void> {
@@ -61,6 +61,34 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await page.getByRole('link', { name: 'Agents and runs' }).click();
       await expect(page.getByRole('heading', { name: 'No agents connected yet' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+
+    test('the create-project dialog, with and without an error', async ({ page }) => {
+      await aFakeApi(page, { signedIn: true });
+      await page.goto('/board');
+      await page.getByRole('button', { name: 'Create project' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Create project' });
+      await expect(dialog.getByRole('radio', { name: /^Node\.js starter/ })).toBeVisible();
+      await expectNoAxeViolations(page);
+
+      await dialog.getByRole('button', { name: 'Create project' }).click();
+      await expect(dialog.getByLabel('Name')).toHaveAttribute('aria-invalid', 'true');
+      await expectNoAxeViolations(page);
+    });
+
+    test('a project list with one project setting up', async ({ page }) => {
+      const ready = aFakeProject({ name: 'Checkout service', repository_status: 'ready' });
+      await aFakeApi(page, {
+        signedIn: true,
+        projects: [ready, aFakeProject({ name: 'Docs site' })],
+      });
+      await page.goto(`/projects/${ready.id}`);
+      await expect(page.getByRole('link', { name: /^Docs site/ })).toContainText('Setting up');
+      await expectNoAxeViolations(page);
+
+      await page.getByRole('link', { name: /^Docs site/ }).click();
+      await expect(page.getByRole('heading', { name: 'Setting up the repository' })).toBeVisible();
       await expectNoAxeViolations(page);
     });
 

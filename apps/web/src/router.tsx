@@ -10,10 +10,12 @@ import { meQuery, type Api } from './api.ts';
 import { readSetting, settingKeys } from './browser-storage.ts';
 import { AppShell } from './components/AppShell.tsx';
 import { chooseOrganization } from './organization.ts';
+import { projectsQuery } from './projects.ts';
 import { AgentsPage } from './pages/AgentsPage.tsx';
 import { BoardPage } from './pages/BoardPage.tsx';
 import { ChooseOrganizationPage } from './pages/ChooseOrganizationPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPages.tsx';
+import { ProjectPage } from './pages/ProjectPage.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
 import { destinationOf, safeRedirectPath } from './redirect.ts';
 
@@ -100,10 +102,26 @@ const indexRoute = createRoute({
   },
 });
 
+/** The board opens the organization's first project; with none yet, it offers to create one. */
 const boardRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: '/board',
+  beforeLoad: async ({ context }) => {
+    const projects = await context.queryClient.query(
+      projectsQuery(context.api, context.organization.id),
+    );
+    const [first] = projects;
+    if (first !== undefined) {
+      throw redirect({ to: '/projects/$projectId', params: { projectId: first.id } });
+    }
+  },
   component: BoardPage,
+});
+
+const projectRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: '/projects/$projectId',
+  component: ProjectPage,
 });
 
 const agentsRoute = createRoute({
@@ -116,7 +134,7 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   signedInRoute.addChildren([
     chooseOrganizationRoute,
-    workspaceRoute.addChildren([indexRoute, boardRoute, agentsRoute]),
+    workspaceRoute.addChildren([indexRoute, boardRoute, projectRoute, agentsRoute]),
   ]),
 ]);
 
