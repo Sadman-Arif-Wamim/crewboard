@@ -1,0 +1,146 @@
+import { lanes, TicketStatus, type Ticket } from '@crewboard/domain';
+import { assertNever } from '@crewboard/kernel';
+import { z } from 'zod';
+
+/**
+ * The API's name for each ticket status: snake case, like lanes and roles. The only place the
+ * domain's names are translated.
+ */
+export const apiTicketStatus = {
+  [TicketStatus.Draft]: 'draft',
+  [TicketStatus.Ready]: 'ready',
+  [TicketStatus.InProgress]: 'in_progress',
+  [TicketStatus.InQa]: 'in_qa',
+  [TicketStatus.InReview]: 'in_review',
+  [TicketStatus.Done]: 'done',
+  [TicketStatus.Blocked]: 'blocked',
+} as const satisfies Record<TicketStatus, string>;
+
+const time = (what: string) => z.string().describe(`${what}. UTC, ISO 8601.`);
+
+const base = {
+  id: z.string(),
+  project_id: z.string(),
+  title: z.string(),
+  description: z.string().describe('May be empty.'),
+  lane: z
+    .enum(lanes)
+    .describe('The kind of work the ticket needs. QA is not a lane but a stage of every pipeline.'),
+  created_at: time('When the ticket was created'),
+};
+
+/**
+ * A ticket in exactly one state. `status` says which, and each state carries only the fields
+ * valid in it, as the domain's ticket types do.
+ */
+export const ticketSchema = z.discriminatedUnion('status', [
+  z
+    .object({ status: z.literal(apiTicketStatus.Draft), ...base })
+    .describe('Written but not yet ready to be worked on.'),
+  z
+    .object({
+      status: z.literal(apiTicketStatus.Ready),
+      ...base,
+      ready_at: time('When it became ready'),
+    })
+    .describe('Ready to start once its blockers are done.'),
+  z
+    .object({
+      status: z.literal(apiTicketStatus.InProgress),
+      ...base,
+      run_id: z.string().describe('The build run working on it.'),
+      started_at: time('When the run started'),
+    })
+    .describe('Being built by an agent run.'),
+  z
+    .object({
+      status: z.literal(apiTicketStatus.InQa),
+      ...base,
+      run_id: z.string().describe('The QA run checking it.'),
+      qa_started_at: time('When QA started'),
+    })
+    .describe('Being checked by a QA run.'),
+  z
+    .object({
+      status: z.literal(apiTicketStatus.InReview),
+      ...base,
+      review_requested_at: time('When review was requested'),
+    })
+    .describe('Waiting for a person to review it.'),
+  z
+    .object({
+      status: z.literal(apiTicketStatus.Done),
+      ...base,
+      approved_by: z.string().describe('The person who approved it.'),
+      done_at: time('When it was approved'),
+    })
+    .describe('Approved by a person. Final.'),
+  z
+    .object({
+      status: z.literal(apiTicketStatus.Blocked),
+      ...base,
+      reason: z.string().describe('Why it is blocked.'),
+      blocked_at: time('When it was blocked'),
+    })
+    .describe('Stopped for a stated reason until someone unblocks it.'),
+]);
+
+export type TicketBody = z.input<typeof ticketSchema>;
+
+function iso(epochMs: number): string {
+  return new Date(epochMs).toISOString();
+}
+
+/** The API's view of a ticket: the fields of its state, and no others. */
+export function ticketBody(ticket: Ticket): TicketBody {
+  const shared = {
+    id: ticket.id,
+    project_id: ticket.projectId,
+    title: ticket.title,
+    description: ticket.description,
+    lane: ticket.lane,
+    created_at: iso(ticket.createdAtEpochMs),
+  };
+  switch (ticket.status) {
+    case TicketStatus.Draft:
+      return { status: apiTicketStatus.Draft, ...shared };
+    case TicketStatus.Ready:
+      return { status: apiTicketStatus.Ready, ...shared, ready_at: iso(ticket.readyAtEpochMs) };
+    case TicketStatus.InProgress:
+      return {
+        status: apiTicketStatus.InProgress,
+        ...shared,
+        run_id: ticket.runId,
+        started_at: iso(ticket.startedAtEpochMs),
+      };
+    case TicketStatus.InQa:
+      return {
+        status: apiTicketStatus.InQa,
+        ...shared,
+        run_id: ticket.runId,
+        qa_started_at: iso(ticket.qaStartedAtEpochMs),
+      };
+    case TicketStatus.InReview:
+      return {
+        status: apiTicketStatus.InReview,
+        ...shared,
+        review_requested_at: iso(ticket.reviewRequestedAtEpochMs),
+      };
+    case TicketStatus.Done:
+      return {
+        status: apiTicketStatus.Done,
+        ...shared,
+        approved_by: ticket.approvedBy,
+        done_at: iso(ticket.doneAtEpochMs),
+      };
+    case TicketStatus.Blocked:
+      return {
+        status: apiTicketStatus.Blocked,
+        ...shared,
+        reason: ticket.reason,
+        blocked_at: iso(ticket.blockedAtEpochMs),
+      };
+    default:
+      return assertNever(ticket);
+  }
+}
