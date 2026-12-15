@@ -75,14 +75,31 @@ describe('listProjects', () => {
     expect(page).toEqual({
       projects: projects.slice(0, 2),
       nextAfterId: projects[1]?.id,
+      readyRepositories: new Set(),
       eventSeq: 3,
     });
+  });
+
+  it('says which of the page’s projects have a ready repository, and no others', async () => {
+    const [first, second, third] = await someProjects(3);
+    if (first === undefined || second === undefined || third === undefined) {
+      throw new Error('Expected three projects.');
+    }
+    store.readyRepositories.add(first.id);
+    store.readyRepositories.add(third.id);
+    const page = await list();
+    expect(page.projects).toEqual([first, second]);
+    expect(page.readyRepositories).toEqual(new Set([first.id]));
   });
 
   it('ends the last page without a next one, even when it is exactly full', async () => {
     const projects = await someProjects(4);
     const page = await list({ afterId: projects[1]?.id });
-    expect(page).toEqual({ projects: projects.slice(2), eventSeq: 4 });
+    expect(page).toEqual({
+      projects: projects.slice(2),
+      readyRepositories: new Set(),
+      eventSeq: 4,
+    });
     expect(page).not.toHaveProperty('nextAfterId');
   });
 
@@ -102,14 +119,22 @@ describe('listProjects', () => {
   });
 
   it('returns an empty page at the log position 0 for an organization with nothing yet', async () => {
-    await expect(list()).resolves.toEqual({ projects: [], eventSeq: 0 });
+    await expect(list()).resolves.toEqual({
+      projects: [],
+      readyRepositories: new Set(),
+      eventSeq: 0,
+    });
   });
 
   it('shows only the organization’s own projects', async () => {
     const other = OrgId.generate(ids);
     await someProjects(2, other);
     const own = await someProjects(1);
-    await expect(list({ limit: 10 })).resolves.toEqual({ projects: own, eventSeq: 1 });
+    await expect(list({ limit: 10 })).resolves.toEqual({
+      projects: own,
+      readyRepositories: new Set(),
+      eventSeq: 1,
+    });
   });
 
   it('accepts the largest page size', async () => {

@@ -90,7 +90,24 @@ describe('createProjectReader', () => {
   it('reads a page in id order, with the organization’s latest event seq', async () => {
     const { orgId, projects } = await anOrganizationWithProjects(3);
     const page = await reader.list(orgId, { afterId: undefined, limit: 2 }, signal());
-    expect(page).toEqual({ projects: projects.slice(0, 2), eventSeq: 3 });
+    expect(page).toEqual({
+      projects: projects.slice(0, 2),
+      readyRepositories: new Set(),
+      eventSeq: 3,
+    });
+  });
+
+  it('says which projects have a ready repository', async () => {
+    const { orgId, projects } = await anOrganizationWithProjects(2);
+    const [ready, settingUp] = projects;
+    await postgres.owner.query(
+      `INSERT INTO project_repositories (project_id, org_id, initial_commit, ready_at)
+       VALUES ($1, $2, '3b18e512dba79e4c8300dd08aeb37f8e728b8dad', now())`,
+      [ready?.id, orgId],
+    );
+    const page = await reader.list(orgId, { afterId: undefined, limit: 10 }, signal());
+    expect(page.projects.map((project) => project.id)).toEqual([ready?.id, settingUp?.id]);
+    expect(page.readyRepositories).toEqual(new Set([ready?.id]));
   });
 
   it('reads each project’s starting point', async () => {
@@ -117,6 +134,7 @@ describe('createProjectReader', () => {
     const orgId = await anOrganization(postgres.owner, ids);
     await expect(reader.list(orgId, { afterId: undefined, limit: 10 }, signal())).resolves.toEqual({
       projects: [],
+      readyRepositories: new Set(),
       eventSeq: 0,
     });
   });

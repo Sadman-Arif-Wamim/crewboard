@@ -46,6 +46,8 @@ export interface ProjectSnapshot {
    * millisecond; within one millisecond it is random but stable.
    */
   readonly projects: readonly Project[];
+  /** Those of the projects whose repository is ready; the others are still being set up. */
+  readonly readyRepositories: ReadonlySet<ProjectId>;
   /**
    * The `seq` of the organization's latest event in the same snapshot, or 0 before its first: a
    * live feed opened after it misses nothing the projects do not already show.

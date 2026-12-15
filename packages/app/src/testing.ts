@@ -224,6 +224,8 @@ export function createInMemoryIdentityStore(): InMemoryIdentityStore {
 /** Projects in memory, with every organization's events numbered from 1, as the event log does. */
 export interface InMemoryProjectStore extends ProjectStore {
   readonly projects: readonly Project[];
+  /** The projects whose repository is ready, in any organization. */
+  readonly readyRepositories: Set<ProjectId>;
   /** The events recorded per organization, as `type@seq` with their trace IDs. */
   readonly events: Map<
     OrgId,
@@ -237,6 +239,7 @@ export function createInMemoryProjectStore(): InMemoryProjectStore {
   const events: InMemoryProjectStore['events'] = new Map();
   return {
     projects,
+    readyRepositories: new Set(),
     events,
     create: (decision, traceId) => {
       const { project } = decision;
@@ -260,14 +263,20 @@ export function createInMemoryProjectStore(): InMemoryProjectStore {
 export function createInMemoryProjectReader(store: InMemoryProjectStore): ProjectReader {
   return {
     list: (orgId, { afterId, limit }, signal) =>
-      unlessAborted(signal, () => ({
-        projects: store.projects
+      unlessAborted(signal, () => {
+        const projects = store.projects
           .filter((project) => project.orgId === orgId)
           .filter((project) => afterId === undefined || project.id > afterId)
           .toSorted((left, right) => (left.id < right.id ? -1 : 1))
-          .slice(0, limit),
-        eventSeq: store.events.get(orgId)?.length ?? 0,
-      })),
+          .slice(0, limit);
+        return {
+          projects,
+          readyRepositories: new Set(
+            projects.map((project) => project.id).filter((id) => store.readyRepositories.has(id)),
+          ),
+          eventSeq: store.events.get(orgId)?.length ?? 0,
+        };
+      }),
   };
 }
 
@@ -305,6 +314,7 @@ export function createInMemoryRepositoryStore(
         return Promise.resolve(ok({ kind: 'already-recorded', repository: recorded }));
       }
       repositories.push(repository);
+      projects.readyRepositories.add(repository.projectId);
       const log = projects.events.get(orgId) ?? [];
       const seq = log.length + 1;
       log.push({ type: decision.event.type, seq, traceId });
