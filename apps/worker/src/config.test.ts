@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { parseConfig } from './config.ts';
 
-/** The one variable without a default. The password is a placeholder. */
+/** The variables without a default. The password is a placeholder. */
 const databaseUrl = 'postgres://crewboard_app:example-app-password@127.0.0.1:5432/crewboard';
-const database = { CREWBOARD_DATABASE_URL: databaseUrl };
+const reposDir = '/var/lib/crewboard/repos';
+const database = { CREWBOARD_DATABASE_URL: databaseUrl, CREWBOARD_REPOS_DIR: reposDir };
 
 describe('parseConfig', () => {
-  it('defaults to the Compose stack when only the database is set', () => {
+  it('defaults to the Compose stack when only the database and repositories are set', () => {
     expect(parseConfig(database)).toEqual({
       ok: true,
       value: {
@@ -19,6 +20,7 @@ describe('parseConfig', () => {
         databaseUrl,
         databaseStartupTimeoutMs: 30_000,
         outbox: { pollIntervalMs: 5_000, drainTimeoutMs: 2_000 },
+        repositories: { dir: reposDir, gitTimeoutMs: 30_000 },
       },
     });
   });
@@ -36,6 +38,8 @@ describe('parseConfig', () => {
       CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '5000',
       CREWBOARD_OUTBOX_POLL_INTERVAL_MS: '250',
       CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS: '1500',
+      CREWBOARD_REPOS_DIR: '/srv/example/repos',
+      CREWBOARD_GIT_TIMEOUT_MS: '4000',
       UNRELATED: 'ignored',
     });
     expect(config).toEqual({
@@ -50,6 +54,7 @@ describe('parseConfig', () => {
         databaseUrl,
         databaseStartupTimeoutMs: 5000,
         outbox: { pollIntervalMs: 250, drainTimeoutMs: 1500 },
+        repositories: { dir: '/srv/example/repos', gitTimeoutMs: 4000 },
       },
     });
   });
@@ -65,11 +70,15 @@ describe('parseConfig', () => {
       CREWBOARD_WORKER_HEALTH_PORT: '70000',
       CREWBOARD_DATABASE_URL: 'mysql://example.com/crewboard',
       CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '0',
+      CREWBOARD_REPOS_DIR: 'repos',
+      CREWBOARD_GIT_TIMEOUT_MS: '0',
     });
     expect(config.ok ? [] : config.error.issues.map((issue) => issue.variable).sort()).toEqual([
       'CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS',
       'CREWBOARD_DATABASE_URL',
+      'CREWBOARD_GIT_TIMEOUT_MS',
       'CREWBOARD_LOG_LEVEL',
+      'CREWBOARD_REPOS_DIR',
       'CREWBOARD_SHUTDOWN_TIMEOUT_MS',
       'CREWBOARD_TEMPORAL_ADDRESS',
       'CREWBOARD_TEMPORAL_NAMESPACE',
@@ -117,6 +126,15 @@ describe('parseConfig', () => {
     const config = parseConfig({ CREWBOARD_TEMPORAL_ADDRESS: 'example-secret-host' });
     expect(config.ok ? '' : config.error.message).not.toContain('example-secret-host');
     expect(config.ok ? '' : config.error.message).toContain('CREWBOARD_TEMPORAL_ADDRESS');
+  });
+
+  it('requires the repositories folder, as an absolute path', () => {
+    for (const dir of [undefined, '', 'repos', './repos']) {
+      const config = parseConfig({ CREWBOARD_DATABASE_URL: databaseUrl, CREWBOARD_REPOS_DIR: dir });
+      expect(config.ok ? [] : config.error.issues.map((issue) => issue.variable)).toEqual([
+        'CREWBOARD_REPOS_DIR',
+      ]);
+    }
   });
 
   it('requires the database URL, without repeating a malformed one', () => {

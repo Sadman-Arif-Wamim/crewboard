@@ -61,8 +61,16 @@ USER node
 # Node runs as PID 1 in exec form, so SIGTERM reaches the server's own shutdown handler.
 CMD ["node", "apps/server/src/main.ts"]
 
-# The Temporal worker.
+# The Temporal worker. It hosts every project's git repository (ADR 0025), so it needs git. git is
+# not pinned to a Debian version: security updates replace old ones in the archive, and the base
+# image is pinned by digest. The repositories folder is created owned by node, the user the worker
+# runs as; Docker copies that ownership into an empty named volume mounted there.
 FROM runtime AS worker
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/lib/crewboard/repos \
+    && chown node:node /var/lib/crewboard/repos
 COPY --from=worker-deps /app/package.json /app/package.json
 COPY --from=worker-deps /app/node_modules /app/node_modules
 COPY --from=worker-deps /app/packages/kernel /app/packages/kernel
@@ -72,7 +80,8 @@ COPY --from=worker-deps /app/packages/db /app/packages/db
 COPY --from=worker-deps /app/packages/telemetry /app/packages/telemetry
 COPY --from=worker-deps /app/apps/worker /app/apps/worker
 ENV CREWBOARD_WORKER_HEALTH_HOST=0.0.0.0 \
-    CREWBOARD_WORKER_HEALTH_PORT=8081
+    CREWBOARD_WORKER_HEALTH_PORT=8081 \
+    CREWBOARD_REPOS_DIR=/var/lib/crewboard/repos
 EXPOSE 8081
 USER node
 # Node runs as PID 1 in exec form, so SIGTERM reaches the worker's own shutdown handler.
