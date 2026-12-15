@@ -66,6 +66,7 @@ export {
 export { createProjectReader } from './projects/project-reader.ts';
 export { projectStoreIn } from './projects/project-store.ts';
 export { repositoryStoreIn } from './projects/repository-store.ts';
+export { ticketStoreIn } from './tickets/ticket-store.ts';
 export {
   createPool,
   pingDatabase,
