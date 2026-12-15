@@ -194,11 +194,12 @@ describe('the application role on tickets', () => {
 
   it('cannot write a status directly: not on insert, update or delete', async () => {
     const { orgId, projectId } = await aPopulatedOrganization(postgres.owner, ids);
+    const ticketId = ids.next();
     const statements: readonly [string, readonly unknown[]][] = [
       [
         `INSERT INTO tickets (id, org_id, project_id, title, description, lane, status, created_at)
          VALUES ($1, $2, $3, 'Already done', '', 'backend', 'Done', now())`,
-        [ids.next(), orgId, projectId],
+        [ticketId, orgId, projectId],
       ],
       ["UPDATE tickets SET status = 'Done'", []],
       ["UPDATE tickets SET title = 'Renamed'", []],
@@ -207,7 +208,8 @@ describe('the application role on tickets', () => {
     for (const [sql, values] of statements) {
       await expect(asApp(orgId, sql, values), sql).rejects.toMatchObject({ code: '42501' });
     }
-    const statuses = await asApp(orgId, 'SELECT status FROM tickets', []);
-    expect(statuses.rows).toEqual([{ status: 'Draft' }]);
+    // The ticket the test tried to write as already done was never stored.
+    const written = await asApp(orgId, 'SELECT status FROM tickets WHERE id = $1', [ticketId]);
+    expect(written.rows).toEqual([]);
   });
 });
