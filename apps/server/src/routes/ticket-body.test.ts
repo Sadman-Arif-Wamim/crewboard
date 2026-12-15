@@ -147,4 +147,18 @@ describe('the Ticket component', () => {
       oneOf: expect.any(Array) as unknown,
     });
   });
+
+  it('lists the states in the domain’s order, which clients show them in', async () => {
+    const { buildOpenApiDocument } = await import('../openapi-document.ts');
+    // Safe: the Ticket component is a oneOf of objects whose status is a single-value enum.
+    const document = (await buildOpenApiDocument()) as {
+      components: {
+        schemas: { Ticket: { oneOf: { properties: { status: { enum: [string] } } }[] } };
+      };
+    };
+    const states = document.components.schemas.Ticket.oneOf;
+    expect(states.map((state) => state.properties.status.enum[0])).toEqual(
+      Object.values(TicketStatus).map((status) => apiTicketStatus[status]),
+    );
+  });
 });
