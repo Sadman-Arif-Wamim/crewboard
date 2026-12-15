@@ -10,18 +10,19 @@
     "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@crewboard/app": "workspace:*",
     "@crewboard/db": "workspace:*",
     "@crewboard/domain": "workspace:*",
     "@crewboard/kernel": "workspace:*",
     "@crewboard/telemetry": "workspace:*",
     "@temporalio/activity": "1.27.0",
+    "@temporalio/client": "1.27.0",
     "@temporalio/worker": "1.27.0",
     "@temporalio/workflow": "1.27.0",
     "pino": "10.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@temporalio/client": "1.27.0",
     "@temporalio/testing": "1.27.0"
   }
 }
