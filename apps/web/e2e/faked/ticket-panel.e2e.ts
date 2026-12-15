@@ -60,11 +60,16 @@ test.describe('the ticket panel', () => {
     const blocks = dependencies.getByRole('link', { name: /Show the health on the board/ });
     await expect(blocks).toContainText('Draft');
 
-    // Following a link opens that ticket's panel; closing it returns focus to its card.
+    // Following a link opens that ticket's panel; closing it returns focus to its card. The
+    // dependent waits for the ticket it was reached from, and nothing waits for it.
     await blocks.click();
     await expect(page).toHaveURL(panelUrl(dependent.id));
     await expect(panel(page).getByRole('heading', { name: dependent.title })).toBeFocused();
-    await expect(panel(page)).toContainText('It waits for no other ticket.');
+    const itsDependencies = panel(page).getByRole('region', { name: 'Dependencies' });
+    await expect(
+      itsDependencies.getByRole('link', { name: new RegExp(ticket.title) }),
+    ).toContainText('Ready');
+    await expect(itsDependencies).toContainText('No ticket waits for it.');
     await panel(page).getByRole('button', { name: 'Close' }).click();
     await expect(card(page, dependent.title)).toBeFocused();
   });

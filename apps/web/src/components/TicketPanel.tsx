@@ -245,7 +245,7 @@ export function TicketPanel() {
           <p className="panel-none" role="alert">
             The ticket couldn’t be loaded. Close the panel and try again.
           </p>
-        ) : ticket.data === undefined ? (
+        ) : ticket.data === null ? (
           <PanelHeading key={`missing-${ticketId}`}>This ticket doesn’t exist</PanelHeading>
         ) : (
           <TicketDetail ticket={ticket.data} />
