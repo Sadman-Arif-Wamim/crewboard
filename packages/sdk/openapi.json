@@ -41,6 +41,403 @@
           "request_id"
         ],
         "additionalProperties": {}
+      },
+      "Ticket": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "draft"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "project_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string",
+                "description": "May be empty."
+              },
+              "lane": {
+                "type": "string",
+                "enum": [
+                  "backend",
+                  "frontend",
+                  "infra",
+                  "docs"
+                ],
+                "description": "The kind of work the ticket needs. QA is not a lane but a stage of every pipeline."
+              },
+              "created_at": {
+                "type": "string",
+                "description": "When the ticket was created. UTC, ISO 8601."
+              }
+            },
+            "required": [
+              "status",
+              "id",
+              "project_id",
+              "title",
+              "description",
+              "lane",
+              "created_at"
+            ],
+            "additionalProperties": false,
+            "description": "Written but not yet ready to be worked on."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ready"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "project_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string",
+                "description": "May be empty."
+              },
+              "lane": {
+                "type": "string",
+                "enum": [
+                  "backend",
+                  "frontend",
+                  "infra",
+                  "docs"
+                ],
+                "description": "The kind of work the ticket needs. QA is not a lane but a stage of every pipeline."
+              },
+              "created_at": {
+                "type": "string",
+                "description": "When the ticket was created. UTC, ISO 8601."
+              },
+              "ready_at": {
+                "type": "string",
+                "description": "When it became ready. UTC, ISO 8601."
+              }
+            },
+            "required": [
+              "status",
+              "id",
+              "project_id",
+              "title",
+              "description",
+              "lane",
+              "created_at",
+              "ready_at"
+            ],
+            "additionalProperties": false,
+            "description": "Ready to start once its blockers are done."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "in_progress"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "project_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string",
+                "description": "May be empty."
+              },
+              "lane": {
+                "type": "string",
+                "enum": [
+                  "backend",
+                  "frontend",
+                  "infra",
+                  "docs"
+                ],
+                "description": "The kind of work the ticket needs. QA is not a lane but a stage of every pipeline."
+              },
+              "created_at": {
+                "type": "string",
+                "description": "When the ticket was created. UTC, ISO 8601."
+              },
+              "run_id": {
+                "type": "string",
+                "description": "The build run working on it."
+              },
+              "started_at": {
+                "type": "string",
+                "description": "When the run started. UTC, ISO 8601."
+              }
+            },
+            "required": [
+              "status",
+              "id",
+              "project_id",
+              "title",
+              "description",
+              "lane",
+              "created_at",
+              "run_id",
+              "started_at"
+            ],
+            "additionalProperties": false,
+            "description": "Being built by an agent run."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "in_qa"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "project_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string",
+                "description": "May be empty."
+              },
+              "lane": {
+                "type": "string",
+                "enum": [
+                  "backend",
+                  "frontend",
+                  "infra",
+                  "docs"
+                ],
+                "description": "The kind of work the ticket needs. QA is not a lane but a stage of every pipeline."
+              },
+              "created_at": {
+                "type": "string",
+                "description": "When the ticket was created. UTC, ISO 8601."
+              },
+              "run_id": {
+                "type": "string",
+                "description": "The QA run checking it."
+              },
+              "qa_started_at": {
+                "type": "string",
+                "description": "When QA started. UTC, ISO 8601."
+              }
+            },
+            "required": [
+              "status",
+              "id",
+              "project_id",
+              "title",
+              "description",
+              "lane",
+              "created_at",
+              "run_id",
+              "qa_started_at"
+            ],
+            "additionalProperties": false,
+            "description": "Being checked by a QA run."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "in_review"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "project_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string",
+                "description": "May be empty."
+              },
+              "lane": {
+                "type": "string",
+                "enum": [
+                  "backend",
+                  "frontend",
+                  "infra",
+                  "docs"
+                ],
+                "description": "The kind of work the ticket needs. QA is not a lane but a stage of every pipeline."
+              },
+              "created_at": {
+                "type": "string",
+                "description": "When the ticket was created. UTC, ISO 8601."
+              },
+              "review_requested_at": {
+                "type": "string",
+                "description": "When review was requested. UTC, ISO 8601."
+              }
+            },
+            "required": [
+              "status",
+              "id",
+              "project_id",
+              "title",
+              "description",
+              "lane",
+              "created_at",
+              "review_requested_at"
+            ],
+            "additionalProperties": false,
+            "description": "Waiting for a person to review it."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "done"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "project_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string",
+                "description": "May be empty."
+              },
+              "lane": {
+                "type": "string",
+                "enum": [
+                  "backend",
+                  "frontend",
+                  "infra",
+                  "docs"
+                ],
+                "description": "The kind of work the ticket needs. QA is not a lane but a stage of every pipeline."
+              },
+              "created_at": {
+                "type": "string",
+                "description": "When the ticket was created. UTC, ISO 8601."
+              },
+              "approved_by": {
+                "type": "string",
+                "description": "The person who approved it."
+              },
+              "done_at": {
+                "type": "string",
+                "description": "When it was approved. UTC, ISO 8601."
+              }
+            },
+            "required": [
+              "status",
+              "id",
+              "project_id",
+              "title",
+              "description",
+              "lane",
+              "created_at",
+              "approved_by",
+              "done_at"
+            ],
+            "additionalProperties": false,
+            "description": "Approved by a person. Final."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "blocked"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "project_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string",
+                "description": "May be empty."
+              },
+              "lane": {
+                "type": "string",
+                "enum": [
+                  "backend",
+                  "frontend",
+                  "infra",
+                  "docs"
+                ],
+                "description": "The kind of work the ticket needs. QA is not a lane but a stage of every pipeline."
+              },
+              "created_at": {
+                "type": "string",
+                "description": "When the ticket was created. UTC, ISO 8601."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why it is blocked."
+              },
+              "blocked_at": {
+                "type": "string",
+                "description": "When it was blocked. UTC, ISO 8601."
+              }
+            },
+            "required": [
+              "status",
+              "id",
+              "project_id",
+              "title",
+              "description",
+              "lane",
+              "created_at",
+              "reason",
+              "blocked_at"
+            ],
+            "additionalProperties": false,
+            "description": "Stopped for a stated reason until someone unblocks it."
+          }
+        ]
       }
     }
   },
@@ -1856,6 +2253,7 @@
         "tags": [
           "tickets"
         ],
+        "description": "Answers 201 with the new draft. Crewboard-Event-Seq holds the seq of its ticket.created event.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1924,363 +2322,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "draft"
-                          ]
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "project_id": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "description": {
-                          "type": "string"
-                        },
-                        "lane": {
-                          "type": "string",
-                          "enum": [
-                            "backend",
-                            "frontend",
-                            "infra",
-                            "docs"
-                          ]
-                        },
-                        "created_at": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "id",
-                        "project_id",
-                        "title",
-                        "description",
-                        "lane",
-                        "created_at"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "ready"
-                          ]
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "project_id": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "description": {
-                          "type": "string"
-                        },
-                        "lane": {
-                          "type": "string",
-                          "enum": [
-                            "backend",
-                            "frontend",
-                            "infra",
-                            "docs"
-                          ]
-                        },
-                        "created_at": {
-                          "type": "string"
-                        },
-                        "ready_at": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "id",
-                        "project_id",
-                        "title",
-                        "description",
-                        "lane",
-                        "created_at",
-                        "ready_at"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "in_progress"
-                          ]
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "project_id": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "description": {
-                          "type": "string"
-                        },
-                        "lane": {
-                          "type": "string",
-                          "enum": [
-                            "backend",
-                            "frontend",
-                            "infra",
-                            "docs"
-                          ]
-                        },
-                        "created_at": {
-                          "type": "string"
-                        },
-                        "run_id": {
-                          "type": "string"
-                        },
-                        "started_at": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "id",
-                        "project_id",
-                        "title",
-                        "description",
-                        "lane",
-                        "created_at",
-                        "run_id",
-                        "started_at"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "in_qa"
-                          ]
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "project_id": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "description": {
-                          "type": "string"
-                        },
-                        "lane": {
-                          "type": "string",
-                          "enum": [
-                            "backend",
-                            "frontend",
-                            "infra",
-                            "docs"
-                          ]
-                        },
-                        "created_at": {
-                          "type": "string"
-                        },
-                        "run_id": {
-                          "type": "string"
-                        },
-                        "qa_started_at": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "id",
-                        "project_id",
-                        "title",
-                        "description",
-                        "lane",
-                        "created_at",
-                        "run_id",
-                        "qa_started_at"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "in_review"
-                          ]
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "project_id": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "description": {
-                          "type": "string"
-                        },
-                        "lane": {
-                          "type": "string",
-                          "enum": [
-                            "backend",
-                            "frontend",
-                            "infra",
-                            "docs"
-                          ]
-                        },
-                        "created_at": {
-                          "type": "string"
-                        },
-                        "review_requested_at": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "id",
-                        "project_id",
-                        "title",
-                        "description",
-                        "lane",
-                        "created_at",
-                        "review_requested_at"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "done"
-                          ]
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "project_id": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "description": {
-                          "type": "string"
-                        },
-                        "lane": {
-                          "type": "string",
-                          "enum": [
-                            "backend",
-                            "frontend",
-                            "infra",
-                            "docs"
-                          ]
-                        },
-                        "created_at": {
-                          "type": "string"
-                        },
-                        "approved_by": {
-                          "type": "string"
-                        },
-                        "done_at": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "id",
-                        "project_id",
-                        "title",
-                        "description",
-                        "lane",
-                        "created_at",
-                        "approved_by",
-                        "done_at"
-                      ],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string",
-                          "enum": [
-                            "blocked"
-                          ]
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "project_id": {
-                          "type": "string"
-                        },
-                        "title": {
-                          "type": "string"
-                        },
-                        "description": {
-                          "type": "string"
-                        },
-                        "lane": {
-                          "type": "string",
-                          "enum": [
-                            "backend",
-                            "frontend",
-                            "infra",
-                            "docs"
-                          ]
-                        },
-                        "created_at": {
-                          "type": "string"
-                        },
-                        "reason": {
-                          "type": "string"
-                        },
-                        "blocked_at": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "status",
-                        "id",
-                        "project_id",
-                        "title",
-                        "description",
-                        "lane",
-                        "created_at",
-                        "reason",
-                        "blocked_at"
-                      ],
-                      "additionalProperties": false
-                    }
-                  ]
+                  "$ref": "#/components/schemas/Ticket"
                 }
               }
             }
@@ -2337,6 +2379,265 @@
           },
           "422": {
             "description": "The title or the description is invalid, the lane is unknown, or the Idempotency-Key was already used for a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Lists a project’s tickets, a page at a time",
+        "tags": [
+          "tickets"
+        ],
+        "description": "Crewboard-Event-Seq holds the seq of the organization’s latest event when the page was read: open the live feed with ?after= set to it to miss nothing.",
+        "parameters": [
+          {
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "project_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Ticket"
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An ID, the limit or the cursor is invalid, or Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request does not say who sent it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a member of the organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization has no project with that ID",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}": {
+      "get": {
+        "summary": "Gets one of a project’s tickets",
+        "tags": [
+          "tickets"
+        ],
+        "description": "Answers with the ticket in its current state. Crewboard-Event-Seq holds the seq of the organization’s latest event when it was read: open the live feed with ?after= set to it to miss nothing.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "project_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "ticket_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ticket"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An ID, the limit or the cursor is invalid, or Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request does not say who sent it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a member of the organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization has no project, or the project no ticket, with that ID",
             "content": {
               "application/problem+json": {
                 "schema": {

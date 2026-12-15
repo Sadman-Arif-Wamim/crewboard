@@ -121,3 +121,19 @@ describe('ticketBody', () => {
     expect(ticketSchema.parse(body)).not.toHaveProperty('run_id');
   });
 });
+
+describe('the Ticket component', () => {
+  it('is the schema of every ticket in the OpenAPI document, emitted once', async () => {
+    const { buildOpenApiDocument } = await import('../openapi-document.ts');
+    // Safe: @fastify/swagger always returns an OpenAPI document with paths and components.
+    const document = (await buildOpenApiDocument()) as {
+      paths: Record<string, Record<string, unknown>>;
+      components: { schemas: Record<string, unknown> };
+    };
+    const ticketRefs = JSON.stringify(document.paths).split('"#/components/schemas/Ticket"');
+    expect(ticketRefs).toHaveLength(4);
+    expect(document.components.schemas['Ticket']).toMatchObject({
+      oneOf: expect.any(Array) as unknown,
+    });
+  });
+});

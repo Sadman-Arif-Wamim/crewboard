@@ -5,6 +5,7 @@ import type {
   ProjectKeyTaken,
   ProjectNotFound,
   SignInFailed,
+  TicketNotFound,
 } from '@crewboard/app';
 import type * as domain from '@crewboard/domain';
 import type * as kernel from '@crewboard/kernel';
@@ -79,7 +80,8 @@ export type KnownDomainError =
   | PasskeyRejected
   | ProjectKeyTaken
   | ProjectNotFound
-  | SignInFailed;
+  | SignInFailed
+  | TicketNotFound;
 
 /** `never` if any code has widened to `string`, which would leave the table below unchecked. */
 type LiteralCodes<Code extends string> = string extends Code ? never : Code;
@@ -107,6 +109,7 @@ const statusByCode = {
   InvalidProjectKey: 422,
   ProjectKeyTaken: 409,
   ProjectNotFound: 404,
+  TicketNotFound: 404,
   UnknownSeed: 422,
   // Only the worker parses commit IDs, from git's own output, so one reaching HTTP is a bug.
   InvalidCommitId: 500,

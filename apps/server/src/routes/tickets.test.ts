@@ -3,6 +3,7 @@ import {
   createInMemoryIdentityStore,
   createInMemoryProjectReader,
   createInMemoryProjectStore,
+  createInMemoryTicketReader,
   createInMemoryTickets,
   createRecordingTracer,
   type InMemoryIdentityStore,
@@ -11,7 +12,7 @@ import {
   type RecordingTracer,
 } from '@crewboard/app/testing';
 import { parseOrganizationName, startSession } from '@crewboard/domain';
-import { OrgId, PasskeyId, ProjectId, UserId } from '@crewboard/kernel';
+import { OrgId, PasskeyId, ProjectId, TicketId, UserId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -59,7 +60,10 @@ beforeEach(async () => {
         projectStoreIn: () => projects,
         projectReader: createInMemoryProjectReader(projects),
       },
-      tickets: { ticketStoreIn: (transaction) => tickets.storeIn(transaction.orgId) },
+      tickets: {
+        ticketStoreIn: (transaction) => tickets.storeIn(transaction.orgId),
+        ticketReader: createInMemoryTicketReader(projects, tickets),
+      },
     },
   );
 });
@@ -254,5 +258,206 @@ describe('POST /v1/orgs/{org_id}/projects/{project_id}/tickets', () => {
     const response = await createTicket(member, {});
     expect(response.statusCode).toBe(401);
     expect(tickets.tickets).toEqual([]);
+  });
+});
+
+function read(url: string, caller: { cookie?: string; orgHeader?: string }) {
+  return server.inject({
+    method: 'GET',
+    url,
+    headers: {
+      ...(caller.cookie === undefined ? {} : { cookie: `${sessionCookieName}=${caller.cookie}` }),
+      ...(caller.orgHeader === undefined ? {} : { 'crewboard-org-id': caller.orgHeader }),
+    },
+  });
+}
+
+const ticketsUrl = (path: { orgId: string; projectId: string }) =>
+  `/v1/orgs/${path.orgId}/projects/${path.projectId}/tickets`;
+
+/** Creates `count` tickets through the API, returning their IDs in id order. */
+async function someTickets(
+  member: { orgId: OrgId; projectId: ProjectId; cookie: string },
+  count: number,
+) {
+  for (let index = 0; index < count; index += 1) {
+    const created = await createTicket(member, member, {
+      title: `Example ticket ${String(index)}`,
+      lane: 'frontend',
+    });
+    expect(created.statusCode).toBe(201);
+  }
+  return tickets.tickets
+    .filter((ticket) => ticket.projectId === member.projectId)
+    .map((ticket) => ticket.id)
+    .toSorted();
+}
+
+describe('GET /v1/orgs/{org_id}/projects/{project_id}/tickets', () => {
+  it('returns a page of tickets, the next cursor and the organization’s event seq', async () => {
+    const member = await aMemberWithAProject();
+    const created = await someTickets(member, 3);
+    const response = await read(`${ticketsUrl(member)}?limit=2`, member);
+
+    expect(response.statusCode).toBe(200);
+    const body = response.json<{ items: { id: string; status: string }[]; next_cursor: string }>();
+    expect(body.items.map((item) => item.id)).toEqual(created.slice(0, 2));
+    expect(body.items.map((item) => item.status)).toEqual(['draft', 'draft']);
+    expect(body.next_cursor).toEqual(expect.any(String));
+    // The project's event is 1; the tickets' are 2 to 4.
+    expect(response.headers['crewboard-event-seq']).toBe('4');
+  });
+
+  it('follows the cursors to every ticket exactly once, ending with a null cursor', async () => {
+    const member = await aMemberWithAProject();
+    const created = await someTickets(member, 5);
+    const seen: string[] = [];
+    let query = '?limit=2';
+    for (;;) {
+      const response = await read(`${ticketsUrl(member)}${query}`, member);
+      expect(response.statusCode).toBe(200);
+      const body = response.json<{ items: { id: string }[]; next_cursor: string | null }>();
+      seen.push(...body.items.map((item) => item.id));
+      if (body.next_cursor === null) {
+        break;
+      }
+      query = `?limit=2&cursor=${body.next_cursor}`;
+    }
+    expect(seen).toEqual(created);
+  });
+
+  it('returns 50 tickets when no limit is given, and accepts a limit of 100', async () => {
+    const member = await aMemberWithAProject();
+    await someTickets(member, 51);
+    const byDefault = await read(ticketsUrl(member), member);
+    expect(byDefault.json<{ items: unknown[] }>().items).toHaveLength(50);
+    const largest = await read(`${ticketsUrl(member)}?limit=100`, member);
+    expect(largest.json<{ items: unknown[] }>().items).toHaveLength(51);
+  });
+
+  it('returns an empty last page for a project with no tickets', async () => {
+    const member = await aMemberWithAProject();
+    const response = await read(ticketsUrl(member), member);
+    expect(response.json()).toEqual({ items: [], next_cursor: null });
+    expect(response.headers['crewboard-event-seq']).toBe('1');
+  });
+
+  it.each(['0', '101', '1.5', 'many'])('refuses a limit of %s with 400', async (limit) => {
+    const member = await aMemberWithAProject();
+    const response = await read(`${ticketsUrl(member)}?limit=${limit}`, member);
+    expect(response.statusCode).toBe(400);
+    expect(tracer.spans.map((span) => span.name)).not.toContain('app.listTickets');
+  });
+
+  it.each([
+    ['not base64url', '!!!'],
+    [
+      'without the version',
+      Buffer.from('01936d8a-0000-7000-8000-000000000001').toString('base64url'),
+    ],
+    ['not naming an ID', Buffer.from('v1:example').toString('base64url')],
+  ])('refuses a cursor %s with 400 InvalidCursor', async (_case, cursor) => {
+    const member = await aMemberWithAProject();
+    const response = await read(`${ticketsUrl(member)}?cursor=${cursor}`, member);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'InvalidCursor' });
+  });
+
+  it('refuses a project the organization does not have with 404 ProjectNotFound', async () => {
+    const member = await aMemberWithAProject();
+    const response = await read(
+      ticketsUrl({ orgId: member.orgId, projectId: ProjectId.generate(ids) }),
+      member,
+    );
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({ code: 'ProjectNotFound' });
+    expect(response.headers['crewboard-event-seq']).toBeUndefined();
+  });
+
+  it('refuses a project ID that is not an ID with 400 InvalidId', async () => {
+    const member = await aMemberWithAProject();
+    const response = await read(
+      ticketsUrl({ orgId: member.orgId, projectId: 'not-an-id' }),
+      member,
+    );
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'InvalidId' });
+  });
+
+  it('refuses another organization’s project with 404, never revealing that it exists', async () => {
+    const member = await aMemberWithAProject();
+    const other = await aMemberWithAProject();
+    await someTickets(other, 1);
+    const response = await read(
+      ticketsUrl({ orgId: member.orgId, projectId: other.projectId }),
+      member,
+    );
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({ code: 'ProjectNotFound' });
+  });
+
+  it('refuses a person who is not a member, and a request without a session', async () => {
+    const member = await aMemberWithAProject();
+    const other = await aMemberWithAProject();
+    expect((await read(ticketsUrl(other), member)).statusCode).toBe(403);
+    expect((await read(ticketsUrl(member), {})).statusCode).toBe(401);
+  });
+
+  it('refuses a Crewboard-Org-Id header naming another organization than the path', async () => {
+    const member = await aMemberWithAProject();
+    const response = await read(ticketsUrl(member), {
+      ...member,
+      orgHeader: OrgId.generate(ids),
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'OrganizationMismatch' });
+  });
+});
+
+describe('GET /v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}', () => {
+  it('returns the ticket in its state, with the organization’s event seq', async () => {
+    const member = await aMemberWithAProject();
+    const created = await createTicket(member, member);
+    const ticketId = created.json<{ id: string }>().id;
+    const response = await read(`${ticketsUrl(member)}/${ticketId}`, member);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toStrictEqual(created.json());
+    expect(response.headers['crewboard-event-seq']).toBe('2');
+  });
+
+  it('refuses a ticket the project does not have with 404 TicketNotFound', async () => {
+    const member = await aMemberWithAProject();
+    const response = await read(`${ticketsUrl(member)}/${TicketId.generate(ids)}`, member);
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({ code: 'TicketNotFound' });
+    expect(response.headers['crewboard-event-seq']).toBeUndefined();
+  });
+
+  it('refuses another organization’s ticket as if its project did not exist', async () => {
+    const member = await aMemberWithAProject();
+    const other = await aMemberWithAProject();
+    const [ticketId] = await someTickets(other, 1);
+    const response = await read(
+      `${ticketsUrl({ orgId: member.orgId, projectId: other.projectId })}/${String(ticketId)}`,
+      member,
+    );
+    expect(response.statusCode).toBe(404);
+    expect(response.json()).toMatchObject({ code: 'ProjectNotFound' });
+  });
+
+  it('refuses a ticket ID that is not an ID with 400 InvalidId', async () => {
+    const member = await aMemberWithAProject();
+    const response = await read(`${ticketsUrl(member)}/not-an-id`, member);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ code: 'InvalidId' });
+  });
+
+  it('refuses a person who is not a member, and a request without a session', async () => {
+    const member = await aMemberWithAProject();
+    const other = await aMemberWithAProject();
+    const [ticketId] = await someTickets(other, 1);
+    expect((await read(`${ticketsUrl(other)}/${String(ticketId)}`, member)).statusCode).toBe(403);
+    expect((await read(`${ticketsUrl(other)}/${String(ticketId)}`, {})).statusCode).toBe(401);
   });
 });

@@ -91,5 +91,9 @@ export function unavailableTicketDeps(): TicketDeps {
     ticketStoreIn: () => ({
       create: () => Promise.reject(new Error('Ticket storage is not available here.')),
     }),
+    ticketReader: {
+      list: () => Promise.reject(new Error('Ticket storage is not available here.')),
+      get: () => Promise.reject(new Error('Ticket storage is not available here.')),
+    },
   };
 }
