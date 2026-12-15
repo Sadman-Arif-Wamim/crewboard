@@ -1,4 +1,4 @@
-import { OrgId, ProjectId, UserId, type IdKind } from '@crewboard/kernel';
+import { OrgId, ProjectId, TicketId, UserId, type IdKind } from '@crewboard/kernel';
 import { z } from 'zod';
 import type { MembershipRole } from '../identity/sign-up.ts';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
@@ -31,6 +31,14 @@ export const eventCatalogue = {
         (value) => typeof value === 'string' && parseCommitId(value).ok,
         'must be a commit ID of 40 lowercase hexadecimal digits',
       ),
+    }),
+  ),
+  'ticket.created': eventType(
+    z.strictObject({
+      org_id: id(OrgId),
+      project_id: id(ProjectId),
+      ticket_id: id(TicketId),
+      created_by: id(UserId),
     }),
   ),
 } as const satisfies EventCatalogue;

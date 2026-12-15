@@ -1,7 +1,7 @@
 import type { DomainError, PasskeyId } from '@crewboard/kernel';
 
 /** Which name was refused. */
-export type NameField = 'displayName' | 'organizationName' | 'projectName';
+export type NameField = 'displayName' | 'organizationName' | 'projectName' | 'ticketTitle';
 
 /** A name that is blank, too long or holds control characters. */
 export interface InvalidName extends DomainError<'InvalidName'> {

@@ -60,9 +60,10 @@ export {
 export type {
   BlockReasonRequired,
   BlockersNotDone,
+  InvalidTicketDescription,
   InvalidTransition,
-  TitleRequired,
   TransitionName,
+  UnknownLane,
 } from './ticket/errors.ts';
 export type {
   TicketApproved,
@@ -77,6 +78,16 @@ export type {
   TicketSubmittedForQa,
   TicketUnblocked,
 } from './ticket/events.ts';
+export {
+  lanes,
+  maxTicketDescriptionLength,
+  parseLane,
+  parseTicketDescription,
+  parseTicketTitle,
+  type Lane,
+  type TicketDescription,
+  type TicketTitle,
+} from './ticket/fields.ts';
 export {
   TicketStatus,
   type BlockedTicket,

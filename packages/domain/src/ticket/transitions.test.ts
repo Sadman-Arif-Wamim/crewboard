@@ -62,7 +62,24 @@ function baseOf(ticket: Ticket) {
     id: ticket.id,
     projectId: ticket.projectId,
     title: ticket.title,
+    description: ticket.description,
+    lane: ticket.lane,
     createdAtEpochMs: ticket.createdAtEpochMs,
+  };
+}
+
+/** What a person types to create a ticket, with any field replaced. */
+function aNewTicket(
+  deps: TestDeps,
+  fields: Partial<Parameters<typeof createTicket>[1]> = {},
+): Parameters<typeof createTicket>[1] {
+  return {
+    projectId: ProjectId.generate(deps.ids),
+    createdBy: UserId.generate(deps.ids),
+    title: 'Add a health endpoint',
+    description: 'Answer GET /healthz with 200 while the server runs.',
+    lane: 'backend',
+    ...fields,
   };
 }
 
@@ -157,18 +174,20 @@ describe('ticket transitions', () => {
   });
 
   describe('createTicket', () => {
-    it('creates a draft with a new ID and records TicketCreated', () => {
+    it('creates a draft with a new ID and records TicketCreated with its author', () => {
       const deps = someDeps();
-      const projectId = ProjectId.generate(deps.ids);
-      const decision = expectOk(createTicket(deps, { projectId, title: 'Add a health endpoint' }));
+      const input = aNewTicket(deps);
+      const decision = expectOk(createTicket(deps, input));
       const { id } = decision.ticket;
       expect(TicketId.parse(id).ok).toBe(true);
       expect(decision).toStrictEqual({
         ticket: {
           status: 'Draft',
           id,
-          projectId,
+          projectId: input.projectId,
           title: 'Add a health endpoint',
+          description: 'Answer GET /healthz with 200 while the server runs.',
+          lane: 'backend',
           createdAtEpochMs: startEpochMs,
         },
         events: [
@@ -176,42 +195,75 @@ describe('ticket transitions', () => {
             type: 'TicketCreated',
             version: 1,
             occurredAtEpochMs: startEpochMs,
-            payload: { ticketId: id, projectId },
+            payload: { ticketId: id, projectId: input.projectId, createdBy: input.createdBy },
           },
         ],
       });
     });
 
-    it('trims the title', () => {
+    it('trims the title and the description', () => {
       const deps = someDeps();
-      const projectId = ProjectId.generate(deps.ids);
       const decision = expectOk(
-        createTicket(deps, { projectId, title: '  Add a health endpoint ' }),
+        createTicket(
+          deps,
+          aNewTicket(deps, { title: '  Add a health endpoint ', description: '\n Line one\n' }),
+        ),
       );
       expect(decision.ticket.title).toBe('Add a health endpoint');
+      expect(decision.ticket.description).toBe('Line one');
     });
 
-    it.each(['', '   ', '\n\t'])('rejects the blank title %j with TitleRequired', (title) => {
+    it('accepts an empty description', () => {
       const deps = someDeps();
-      const projectId = ProjectId.generate(deps.ids);
-      expect(createTicket(deps, { projectId, title })).toStrictEqual({
+      const decision = expectOk(createTicket(deps, aNewTicket(deps, { description: '' })));
+      expect(decision.ticket.description).toBe('');
+    });
+
+    it.each(['', '   ', 'two\nlines'])('rejects the title %j with InvalidName', (title) => {
+      const deps = someDeps();
+      expect(createTicket(deps, aNewTicket(deps, { title }))).toStrictEqual({
         ok: false,
-        error: { code: 'TitleRequired', message: 'A ticket needs a title.' },
+        error: {
+          code: 'InvalidName',
+          message: 'The ticket title must be 1 to 200 characters, without control characters.',
+          field: 'ticketTitle',
+        },
       });
+    });
+
+    it('rejects a description with a NUL character with InvalidTicketDescription', () => {
+      const deps = someDeps();
+      const result = createTicket(deps, aNewTicket(deps, { description: 'nul\u0000here' }));
+      expect(result.ok ? undefined : result.error.code).toBe('InvalidTicketDescription');
+    });
+
+    it('rejects a lane it does not know with UnknownLane', () => {
+      const deps = someDeps();
+      const result = createTicket(deps, aNewTicket(deps, { lane: 'qa' }));
+      expect(result.ok ? undefined : result.error.code).toBe('UnknownLane');
+    });
+
+    it('reports the title first, then the description, then the lane', () => {
+      const deps = someDeps();
+      const codeOf = (fields: Partial<Parameters<typeof createTicket>[1]>) => {
+        const result = createTicket(deps, aNewTicket(deps, fields));
+        return result.ok ? undefined : result.error.code;
+      };
+      expect(codeOf({ title: '', description: '\u0000', lane: 'qa' })).toBe('InvalidName');
+      expect(codeOf({ description: '\u0000', lane: 'qa' })).toBe('InvalidTicketDescription');
     });
 
     it('gives each ticket a different ID', () => {
       const deps = someDeps();
-      const projectId = ProjectId.generate(deps.ids);
-      const first = expectOk(createTicket(deps, { projectId, title: 'One' }));
-      const second = expectOk(createTicket(deps, { projectId, title: 'Two' }));
+      const first = expectOk(createTicket(deps, aNewTicket(deps, { title: 'One' })));
+      const second = expectOk(createTicket(deps, aNewTicket(deps, { title: 'Two' })));
       expect(first.ticket.id).not.toBe(second.ticket.id);
     });
 
     it('makes the same decision from the same seed', () => {
       const decide = (): unknown => {
         const deps = someDeps(42);
-        return createTicket(deps, { projectId: ProjectId.generate(deps.ids), title: 'Same' });
+        return createTicket(deps, aNewTicket(deps, { title: 'Same' }));
       };
       expect(decide()).toStrictEqual(decide());
     });

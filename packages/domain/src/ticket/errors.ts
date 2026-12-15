@@ -26,8 +26,11 @@ export interface BlockersNotDone extends DomainError<'BlockersNotDone'> {
   readonly blockerIds: readonly TicketId[];
 }
 
-/** A ticket needs a title that is not blank. */
-export type TitleRequired = DomainError<'TitleRequired'>;
+/** The request names a lane that crewboard does not have. */
+export type UnknownLane = DomainError<'UnknownLane'>;
+
+/** The description is too long, or holds control characters other than tabs and line breaks. */
+export type InvalidTicketDescription = DomainError<'InvalidTicketDescription'>;
 
 /** Blocking a ticket needs a reason that is not blank. */
 export interface BlockReasonRequired extends DomainError<'BlockReasonRequired'> {

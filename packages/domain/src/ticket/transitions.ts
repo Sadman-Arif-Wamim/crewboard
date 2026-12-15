@@ -10,14 +10,17 @@ import {
   type Result,
   type UserId,
 } from '@crewboard/kernel';
+import type { InvalidName } from '../identity/errors.ts';
 import type {
   BlockReasonRequired,
   BlockersNotDone,
+  InvalidTicketDescription,
   InvalidTransition,
-  TitleRequired,
   TransitionName,
+  UnknownLane,
 } from './errors.ts';
 import type { TicketEvent } from './events.ts';
+import { parseLane, parseTicketDescription, parseTicketTitle } from './fields.ts';
 import {
   TicketStatus,
   type BlockedTicket,
@@ -42,11 +45,15 @@ export interface TicketDecision<T extends Ticket = Ticket> {
   readonly events: readonly TicketEvent[];
 }
 
-function baseOf(ticket: Ticket): Pick<Ticket, 'id' | 'projectId' | 'title' | 'createdAtEpochMs'> {
+function baseOf(
+  ticket: Ticket,
+): Pick<Ticket, 'id' | 'projectId' | 'title' | 'description' | 'lane' | 'createdAtEpochMs'> {
   return {
     id: ticket.id,
     projectId: ticket.projectId,
     title: ticket.title,
+    description: ticket.description,
+    lane: ticket.lane,
     createdAtEpochMs: ticket.createdAtEpochMs,
   };
 }
@@ -61,14 +68,28 @@ function invalidTransition(ticket: Ticket, transition: TransitionName): InvalidT
   };
 }
 
-/** Creates a draft ticket with a new ID. */
+/** Creates a draft ticket with a new ID, from what a person typed. */
 export function createTicket(
   deps: TicketDeps,
-  input: { readonly projectId: ProjectId; readonly title: string },
-): Result<TicketDecision<DraftTicket>, TitleRequired> {
-  const title = input.title.trim();
-  if (title === '') {
-    return err({ code: 'TitleRequired', message: 'A ticket needs a title.' });
+  input: {
+    readonly projectId: ProjectId;
+    readonly createdBy: UserId;
+    readonly title: string;
+    readonly description: string;
+    readonly lane: string;
+  },
+): Result<TicketDecision<DraftTicket>, InvalidName | InvalidTicketDescription | UnknownLane> {
+  const title = parseTicketTitle(input.title);
+  if (!title.ok) {
+    return title;
+  }
+  const description = parseTicketDescription(input.description);
+  if (!description.ok) {
+    return description;
+  }
+  const lane = parseLane(input.lane);
+  if (!lane.ok) {
+    return lane;
   }
   const now = deps.clock.nowEpochMs();
   const id = TicketId.generate(deps.ids);
@@ -77,7 +98,9 @@ export function createTicket(
       status: TicketStatus.Draft,
       id,
       projectId: input.projectId,
-      title,
+      title: title.value,
+      description: description.value,
+      lane: lane.value,
       createdAtEpochMs: now,
     },
     events: [
@@ -85,7 +108,7 @@ export function createTicket(
         type: 'TicketCreated',
         version: 1,
         occurredAtEpochMs: now,
-        payload: { ticketId: id, projectId: input.projectId },
+        payload: { ticketId: id, projectId: input.projectId, createdBy: input.createdBy },
       },
     ],
   });
