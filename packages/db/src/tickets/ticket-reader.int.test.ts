@@ -274,9 +274,10 @@ describe('createTicketReader', () => {
       expect(plan).not.toContain('Seq Scan on tickets');
     }
     for (const plan of [first, next]) {
-      expect(plan).toContain('tickets_org_id_project_id_id_idx');
+      // 0012's index or the identical unique index 0013 added: the planner may pick either.
+      expect(plan).toMatch(/tickets_org_id_project_id_id_(idx|key)/);
     }
     // get-one finds the ticket through either index that leads with org_id and covers its ID.
-    expect(one).toMatch(/tickets_org_id_id_key|tickets_org_id_project_id_id_idx/);
+    expect(one).toMatch(/tickets_org_id_id_key|tickets_org_id_project_id_id_(idx|key)/);
   });
 });
