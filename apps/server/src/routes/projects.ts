@@ -1,8 +1,8 @@
 import {
   createProject,
-  defaultProjectPageSize,
+  defaultPageSize,
   listProjects,
-  maxProjectPageSize,
+  maxPageSize,
   type CreatedProject,
   type ProjectReader,
   type ProjectStore,
@@ -10,7 +10,7 @@ import {
 } from '@crewboard/app';
 import type { OrgTransaction } from '@crewboard/db';
 import { maxNameLength, seedNames, seedOf, type Project } from '@crewboard/domain';
-import { map, ok, type Clock, type IdGenerator } from '@crewboard/kernel';
+import { map, ok, ProjectId, type Clock, type IdGenerator } from '@crewboard/kernel';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -23,7 +23,7 @@ import {
 import { problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import { signedInUserOf } from '../http/request-context.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
-import { parseProjectCursor, projectCursor } from './project-cursor.ts';
+import { idCursor, parseIdCursor } from './id-cursor.ts';
 
 /** What the project routes need from the composition root. */
 export interface ProjectDeps {
@@ -147,8 +147,8 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
             .number()
             .int()
             .min(1)
-            .max(maxProjectPageSize)
-            .default(defaultProjectPageSize)
+            .max(maxPageSize)
+            .default(defaultPageSize)
             .describe('How many projects the page holds at most.'),
           cursor: z
             .string()
@@ -188,7 +188,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
         );
       }
       const { cursor, limit } = request.query;
-      const afterId = cursor === undefined ? ok(undefined) : parseProjectCursor(cursor);
+      const afterId = cursor === undefined ? ok(undefined) : parseIdCursor(ProjectId, cursor);
       if (!afterId.ok) {
         return sendProblem(reply, serverProblem(request, 'InvalidCursor', afterId.error.message));
       }
@@ -200,7 +200,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
       reply.header(eventSeqHeader, String(page.eventSeq));
       return {
         items: page.projects.map(projectBody),
-        next_cursor: page.nextAfterId === undefined ? null : projectCursor(page.nextAfterId),
+        next_cursor: page.nextAfterId === undefined ? null : idCursor(page.nextAfterId),
       };
     },
   );
