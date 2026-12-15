@@ -91,6 +91,7 @@ describe('migrate against Postgres', () => {
       'organizations',
       'outbox',
       'passkey_credentials',
+      'project_repositories',
       'projects',
       'schema_migrations',
       'sessions',

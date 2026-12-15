@@ -46,6 +46,7 @@ async function someProjects(count: number, inOrg: OrgId = orgId): Promise<readon
         createdBy: UserId.generate(ids),
         name: `Example Project ${String(index)}`,
         key: `P${String(index)}`,
+        seed: undefined,
         traceId,
       },
     );

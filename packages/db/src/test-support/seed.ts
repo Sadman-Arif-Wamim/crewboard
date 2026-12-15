@@ -35,6 +35,10 @@ export async function aPopulatedOrganization(
     'Example Project',
   ]);
   await owner.query(
+    'INSERT INTO project_repositories (project_id, org_id, initial_commit, ready_at) VALUES ($1, $2, $3, now())',
+    [projectId, orgId, '3b18e512dba79e4c8300dd08aeb37f8e728b8dad'],
+  );
+  await owner.query(
     `INSERT INTO idempotency_records (
        org_id, principal_kind, principal_id, key, request_fingerprint,
        response_status, created_at, expires_at

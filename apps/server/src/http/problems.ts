@@ -103,6 +103,9 @@ const statusByCode = {
   SignInFailed: 401,
   InvalidProjectKey: 422,
   ProjectKeyTaken: 409,
+  UnknownSeed: 422,
+  // Only the worker parses commit IDs, from git's own output, so one reaching HTTP is a bug.
+  InvalidCommitId: 500,
   // crewboard builds every event itself, so an event the catalogue refuses is a server bug.
   UnknownEventType: 500,
   EventVersionNotLatest: 500,

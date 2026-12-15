@@ -5,14 +5,17 @@ import { eventCatalogue } from './schemas.ts';
 const orgId = '01936d8a-0000-7000-8000-000000000001';
 const userId = '01936d8a-0000-7000-8000-000000000002';
 const projectId = '01936d8a-0000-7000-8000-000000000003';
+const commit = '3b18e512dba79e4c8300dd08aeb37f8e728b8dad';
 
-// The payloads the identity store writes at sign-up, and the project store at creation.
+// The payloads the identity store writes at sign-up, the project store at creation, and the
+// repository store when a project's repository is ready.
 const valid = [
   ['organization.created', { org_id: orgId, created_by: userId }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'owner' }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'admin' }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'member' }],
   ['project.created', { org_id: orgId, project_id: projectId, created_by: userId }],
+  ['repository.ready', { org_id: orgId, project_id: projectId, initial_commit: commit }],
 ] as const;
 
 describe('the catalogue event types', () => {
@@ -36,6 +39,26 @@ describe('the catalogue event types', () => {
       { org_id: orgId, project_id: projectId, created_by: userId, key: 'CREW' },
       'payload',
     ],
+    [
+      'repository.ready',
+      { org_id: orgId, project_id: projectId, initial_commit: commit.toUpperCase() },
+      'payload.initial_commit',
+    ],
+    [
+      'repository.ready',
+      { org_id: orgId, project_id: projectId, initial_commit: commit.slice(1) },
+      'payload.initial_commit',
+    ],
+    [
+      'repository.ready',
+      { org_id: orgId, project_id: projectId, initial_commit: 40 },
+      'payload.initial_commit',
+    ],
+    [
+      'repository.ready',
+      { org_id: orgId, project_id: projectId, initial_commit: commit, seed: 'node-starter' },
+      'payload',
+    ],
   ])('refuse an invalid %s payload at %j', (type, payload, path) => {
     expect(checkNewEvent(eventCatalogue, { type, version: 1, payload })).toMatchObject({
       ok: false,
@@ -45,7 +68,7 @@ describe('the catalogue event types', () => {
 
   it('have no version past 1 yet', () => {
     expect(Object.values(eventCatalogue).map((versions) => versions.latestVersion)).toEqual([
-      1, 1, 1,
+      1, 1, 1, 1,
     ]);
   });
 });

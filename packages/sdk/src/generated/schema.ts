@@ -1136,6 +1136,7 @@ export interface paths {
                                 id: string;
                                 key: string;
                                 name: string;
+                                seed: string | null;
                                 created_at: string;
                             }[];
                             next_cursor: string | null;
@@ -1208,6 +1209,7 @@ export interface paths {
                     "application/json": {
                         name: string;
                         key: string;
+                        seed?: string;
                     };
                 };
             };
@@ -1222,6 +1224,7 @@ export interface paths {
                             id: string;
                             key: string;
                             name: string;
+                            seed: string | null;
                             created_at: string;
                         };
                     };
@@ -1262,7 +1265,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description The name or the key is invalid */
+                /** @description The name or the key is invalid, or the seed is unknown */
                 422: {
                     headers: {
                         [name: string]: unknown;

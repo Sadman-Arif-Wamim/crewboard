@@ -1,9 +1,11 @@
 import type { ProjectReader } from '@crewboard/app';
 import {
   decideCreateProject,
+  emptyStartingPoint,
   eventCatalogue,
   parseProjectKey,
   parseProjectName,
+  type StartingPoint,
 } from '@crewboard/domain';
 import { ProjectId, type OrgId, type UserId } from '@crewboard/kernel';
 import {
@@ -43,7 +45,12 @@ afterAll(async () => {
 });
 
 /** Creates a project through the store, with its event, as the create route does. */
-async function create(orgId: OrgId, createdBy: UserId, key: string) {
+async function create(
+  orgId: OrgId,
+  createdBy: UserId,
+  key: string,
+  startingPoint: StartingPoint = emptyStartingPoint,
+) {
   const parsedKey = parseProjectKey(key);
   const name = parseProjectName(`Example Project ${key}`);
   if (!parsedKey.ok || !name.ok) {
@@ -51,7 +58,7 @@ async function create(orgId: OrgId, createdBy: UserId, key: string) {
   }
   const decision = decideCreateProject(
     { clock, ids },
-    { orgId, key: parsedKey.value, name: name.value, createdBy },
+    { orgId, key: parsedKey.value, name: name.value, startingPoint, createdBy },
   );
   const created = await withOrgTransaction(
     postgres.app,
@@ -84,6 +91,20 @@ describe('createProjectReader', () => {
     const { orgId, projects } = await anOrganizationWithProjects(3);
     const page = await reader.list(orgId, { afterId: undefined, limit: 2 }, signal());
     expect(page).toEqual({ projects: projects.slice(0, 2), eventSeq: 3 });
+  });
+
+  it('reads each project’s starting point', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const userId = await aUser(postgres.owner, ids);
+    const seeded = await create(orgId, userId, 'SEEDED', { kind: 'seed', seed: 'node-starter' });
+    const empty = await create(orgId, userId, 'EMPTY');
+    const page = await reader.list(orgId, { afterId: undefined, limit: 10 }, signal());
+    expect(new Map(page.projects.map((project) => [project.id, project.startingPoint]))).toEqual(
+      new Map([
+        [seeded.id, { kind: 'seed', seed: 'node-starter' }],
+        [empty.id, { kind: 'empty' }],
+      ]),
+    );
   });
 
   it('reads the page after a project', async () => {

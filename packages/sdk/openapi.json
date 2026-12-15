@@ -1545,6 +1545,10 @@
                   "key": {
                     "type": "string",
                     "maxLength": 100
+                  },
+                  "seed": {
+                    "type": "string",
+                    "maxLength": 100
                   }
                 },
                 "required": [
@@ -1598,6 +1602,12 @@
                     "name": {
                       "type": "string"
                     },
+                    "seed": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "created_at": {
                       "type": "string"
                     }
@@ -1606,6 +1616,7 @@
                     "id",
                     "key",
                     "name",
+                    "seed",
                     "created_at"
                   ],
                   "additionalProperties": false
@@ -1654,7 +1665,7 @@
             }
           },
           "422": {
-            "description": "The name or the key is invalid",
+            "description": "The name or the key is invalid, or the seed is unknown",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1750,6 +1761,12 @@
                           "name": {
                             "type": "string"
                           },
+                          "seed": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "created_at": {
                             "type": "string"
                           }
@@ -1758,6 +1775,7 @@
                           "id",
                           "key",
                           "name",
+                          "seed",
                           "created_at"
                         ],
                         "additionalProperties": false

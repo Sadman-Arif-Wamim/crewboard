@@ -58,6 +58,17 @@ export {
   type ProjectStore,
   type RecordedProject,
 } from './projects/ports.ts';
+export {
+  recordRepositoryReady,
+  type RecordRepositoryReadyDeps,
+  type RecordRepositoryReadyFailure,
+} from './projects/record-repository-ready.ts';
+export {
+  projectNotFound,
+  type ProjectNotFound,
+  type RecordedRepository,
+  type RepositoryStore,
+} from './projects/repository-ports.ts';
 export { beginSignIn, completeSignIn, type SignInDeps, type SignedIn } from './identity/sign-in.ts';
 export {
   beginSignUp,
