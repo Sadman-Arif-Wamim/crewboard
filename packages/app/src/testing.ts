@@ -4,6 +4,7 @@
 // the sessions it signed in. Also a tracer that records the spans use cases start.
 import type {
   Challenge,
+  DraftTicket,
   MembershipRole,
   Project,
   ProjectRepository,
@@ -26,6 +27,7 @@ import { passkeyAlreadyRegistered } from './identity/errors.ts';
 import type { IdentityStore, Person, SignedInStore } from './identity/ports.ts';
 import { projectKeyTaken, type ProjectReader, type ProjectStore } from './projects/ports.ts';
 import { projectNotFound, type RepositoryStore } from './projects/repository-ports.ts';
+import type { TicketStore } from './tickets/ports.ts';
 import type { Tracer } from './tracing.ts';
 
 function hexOf(bytes: Uint8Array): string {
@@ -301,6 +303,41 @@ export function createInMemoryRepositoryStore(
       log.push({ type: decision.event.type, seq, traceId });
       projects.events.set(orgId, log);
       return Promise.resolve(ok({ kind: 'recorded', eventSeq: seq }));
+    },
+  };
+}
+
+/** Tickets in memory, beside the projects and events of `projects`. */
+export interface InMemoryTicketStore extends TicketStore {
+  readonly tickets: readonly DraftTicket[];
+}
+
+/**
+ * Creates an in-memory ticket store for one organization's transaction, over `projects`, whose
+ * event log it appends to. Like Postgres, it sees only that organization's projects.
+ */
+export function createInMemoryTicketStore(
+  projects: InMemoryProjectStore,
+  orgId: OrgId,
+): InMemoryTicketStore {
+  const tickets: DraftTicket[] = [];
+  return {
+    tickets,
+    create: (decision, traceId) => {
+      const { ticket } = decision;
+      const hasProject = projects.projects.some(
+        (project) => project.orgId === orgId && project.id === ticket.projectId,
+      );
+      if (!hasProject) {
+        return Promise.resolve(err(projectNotFound));
+      }
+      tickets.push(ticket);
+      const log = projects.events.get(orgId) ?? [];
+      for (const event of decision.events) {
+        log.push({ type: event.type, seq: log.length + 1, traceId });
+      }
+      projects.events.set(orgId, log);
+      return Promise.resolve(ok({ eventSeq: log.length }));
     },
   };
 }

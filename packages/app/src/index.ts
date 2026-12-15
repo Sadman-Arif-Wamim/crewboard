@@ -69,6 +69,13 @@ export {
   type RecordedRepository,
   type RepositoryStore,
 } from './projects/repository-ports.ts';
+export {
+  createTicket,
+  type CreateTicketDeps,
+  type CreateTicketFailure,
+  type CreatedTicket,
+} from './tickets/create-ticket.ts';
+export { type RecordedTicket, type TicketStore } from './tickets/ports.ts';
 export { beginSignIn, completeSignIn, type SignInDeps, type SignedIn } from './identity/sign-in.ts';
 export {
   beginSignUp,
