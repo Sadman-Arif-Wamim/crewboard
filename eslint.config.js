@@ -14,6 +14,9 @@ export default defineConfig(
     '**/test-results/',
     // Written by openapi-typescript and checked by `pnpm sdk:check`; it is still type-checked.
     'packages/sdk/src/generated/',
+    // Seeds are whole projects copied into new repositories, outside any tsconfig; their own
+    // tests check them (apps/worker/src/repositories/seeds.int.test.ts).
+    'apps/worker/seeds/',
   ]),
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,
@@ -39,6 +42,32 @@ export default defineConfig(
         {
           selector: 'TSEnumDeclaration',
           message: 'Use an `as const` object or a union type instead of an enum.',
+        },
+      ],
+    },
+  },
+  // Only the git module starts programs, through execFile with an argument array and a minimal
+  // environment (ADR 0025). Tests may spawn processes, as they start the apps themselves. Before
+  // the workflow block, whose stricter no-restricted-imports replaces this one for workflows.
+  {
+    files: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.ts', 'apps/worker/src/repositories/git.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'node:child_process',
+              message:
+                'Run git through apps/worker/src/repositories/git.ts; nothing else starts programs.',
+            },
+            {
+              name: 'child_process',
+              message:
+                'Run git through apps/worker/src/repositories/git.ts; nothing else starts programs.',
+            },
+          ],
         },
       ],
     },

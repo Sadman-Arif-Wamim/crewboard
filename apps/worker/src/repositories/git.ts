@@ -1,0 +1,124 @@
+// The one place the worker runs a program: git, always through execFile with an argument array,
+// never a shell, so no project, seed or path value is ever parsed by one (ADR 0025). ESLint
+// refuses node:child_process anywhere else in the apps' and packages' source.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+/** The identity on every commit crewboard makes. `.invalid` can never be a real mail domain. */
+export const gitIdentity = { name: 'crewboard', email: 'crewboard@crewboard.invalid' } as const;
+
+/**
+ * Nothing, as git reads a path. Git maps `/dev/null` to the null device on Windows too, where it
+ * refuses Node's `os.devNull` (`\\.\nul`).
+ */
+export const gitNullPath = '/dev/null';
+
+/** The most output one command may print; crewboard's commands print an object ID or less. */
+const maxOutputBytes = 1024 * 1024;
+
+/** A git command that ran and exited with a failure. */
+export class GitFailed extends Error {
+  override readonly name = 'GitFailed';
+  /** The subcommand, such as `update-ref`; never its arguments, which hold paths. */
+  readonly command: string;
+  readonly exitCode: number;
+  readonly stderr: string;
+
+  constructor(command: string, exitCode: number, stderr: string) {
+    super(
+      `git ${command} failed with exit code ${String(exitCode)}: ${stderr.trim().slice(0, 500)}`,
+    );
+    this.command = command;
+    this.exitCode = exitCode;
+    this.stderr = stderr;
+  }
+}
+
+export interface GitRunOptions {
+  /** Defaults to the worker's own working folder. */
+  readonly cwd?: string;
+  /** Added to the minimal environment, such as `GIT_INDEX_FILE` or a commit's dates. */
+  readonly env?: Readonly<Record<string, string>>;
+  readonly signal: AbortSignal;
+}
+
+/** Runs git commands for crewboard's repositories. */
+export interface Git {
+  /** Runs `git <args>` and returns what it printed. Throws `GitFailed` if it exits non-zero. */
+  run(args: readonly string[], options: GitRunOptions): Promise<string>;
+}
+
+/**
+ * The whole environment git runs with. Nothing else of the worker's environment reaches it, so
+ * no configuration, credential helper, pager or identity of the host can change what it writes.
+ * `PATH` finds git; Windows also needs `SystemRoot` to start it.
+ */
+export function gitEnvironment(
+  host: Readonly<Record<string, string | undefined>>,
+  extra: Readonly<Record<string, string>> = {},
+): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const name of ['PATH', 'SystemRoot']) {
+    const value = host[name];
+    if (value !== undefined) {
+      kept[name] = value;
+    }
+  }
+  return {
+    ...kept,
+    LC_ALL: 'C',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: gitNullPath,
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_AUTHOR_NAME: gitIdentity.name,
+    GIT_AUTHOR_EMAIL: gitIdentity.email,
+    GIT_COMMITTER_NAME: gitIdentity.name,
+    GIT_COMMITTER_EMAIL: gitIdentity.email,
+    ...extra,
+  };
+}
+
+function hasExitCode(error: unknown): error is { code: unknown; stderr: unknown } {
+  return typeof error === 'object' && error !== null && 'code' in error && 'stderr' in error;
+}
+
+/**
+ * Creates the worker's git runner. Each command stops when its caller's signal aborts or after
+ * `timeoutMs`, whichever comes first. Hooks never run: `core.hooksPath` points at nothing.
+ */
+export function createGit(options: {
+  readonly timeoutMs: number;
+  /** The worker's environment, of which only `PATH` and `SystemRoot` are passed on. */
+  readonly host: Readonly<Record<string, string | undefined>>;
+}): Git {
+  return {
+    run: async (args, { cwd, env, signal }) => {
+      const stopped = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
+      try {
+        const { stdout } = await execFileAsync(
+          'git',
+          ['-c', `core.hooksPath=${gitNullPath}`, ...args],
+          {
+            ...(cwd === undefined ? {} : { cwd }),
+            env: gitEnvironment(options.host, env),
+            signal: stopped,
+            maxBuffer: maxOutputBytes,
+            windowsHide: true,
+            encoding: 'utf8',
+          },
+        );
+        return stdout;
+      } catch (error) {
+        // Stopped by the caller or the timeout: say which, rather than how the process died.
+        stopped.throwIfAborted();
+        if (hasExitCode(error) && typeof error.code === 'number') {
+          const command = args.find((arg) => !arg.startsWith('-')) ?? args[0] ?? '';
+          throw new GitFailed(command, error.code, String(error.stderr));
+        }
+        throw error;
+      }
+    },
+  };
+}
