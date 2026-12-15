@@ -20,14 +20,21 @@ import {
   type CancellationSignal,
   type ChallengeId,
   type OrgId,
+  type ProjectId,
   type SessionId,
+  type TicketId,
   type UserId,
 } from '@crewboard/kernel';
 import { passkeyAlreadyRegistered } from './identity/errors.ts';
 import type { IdentityStore, Person, SignedInStore } from './identity/ports.ts';
 import { projectKeyTaken, type ProjectReader, type ProjectStore } from './projects/ports.ts';
 import { projectNotFound, type RepositoryStore } from './projects/repository-ports.ts';
-import { ticketNotFound, type TicketReader, type TicketStore } from './tickets/ports.ts';
+import {
+  ticketNotFound,
+  type BlockerStore,
+  type TicketReader,
+  type TicketStore,
+} from './tickets/ports.ts';
 import type { Tracer } from './tracing.ts';
 
 function hexOf(bytes: Uint8Array): string {
@@ -311,34 +318,78 @@ export function createInMemoryRepositoryStore(
 export interface InMemoryTickets {
   /** Every organization's tickets, in the order they were created. */
   readonly tickets: readonly DraftTicket[];
+  /** Every ticket that waits for others, mapped to the tickets it waits for. */
+  readonly blockers: ReadonlyMap<TicketId, ReadonlySet<TicketId>>;
   /**
    * The store for one organization's transaction. Like Postgres, it sees only that
    * organization's projects, and appends to its event log in `projects`.
    */
   storeIn(orgId: OrgId): TicketStore;
+  /** The blocker store for one organization's transaction, seeing only its projects. */
+  blockerStoreIn(orgId: OrgId): BlockerStore;
 }
 
 /** Creates empty in-memory ticket storage over `projects`. */
 export function createInMemoryTickets(projects: InMemoryProjectStore): InMemoryTickets {
   const tickets: DraftTicket[] = [];
+  const blockers = new Map<TicketId, Set<TicketId>>();
+  const hasProject = (orgId: OrgId, projectId: ProjectId) =>
+    projects.projects.some((project) => project.orgId === orgId && project.id === projectId);
+  const append = (orgId: OrgId, type: string, traceId: string) => {
+    const log = projects.events.get(orgId) ?? [];
+    log.push({ type, seq: log.length + 1, traceId });
+    projects.events.set(orgId, log);
+    return { eventSeq: log.length };
+  };
   return {
     tickets,
+    blockers,
+    blockerStoreIn: (orgId) => ({
+      lockProject: (projectId, ticketIds) => {
+        if (!hasProject(orgId, projectId)) {
+          return Promise.resolve(err(projectNotFound));
+        }
+        const inProject = tickets.filter((ticket) => ticket.projectId === projectId);
+        const edges = new Map(
+          inProject.flatMap((ticket) => {
+            const waitsFor = blockers.get(ticket.id);
+            return waitsFor === undefined ? [] : [[ticket.id, new Set(waitsFor)] as const];
+          }),
+        );
+        const asked = inProject.filter((ticket) => ticketIds.includes(ticket.id));
+        return Promise.resolve(
+          ok({ edges, tickets: new Map(asked.map((ticket) => [ticket.id, ticket])) }),
+        );
+      },
+      add: ({ payload }, traceId) => {
+        blockers.set(
+          payload.ticketId,
+          new Set([...(blockers.get(payload.ticketId) ?? []), payload.blockerId]),
+        );
+        return Promise.resolve(append(orgId, 'ticket.blocker_added', traceId));
+      },
+      remove: ({ payload }, traceId) => {
+        const waitsFor = blockers.get(payload.ticketId);
+        waitsFor?.delete(payload.blockerId);
+        if (waitsFor?.size === 0) {
+          blockers.delete(payload.ticketId);
+        }
+        return Promise.resolve(append(orgId, 'ticket.blocker_removed', traceId));
+      },
+      latestEventSeq: () => Promise.resolve(projects.events.get(orgId)?.length ?? 0),
+    }),
     storeIn: (orgId) => ({
       create: (decision, traceId) => {
         const { ticket } = decision;
-        const hasProject = projects.projects.some(
-          (project) => project.orgId === orgId && project.id === ticket.projectId,
-        );
-        if (!hasProject) {
+        if (!hasProject(orgId, ticket.projectId)) {
           return Promise.resolve(err(projectNotFound));
         }
         tickets.push(ticket);
-        const log = projects.events.get(orgId) ?? [];
+        let recorded = { eventSeq: projects.events.get(orgId)?.length ?? 0 };
         for (const event of decision.events) {
-          log.push({ type: event.type, seq: log.length + 1, traceId });
+          recorded = append(orgId, event.type, traceId);
         }
-        projects.events.set(orgId, log);
-        return Promise.resolve(ok({ eventSeq: log.length }));
+        return Promise.resolve(ok(recorded));
       },
     }),
   };
@@ -355,20 +406,26 @@ export function createInMemoryTicketReader(
   const hasProject = (orgId: OrgId, projectId: string) =>
     projects.projects.some((project) => project.orgId === orgId && project.id === projectId);
   const eventSeqOf = (orgId: OrgId) => projects.events.get(orgId)?.length ?? 0;
+  const blockerIdsOf = (ticketId: TicketId) =>
+    [...(tickets.blockers.get(ticketId) ?? [])].toSorted();
   return {
     list: (orgId, projectId, { afterId, limit }, signal) =>
-      unlessAborted(signal, () =>
-        hasProject(orgId, projectId)
-          ? ok({
-              tickets: tickets.tickets
-                .filter((ticket) => ticket.projectId === projectId)
-                .filter((ticket) => afterId === undefined || ticket.id > afterId)
-                .toSorted((left, right) => (left.id < right.id ? -1 : 1))
-                .slice(0, limit),
-              eventSeq: eventSeqOf(orgId),
-            })
-          : err(projectNotFound),
-      ),
+      unlessAborted(signal, () => {
+        if (!hasProject(orgId, projectId)) {
+          return err(projectNotFound);
+        }
+        const page = tickets.tickets
+          .filter((ticket) => ticket.projectId === projectId)
+          .filter((ticket) => afterId === undefined || ticket.id > afterId)
+          .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+          .slice(0, limit);
+        const blockers = new Map(
+          page
+            .map((ticket) => [ticket.id, blockerIdsOf(ticket.id)] as const)
+            .filter(([, blockerIds]) => blockerIds.length > 0),
+        );
+        return ok({ tickets: page, blockers, eventSeq: eventSeqOf(orgId) });
+      }),
     get: (orgId, projectId, ticketId, signal) =>
       unlessAborted(signal, () => {
         if (!hasProject(orgId, projectId)) {
@@ -379,7 +436,7 @@ export function createInMemoryTicketReader(
         );
         return ticket === undefined
           ? err(ticketNotFound)
-          : ok({ ticket, eventSeq: eventSeqOf(orgId) });
+          : ok({ ticket, blockerIds: blockerIdsOf(ticket.id), eventSeq: eventSeqOf(orgId) });
       }),
   };
 }

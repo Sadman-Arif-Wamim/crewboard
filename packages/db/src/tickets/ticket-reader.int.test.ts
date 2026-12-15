@@ -37,13 +37,22 @@ afterAll(async () => {
   await postgres.stop();
 });
 
-/** An organization with a project, whose seeded ticket the owner wrote without an event. */
+/**
+ * An organization with a project, whose two seeded tickets, the first waiting for the second,
+ * the owner wrote without events.
+ */
 async function anOrganizationWithAProject() {
   const seeded = await aPopulatedOrganization(postgres.owner, ids);
-  const existing = await postgres.owner.query('SELECT id FROM tickets WHERE project_id = $1', [
-    seeded.projectId,
-  ]);
-  return { ...seeded, seededTicketId: stringField(existing.rows[0], 'id') };
+  const edge = await postgres.owner.query(
+    'SELECT ticket_id, blocker_id FROM ticket_blockers WHERE project_id = $1',
+    [seeded.projectId],
+  );
+  const waiting = TicketId.parse(stringField(edge.rows[0], 'ticket_id'));
+  const blocker = TicketId.parse(stringField(edge.rows[0], 'blocker_id'));
+  if (!waiting.ok || !blocker.ok) {
+    throw new Error('Expected the seeded tickets.');
+  }
+  return { ...seeded, waitingId: waiting.value, blockerId: blocker.value };
 }
 
 /** Creates tickets through the store, each with its event, as the create route does. */
@@ -75,7 +84,7 @@ async function someTickets(
 
 describe('createTicketReader', () => {
   it('lists a project’s tickets in id order, with the event seq of the same snapshot', async () => {
-    const { orgId, userId, projectId, seededTicketId } = await anOrganizationWithAProject();
+    const { orgId, userId, projectId, waitingId, blockerId } = await anOrganizationWithAProject();
     const created = await someTickets(orgId, projectId, userId, 3);
     const all = await reader.list(orgId, projectId, { afterId: undefined, limit: 10 }, signal());
     if (!all.ok) {
@@ -83,9 +92,24 @@ describe('createTicketReader', () => {
     }
     expect(all.value.eventSeq).toBe(3);
     expect(all.value.tickets.map((ticket) => ticket.id)).toEqual(
-      [seededTicketId, ...created.map((ticket) => ticket.id)].sort(),
+      [waitingId, blockerId, ...created.map((ticket) => ticket.id)].sort(),
     );
     expect(all.value.tickets).toEqual(expect.arrayContaining([...created]));
+    expect(all.value.blockers).toEqual(new Map([[waitingId, [blockerId]]]));
+  });
+
+  it('reads blockers only for the tickets on the page, each list in id order', async () => {
+    const { orgId, userId, projectId, waitingId, blockerId } = await anOrganizationWithAProject();
+    const [newer] = await someTickets(orgId, projectId, userId, 1);
+    await postgres.owner.query(
+      `INSERT INTO ticket_blockers (org_id, project_id, ticket_id, blocker_id, created_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [orgId, projectId, waitingId, newer?.id],
+    );
+    const all = await reader.list(orgId, projectId, { afterId: undefined, limit: 10 }, signal());
+    expect(all.ok && all.value.blockers.get(waitingId)).toEqual([blockerId, newer?.id].toSorted());
+    const page = await reader.list(orgId, projectId, { afterId: waitingId, limit: 10 }, signal());
+    expect(page.ok && page.value.blockers.has(waitingId)).toBe(false);
   });
 
   it('starts a page after the ticket it is given, and stops at its limit', async () => {
@@ -106,23 +130,27 @@ describe('createTicketReader', () => {
       ticket?.id ?? TicketId.generate(ids),
       signal(),
     );
-    expect(found).toEqual({ ok: true, value: { ticket, eventSeq: 2 } });
+    expect(found).toEqual({ ok: true, value: { ticket, blockerIds: [], eventSeq: 2 } });
+  });
+
+  it('gets one ticket with what it waits for', async () => {
+    const { orgId, projectId, waitingId, blockerId } = await anOrganizationWithAProject();
+    expect(await reader.get(orgId, projectId, waitingId, signal())).toMatchObject({
+      ok: true,
+      value: { ticket: { id: waitingId }, blockerIds: [blockerId] },
+    });
   });
 
   it('refuses a project the organization does not have, on both reads', async () => {
-    const { orgId, seededTicketId } = await anOrganizationWithAProject();
+    const { orgId, waitingId } = await anOrganizationWithAProject();
     const unknown = ProjectId.generate(ids);
     const page = { afterId: undefined, limit: 10 };
     expect(await reader.list(orgId, unknown, page, signal())).toMatchObject({
       ok: false,
       error: { code: 'ProjectNotFound' },
     });
-    // Parsed, because the reader takes a TicketId; the seeded ticket is a real one elsewhere.
-    const ticketId = TicketId.parse(seededTicketId);
-    if (!ticketId.ok) {
-      throw new Error('Expected a ticket ID.');
-    }
-    expect(await reader.get(orgId, unknown, ticketId.value, signal())).toMatchObject({
+    // The seeded ticket is a real one, in another of the organization's projects.
+    expect(await reader.get(orgId, unknown, waitingId, signal())).toMatchObject({
       ok: false,
       error: { code: 'ProjectNotFound' },
     });

@@ -15,7 +15,10 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
   return id;
 }
 
-/** An organization with a member, a project with a ticket, and an idempotency record. */
+/**
+ * An organization with a member, a project with two tickets, one waiting for the other, and an
+ * idempotency record.
+ */
 export async function aPopulatedOrganization(
   owner: DatabasePool,
   ids: IdGenerator,
@@ -38,10 +41,17 @@ export async function aPopulatedOrganization(
     'INSERT INTO project_repositories (project_id, org_id, initial_commit, ready_at) VALUES ($1, $2, $3, now())',
     [projectId, orgId, '3b18e512dba79e4c8300dd08aeb37f8e728b8dad'],
   );
+  const [ticketId, blockerId] = [TicketId.generate(ids), TicketId.generate(ids)];
   await owner.query(
     `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at)
-     VALUES ($1, $2, $3, 'Add a health endpoint', '', 'backend', now())`,
-    [TicketId.generate(ids), orgId, projectId],
+     VALUES ($1, $3, $4, 'Add a health endpoint', '', 'backend', now()),
+            ($2, $3, $4, 'Set up the database', '', 'infra', now())`,
+    [ticketId, blockerId, orgId, projectId],
+  );
+  await owner.query(
+    `INSERT INTO ticket_blockers (org_id, project_id, ticket_id, blocker_id, created_at)
+     VALUES ($1, $2, $3, $4, now())`,
+    [orgId, projectId, ticketId, blockerId],
   );
   await owner.query(
     `INSERT INTO idempotency_records (
