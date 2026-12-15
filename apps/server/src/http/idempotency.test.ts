@@ -22,6 +22,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableTicketDeps,
 } from '../auth/unavailable.ts';
 
 const ids = createSeededIdGenerator(
@@ -43,6 +44,7 @@ async function aServer(): Promise<FastifyInstance> {
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
+      tickets: unavailableTicketDeps(),
     },
   );
   servers.push(server);

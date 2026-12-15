@@ -3,6 +3,7 @@ import type {
   PasskeyAlreadyRegistered,
   PasskeyRejected,
   ProjectKeyTaken,
+  ProjectNotFound,
   SignInFailed,
 } from '@crewboard/app';
 import type * as domain from '@crewboard/domain';
@@ -77,6 +78,7 @@ export type KnownDomainError =
   | PasskeyAlreadyRegistered
   | PasskeyRejected
   | ProjectKeyTaken
+  | ProjectNotFound
   | SignInFailed;
 
 /** `never` if any code has widened to `string`, which would leave the table below unchecked. */
@@ -104,6 +106,7 @@ const statusByCode = {
   SignInFailed: 401,
   InvalidProjectKey: 422,
   ProjectKeyTaken: 409,
+  ProjectNotFound: 404,
   UnknownSeed: 422,
   // Only the worker parses commit IDs, from git's own output, so one reaching HTTP is a bug.
   InvalidCommitId: 500,

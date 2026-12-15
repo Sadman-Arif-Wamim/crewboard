@@ -11,6 +11,7 @@ import {
   pingDatabase,
   createProjectReader,
   projectStoreIn,
+  ticketStoreIn,
   signedInStoreIn,
   waitForSafeDatabaseRole,
   type TransactionPool,
@@ -71,6 +72,9 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
       projects: {
         projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore),
         projectReader: createProjectReader({ pool: lazyPool, eventStore }),
+      },
+      tickets: {
+        ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
       },
     },
   );

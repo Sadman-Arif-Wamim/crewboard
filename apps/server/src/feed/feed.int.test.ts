@@ -20,6 +20,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableTicketDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { createFeedHub } from './hub.ts';
@@ -76,6 +77,7 @@ beforeAll(async () => {
         timers: systemFeedTimers,
       },
       projects: unavailableProjectDeps(),
+      tickets: unavailableTicketDeps(),
     },
   );
   notifications = startFeedNotifications({

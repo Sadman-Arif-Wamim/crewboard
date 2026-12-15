@@ -6,6 +6,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableTicketDeps,
 } from './auth/unavailable.ts';
 
 let telemetry: Telemetry;
@@ -39,6 +40,7 @@ describe('request tracing over a real socket', () => {
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
+        tickets: unavailableTicketDeps(),
       },
     );
     await server.listen({ host: '127.0.0.1', port: 0 });

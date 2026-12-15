@@ -6,6 +6,7 @@ import { createFeedHub } from '../feed/hub.ts';
 import type { FeedDeps } from '../feed/routes.ts';
 import { systemFeedTimers } from '../feed/timers.ts';
 import type { ProjectDeps } from '../routes/projects.ts';
+import type { TicketDeps } from '../routes/tickets.ts';
 import type { AuthDeps } from './routes.ts';
 
 function unavailable(): Promise<never> {
@@ -81,5 +82,14 @@ export function unavailableProjectDeps(): ProjectDeps {
     projectReader: {
       list: () => Promise.reject(new Error('Project storage is not available here.')),
     },
+  };
+}
+
+/** Ticket dependencies whose storage fails if used, for building the server without a database. */
+export function unavailableTicketDeps(): TicketDeps {
+  return {
+    ticketStoreIn: () => ({
+      create: () => Promise.reject(new Error('Ticket storage is not available here.')),
+    }),
   };
 }

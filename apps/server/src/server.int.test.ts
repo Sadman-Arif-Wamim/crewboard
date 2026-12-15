@@ -8,6 +8,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableTicketDeps,
 } from './auth/unavailable.ts';
 
 // Runs against the Compose stack. CI sets both URLs to the stack's placeholder credentials:
@@ -64,6 +65,7 @@ describe('server against real Postgres', () => {
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
+        tickets: unavailableTicketDeps(),
       },
     );
     try {
