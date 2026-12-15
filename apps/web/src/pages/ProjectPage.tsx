@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouteContext } from '@tanstack/react-router';
+import { Board } from '../components/Board.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
 import { BoardIcon } from '../components/icons.tsx';
@@ -9,7 +10,7 @@ import { isSettingUp, projectsQuery } from '../projects.ts';
 const workspace = getRouteApi('/_signed-in/_workspace');
 const projectRoute = getRouteApi('/_signed-in/_workspace/projects/$projectId');
 
-/** One project's board. Its tickets arrive with a later issue; until then it says what is next. */
+/** One project's board, once its repository is ready. */
 export function ProjectPage() {
   const { organization } = workspace.useRouteContext();
   const { projectId } = projectRoute.useParams();
@@ -42,7 +43,8 @@ export function ProjectPage() {
         {`${project.name} board`}
       </StepHeading>
       <TopBar project={project.name} page="Board" />
-      {/* Polite, so the change from "Setting up" to ready is announced without a reload. */}
+      {/* Polite, so the change from "Setting up" to ready is announced without a reload. The
+          board stays outside it: its own changes are not this region's to announce. */}
       <div aria-live="polite">
         {isSettingUp(project) ? (
           <EmptyState icon={<BoardIcon />} title="Setting up the repository">
@@ -50,11 +52,12 @@ export function ProjectPage() {
             ready.
           </EmptyState>
         ) : (
-          <EmptyState icon={<BoardIcon />} title="No tickets yet">
-            Tickets created in {project.name} appear here, on its board.
-          </EmptyState>
+          <p className="visually-hidden">The repository is ready.</p>
         )}
       </div>
+      {isSettingUp(project) ? null : (
+        <Board organizationId={organization.id} projectId={projectId} projectName={project.name} />
+      )}
     </>
   );
 }

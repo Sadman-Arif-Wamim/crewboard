@@ -31,6 +31,17 @@ export interface FakeSeed {
   readonly description: string;
 }
 
+/** A ticket as the API sends it: the shared fields, plus those of its state. */
+export interface FakeTicket {
+  readonly id: string;
+  readonly project_id: string;
+  readonly status: string;
+  readonly title: string;
+  readonly lane: 'backend' | 'frontend' | 'infra' | 'docs';
+  readonly blocker_ids: readonly string[];
+  readonly [stateField: string]: unknown;
+}
+
 export interface RecordedRequest {
   readonly method: string;
   readonly path: string;
@@ -48,6 +59,8 @@ interface FakeState {
   /** The projects of every organization the person belongs to, in creation order. */
   projects: FakeProject[];
   readonly seeds: readonly FakeSeed[];
+  /** The tickets of every project, in creation order. */
+  tickets: FakeTicket[];
 }
 
 export interface FakeApi {
@@ -70,6 +83,39 @@ export const exampleSeeds: readonly FakeSeed[] = [
 ];
 
 let projectCount = 0;
+let ticketCount = 0;
+
+const fakeTime = '2027-01-15T08:00:00.000Z';
+const stateFields: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  draft: {},
+  ready: { ready_at: fakeTime },
+  in_progress: { run_id: '0193a000-0000-7000-8000-00000000b001', started_at: fakeTime },
+  in_qa: { run_id: '0193a000-0000-7000-8000-00000000c001', qa_started_at: fakeTime },
+  in_review: { review_requested_at: fakeTime },
+  done: { approved_by: 'user-example-1', done_at: fakeTime },
+  blocked: { reason: 'Waiting for a decision', blocked_at: fakeTime },
+};
+
+/** A ticket of the project in the given state, with that state's fields. */
+export function aFakeTicket(
+  project: Pick<FakeProject, 'id'>,
+  status: keyof typeof stateFields,
+  overrides: Partial<FakeTicket> = {},
+): FakeTicket {
+  ticketCount += 1;
+  return {
+    id: `0193a000-0000-7000-9000-${String(ticketCount).padStart(12, '0')}`,
+    project_id: project.id,
+    status,
+    title: `Example ticket ${String(ticketCount)}`,
+    description: '',
+    lane: 'backend',
+    created_at: fakeTime,
+    blocker_ids: [],
+    ...stateFields[status],
+    ...overrides,
+  };
+}
 
 /** A project, setting up its repository unless told otherwise. */
 export function aFakeProject(overrides: Partial<FakeProject> = {}): FakeProject {
@@ -135,6 +181,7 @@ function textOf(body: Readonly<Record<string, unknown>>, field: string): string 
 }
 
 const projectsPath = /^\/v1\/orgs\/([^/]+)\/projects$/;
+const ticketsPath = /^\/v1\/orgs\/([^/]+)\/projects\/([^/]+)\/tickets$/;
 
 function createProject(api: FakeApi, request: Request): ReturnType<typeof json> {
   const body = bodyOf(request);
@@ -166,6 +213,18 @@ function answer(api: FakeApi, request: Request): ReturnType<typeof json> {
   const { state } = api;
   const path = new URL(request.url()).pathname;
   const route = `${request.method()} ${path}`;
+  const tickets = request.method() === 'GET' ? ticketsPath.exec(path) : null;
+  if (tickets !== null) {
+    if (!state.signedIn) {
+      return problem(401, 'Unauthenticated', 'Nobody is signed in.');
+    }
+    if (!state.organizations.some((organization) => organization.id === tickets[1])) {
+      return problem(403, 'NotAMember', 'The person is not a member of this organization.');
+    }
+    // One page holds them all: the board's tests don't need a second one.
+    const items = state.tickets.filter((ticket) => ticket.project_id === tickets[2]);
+    return json(200, { items, next_cursor: null });
+  }
   const organizationId = projectsPath.exec(path)?.[1];
   if (organizationId !== undefined) {
     if (!state.signedIn) {
@@ -296,6 +355,7 @@ export async function aFakeApi(
       passkeyAlreadyRegistered: false,
       projects: [],
       seeds: exampleSeeds,
+      tickets: [],
       ...overrides,
     },
     requests: [],

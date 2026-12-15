@@ -1,0 +1,167 @@
+/* The board from Main.dc.html: fixed-width columns that scroll sideways inside their own box. */
+.board-columns {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px 24px;
+  overflow-x: auto;
+}
+
+.board-column {
+  flex: 0 0 272px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--sunken);
+}
+
+.board-column-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.board-column-count {
+  color: var(--fg3);
+  font-weight: 400;
+}
+
+.board-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.board-dot-muted {
+  background: var(--fg3);
+}
+
+.board-dot-info {
+  background: var(--info);
+}
+
+.board-dot-acc {
+  background: var(--acc);
+}
+
+.board-dot-warn {
+  background: var(--warn);
+}
+
+.board-dot-ok {
+  background: var(--ok);
+}
+
+.board-dot-bad {
+  background: var(--bad);
+}
+
+/* An empty column keeps its width and says so, rather than collapsing. */
+.board-empty {
+  margin: 0;
+  padding: 14px 6px 16px;
+  border: 1px dashed var(--line2);
+  border-radius: 8px;
+  color: var(--fg3);
+  text-align: center;
+}
+
+.board-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.board-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.board-card:hover {
+  border-color: var(--line2);
+}
+
+/* Cards take focus from the arrow keys while still tabindex -1, so they keep their ring. */
+.board .board-card:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+.board-card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.board-card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+}
+
+.board-lane {
+  padding: 1px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--fg2);
+  font-size: 11.5px;
+}
+
+.board-waits {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.board-run {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-weight: 500;
+}
+
+.board-run-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.board-message {
+  padding: 24px;
+  color: var(--fg2);
+}
+
+.board-message p {
+  margin: 0 0 10px;
+}
+
+.board-retry {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--fg);
+}

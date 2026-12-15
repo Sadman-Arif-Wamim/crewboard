@@ -1,5 +1,5 @@
 import { addSavedPasskey, addVirtualAuthenticator } from '../support/authenticator.ts';
-import { aFakeApi, exampleOrganizations } from '../support/fake-api.ts';
+import { aFakeApi, aFakeProject, aFakeTicket, exampleOrganizations } from '../support/fake-api.ts';
 import { expect, expectVisibleFocus, organizationSwitcher, tabTo, test } from '../support/test.ts';
 
 test.describe('with the keyboard alone', () => {
@@ -84,6 +84,58 @@ test.describe('with the keyboard alone', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.getByRole('button', { name: 'New project' })).toBeFocused();
+  });
+
+  test('moves between the board’s cards and columns with the arrow keys', async ({ page }) => {
+    const project = aFakeProject({ name: 'Checkout service', repository_status: 'ready' });
+    const titles = {
+      firstDraft: 'Add a health endpoint',
+      secondDraft: 'Log each request',
+      building: 'Rate-limit sign-in',
+      firstDone: 'Create the repository',
+      lastDone: 'Choose a licence',
+    };
+    await aFakeApi(page, {
+      signedIn: true,
+      projects: [project],
+      tickets: [
+        aFakeTicket(project, 'draft', { title: titles.firstDraft }),
+        aFakeTicket(project, 'draft', { title: titles.secondDraft }),
+        aFakeTicket(project, 'in_progress', { title: titles.building }),
+        aFakeTicket(project, 'done', { title: titles.firstDone }),
+        aFakeTicket(project, 'done', { title: 'Write the readme' }),
+        aFakeTicket(project, 'done', { title: titles.lastDone }),
+      ],
+    });
+    const card = (title: string) => page.getByRole('article', { name: title });
+    const press = async (key: string, title: string) => {
+      await page.keyboard.press(key);
+      await expect(card(title)).toBeFocused();
+      await expectVisibleFocus(page);
+    };
+
+    await page.goto(`/projects/${project.id}`);
+    await expect(page).toHaveURL(`/projects/${project.id}`);
+    await expect(page.getByRole('heading', { name: 'Checkout service board' })).toBeFocused();
+    // The tickets load after the heading takes focus; Tab only once the cards are there.
+    await expect(card(titles.lastDone)).toBeVisible();
+    await tabTo(page, new RegExp(`^${titles.firstDraft}`));
+
+    await press('ArrowDown', titles.secondDraft);
+    // Ready is empty, so the next column with cards is In progress, at its only card.
+    await press('ArrowRight', titles.building);
+    // In QA and In review are empty too.
+    await press('ArrowRight', titles.firstDone);
+    await press('End', titles.lastDone);
+    await press('Home', titles.firstDone);
+    await press('ArrowLeft', titles.building);
+    await press('ArrowUp', titles.building);
+
+    // The board is one Tab stop, and it remembers the card focus was on.
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(card(titles.building)).toBeFocused();
   });
 
   test('creates an account', async ({ page }) => {

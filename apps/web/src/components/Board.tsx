@@ -1,0 +1,207 @@
+import { useQuery } from '@tanstack/react-query';
+import { useRouteContext } from '@tanstack/react-router';
+import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  boardColumns,
+  cardAt,
+  firstCard,
+  nextCard,
+  positionOf,
+  ticketsQuery,
+  type BoardCard,
+  type BoardColumn,
+} from '../board.ts';
+import './Board.css';
+import { EmptyState } from './EmptyState.tsx';
+import { BoardIcon } from './icons.tsx';
+
+/** A project's tickets, one column per state. */
+export function Board({
+  organizationId,
+  projectId,
+  projectName,
+}: {
+  readonly organizationId: string;
+  readonly projectId: string;
+  readonly projectName: string;
+}) {
+  const { api } = useRouteContext({ from: '__root__' });
+  const tickets = useQuery(ticketsQuery(api, organizationId, projectId));
+  const columns = useMemo(() => boardColumns(tickets.data ?? []), [tickets.data]);
+
+  if (tickets.isPending) {
+    return <p className="board-message">Loading tickets…</p>;
+  }
+  if (tickets.isError) {
+    return (
+      <div className="board-message" role="alert">
+        <p>The tickets couldn’t be loaded.</p>
+        <button
+          type="button"
+          className="board-retry"
+          onClick={() => {
+            void tickets.refetch();
+          }}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+  if (tickets.data.length === 0) {
+    return (
+      <EmptyState icon={<BoardIcon />} title="No tickets yet">
+        Tickets created in {projectName} appear here, on its board.
+      </EmptyState>
+    );
+  }
+  return <Columns columns={columns} />;
+}
+
+/**
+ * The columns, as one Tab stop: the arrow keys, Home and End move between cards (a roving
+ * tabindex), so a long board doesn't take a Tab press per card.
+ */
+function Columns({ columns }: { readonly columns: readonly BoardColumn[] }) {
+  const hintId = useId();
+  const cards = useRef(new Map<string, HTMLElement>());
+  const [activeId, setActiveId] = useState<string>();
+  // A card that left the board, or none chosen yet, gives the Tab stop to the first card.
+  const active =
+    (activeId === undefined ? undefined : positionOf(columns, activeId)) ?? firstCard(columns);
+  const activeCard = active === undefined ? undefined : cardAt(columns, active);
+
+  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    const from = event.target instanceof HTMLElement ? event.target.dataset['ticketId'] : undefined;
+    const at = from === undefined ? undefined : positionOf(columns, from);
+    const to = at === undefined ? undefined : nextCard(columns, at, event.key);
+    const card = to === undefined ? undefined : cardAt(columns, to);
+    if (card === undefined) {
+      return;
+    }
+    event.preventDefault();
+    setActiveId(card.id);
+    cards.current.get(card.id)?.focus();
+  }
+
+  return (
+    <section className="board" aria-label="Board" aria-describedby={hintId}>
+      <p id={hintId} className="visually-hidden">
+        Use the arrow keys to move between cards and columns, and Home and End to go to the first
+        and last card of a column.
+      </p>
+      {/* Keys bubble up from the cards; the box itself is not interactive. */}
+      <div className="board-columns" onKeyDown={onKeyDown}>
+        {columns.map((column) => (
+          <Column
+            key={column.status}
+            column={column}
+            activeId={activeCard?.id}
+            onFocusCard={setActiveId}
+            cardRef={(id, element) => {
+              if (element === null) {
+                cards.current.delete(id);
+              } else {
+                cards.current.set(id, element);
+              }
+            }}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Column({
+  column,
+  activeId,
+  onFocusCard,
+  cardRef,
+}: {
+  readonly column: BoardColumn;
+  readonly activeId: string | undefined;
+  readonly onFocusCard: (id: string) => void;
+  readonly cardRef: (id: string, element: HTMLElement | null) => void;
+}) {
+  const headingId = useId();
+  const count = column.cards.length;
+  return (
+    <section className="board-column" aria-labelledby={headingId}>
+      <h2 id={headingId} className="board-column-head">
+        <span className={`board-dot board-dot-${column.tone}`} aria-hidden="true" />
+        {/* The space keeps the name and count apart for screen readers; the gap lays them out. */}
+        <span className="board-column-name">{column.name}</span>{' '}
+        <span className="board-column-count">
+          {count}
+          <span className="visually-hidden">{count === 1 ? ' ticket' : ' tickets'}</span>
+        </span>
+      </h2>
+      {count === 0 ? (
+        <p className="board-empty">No tickets</p>
+      ) : (
+        <ol className="board-cards">
+          {column.cards.map((card) => (
+            <li key={card.id}>
+              <Card
+                card={card}
+                isTabStop={card.id === activeId}
+                onFocus={() => {
+                  onFocusCard(card.id);
+                }}
+                cardRef={(element) => {
+                  cardRef(card.id, element);
+                }}
+              />
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** A ticket on the board. Focusable for moving around; opening a ticket comes with its page. */
+function Card({
+  card,
+  isTabStop,
+  onFocus,
+  cardRef,
+}: {
+  readonly card: BoardCard;
+  readonly isTabStop: boolean;
+  readonly onFocus: () => void;
+  readonly cardRef: (element: HTMLElement | null) => void;
+}) {
+  const id = useId();
+  const described = [`${id}-facts`, ...(card.run === undefined ? [] : [`${id}-run`])];
+  return (
+    <article
+      ref={cardRef}
+      className="board-card"
+      tabIndex={isTabStop ? 0 : -1}
+      data-ticket-id={card.id}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={described.join(' ')}
+      onFocus={onFocus}
+    >
+      <h3 id={`${id}-title`} className="board-card-title">
+        {card.title}
+      </h3>
+      <p id={`${id}-facts`} className="board-card-facts">
+        <span className="board-lane">
+          <span className="visually-hidden">Lane: </span>
+          {card.lane}
+        </span>
+        {card.openBlockers === 0 ? null : (
+          <span className="board-waits">Waits for {card.openBlockers}</span>
+        )}
+      </p>
+      {card.run === undefined ? null : (
+        <p id={`${id}-run`} className="board-run">
+          <span className="board-run-dot" aria-hidden="true" />
+          {card.run}
+        </p>
+      )}
+    </article>
+  );
+}

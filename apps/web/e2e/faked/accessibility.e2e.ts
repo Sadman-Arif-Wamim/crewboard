@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { aFakeApi, aFakeProject, exampleOrganizations } from '../support/fake-api.ts';
+import { aFakeApi, aFakeProject, aFakeTicket, exampleOrganizations } from '../support/fake-api.ts';
 import { expect, test } from '../support/test.ts';
 
 async function expectNoAxeViolations(page: Page): Promise<void> {
@@ -89,6 +89,28 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await page.getByRole('link', { name: /^Docs site/ }).click();
       await expect(page.getByRole('heading', { name: 'Setting up the repository' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+
+    test('a board with cards of every kind and empty columns', async ({ page }) => {
+      const project = aFakeProject({ name: 'Checkout service', repository_status: 'ready' });
+      const done = aFakeTicket(project, 'done', { title: 'Create the repository' });
+      await aFakeApi(page, {
+        signedIn: true,
+        projects: [project],
+        tickets: [
+          done,
+          aFakeTicket(project, 'ready', { title: 'Log each request', blocker_ids: ['elsewhere'] }),
+          aFakeTicket(project, 'in_progress', { title: 'Add a health endpoint', lane: 'frontend' }),
+          aFakeTicket(project, 'in_qa', { title: 'Rate-limit sign-in', blocker_ids: [done.id] }),
+        ],
+      });
+      await page.goto(`/projects/${project.id}`);
+      await expect(page.getByRole('article', { name: 'Add a health endpoint' })).toBeVisible();
+      await expectNoAxeViolations(page);
+
+      // With a card focused, so the focus ring is checked too.
+      await page.getByRole('article', { name: 'Log each request' }).focus();
       await expectNoAxeViolations(page);
     });
 
