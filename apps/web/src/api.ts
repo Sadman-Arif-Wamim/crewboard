@@ -18,11 +18,31 @@ export interface CeremonyOptions {
   readonly publicKey: Readonly<Record<string, unknown>>;
 }
 
+export type Project = JsonOf<
+  paths['/v1/orgs/{org_id}/projects']['get']['responses'][200]
+>['items'][number];
+export type Seed = JsonOf<paths['/v1/seeds']['get']['responses'][200]>['items'][number];
+
+/** What the board sends to create a project. No seed means an empty repository. */
+export interface NewProject {
+  readonly name: string;
+  readonly key: string;
+  readonly seed: string | undefined;
+}
+
 export type MeResult =
   { readonly kind: 'signed-in'; readonly me: Me } | { readonly kind: 'signed-out' };
 
-/** An answer the board expects and explains to the person, by HTTP status. */
-export type Refusal = { readonly kind: 'refused'; readonly status: number };
+/**
+ * An answer the board expects and explains to the person, by HTTP status, and by the problem's
+ * code and detail when the server sent them.
+ */
+export interface Refusal {
+  readonly kind: 'refused';
+  readonly status: number;
+  readonly code?: string;
+  readonly detail?: string;
+}
 export type Answer<T> = { readonly kind: 'ok'; readonly value: T } | Refusal;
 
 /** A response the board has no explanation for: a bug or an outage, not a person's mistake. */
@@ -36,16 +56,28 @@ export class UnexpectedResponseError extends Error {
   }
 }
 
+/** The code and detail of a problem response body, when it has them. */
+function problemFields(error: unknown): { code?: string; detail?: string } {
+  if (typeof error !== 'object' || error === null) {
+    return {};
+  }
+  const { code, detail } = error as { code?: unknown; detail?: unknown };
+  return {
+    ...(typeof code === 'string' ? { code } : {}),
+    ...(typeof detail === 'string' ? { detail } : {}),
+  };
+}
+
 function answer<T>(
   operation: string,
-  result: { readonly data?: T; readonly response: Response },
+  result: { readonly data?: T; readonly error?: unknown; readonly response: Response },
   expected: readonly number[],
 ): Answer<T> {
   if (result.data !== undefined) {
     return { kind: 'ok', value: result.data };
   }
   if (expected.includes(result.response.status)) {
-    return { kind: 'refused', status: result.response.status };
+    return { kind: 'refused', status: result.response.status, ...problemFields(result.error) };
   }
   throw new UnexpectedResponseError(operation, result.response.status);
 }
@@ -115,6 +147,57 @@ export function createApi(client: CrewboardClient) {
         body: { challenge_id: input.challengeId, credential: input.credential },
       });
       return answer('Completing a sign-in', result, [400, 401]);
+    },
+
+    /** Every project of the organization, following the pages to the last. */
+    async projects(organizationId: string): Promise<readonly Project[]> {
+      const projects: Project[] = [];
+      let cursor: string | undefined;
+      do {
+        const result = await client.GET('/v1/orgs/{org_id}/projects', {
+          params: {
+            path: { org_id: organizationId },
+            query: { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+          },
+        });
+        if (result.data === undefined) {
+          throw new UnexpectedResponseError('Listing projects', result.response.status);
+        }
+        projects.push(...result.data.items);
+        cursor = result.data.next_cursor ?? undefined;
+      } while (cursor !== undefined);
+      return projects;
+    },
+
+    async seeds(): Promise<readonly Seed[]> {
+      const result = await client.GET('/v1/seeds');
+      if (result.data === undefined) {
+        throw new UnexpectedResponseError('Listing seeds', result.response.status);
+      }
+      return result.data.items;
+    },
+
+    /**
+     * Creates a project under `idempotencyKey`. Sending the same key again, for the same
+     * project, answers what the first request did without creating a second one.
+     */
+    async createProject(
+      organizationId: string,
+      project: NewProject,
+      idempotencyKey: string,
+    ): Promise<Answer<Project>> {
+      const result = await client.POST('/v1/orgs/{org_id}/projects', {
+        params: {
+          path: { org_id: organizationId },
+          header: { 'idempotency-key': idempotencyKey },
+        },
+        body: {
+          name: project.name,
+          key: project.key,
+          ...(project.seed === undefined ? {} : { seed: project.seed }),
+        },
+      });
+      return answer('Creating a project', result, [409, 422]);
     },
 
     /** Signing out is a write, so it names an organization the person belongs to. */
