@@ -123,6 +123,19 @@ describe('creating projects against real Postgres', { timeout: 60_000 }, () => {
     expect(await written(alice.orgId)).toEqual({ projects: 1, events: 3 });
   });
 
+  it('stores the seed a project starts from, and lists it', async () => {
+    const alice = await aSignedUpPerson(identityStore());
+    const created = await createProject(alice.orgId, alice.cookie, aKey(), {
+      name: 'Example Project',
+      key: 'SEEDED',
+      seed: 'node-starter',
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({ seed: 'node-starter' });
+    const listed = await listProjects(alice.orgId, alice.cookie);
+    expect(listed.json()).toMatchObject({ items: [{ key: 'SEEDED', seed: 'node-starter' }] });
+  });
+
   it('refuses a duplicate key, also under a new idempotency key, and writes nothing more', async () => {
     const alice = await aSignedUpPerson(identityStore());
     expect((await createProject(alice.orgId, alice.cookie, aKey())).statusCode).toBe(201);

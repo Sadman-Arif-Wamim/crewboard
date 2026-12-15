@@ -5,8 +5,9 @@ import { withAbortSignal } from '../abort-signal.ts';
 import type { EventStore } from '../events/event-store.ts';
 import { dateField, stringField } from '../rows.ts';
 import { queryRunnerOf, withOrgTransaction, type TransactionPool } from '../transaction.ts';
+import { startingPointFrom } from './starting-point-column.ts';
 
-const columns = 'id, org_id, key, name, created_at';
+const columns = 'id, org_id, key, name, seed, created_at';
 
 // Two statements rather than `$2 IS NULL OR id > $2`: each is one range of the (org_id, id)
 // index. org_id is named as well as left to row-level security, so tenancy holds twice.
@@ -28,6 +29,7 @@ function projectFrom(row: unknown): Project {
     orgId: orgId.value,
     key: key.value,
     name: name.value,
+    startingPoint: startingPointFrom(row),
     createdAtEpochMs: dateField(row, 'created_at').getTime(),
   };
 }

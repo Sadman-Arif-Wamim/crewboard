@@ -2,6 +2,7 @@ import { projectKeyTaken, type ProjectStore } from '@crewboard/app';
 import { err, ok } from '@crewboard/kernel';
 import type { EventStore } from '../events/event-store.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
+import { seedColumn } from './starting-point-column.ts';
 
 /**
  * The Postgres `ProjectStore`, inside `transaction`: the transaction of the write route that also
@@ -15,10 +16,18 @@ export function projectStoreIn(transaction: OrgTransaction, eventStore: EventSto
       // transaction, which must stay usable to store the refusal as the idempotent response. A
       // concurrent create of the same key waits here for the other to commit or roll back.
       const inserted = await runner.query(
-        `INSERT INTO projects (id, org_id, key, name, created_at) VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO projects (id, org_id, key, name, seed, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (org_id, key) DO NOTHING
          RETURNING id`,
-        [project.id, project.orgId, project.key, project.name, new Date(project.createdAtEpochMs)],
+        [
+          project.id,
+          project.orgId,
+          project.key,
+          project.name,
+          seedColumn(project.startingPoint),
+          new Date(project.createdAtEpochMs),
+        ],
       );
       if (inserted.rows.length === 0) {
         return err(projectKeyTaken);

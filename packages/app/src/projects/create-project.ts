@@ -2,9 +2,11 @@ import {
   decideCreateProject,
   parseProjectKey,
   parseProjectName,
+  parseStartingPoint,
   type InvalidName,
   type InvalidProjectKey,
   type Project,
+  type UnknownSeed,
 } from '@crewboard/domain';
 import {
   ok,
@@ -30,7 +32,7 @@ export interface CreatedProject {
   readonly eventSeq: number;
 }
 
-export type CreateProjectFailure = InvalidName | InvalidProjectKey | ProjectKeyTaken;
+export type CreateProjectFailure = InvalidName | InvalidProjectKey | UnknownSeed | ProjectKeyTaken;
 
 /** Creates a project in the organization, as one of its members. */
 export function createProject(
@@ -40,6 +42,8 @@ export function createProject(
     readonly createdBy: UserId;
     readonly name: string;
     readonly key: string;
+    /** The seed its repository starts from; without one, it starts empty. */
+    readonly seed: string | undefined;
     /** The W3C trace ID of the request, recorded on the event. */
     readonly traceId: string;
   },
@@ -53,10 +57,15 @@ export function createProject(
     if (!key.ok) {
       return key;
     }
+    const startingPoint = parseStartingPoint(input.seed);
+    if (!startingPoint.ok) {
+      return startingPoint;
+    }
     const decision = decideCreateProject(deps, {
       orgId: input.orgId,
       key: key.value,
       name: name.value,
+      startingPoint: startingPoint.value,
       createdBy: input.createdBy,
     });
     const recorded = await deps.store.create(decision, input.traceId);

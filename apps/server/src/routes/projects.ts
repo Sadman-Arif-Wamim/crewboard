@@ -9,7 +9,7 @@ import {
   type Tracer,
 } from '@crewboard/app';
 import type { OrgTransaction } from '@crewboard/db';
-import { maxNameLength, type Project } from '@crewboard/domain';
+import { maxNameLength, seedNames, seedOf, type Project } from '@crewboard/domain';
 import { map, ok, type Clock, type IdGenerator } from '@crewboard/kernel';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -51,6 +51,10 @@ const projectSchema = z.object({
   id: z.string(),
   key: z.string().describe('Unique in the organization: 2 to 10 uppercase letters and digits.'),
   name: z.string(),
+  seed: z
+    .string()
+    .nullable()
+    .describe('The seed its repository started from; null when it started empty.'),
   created_at: z.string().describe('UTC, ISO 8601.'),
 });
 
@@ -59,6 +63,7 @@ function projectBody(project: Project) {
     id: project.id,
     key: project.key,
     name: project.name,
+    seed: seedOf(project.startingPoint) ?? null,
     created_at: new Date(project.createdAtEpochMs).toISOString(),
   };
 }
@@ -76,6 +81,14 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
       // Generous limits: the domain parses both, and its messages say what is allowed.
       name: z.string().max(maxNameLength * 4),
       key: z.string().max(100).describe('Case does not matter: crew is stored as CREW.'),
+      // Any string, so an unknown seed gets the domain's UnknownSeed rather than a schema error.
+      seed: z
+        .string()
+        .max(100)
+        .optional()
+        .describe(
+          `The seed the project's repository starts from, one of: ${seedNames.join(', ')}. Leave it out for an empty repository.`,
+        ),
     }),
     response: {
       201: projectSchema.describe(
@@ -84,7 +97,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
     },
     problems: {
       409: 'The organization already has a project with that key',
-      422: 'The name or the key is invalid',
+      422: 'The name or the key is invalid, or the seed is unknown',
     },
     handler: async ({ request, body, context, transaction }) => {
       const created = await createProject(
@@ -99,6 +112,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
           createdBy: signedInUserOf(context),
           name: body.name,
           key: body.key,
+          seed: body.seed,
           traceId: deps.traceId(),
         },
       );

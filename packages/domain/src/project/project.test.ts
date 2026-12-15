@@ -14,6 +14,9 @@ import {
   type ProjectKey,
   type ProjectName,
 } from './project.ts';
+import { emptyStartingPoint, type StartingPoint } from './starting-point.ts';
+
+const seeded: StartingPoint = { kind: 'seed', seed: 'node-starter' };
 
 const invalidKey = {
   ok: false,
@@ -71,7 +74,7 @@ describe('parseProjectName', () => {
 });
 
 describe('decideCreateProject', () => {
-  it('creates the project now and records who created it, by ID only', () => {
+  it('creates the project now with its starting point, and records who created it by ID only', () => {
     const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
     const ids = createSeededIdGenerator(clock, createSeededRandom(42));
     const orgId = OrgId.generate(ids);
@@ -84,7 +87,7 @@ describe('decideCreateProject', () => {
 
     const decision = decideCreateProject(
       { clock, ids },
-      { orgId, key: key.value, name: name.value, createdBy },
+      { orgId, key: key.value, name: name.value, startingPoint: seeded, createdBy },
     );
 
     expect(decision.project).toEqual({
@@ -92,6 +95,7 @@ describe('decideCreateProject', () => {
       orgId,
       key: 'CREW' as ProjectKey,
       name: 'Example Project' as ProjectName,
+      startingPoint: seeded,
       createdAtEpochMs: 1_800_000_000_000,
     });
     expect(decision.event).toEqual({
@@ -114,6 +118,7 @@ describe('decideCreateProject', () => {
       orgId: OrgId.generate(ids),
       key: key.value,
       name: name.value,
+      startingPoint: emptyStartingPoint,
       createdBy: UserId.generate(ids),
     };
     const first = decideCreateProject({ clock, ids }, input);

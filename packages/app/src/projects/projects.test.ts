@@ -29,7 +29,9 @@ beforeEach(() => {
   createdBy = UserId.generate(ids);
 });
 
-function create(input: { name?: string; key?: string; orgId?: OrgId } = {}) {
+function create(
+  input: { name?: string; key?: string; seed?: string | undefined; orgId?: OrgId } = {},
+) {
   return createProject(
     { clock, ids, store, tracer },
     {
@@ -37,6 +39,7 @@ function create(input: { name?: string; key?: string; orgId?: OrgId } = {}) {
       createdBy,
       name: input.name ?? 'Example Project',
       key: input.key ?? 'crew',
+      seed: input.seed,
       traceId,
     },
   );
@@ -53,6 +56,7 @@ describe('createProject', () => {
           orgId,
           key: 'CREW',
           name: 'Example Project',
+          startingPoint: { kind: 'empty' },
           createdAtEpochMs: 1_800_000_000_000,
         },
         eventSeq: 1,
@@ -60,6 +64,15 @@ describe('createProject', () => {
     });
     expect(store.projects).toHaveLength(1);
     expect(store.events.get(orgId)).toEqual([{ type: 'ProjectCreated', seq: 1, traceId }]);
+  });
+
+  it('records the seed a project starts from', async () => {
+    const created = await create({ seed: 'node-starter' });
+    expect(created.ok && created.value.project.startingPoint).toEqual({
+      kind: 'seed',
+      seed: 'node-starter',
+    });
+    expect(store.projects[0]?.startingPoint).toEqual({ kind: 'seed', seed: 'node-starter' });
   });
 
   it('refuses a key the organization already uses, in any case, and stores nothing', async () => {
@@ -80,6 +93,7 @@ describe('createProject', () => {
   it.each([
     ['name', { name: '' }, 'InvalidName'],
     ['key', { key: '1CREW' }, 'InvalidProjectKey'],
+    ['seed', { seed: 'rails-starter' }, 'UnknownSeed'],
   ])('refuses an invalid %s and stores nothing', async (_case, input, code) => {
     expect(await create(input)).toMatchObject({ ok: false, error: { code } });
     expect(store.projects).toEqual([]);

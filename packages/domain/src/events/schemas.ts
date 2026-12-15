@@ -1,6 +1,7 @@
 import { OrgId, ProjectId, UserId, type IdKind } from '@crewboard/kernel';
 import { z } from 'zod';
 import type { MembershipRole } from '../identity/sign-up.ts';
+import { parseCommitId, type CommitId } from '../project/repository.ts';
 import { eventType, type EventCatalogue } from './catalogue.ts';
 
 function id<Id>(kind: IdKind<Id>) {
@@ -21,5 +22,15 @@ export const eventCatalogue = {
   ),
   'project.created': eventType(
     z.strictObject({ org_id: id(OrgId), project_id: id(ProjectId), created_by: id(UserId) }),
+  ),
+  'repository.ready': eventType(
+    z.strictObject({
+      org_id: id(OrgId),
+      project_id: id(ProjectId),
+      initial_commit: z.custom<CommitId>(
+        (value) => typeof value === 'string' && parseCommitId(value).ok,
+        'must be a commit ID of 40 lowercase hexadecimal digits',
+      ),
+    }),
   ),
 } as const satisfies EventCatalogue;

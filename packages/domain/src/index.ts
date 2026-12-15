@@ -39,6 +39,24 @@ export {
   type ProjectKey,
   type ProjectName,
 } from './project/project.ts';
+export {
+  decideRepositoryReady,
+  parseCommitId,
+  type CommitId,
+  type InvalidCommitId,
+  type ProjectRepository,
+  type RepositoryDecision,
+  type RepositoryReady,
+} from './project/repository.ts';
+export {
+  emptyStartingPoint,
+  parseStartingPoint,
+  seedNames,
+  seedOf,
+  type SeedName,
+  type StartingPoint,
+  type UnknownSeed,
+} from './project/starting-point.ts';
 export type {
   BlockReasonRequired,
   BlockersNotDone,

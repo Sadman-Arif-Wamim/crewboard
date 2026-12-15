@@ -6,6 +6,7 @@ import type {
   Challenge,
   MembershipRole,
   Project,
+  ProjectRepository,
   OrganizationName,
   Passkey,
   Session,
@@ -24,6 +25,7 @@ import {
 import { passkeyAlreadyRegistered } from './identity/errors.ts';
 import type { IdentityStore, Person, SignedInStore } from './identity/ports.ts';
 import { projectKeyTaken, type ProjectReader, type ProjectStore } from './projects/ports.ts';
+import { projectNotFound, type RepositoryStore } from './projects/repository-ports.ts';
 import type { Tracer } from './tracing.ts';
 
 function hexOf(bytes: Uint8Array): string {
@@ -257,6 +259,49 @@ export function createInMemoryProjectReader(store: InMemoryProjectStore): Projec
           .slice(0, limit),
         eventSeq: store.events.get(orgId)?.length ?? 0,
       })),
+  };
+}
+
+/** Repositories in memory, beside the projects and events of `projects`. */
+export interface InMemoryRepositoryStore extends RepositoryStore {
+  readonly repositories: readonly ProjectRepository[];
+}
+
+/**
+ * Creates an in-memory repository store for one organization's transaction, over `projects`,
+ * whose event log it appends to. Like Postgres, it sees only that organization's projects.
+ */
+export function createInMemoryRepositoryStore(
+  projects: InMemoryProjectStore,
+  orgId: OrgId,
+): InMemoryRepositoryStore {
+  const repositories: ProjectRepository[] = [];
+  const projectOf = (projectId: string): Project | undefined =>
+    projects.projects.find((project) => project.orgId === orgId && project.id === projectId);
+  return {
+    repositories,
+    startingPointOf: (projectId) => {
+      const project = projectOf(projectId);
+      return Promise.resolve(
+        project === undefined ? err(projectNotFound) : ok(project.startingPoint),
+      );
+    },
+    record: (decision, traceId) => {
+      const { repository } = decision;
+      if (repository.orgId !== orgId || projectOf(repository.projectId) === undefined) {
+        return Promise.resolve(err(projectNotFound));
+      }
+      const recorded = repositories.find((other) => other.projectId === repository.projectId);
+      if (recorded !== undefined) {
+        return Promise.resolve(ok({ kind: 'already-recorded', repository: recorded }));
+      }
+      repositories.push(repository);
+      const log = projects.events.get(orgId) ?? [];
+      const seq = log.length + 1;
+      log.push({ type: decision.event.type, seq, traceId });
+      projects.events.set(orgId, log);
+      return Promise.resolve(ok({ kind: 'recorded', eventSeq: seq }));
+    },
   };
 }
 

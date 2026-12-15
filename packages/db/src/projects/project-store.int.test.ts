@@ -1,8 +1,10 @@
 import {
   decideCreateProject,
+  emptyStartingPoint,
   eventCatalogue,
   parseProjectKey,
   parseProjectName,
+  type StartingPoint,
 } from '@crewboard/domain';
 import type { OrgId, UserId } from '@crewboard/kernel';
 import {
@@ -37,7 +39,12 @@ afterAll(async () => {
   await postgres.stop();
 });
 
-function aDecision(orgId: OrgId, createdBy: UserId, key: string) {
+function aDecision(
+  orgId: OrgId,
+  createdBy: UserId,
+  key: string,
+  startingPoint: StartingPoint = emptyStartingPoint,
+) {
   const parsedKey = parseProjectKey(key);
   const name = parseProjectName('Example Project');
   if (!parsedKey.ok || !name.ok) {
@@ -45,17 +52,20 @@ function aDecision(orgId: OrgId, createdBy: UserId, key: string) {
   }
   return decideCreateProject(
     { clock, ids },
-    { orgId, key: parsedKey.value, name: name.value, createdBy },
+    { orgId, key: parsedKey.value, name: name.value, startingPoint, createdBy },
   );
 }
 
 /** Creates a project in its own transaction, as a write route would. */
-function create(orgId: OrgId, createdBy: UserId, key: string) {
+function create(orgId: OrgId, createdBy: UserId, key: string, startingPoint?: StartingPoint) {
   return withOrgTransaction(
     postgres.app,
     orgId,
     (transaction) =>
-      projectStoreIn(transaction, eventStore).create(aDecision(orgId, createdBy, key), traceId),
+      projectStoreIn(transaction, eventStore).create(
+        aDecision(orgId, createdBy, key, startingPoint),
+        traceId,
+      ),
     options(),
   );
 }
@@ -67,7 +77,10 @@ function seenBy(orgId: OrgId) {
     orgId,
     async (transaction) => {
       const runner = queryRunnerOf(transaction);
-      const projects = await runner.query('SELECT org_id, key FROM projects ORDER BY key', []);
+      const projects = await runner.query(
+        'SELECT org_id, key, seed FROM projects ORDER BY key',
+        [],
+      );
       const events = await runner.query('SELECT seq, type, payload FROM events ORDER BY seq', []);
       return { projects: projects.rows, events: events.rows };
     },
@@ -83,7 +96,7 @@ describe('projectStoreIn', () => {
     expect(created).toEqual({ ok: true, value: { eventSeq: 1 } });
 
     const seen = await seenBy(orgId);
-    expect(seen.projects).toEqual([{ org_id: orgId, key: 'CREW' }]);
+    expect(seen.projects).toEqual([{ org_id: orgId, key: 'CREW', seed: null }]);
     expect(seen.events).toEqual([
       {
         seq: '1',
@@ -92,6 +105,33 @@ describe('projectStoreIn', () => {
       },
     ]);
   });
+
+  it('records the seed a project starts from, and keeps it out of the event', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const userId = await aUser(postgres.owner, ids);
+    await create(orgId, userId, 'SEEDED', { kind: 'seed', seed: 'node-starter' });
+
+    const seen = await seenBy(orgId);
+    expect(seen.projects).toEqual([{ org_id: orgId, key: 'SEEDED', seed: 'node-starter' }]);
+    expect(seen.events).toEqual([
+      expect.objectContaining({
+        payload: { org_id: orgId, project_id: expect.any(String) as unknown, created_by: userId },
+      }),
+    ]);
+  });
+
+  it.each([['Node-Starter'], ['../node-starter'], ['']])(
+    'leaves the database refusing a seed column of %j',
+    async (seed) => {
+      const orgId = await anOrganization(postgres.owner, ids);
+      await expect(
+        postgres.owner.query(
+          'INSERT INTO projects (id, org_id, key, name, seed) VALUES ($1, $2, $3, $4, $5)',
+          [ids.next(), orgId, 'BAD', 'Example Project', seed],
+        ),
+      ).rejects.toMatchObject({ code: '23514' });
+    },
+  );
 
   it('refuses a taken key, writes nothing, and leaves the transaction usable', async () => {
     const orgId = await anOrganization(postgres.owner, ids);
@@ -141,8 +181,8 @@ describe('projectStoreIn', () => {
     const userId = await aUser(postgres.owner, ids);
     expect((await create(orgA, userId, 'SAME')).ok).toBe(true);
     expect((await create(orgB, userId, 'SAME')).ok).toBe(true);
-    expect((await seenBy(orgA)).projects).toEqual([{ org_id: orgA, key: 'SAME' }]);
-    expect((await seenBy(orgB)).projects).toEqual([{ org_id: orgB, key: 'SAME' }]);
+    expect((await seenBy(orgA)).projects).toEqual([{ org_id: orgA, key: 'SAME', seed: null }]);
+    expect((await seenBy(orgB)).projects).toEqual([{ org_id: orgB, key: 'SAME', seed: null }]);
   });
 
   it("refuses to create a project in another organization's transaction", async () => {

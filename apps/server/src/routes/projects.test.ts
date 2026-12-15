@@ -113,6 +113,7 @@ describe('POST /v1/orgs/{org_id}/projects', () => {
       id: project?.id,
       key: 'CREW',
       name: 'Example Project',
+      seed: null,
       created_at: '2027-01-15T08:00:00.000Z',
     });
     expect(response.headers['location']).toBe(
@@ -123,6 +124,18 @@ describe('POST /v1/orgs/{org_id}/projects', () => {
       { type: 'ProjectCreated', seq: 1, traceId },
     ]);
     expect(tracer.spans.map((span) => span.name)).toContain('app.createProject');
+  });
+
+  it('creates a project that starts from a named seed', async () => {
+    const member = aMember();
+    const response = await createProject(member.orgId, member, {
+      name: 'Example Project',
+      key: 'crew',
+      seed: 'node-starter',
+    });
+    expect(response.statusCode).toBe(201);
+    expect(response.json()).toMatchObject({ seed: 'node-starter' });
+    expect(projects.projects[0]?.startingPoint).toEqual({ kind: 'seed', seed: 'node-starter' });
   });
 
   it('replays the same response, headers included, for a repeated key', async () => {
@@ -153,6 +166,7 @@ describe('POST /v1/orgs/{org_id}/projects', () => {
   it.each([
     ['key', { name: 'Example Project', key: '1-crew' }, 'InvalidProjectKey'],
     ['name', { name: '  ', key: 'CREW' }, 'InvalidName'],
+    ['seed', { name: 'Example Project', key: 'CREW', seed: 'rails-starter' }, 'UnknownSeed'],
   ])('refuses an invalid %s', async (_case, payload, code) => {
     const member = aMember();
     const response = await createProject(member.orgId, member, payload);
@@ -260,6 +274,7 @@ describe('GET /v1/orgs/{org_id}/projects', () => {
       id: first?.id,
       key: first?.key,
       name: first?.name,
+      seed: null,
       created_at: '2027-01-15T08:00:00.000Z',
     });
     expect(typeof page.next_cursor).toBe('string');
