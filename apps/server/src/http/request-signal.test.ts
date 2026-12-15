@@ -4,6 +4,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableTicketDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { ClientDisconnected, RequestTimedOut, requestSignalOf } from './request-signal.ts';
@@ -33,6 +34,7 @@ beforeEach(async () => {
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
+      tickets: unavailableTicketDeps(),
     },
   );
   server.get('/quick', (request) => {

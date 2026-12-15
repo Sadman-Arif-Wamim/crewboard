@@ -1,0 +1,166 @@
+import {
+  createEventStore,
+  createIdempotentWrites,
+  createIdentityStore,
+  createPool,
+  createProjectReader,
+  projectStoreIn,
+  ticketStoreIn,
+  type DatabasePool,
+} from '@crewboard/db';
+import { eventCatalogue } from '@crewboard/domain';
+import type { OrgId } from '@crewboard/kernel';
+import { systemClock, systemIdGenerator } from '@crewboard/kernel/system';
+import type { FastifyInstance } from 'fastify';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sessionCookieName } from '../auth/cookies.ts';
+import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
+import { buildServer } from '../server.ts';
+import { aSignedUpPerson } from '../test-support/sign-up.ts';
+
+// Runs against the migrated Compose stack, like projects.int.test.ts: people sign up for real, so
+// sessions, memberships, idempotency records and row-level security are Postgres's own. The
+// superuser pool only counts what was written.
+const databaseUrl = process.env['CREWBOARD_DATABASE_URL'];
+const superuserUrl = process.env['CREWBOARD_MIGRATION_DATABASE_URL'];
+if (databaseUrl === undefined || superuserUrl === undefined) {
+  throw new Error(
+    'Set CREWBOARD_DATABASE_URL and CREWBOARD_MIGRATION_DATABASE_URL to run the server integration tests.',
+  );
+}
+
+const eventStore = createEventStore({
+  clock: systemClock,
+  ids: systemIdGenerator,
+  catalogue: eventCatalogue,
+});
+const origin = 'http://localhost:5173';
+
+let app: DatabasePool;
+let superuser: DatabasePool;
+let server: FastifyInstance;
+
+const identityStore = () => createIdentityStore({ pool: app, eventStore, clock: systemClock });
+
+beforeAll(async () => {
+  const pool = (connectionString: string): DatabasePool =>
+    createPool({
+      connectionString,
+      applicationName: 'crewboard-server-test',
+      onIdleConnectionError: () => undefined,
+    });
+  app = pool(databaseUrl);
+  superuser = pool(superuserUrl);
+  server = await buildServer(
+    { logLevel: 'silent', requestTimeoutMs: 10_000 },
+    {
+      checkDatabase: () => Promise.resolve(),
+      auth: {
+        ...unavailableAuthDeps(),
+        identityStore: identityStore(),
+        idempotentWrites: createIdempotentWrites({ pool: app, clock: systemClock }),
+      },
+      feed: unavailableFeedDeps(),
+      projects: {
+        projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore),
+        projectReader: createProjectReader({ pool: app, eventStore }),
+      },
+      tickets: { ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore) },
+    },
+  );
+});
+
+afterAll(async () => {
+  await server.close();
+  await Promise.all([app.end(), superuser.end()]);
+});
+
+/** What was written for the organization, counted past row-level security. */
+async function written(orgId: OrgId) {
+  const count = async (table: string) => {
+    const result = await superuser.query<{ count: string }>(
+      `SELECT count(*) FROM ${table} WHERE org_id = $1`,
+      [orgId],
+    );
+    return Number(result.rows[0]?.count);
+  };
+  return { tickets: await count('tickets'), events: await count('events') };
+}
+
+const aKey = () => `example-${crypto.randomUUID()}`;
+
+function post(url: string, cookie: string, key: string, payload: Record<string, unknown>) {
+  return server.inject({
+    method: 'POST',
+    url,
+    headers: { origin, cookie: `${sessionCookieName}=${cookie}`, 'idempotency-key': `"${key}"` },
+    payload,
+  });
+}
+
+/** A signed-up person whose organization has one project: events 1 and 2 from sign-up, 3 from it. */
+async function aPersonWithAProject() {
+  const person = await aSignedUpPerson(identityStore());
+  const project = await post(`/v1/orgs/${person.orgId}/projects`, person.cookie, aKey(), {
+    name: 'Example Project',
+    key: 'CREW',
+  });
+  expect(project.statusCode).toBe(201);
+  const projectId = project.json<{ id: string }>().id;
+  return { ...person, ticketsUrl: `/v1/orgs/${person.orgId}/projects/${projectId}/tickets` };
+}
+
+const aTicket = { title: 'Add a health endpoint', lane: 'backend' };
+
+describe('creating tickets against real Postgres', { timeout: 60_000 }, () => {
+  it('creates a draft at seq 4 and replays it under the same key without writing again', async () => {
+    const alice = await aPersonWithAProject();
+    const key = aKey();
+    const first = await post(alice.ticketsUrl, alice.cookie, key, aTicket);
+    expect(first.statusCode).toBe(201);
+    expect(first.json()).toMatchObject({ status: 'draft', title: 'Add a health endpoint' });
+    expect(first.headers['crewboard-event-seq']).toBe('4');
+
+    const replay = await post(alice.ticketsUrl, alice.cookie, key, aTicket);
+    expect(replay.statusCode).toBe(201);
+    expect(replay.headers['idempotent-replayed']).toBe('true');
+    expect(replay.headers['crewboard-event-seq']).toBe('4');
+    expect(replay.headers['location']).toBe(first.headers['location']);
+    expect(replay.json()).toEqual(first.json());
+    expect(await written(alice.orgId)).toEqual({ tickets: 1, events: 4 });
+  });
+
+  it('refuses another organization’s project with 404, and replays the refusal', async () => {
+    const alice = await aPersonWithAProject();
+    const bob = await aPersonWithAProject();
+    const bobsProject = bob.ticketsUrl.split('/projects/')[1] ?? '';
+    const url = `/v1/orgs/${alice.orgId}/projects/${bobsProject}`;
+    const key = aKey();
+
+    const refused = await post(url, alice.cookie, key, aTicket);
+    expect(refused.statusCode).toBe(404);
+    expect(refused.json()).toMatchObject({ code: 'ProjectNotFound' });
+    const replay = await post(url, alice.cookie, key, aTicket);
+    expect(replay.statusCode).toBe(404);
+    expect(replay.headers['idempotent-replayed']).toBe('true');
+
+    expect(await written(alice.orgId)).toEqual({ tickets: 0, events: 3 });
+    expect(await written(bob.orgId)).toEqual({ tickets: 0, events: 3 });
+  });
+
+  it('refuses a person outside the organization, and an unknown lane, writing nothing', async () => {
+    const alice = await aPersonWithAProject();
+    const bob = await aPersonWithAProject();
+
+    const intruding = await post(alice.ticketsUrl, bob.cookie, aKey(), aTicket);
+    expect(intruding.statusCode).toBe(403);
+    const unknownLane = await post(alice.ticketsUrl, alice.cookie, aKey(), {
+      ...aTicket,
+      lane: 'qa',
+    });
+    expect(unknownLane.statusCode).toBe(422);
+    expect(unknownLane.json()).toMatchObject({ code: 'UnknownLane' });
+
+    expect(await written(alice.orgId)).toEqual({ tickets: 0, events: 3 });
+  });
+});

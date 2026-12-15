@@ -7,6 +7,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableTicketDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { buildPreviewServer } from './preview.ts';
@@ -45,6 +46,7 @@ async function aServer(webRoot: string | undefined): Promise<FastifyInstance> {
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
+      tickets: unavailableTicketDeps(),
     },
   );
   cleanups.push(() => server.close());

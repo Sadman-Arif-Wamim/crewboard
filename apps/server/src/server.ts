@@ -23,6 +23,7 @@ import { registerRequestSignal } from './http/request-signal.ts';
 import { openApiComponents, problemJsonSchema } from './http/problems.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
+import { registerTicketRoutes, type TicketDeps } from './routes/tickets.ts';
 import { registerStaticSite } from './web/static-site.ts';
 
 export interface ServerOptions {
@@ -39,6 +40,7 @@ export interface ServerDeps extends HealthDeps {
   readonly auth: AuthDeps;
   readonly feed: FeedDeps;
   readonly projects: ProjectDeps;
+  readonly tickets: TicketDeps;
 }
 
 /** Accepted from an incoming `x-request-id`; anything else is replaced by a new UUID. */
@@ -109,14 +111,15 @@ export async function buildServer(
 
   registerHealthRoutes(app, deps);
   const writeDeps = registerAuthRoutes(app, deps.auth);
-  registerProjectRoutes(app, {
-    ...deps.projects,
+  const routeDeps = {
     writeDeps,
     clock: deps.auth.clock,
     ids: deps.auth.ids,
     tracer: deps.auth.tracer,
     traceId: deps.auth.traceId,
-  });
+  };
+  registerProjectRoutes(app, { ...deps.projects, ...routeDeps });
+  registerTicketRoutes(app, { ...deps.tickets, ...routeDeps });
   registerFeedRoutes(app, {
     ...deps.feed,
     sessions: { clock: deps.auth.clock, store: deps.auth.identityStore, tracer: deps.auth.tracer },

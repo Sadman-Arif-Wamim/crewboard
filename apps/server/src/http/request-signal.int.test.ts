@@ -17,6 +17,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableTicketDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { anExampleContext, exampleWriteDeps } from '../test-support/writes.ts';
@@ -66,6 +67,7 @@ beforeEach(async () => {
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
+      tickets: unavailableTicketDeps(),
     },
   );
   server.addHook('onRequest', async (_request, reply) => {

@@ -18,6 +18,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableTicketDeps,
 } from './auth/unavailable.ts';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -57,6 +58,7 @@ async function aServer(
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
+      tickets: unavailableTicketDeps(),
     },
   );
   servers.push(server);
@@ -140,6 +142,7 @@ describe('server', () => {
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
+        tickets: unavailableTicketDeps(),
       });
       const response = await server.inject({ method: 'GET', url: '/healthz' });
       expect(response.statusCode).toBe(200);
@@ -174,6 +177,7 @@ describe('server', () => {
           auth: unavailableAuthDeps(),
           feed: unavailableFeedDeps(),
           projects: unavailableProjectDeps(),
+          tickets: unavailableTicketDeps(),
         },
         logs.stream,
       );
@@ -218,6 +222,7 @@ describe('server', () => {
         '/v1/me/passkeys/{passkey_id}',
         '/v1/orgs/{org_id}/events/stream',
         '/v1/orgs/{org_id}/projects',
+        '/v1/orgs/{org_id}/projects/{project_id}/tickets',
       ]);
       expect(document.paths['/healthz']).toMatchObject({
         get: {

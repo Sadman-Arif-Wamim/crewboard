@@ -15,6 +15,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableTicketDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { createManualFeedTimers, type ManualFeedTimers } from '../test-support/feed-timers.ts';
@@ -59,6 +60,7 @@ beforeEach(async () => {
       auth: { ...unavailableAuthDeps(), clock, identityStore: store },
       feed: { ...unavailableFeedDeps(), hub, events: fakeEvents, timers },
       projects: unavailableProjectDeps(),
+      tickets: unavailableTicketDeps(),
     },
   );
   baseUrl = await server.listen({ host: '127.0.0.1', port: 0 });

@@ -17,7 +17,11 @@ import {
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sessionCookieName } from '../auth/cookies.ts';
-import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableTicketDeps,
+} from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { inMemoryIdempotentWrites } from '../test-support/writes.ts';
 
@@ -54,6 +58,7 @@ beforeEach(async () => {
         projectStoreIn: () => projects,
         projectReader: createInMemoryProjectReader(projects),
       },
+      tickets: unavailableTicketDeps(),
     },
   );
 });

@@ -7,6 +7,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableTicketDeps,
 } from './auth/unavailable.ts';
 
 let telemetry: Telemetry;
@@ -51,6 +52,7 @@ describe('server telemetry', () => {
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
+        tickets: unavailableTicketDeps(),
       },
     );
     try {
@@ -80,6 +82,7 @@ describe('server telemetry', () => {
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
+        tickets: unavailableTicketDeps(),
       },
     );
     try {
@@ -99,6 +102,7 @@ describe('server telemetry', () => {
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
+        tickets: unavailableTicketDeps(),
       },
     );
     try {
@@ -119,6 +123,7 @@ describe('server telemetry', () => {
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
+        tickets: unavailableTicketDeps(),
       },
     );
     try {
