@@ -1,0 +1,161 @@
+import { ticketStatuses, type TicketStatus } from '@crewboard/sdk';
+import { queryOptions } from '@tanstack/react-query';
+import type { Api, Ticket } from './api.ts';
+
+export function ticketsQueryKey(organizationId: string, projectId: string) {
+  return ['tickets', organizationId, projectId] as const;
+}
+
+/** Every ticket of a project, for its board. */
+export function ticketsQuery(api: Api, organizationId: string, projectId: string) {
+  return queryOptions({
+    queryKey: ticketsQueryKey(organizationId, projectId),
+    queryFn: () => api.tickets(organizationId, projectId),
+  });
+}
+
+/** The colour of a column's dot. Its name always says the state too. */
+export type ColumnTone = 'muted' | 'info' | 'acc' | 'warn' | 'ok' | 'bad';
+
+const columnLooks = {
+  draft: { name: 'Draft', tone: 'muted' },
+  ready: { name: 'Ready', tone: 'info' },
+  in_progress: { name: 'In progress', tone: 'acc' },
+  in_qa: { name: 'In QA', tone: 'acc' },
+  in_review: { name: 'In review', tone: 'warn' },
+  done: { name: 'Done', tone: 'ok' },
+  blocked: { name: 'Blocked', tone: 'bad' },
+} as const satisfies Record<TicketStatus, { name: string; tone: ColumnTone }>;
+
+export interface BoardCard {
+  readonly id: string;
+  readonly title: string;
+  readonly lane: Ticket['lane'];
+  /** How many of its blockers are not done yet. */
+  readonly openBlockers: number;
+  /** The run working on it now, as the card names it, if one is. */
+  readonly run: string | undefined;
+}
+
+export interface BoardColumn {
+  readonly status: TicketStatus;
+  readonly name: string;
+  readonly tone: ColumnTone;
+  readonly cards: readonly BoardCard[];
+}
+
+/**
+ * A run as a card names it: its kind, then the end of its ID. Run IDs are UUIDv7, whose first
+ * characters are a timestamp, so runs started together differ only at the end.
+ */
+export function runLabel(ticket: Ticket): string | undefined {
+  if (ticket.status === 'in_progress') {
+    return `Build run · ${ticket.run_id.slice(-8)}`;
+  }
+  if (ticket.status === 'in_qa') {
+    return `QA run · ${ticket.run_id.slice(-8)}`;
+  }
+  return undefined;
+}
+
+/**
+ * One column per ticket state, in the domain's order, each holding its tickets in the order
+ * given. A state with no tickets still has its column.
+ */
+export function boardColumns(tickets: readonly Ticket[]): readonly BoardColumn[] {
+  const statusById = new Map(tickets.map((ticket) => [ticket.id, ticket.status]));
+  // A blocker the board doesn't know counts as open: the server is the one to say it is done.
+  const openBlockersOf = (ticket: Ticket) =>
+    ticket.blocker_ids.filter((id) => statusById.get(id) !== 'done').length;
+  return ticketStatuses.map((status) => ({
+    status,
+    ...columnLooks[status],
+    cards: tickets
+      .filter((ticket) => ticket.status === status)
+      .map((ticket) => ({
+        id: ticket.id,
+        title: ticket.title,
+        lane: ticket.lane,
+        openBlockers: openBlockersOf(ticket),
+        run: runLabel(ticket),
+      })),
+  }));
+}
+
+/** Where a card sits: its column's index and its index in that column. */
+export interface CardPosition {
+  readonly column: number;
+  readonly card: number;
+}
+
+/** The first card on the board, if it has any. */
+export function firstCard(columns: readonly BoardColumn[]): CardPosition | undefined {
+  const column = columns.findIndex((candidate) => candidate.cards.length > 0);
+  return column === -1 ? undefined : { column, card: 0 };
+}
+
+export function positionOf(
+  columns: readonly BoardColumn[],
+  ticketId: string,
+): CardPosition | undefined {
+  for (const [column, { cards }] of columns.entries()) {
+    const card = cards.findIndex((candidate) => candidate.id === ticketId);
+    if (card !== -1) {
+      return { column, card };
+    }
+  }
+  return undefined;
+}
+
+export function cardAt(
+  columns: readonly BoardColumn[],
+  { column, card }: CardPosition,
+): BoardCard | undefined {
+  return columns[column]?.cards[card];
+}
+
+/** The nearest column with cards, in the direction `step`, as a position at the given row. */
+function neighbourColumn(
+  columns: readonly BoardColumn[],
+  at: CardPosition,
+  step: 1 | -1,
+): CardPosition | undefined {
+  for (let column = at.column + step; column >= 0 && column < columns.length; column += step) {
+    const count = columns[column]?.cards.length ?? 0;
+    if (count > 0) {
+      return { column, card: Math.min(at.card, count - 1) };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Where a key moves focus from a card. The up and down arrows move within the column, Home and
+ * End go to its first and last card, and the left and right arrows go to the nearest card in
+ * the next column that has any, skipping empty ones. Undefined when the key moves nothing.
+ */
+export function nextCard(
+  columns: readonly BoardColumn[],
+  at: CardPosition,
+  key: string,
+): CardPosition | undefined {
+  const count = columns[at.column]?.cards.length ?? 0;
+  const within = (card: number) =>
+    card >= 0 && card < count && card !== at.card ? { column: at.column, card } : undefined;
+  switch (key) {
+    case 'ArrowDown':
+      return within(at.card + 1);
+    case 'ArrowUp':
+      return within(at.card - 1);
+    case 'Home':
+      return within(0);
+    case 'End':
+      return within(count - 1);
+    case 'ArrowRight':
+      return neighbourColumn(columns, at, 1);
+    case 'ArrowLeft':
+      return neighbourColumn(columns, at, -1);
+    default:
+      return undefined;
+  }
+}

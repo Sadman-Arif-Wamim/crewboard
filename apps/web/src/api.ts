@@ -22,6 +22,9 @@ export type Project = JsonOf<
   paths['/v1/orgs/{org_id}/projects']['get']['responses'][200]
 >['items'][number];
 export type Seed = JsonOf<paths['/v1/seeds']['get']['responses'][200]>['items'][number];
+export type Ticket = JsonOf<
+  paths['/v1/orgs/{org_id}/projects/{project_id}/tickets']['get']['responses'][200]
+>['items'][number];
 
 /** What the board sends to create a project. No seed means an empty repository. */
 export interface NewProject {
@@ -167,6 +170,26 @@ export function createApi(client: CrewboardClient) {
         cursor = result.data.next_cursor ?? undefined;
       } while (cursor !== undefined);
       return projects;
+    },
+
+    /** Every ticket of a project, in the order they were created, read a page at a time. */
+    async tickets(organizationId: string, projectId: string): Promise<readonly Ticket[]> {
+      const tickets: Ticket[] = [];
+      let cursor: string | undefined;
+      do {
+        const result = await client.GET('/v1/orgs/{org_id}/projects/{project_id}/tickets', {
+          params: {
+            path: { org_id: organizationId, project_id: projectId },
+            query: { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+          },
+        });
+        if (result.data === undefined) {
+          throw new UnexpectedResponseError('Listing tickets', result.response.status);
+        }
+        tickets.push(...result.data.items);
+        cursor = result.data.next_cursor ?? undefined;
+      } while (cursor !== undefined);
+      return tickets;
     },
 
     async seeds(): Promise<readonly Seed[]> {
