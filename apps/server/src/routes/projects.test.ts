@@ -120,6 +120,7 @@ describe('POST /v1/orgs/{org_id}/projects', () => {
       name: 'Example Project',
       seed: null,
       created_at: '2027-01-15T08:00:00.000Z',
+      repository_status: 'setting_up',
     });
     expect(response.headers['location']).toBe(
       `/v1/orgs/${member.orgId}/projects/${String(project?.id)}`,
@@ -281,10 +282,24 @@ describe('GET /v1/orgs/{org_id}/projects', () => {
       name: first?.name,
       seed: null,
       created_at: '2027-01-15T08:00:00.000Z',
+      repository_status: 'setting_up',
     });
     expect(typeof page.next_cursor).toBe('string');
     expect(response.headers['crewboard-event-seq']).toBe('3');
     expect(tracer.spans.map((span) => span.name)).toContain('app.listProjects');
+  });
+
+  it('says which projects are still setting up their repository and which are ready', async () => {
+    const member = aMember();
+    const [ready, settingUp] = await someProjects(member, 2);
+    for (const project of projects.projects.filter((stored) => stored.id === ready)) {
+      projects.readyRepositories.add(project.id);
+    }
+    const response = await listProjects(member.orgId, member, '');
+    expect(response.json<{ items: { id: string; repository_status: string }[] }>().items).toEqual([
+      expect.objectContaining({ id: ready, repository_status: 'ready' }),
+      expect.objectContaining({ id: settingUp, repository_status: 'setting_up' }),
+    ]);
   });
 
   it('follows the cursors to every project exactly once, ending with a null cursor', async () => {
@@ -376,6 +391,33 @@ describe('GET /v1/orgs/{org_id}/projects', () => {
   it('refuses a request without a session', async () => {
     const member = aMember();
     const response = await listProjects(member.orgId, {});
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toMatchObject({ code: 'Unauthenticated' });
+  });
+});
+
+describe('GET /v1/seeds', () => {
+  it('lists every seed with its title and description, for any signed-in person', async () => {
+    const member = aMember();
+    const response = await server.inject({
+      method: 'GET',
+      url: '/v1/seeds',
+      headers: { cookie: `${sessionCookieName}=${member.cookie}` },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      items: [
+        {
+          name: 'node-starter',
+          title: 'Node.js starter',
+          description: 'A small Node.js project with tests and no dependencies.',
+        },
+      ],
+    });
+  });
+
+  it('refuses a caller who is not signed in with 401 Unauthenticated', async () => {
+    const response = await server.inject({ method: 'GET', url: '/v1/seeds' });
     expect(response.statusCode).toBe(401);
     expect(response.json()).toMatchObject({ code: 'Unauthenticated' });
   });

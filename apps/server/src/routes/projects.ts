@@ -56,15 +56,21 @@ const projectSchema = z.object({
     .nullable()
     .describe('The seed its repository started from; null when it started empty.'),
   created_at: z.string().describe('UTC, ISO 8601.'),
+  repository_status: z
+    .enum(['setting_up', 'ready'])
+    .describe(
+      'setting_up until the project’s repository exists with its first commit, then ready. A new project is always setting_up.',
+    ),
 });
 
-function projectBody(project: Project) {
+function projectBody(project: Project, isRepositoryReady: boolean) {
   return {
     id: project.id,
     key: project.key,
     name: project.name,
     seed: seedOf(project.startingPoint) ?? null,
     created_at: new Date(project.createdAtEpochMs).toISOString(),
+    repository_status: isRepositoryReady ? ('ready' as const) : ('setting_up' as const),
   };
 }
 
@@ -118,7 +124,8 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
       );
       return resultResponse(
         request,
-        map(created, ({ project }: CreatedProject) => projectBody(project)),
+        // Its repository is set up after the project commits, by a workflow of its own.
+        map(created, ({ project }: CreatedProject) => projectBody(project, false)),
         {
           status: 201,
           ...(created.ok
@@ -199,7 +206,9 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
       );
       reply.header(eventSeqHeader, String(page.eventSeq));
       return {
-        items: page.projects.map(projectBody),
+        items: page.projects.map((project) =>
+          projectBody(project, page.readyRepositories.has(project.id)),
+        ),
         next_cursor: page.nextAfterId === undefined ? null : idCursor(page.nextAfterId),
       };
     },
