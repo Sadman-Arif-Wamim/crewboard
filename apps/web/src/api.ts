@@ -201,12 +201,15 @@ export function createApi(client: CrewboardClient) {
       return tickets;
     },
 
-    /** One ticket, or undefined if the project has no such ticket. */
+    /**
+     * One ticket, or null if the project has no such ticket. Null rather than undefined:
+     * TanStack Query treats a query that resolves to undefined as failed.
+     */
     async ticket(
       organizationId: string,
       projectId: string,
       ticketId: string,
-    ): Promise<Ticket | undefined> {
+    ): Promise<Ticket | null> {
       const result = await client.GET(
         '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}',
         {
@@ -214,7 +217,7 @@ export function createApi(client: CrewboardClient) {
         },
       );
       if (result.response.status === 404) {
-        return undefined;
+        return null;
       }
       if (result.data === undefined) {
         throw new UnexpectedResponseError('Reading a ticket', result.response.status);

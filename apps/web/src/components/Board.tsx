@@ -183,7 +183,11 @@ function Column({
   );
 }
 
-/** A ticket on the board: a link to its panel, which Enter opens. */
+/**
+ * A ticket on the board. Only its title is the link to its panel, so the link's name is the text
+ * it shows; CSS stretches its click area over the whole card. The link is what the arrow keys
+ * move between.
+ */
 function Card({
   card,
   isTabStop,
@@ -199,19 +203,20 @@ function Card({
   const { projectId } = projectRoute.useParams();
   const described = [`${id}-facts`, ...(card.run === undefined ? [] : [`${id}-run`])];
   return (
-    <Link
-      ref={cardRef}
-      to="/projects/$projectId/tickets/$ticketId"
-      params={{ projectId, ticketId: card.id }}
-      className="board-card"
-      tabIndex={isTabStop ? 0 : -1}
-      data-ticket-id={card.id}
-      aria-labelledby={`${id}-title`}
-      aria-describedby={described.join(' ')}
-      onFocus={onFocus}
-    >
+    <article className="board-card" aria-labelledby={`${id}-title`}>
       <h3 id={`${id}-title`} className="board-card-title">
-        {card.title}
+        <Link
+          ref={cardRef}
+          to="/projects/$projectId/tickets/$ticketId"
+          params={{ projectId, ticketId: card.id }}
+          className="board-card-link"
+          tabIndex={isTabStop ? 0 : -1}
+          data-ticket-id={card.id}
+          aria-describedby={described.join(' ')}
+          onFocus={onFocus}
+        >
+          {card.title}
+        </Link>
       </h3>
       <p id={`${id}-facts`} className="board-card-facts">
         <span className="board-lane">
@@ -228,6 +233,6 @@ function Card({
           {card.run}
         </p>
       )}
-    </Link>
+    </article>
   );
 }

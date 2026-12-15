@@ -9,7 +9,8 @@ function column(page: Page, name: string) {
 }
 
 function card(page: Page, title: string) {
-  return page.getByRole('link', { name: title });
+  // The card shows the lane, blockers and run; its link, the title, names it.
+  return page.getByRole('article', { name: title });
 }
 
 test.describe('the board', () => {
@@ -70,7 +71,9 @@ test.describe('the board', () => {
     const built = card(page, 'Add a health endpoint');
     await expect(built).toContainText('frontend');
     await expect(built).toContainText('Build run · feedbeef');
-    await expect(built).toHaveAccessibleDescription(/Lane: frontend.*Build run · feedbeef/);
+    // The link names the card by its title alone and describes it with the rest.
+    const link = page.getByRole('link', { name: 'Add a health endpoint', exact: true });
+    await expect(link).toHaveAccessibleDescription(/Lane: frontend.*Build run · feedbeef/);
     await expect(card(page, 'Log each request')).toContainText('QA run · 0c0ffee0');
 
     // Two of its three blockers are not done yet.

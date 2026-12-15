@@ -80,7 +80,7 @@
 }
 
 .board-card {
-  color: var(--fg);
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -94,10 +94,27 @@
   border-color: var(--line2);
 }
 
-/* Cards take focus from the arrow keys while still tabindex -1, so they keep their ring. */
-.board .board-card:focus-visible {
+/* The title is the link; its ::after covers the card, so a click anywhere on it opens it. */
+.board-card-link {
+  color: var(--fg);
+}
+
+.board-card-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+}
+
+/* Links take focus from the arrow keys while still tabindex -1, so they keep their ring, and
+   the card's border joins it. */
+.board .board-card-link:focus-visible {
   outline: 2px solid var(--acc);
   outline-offset: 2px;
+}
+
+.board-card:has(.board-card-link:focus-visible) {
+  border-color: var(--acc);
 }
 
 .board-card-title {
