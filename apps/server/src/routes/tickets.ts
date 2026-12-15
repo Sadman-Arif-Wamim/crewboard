@@ -5,6 +5,7 @@ import {
   listTickets,
   maxPageSize,
   type BlockerStore,
+  type TicketHistoryReader,
   type TicketReader,
   type TicketStore,
   type Tracer,
@@ -36,6 +37,8 @@ export interface TicketDeps {
   readonly blockerStoreIn: (transaction: OrgTransaction) => BlockerStore;
   /** Tickets read in a snapshot of their own, one per request. */
   readonly ticketReader: TicketReader;
+  /** A ticket's history, read in a snapshot of its own, one per request. */
+  readonly ticketHistoryReader: TicketHistoryReader;
 }
 
 export interface TicketRouteDeps extends TicketDeps {

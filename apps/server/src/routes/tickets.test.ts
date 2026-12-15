@@ -3,16 +3,18 @@ import {
   createInMemoryIdentityStore,
   createInMemoryProjectReader,
   createInMemoryProjectStore,
+  createInMemoryTicketHistory,
   createInMemoryTicketReader,
   createInMemoryTickets,
   createRecordingTracer,
   type InMemoryIdentityStore,
   type InMemoryProjectStore,
+  type InMemoryTicketHistory,
   type InMemoryTickets,
   type RecordingTracer,
 } from '@crewboard/app/testing';
 import { parseOrganizationName, startSession } from '@crewboard/domain';
-import { OrgId, PasskeyId, ProjectId, TicketId, UserId } from '@crewboard/kernel';
+import { EventId, OrgId, PasskeyId, ProjectId, TicketId, UserId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -35,12 +37,14 @@ let server: FastifyInstance;
 let identities: InMemoryIdentityStore;
 let projects: InMemoryProjectStore;
 let tickets: InMemoryTickets;
+let history: InMemoryTicketHistory;
 let tracer: RecordingTracer;
 
 beforeEach(async () => {
   identities = createInMemoryIdentityStore();
   projects = createInMemoryProjectStore();
   tickets = createInMemoryTickets(projects);
+  history = createInMemoryTicketHistory(projects, tickets);
   tracer = createRecordingTracer();
   server = await buildServer(
     { logLevel: 'silent', requestTimeoutMs: 10_000 },
@@ -64,6 +68,7 @@ beforeEach(async () => {
         ticketStoreIn: (transaction) => tickets.storeIn(transaction.orgId),
         blockerStoreIn: (transaction) => tickets.blockerStoreIn(transaction.orgId),
         ticketReader: createInMemoryTicketReader(projects, tickets),
+        ticketHistoryReader: history,
       },
     },
   );
@@ -621,5 +626,125 @@ describe('PUT and DELETE /v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket
     const response = await changeBlocker('PUT', anonymous, a ?? '', b ?? '');
     expect(response.statusCode).toBe(401);
     expect(tickets.blockers.size).toBe(0);
+  });
+});
+
+describe('GET /v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/events', () => {
+  /** A member's new ticket, whose history holds events at the given seqs. */
+  async function aTicketWithHistory(seqs: readonly number[]) {
+    const member = await aMemberWithAProject();
+    const created = await createTicket(member, member);
+    const ticketId = TicketId.parse(created.json<{ id: string }>().id);
+    if (!ticketId.ok) {
+      throw new Error('Expected the ticket to be created.');
+    }
+    for (const seq of seqs) {
+      history.entries.push({
+        orgId: member.orgId,
+        ticketId: ticketId.value,
+        event: {
+          id: EventId.generate(ids),
+          seq,
+          type: 'ticket.created',
+          version: 1,
+          occurredAt: '2027-01-15T08:00:00.000Z',
+          actor: { kind: 'user', userId: member.userId },
+          traceId,
+          payload: { ticket_id: ticketId.value },
+        },
+      });
+    }
+    return { ...member, ticketId: ticketId.value };
+  }
+
+  function readHistory(
+    path: { orgId: string; projectId: string; ticketId: string },
+    caller: { cookie?: string },
+    query = '',
+  ): Promise<LightMyRequestResponse> {
+    return server.inject({
+      method: 'GET',
+      url: `/v1/orgs/${path.orgId}/projects/${path.projectId}/tickets/${path.ticketId}/events${query}`,
+      headers:
+        caller.cookie === undefined ? {} : { cookie: `${sessionCookieName}=${caller.cookie}` },
+    });
+  }
+
+  it('answers the ticket’s events newest first, as the feed sends them, with the latest seq', async () => {
+    const member = await aTicketWithHistory([2]);
+    const response = await readHistory(member, member);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['crewboard-event-seq']).toBe('2');
+    expect(response.json()).toStrictEqual({
+      items: [
+        {
+          id: history.entries[0]?.event.id,
+          org_id: member.orgId,
+          seq: 2,
+          type: 'ticket.created',
+          version: 1,
+          occurred_at: '2027-01-15T08:00:00.000Z',
+          actor: { kind: 'user', user_id: member.userId },
+          trace_id: traceId,
+          payload: { ticket_id: member.ticketId },
+        },
+      ],
+      next_cursor: null,
+    });
+    expect(tracer.spans.map((span) => span.name)).toContain('app.readTicketHistory');
+  });
+
+  it('pages back in time with next_cursor, ending with null', async () => {
+    const member = await aTicketWithHistory([1, 2, 3]);
+    const seqsOf = (response: LightMyRequestResponse) =>
+      response.json<{ items: { seq: number }[] }>().items.map((event) => event.seq);
+
+    const first = await readHistory(member, member, '?limit=2');
+    expect(seqsOf(first)).toEqual([3, 2]);
+    const cursor = first.json<{ next_cursor: string }>().next_cursor;
+    expect(cursor).toEqual(expect.any(String));
+
+    const last = await readHistory(member, member, `?limit=2&cursor=${cursor}`);
+    expect(seqsOf(last)).toEqual([1]);
+    expect(last.json<{ next_cursor: unknown }>().next_cursor).toBeNull();
+  });
+
+  it('answers an empty page for a ticket with no events yet', async () => {
+    const member = await aTicketWithHistory([]);
+    const response = await readHistory(member, member);
+    expect(response.json()).toStrictEqual({ items: [], next_cursor: null });
+  });
+
+  it('refuses an unknown ticket and an unknown project with 404', async () => {
+    const member = await aTicketWithHistory([]);
+    const noTicket = await readHistory({ ...member, ticketId: TicketId.generate(ids) }, member);
+    expect(noTicket.statusCode).toBe(404);
+    expect(noTicket.json()).toMatchObject({ code: 'TicketNotFound' });
+    const noProject = await readHistory({ ...member, projectId: ProjectId.generate(ids) }, member);
+    expect(noProject.statusCode).toBe(404);
+    expect(noProject.json()).toMatchObject({ code: 'ProjectNotFound' });
+  });
+
+  it.each([
+    ['a cursor no page returned', '?cursor=bm90LWEtY3Vyc29y'],
+    ['a limit of 0', '?limit=0'],
+    ['a limit above 100', '?limit=101'],
+  ])('refuses %s with 400', async (_case, query) => {
+    const member = await aTicketWithHistory([1]);
+    const response = await readHistory(member, member, query);
+    expect(response.statusCode).toBe(400);
+  });
+
+  it('refuses a ticket ID that is not one with 400', async () => {
+    const member = await aTicketWithHistory([]);
+    const response = await readHistory({ ...member, ticketId: 'not-a-ticket' }, member);
+    expect(response.statusCode).toBe(400);
+  });
+
+  it('refuses a caller who is not signed in with 401', async () => {
+    const member = await aTicketWithHistory([1]);
+    const response = await readHistory(member, {});
+    expect(response.statusCode).toBe(401);
   });
 });

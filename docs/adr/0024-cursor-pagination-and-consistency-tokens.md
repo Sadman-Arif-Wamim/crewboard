@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-13
-- Amended: 2026-12-15, ticket cursors, reads of a single ticket, and writes that change nothing
+- Amended: 2026-12-15, ticket cursors, reads of a single ticket, writes that change nothing, and a ticket's history
 
 ## Context
 
@@ -19,6 +19,7 @@ The engineering standards ask for cursor pagination on lists, and for writes to 
 - **Lists return the token too.** Each page of projects carries `Crewboard-Event-Seq`: the `seq` of the organization's latest event, read from the same snapshot as the page. The page runs in one `REPEATABLE READ, READ ONLY` transaction, so the position and the rows agree exactly. The page shows every project whose event is at or before that `seq` and none after it. A feed opened with `?after=` set to it continues exactly where the page ends, with no gap and no duplicate. `withOrgTransaction` takes `access: 'snapshot'` for such reads; writes keep `READ COMMITTED`.
 - **Ticket cursors have the same form.** A project's tickets are listed by ID, which is creation order within the project, and a ticket cursor is base64url of `v1:` followed by the ID of the last ticket on the page, with the same exact round trip. The key-set read, `WHERE org_id = $1 AND project_id = $2 AND id > $3 ORDER BY id LIMIT $4`, is served by the index on `(org_id, project_id, id)`; the pull request that added it carries its plan. Both lists build and read cursors through one shared function, so the form cannot drift between them.
 - **A single ticket returns the token too.** `GET` one ticket answers with `Crewboard-Event-Seq` read from the same `REPEATABLE READ, READ ONLY` snapshot as the ticket, so the ticket panel can open the live feed after it and miss nothing, as a list page does.
+- **A ticket's history is listed newest first, by `seq`.** `GET …/tickets/{ticket_id}/events` answers the events whose stored payload's `ticket_id` is the ticket, as the live feed sends them (ADR 0023). Its cursor has the same form, base64url of `v1:` followed by the `seq` of the last event on the page, in digits with no leading zero, and only an exact round trip is accepted. The next page holds the events before that `seq`. The key-set read, `WHERE org_id = $1 AND payload ? 'ticket_id' AND payload->>'ticket_id' = $2 [AND seq < $3] ORDER BY seq DESC LIMIT $4`, is one backward range of the partial index on `(org_id, (payload->>'ticket_id'), seq) WHERE payload ? 'ticket_id'`; the pull request that added it carries its plan. The index reads the stored payload, not its upcast form, so every version of a ticket event keeps its `ticket_id` key, and an upcaster never renames it. The ticket, its page and `Crewboard-Event-Seq` come from one snapshot, so the panel can open the feed after the page and miss nothing.
 - **Reads do not accept the token.** A project and its event commit in one transaction, so once a write has answered, every later read sees it. There is no projection to wait for. When a read is served from a projection that lags the event log, that endpoint accepts the token and waits, as the standards describe, and the waiting gets its own record.
 
 ## Consequences

@@ -5,6 +5,7 @@ import {
   createIdentityStore,
   createPool,
   createProjectReader,
+  createTicketHistoryReader,
   createTicketReader,
   projectStoreIn,
   ticketStoreIn,
@@ -71,6 +72,11 @@ beforeAll(async () => {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
         blockerStoreIn: (transaction) => blockerStoreIn(transaction, eventStore),
         ticketReader: createTicketReader({ pool: app, eventStore }),
+        ticketHistoryReader: createTicketHistoryReader({
+          pool: app,
+          eventStore,
+          catalogue: eventCatalogue,
+        }),
       },
     },
   );
@@ -286,5 +292,40 @@ describe('changing blockers against real Postgres', { timeout: 60_000 }, () => {
     expect(across.statusCode).toBe(404);
     expect(across.json()).toMatchObject({ code: 'TicketNotFound' });
     expect(await written(alice.orgId)).toEqual({ tickets: 2, events: 6 });
+  });
+});
+
+describe('reading a ticket’s history against real Postgres', { timeout: 60_000 }, () => {
+  it('answers the events the API wrote about the ticket, newest first', async () => {
+    const alice = await aPersonWithAProject();
+    const waiting = await post(alice.ticketsUrl, alice.cookie, aKey(), aTicket);
+    const blocker = await post(alice.ticketsUrl, alice.cookie, aKey(), aTicket);
+    const [waitingId, blockerId] = [waiting, blocker].map(
+      (response) => response.json<{ id: string }>().id,
+    );
+    const added = await server.inject({
+      method: 'PUT',
+      url: `${alice.ticketsUrl}/${String(waitingId)}/blockers/${String(blockerId)}`,
+      headers: {
+        origin,
+        cookie: `${sessionCookieName}=${alice.cookie}`,
+        'idempotency-key': `"${aKey()}"`,
+      },
+    });
+    expect(added.statusCode).toBe(200);
+
+    const history = await get(`${alice.ticketsUrl}/${String(waitingId)}/events`, alice.cookie);
+    expect(history.statusCode).toBe(200);
+    expect(history.headers['crewboard-event-seq']).toBe('6');
+    const { items, next_cursor } = history.json<{
+      items: { seq: number; type: string; payload: Record<string, unknown> }[];
+      next_cursor: unknown;
+    }>();
+    expect(items.map((event) => [event.seq, event.type])).toEqual([
+      [6, 'ticket.blocker_added'],
+      [4, 'ticket.created'],
+    ]);
+    expect(items.every((event) => event.payload['ticket_id'] === waitingId)).toBe(true);
+    expect(next_cursor).toBeNull();
   });
 });
