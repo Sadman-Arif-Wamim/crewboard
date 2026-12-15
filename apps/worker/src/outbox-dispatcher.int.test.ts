@@ -1,20 +1,26 @@
-// The dispatcher loop against the stack's Postgres, which CI starts, with a test consumer. Other
-// tests share that database, so the loop only ever sees the organizations this file creates.
+// The dispatcher loop with a test consumer, against a database of this file's own started with
+// Testcontainers: the Compose stack's worker delivers every event in the stack's database, and
+// would take these. Each test's loop only sees the organizations that test creates.
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   createEventStore,
   createListenConnection,
-  createPool,
   deliverOutboxBatch,
   outboxBacklog,
   startOutboxNotifications,
   withOrgTransaction,
   type OutboxConsumer,
 } from '@crewboard/db';
+import {
+  anOrganization as anOrganizationIn,
+  startMigratedPostgres,
+  startupTimeoutMs,
+  type TestPostgres,
+} from '@crewboard/db/testing';
 import { eventType, type EventCatalogue } from '@crewboard/domain';
-import { OrgId } from '@crewboard/kernel';
+import type { OrgId } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
   startOutboxDispatcher,
@@ -22,27 +28,12 @@ import {
   type RunningDispatcher,
 } from './outbox-dispatcher.ts';
 
-const databaseUrl = process.env['CREWBOARD_DATABASE_URL'];
-const superuserUrl = process.env['CREWBOARD_MIGRATION_DATABASE_URL'];
-if (databaseUrl === undefined || superuserUrl === undefined) {
-  throw new Error(
-    'Set CREWBOARD_DATABASE_URL and CREWBOARD_MIGRATION_DATABASE_URL to run the worker integration tests.',
-  );
-}
+let db: TestPostgres;
 
-const testPool = (connectionString: string) =>
-  createPool({
-    connectionString,
-    applicationName: 'crewboard-worker-test',
-    onIdleConnectionError: () => undefined,
-  });
-/** crewboard_app, as the worker connects, and the superuser that creates organizations. */
-const app = testPool(databaseUrl);
-const owner = testPool(superuserUrl);
-
-afterAll(async () => {
-  await Promise.all([app.end(), owner.end()]);
-});
+beforeAll(async () => {
+  db = await startMigratedPostgres();
+  return () => db.stop();
+}, startupTimeoutMs);
 
 const catalogue = {
   'example.recorded': eventType(z.strictObject({ n: z.number() })),
@@ -51,15 +42,13 @@ const store = createEventStore({ clock: systemClock, ids: systemIdGenerator, cat
 const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
 const signal = (): AbortSignal => AbortSignal.timeout(20_000);
 
-async function anOrganization(): Promise<OrgId> {
-  const orgId = OrgId.generate(systemIdGenerator);
-  await owner.query('INSERT INTO organizations (id, name) VALUES ($1, $2)', [orgId, 'Example Org']);
-  return orgId;
+function anOrganization(): Promise<OrgId> {
+  return anOrganizationIn(db.owner, systemIdGenerator);
 }
 
 async function appendEvents(orgId: OrgId, count: number): Promise<void> {
   await withOrgTransaction(
-    app,
+    db.app,
     orgId,
     async (transaction) => {
       for (let n = 0; n < count; n += 1) {
@@ -98,10 +87,12 @@ function run(orgIds: readonly OrgId[], consumer: OutboxConsumer, pollIntervalMs 
   const dispatcher = startOutboxDispatcher(
     {
       backlog: async (backlogOptions) =>
-        (await outboxBacklog(app, backlogOptions)).filter((entry) => orgIds.includes(entry.orgId)),
+        (await outboxBacklog(db.app, backlogOptions)).filter((entry) =>
+          orgIds.includes(entry.orgId),
+        ),
       deliverBatch: (orgId, batchSignal) =>
         deliverOutboxBatch(
-          { pool: app, catalogue, consumers: [consumer], batchSize: 2 },
+          { pool: db.app, catalogue, consumers: [consumer], batchSize: 2 },
           orgId,
           batchSignal,
         ),
@@ -134,7 +125,7 @@ function recording(): { consumer: OutboxConsumer; arrived: Map<OrgId, number[]> 
 }
 
 async function undelivered(orgId: OrgId): Promise<number> {
-  const result = await owner.query<{ count: string }>(
+  const result = await db.owner.query<{ count: string }>(
     'SELECT count(*) AS count FROM outbox WHERE org_id = $1 AND delivered_at IS NULL',
     [orgId],
   );
@@ -205,7 +196,7 @@ describe('the outbox dispatcher', () => {
     const notifications = startOutboxNotifications({
       connect: () =>
         createListenConnection({
-          connectionString: databaseUrl,
+          connectionString: db.appUrl,
           applicationName: 'crewboard-worker-notify-test',
         }),
       onNotification: () => {

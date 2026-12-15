@@ -68,4 +68,4 @@ The server and the worker send OpenTelemetry traces to this stack's Jaeger with 
 
 ## Tests
 
-With the stack running, `pnpm test:integration` checks that every service answers on its port. `pnpm --filter @crewboard/web run test:e2e:real` starts the stack itself, then checks in Chromium that the worker and server are healthy and that a person can sign up and sign in with a virtual passkey and see the empty board. CI runs the stack and both test suites on amd64 and arm64 for every pull request.
+With the stack running, `pnpm test:integration` checks that every service answers on its port. The worker's integration tests that run an outbox dispatcher start a Postgres of their own with Testcontainers, so they also need Docker, and use the stack's Temporal: the stack's worker delivers every event in the stack's database, and would take theirs. `pnpm --filter @crewboard/web run test:e2e:real` starts the stack itself, then checks in Chromium that the worker and server are healthy and that a person can sign up and sign in with a virtual passkey and see the empty board. CI runs the stack and both test suites on amd64 and arm64 for every pull request.

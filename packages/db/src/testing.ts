@@ -3,6 +3,12 @@ import { isDeepStrictEqual } from 'node:util';
 import type { OrgId } from '@crewboard/kernel';
 import { readSql, type ReadEvent } from './events/event-store.ts';
 import type { OutboxConsumer } from './outbox/delivery.ts';
+export {
+  startMigratedPostgres,
+  startupTimeoutMs,
+  type TestPostgres,
+} from './test-support/postgres.ts';
+export { anOrganization, aUser } from './test-support/seed.ts';
 import {
   queryRunnerOf,
   withOrgTransaction,
