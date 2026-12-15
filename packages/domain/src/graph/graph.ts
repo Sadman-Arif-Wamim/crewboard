@@ -46,6 +46,23 @@ export function emptyGraph(): TicketGraph {
   return asGraph(new Map());
 }
 
+/**
+ * Trusts stored edges as a graph once they are checked to hold no cycle. Writes only ever store
+ * edges `addDependency` accepted, so a cycle here means the stored edges were changed some other
+ * way, and the caller treats it as a fault.
+ */
+export function graphFromEdges(edges: DependencyEdges): Result<TicketGraph, CycleDetected> {
+  const cycle = findCycle(edges);
+  if (cycle !== undefined) {
+    return err({
+      code: 'CycleDetected',
+      message: `The stored dependencies hold a cycle: ${cycle.join(' -> ')}.`,
+      cycle,
+    });
+  }
+  return ok(asGraph(edges));
+}
+
 /** The tickets that `ticketId` depends on directly. */
 export function blockersOf(edges: DependencyEdges, ticketId: TicketId): ReadonlySet<TicketId> {
   return edges.get(ticketId) ?? noBlockers;

@@ -13,6 +13,7 @@ import {
   emptyGraph,
   findCycle,
   findReadyTickets,
+  graphFromEdges,
   removeDependency,
   type Dependency,
   type DependencyEdges,
@@ -173,6 +174,27 @@ describe('ticket graph', () => {
         }
       });
       expect(findCycle(chain)).toBeUndefined();
+    });
+  });
+
+  describe('graphFromEdges', () => {
+    it('trusts acyclic edges as a graph that keeps every dependency', () => {
+      const stored = edges([a, b], [a, c], [b, d]);
+      const graph = graphFromEdges(stored);
+      expect(graph).toEqual({ ok: true, value: stored });
+      const extended = graph.ok ? addDependency(graph.value, dependency(d, e)) : graph;
+      expect(extended.ok).toBe(true);
+    });
+
+    it('refuses stored edges that hold a cycle, naming it', () => {
+      expect(graphFromEdges(edges([a, b], [b, c], [c, a]))).toEqual({
+        ok: false,
+        error: {
+          code: 'CycleDetected',
+          message: `The stored dependencies hold a cycle: ${a} -> ${b} -> ${c} -> ${a}.`,
+          cycle: [a, b, c, a],
+        },
+      });
     });
   });
 
