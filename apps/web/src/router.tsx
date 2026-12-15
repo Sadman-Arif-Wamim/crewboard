@@ -9,6 +9,7 @@ import {
 import { meQuery, type Api } from './api.ts';
 import { readSetting, settingKeys } from './browser-storage.ts';
 import { AppShell } from './components/AppShell.tsx';
+import { TicketPanel } from './components/TicketPanel.tsx';
 import { chooseOrganization } from './organization.ts';
 import { projectsQuery } from './projects.ts';
 import { AgentsPage } from './pages/AgentsPage.tsx';
@@ -124,6 +125,13 @@ const projectRoute = createRoute({
   component: ProjectPage,
 });
 
+/** A ticket's panel, over its project's board, so it can be linked and reloaded. */
+const ticketRoute = createRoute({
+  getParentRoute: () => projectRoute,
+  path: '/tickets/$ticketId',
+  component: TicketPanel,
+});
+
 const agentsRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: '/agents',
@@ -134,7 +142,12 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   signedInRoute.addChildren([
     chooseOrganizationRoute,
-    workspaceRoute.addChildren([indexRoute, boardRoute, projectRoute, agentsRoute]),
+    workspaceRoute.addChildren([
+      indexRoute,
+      boardRoute,
+      projectRoute.addChildren([ticketRoute]),
+      agentsRoute,
+    ]),
   ]),
 ]);
 
