@@ -95,6 +95,7 @@ describe('migrate against Postgres', () => {
       'projects',
       'schema_migrations',
       'sessions',
+      'tickets',
       'users',
       'webauthn_challenges',
     ]);
