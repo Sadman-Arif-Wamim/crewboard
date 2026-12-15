@@ -1,4 +1,5 @@
-// Real Postgres for this package's integration tests, started with Testcontainers.
+// Real Postgres for integration tests, started with Testcontainers: this package's, and those of
+// apps whose tests need a database of their own (through @crewboard/db/testing).
 import { readFile } from 'node:fs/promises';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { migrate } from '../migrations/runner.ts';
@@ -31,6 +32,8 @@ export interface TestPostgres {
   readonly app: DatabasePool;
   /** crewboard_app's connection string, for connections outside a pool. */
   readonly appUrl: string;
+  /** The superuser's connection string, for a process that must be refused as one. */
+  readonly ownerUrl: string;
   /** Another pool as crewboard_app, with room for `maxConnections` at once. */
   appPool(maxConnections: number): DatabasePool;
   /** A new empty database on the same server, reached as its owner. */
@@ -75,7 +78,8 @@ export async function startMigratedPostgres(): Promise<TestPostgres> {
     return created;
   };
 
-  const owner = pool(urlFor(container, 'crewboard_owner', ownerPassword, 'crewboard'));
+  const ownerUrl = urlFor(container, 'crewboard_owner', ownerPassword, 'crewboard');
+  const owner = pool(ownerUrl);
   const migrated = await migrate({ pool: owner, signal: AbortSignal.timeout(60_000) });
   if (!migrated.ok) {
     throw new Error(migrated.error.message);
@@ -87,6 +91,7 @@ export async function startMigratedPostgres(): Promise<TestPostgres> {
     owner,
     app: pool(appUrl),
     appUrl,
+    ownerUrl,
     appPool: (maxConnections) => pool(appUrl, maxConnections),
     createDatabase: async (name) => {
       if (!/^[a-z_][a-z0-9_]*$/.test(name)) {
