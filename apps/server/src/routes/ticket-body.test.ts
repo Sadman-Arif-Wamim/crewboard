@@ -1,0 +1,123 @@
+import {
+  approve,
+  block,
+  createTicket,
+  markReady,
+  passQa,
+  startWork,
+  submitForQa,
+  TicketStatus,
+  type Ticket,
+  type TicketDecision,
+} from '@crewboard/domain';
+import { ProjectId, UserId, type Result } from '@crewboard/kernel';
+import {
+  createManualClock,
+  createSeededIdGenerator,
+  createSeededRandom,
+} from '@crewboard/kernel/testing';
+import { describe, expect, it } from 'vitest';
+import { apiTicketStatus, ticketBody, ticketSchema } from './ticket-body.ts';
+
+const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
+const ids = createSeededIdGenerator(clock, createSeededRandom(45));
+const deps = { clock, ids };
+
+function unwrap<T extends Ticket>(result: Result<TicketDecision<T>, unknown>): T {
+  if (!result.ok) {
+    throw new Error(`Expected the transition to succeed: ${JSON.stringify(result.error)}`);
+  }
+  clock.advanceMs(1_000);
+  return result.value.ticket;
+}
+
+/** A ticket in every state, each reached through the real transitions. */
+function ticketsInEveryState(): Record<TicketStatus, Ticket> {
+  const draft = unwrap(
+    createTicket(deps, {
+      projectId: ProjectId.generate(ids),
+      createdBy: UserId.generate(ids),
+      title: 'Add a health endpoint',
+      description: 'Answer GET /healthz with 200.',
+      lane: 'backend',
+    }),
+  );
+  const ready = unwrap(markReady(deps, draft));
+  const inProgress = unwrap(startWork(deps, ready, { unfinishedBlockerIds: [] }));
+  const inQa = unwrap(submitForQa(deps, inProgress));
+  const inReview = unwrap(passQa(deps, inQa));
+  return {
+    Draft: draft,
+    Ready: ready,
+    InProgress: inProgress,
+    InQa: inQa,
+    InReview: inReview,
+    Done: unwrap(approve(deps, inReview, { reviewerId: UserId.generate(ids) })),
+    Blocked: unwrap(block(deps, ready, { reason: 'Waiting for the design review' })),
+  };
+}
+
+const sharedFields = ['created_at', 'description', 'id', 'lane', 'project_id', 'status', 'title'];
+
+/** The fields each state adds to the shared ones. */
+const stateFields: Record<TicketStatus, readonly string[]> = {
+  Draft: [],
+  Ready: ['ready_at'],
+  InProgress: ['run_id', 'started_at'],
+  InQa: ['qa_started_at', 'run_id'],
+  InReview: ['review_requested_at'],
+  Done: ['approved_by', 'done_at'],
+  Blocked: ['blocked_at', 'reason'],
+};
+
+describe('ticketBody', () => {
+  const tickets = ticketsInEveryState();
+
+  it.each(Object.values(TicketStatus))(
+    'gives a %s ticket its snake-case status and only the fields of that state',
+    (status) => {
+      const body = ticketBody(tickets[status]);
+      expect(body.status).toBe(apiTicketStatus[status]);
+      expect(Object.keys(body).sort()).toEqual([...sharedFields, ...stateFields[status]].sort());
+      expect(ticketSchema.parse(body)).toStrictEqual(body);
+    },
+  );
+
+  it('writes a draft exactly', () => {
+    const draft = tickets.Draft;
+    expect(ticketBody(draft)).toStrictEqual({
+      status: 'draft',
+      id: draft.id,
+      project_id: draft.projectId,
+      title: 'Add a health endpoint',
+      description: 'Answer GET /healthz with 200.',
+      lane: 'backend',
+      created_at: '2027-01-15T08:00:00.000Z',
+    });
+  });
+
+  it('writes the run, reviewer, reason and times of the states that have them', () => {
+    const { InProgress, InQa, Done, Blocked } = tickets;
+    expect(ticketBody(InProgress)).toMatchObject({
+      run_id: InProgress.status === 'InProgress' ? InProgress.runId : undefined,
+      started_at: '2027-01-15T08:00:02.000Z',
+    });
+    expect(ticketBody(InQa)).toMatchObject({
+      run_id: InQa.status === 'InQa' ? InQa.runId : undefined,
+      qa_started_at: '2027-01-15T08:00:03.000Z',
+    });
+    expect(ticketBody(Done)).toMatchObject({
+      approved_by: Done.status === 'Done' ? Done.approvedBy : undefined,
+      done_at: '2027-01-15T08:00:05.000Z',
+    });
+    expect(ticketBody(Blocked)).toMatchObject({
+      reason: 'Waiting for the design review',
+      blocked_at: '2027-01-15T08:00:06.000Z',
+    });
+  });
+
+  it('never sends a field of another state, because the schema drops it', () => {
+    const body = { ...ticketBody(tickets.Draft), run_id: 'example-run' };
+    expect(ticketSchema.parse(body)).not.toHaveProperty('run_id');
+  });
+});
