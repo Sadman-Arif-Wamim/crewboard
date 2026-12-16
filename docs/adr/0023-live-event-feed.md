@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-11
 - Amends: [ADR 0003](0003-postgres-event-log-and-outbox.md)
+- Amended: 2026-12-16, the web client resumes with `after` and schedules its own reconnects
 
 ## Context
 
@@ -24,6 +25,12 @@ The board updates live, and every change is already an event, so the browser rec
   - A slow client's close is logged at `warn` as `live feed closed` with reason `slow client`. A few are normal on poor networks.
   - A read or check that waited for a slot at least as long as the request timeout is logged at `warn` as `the live feed waited long for a database connection`, at most once a minute, with the number of such waits since the last line. Operators alert when it appears in 3 consecutive minutes: the feed needs more slots, or the server more connections or nodes.
   - Operators alert when `the live feed could not read events` is logged more than 5 times in 5 minutes.
+
+## Amendment, 2026-12-16: the web client owns its resume position
+
+A browser reconnects a dropped stream to the same URL, which still carries the `after` of the page load, and resumes only through `Last-Event-ID`. Wherever that header is lost, by a proxy or by test interception, every reconnect replays everything since the page loaded. The board's browser tests showed exactly that: under Playwright's request interception, each reconnect arrived without `Last-Event-ID` and was sent the same event again.
+
+So the web client owns its resume position. When a stream drops, it closes it and opens a new one with `after` set to the last event it received, after a backoff that starts at 1 second, doubles with each drop in a row up to 30 seconds, has jitter, and starts over once a stream opens. Its other rules are unchanged: a long gap still reads the board again, and a refused stream still backs off and reads the board. The server still accepts `Last-Event-ID`, which wins over `after` as above, and still sends `retry`, for other clients.
 
 ## Consequences
 
