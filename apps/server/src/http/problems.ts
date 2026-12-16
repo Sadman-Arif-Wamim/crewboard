@@ -118,6 +118,18 @@ const statusByCode = {
   LeaseNotHeld: 409,
   LeaseNotDue: 409,
   InvalidFencingToken: 400,
+  // Runner pairing (ADR 0026). A wrong poll secret is told apart from nothing: both are 404.
+  InvalidRunnerName: 422,
+  OrganizationNotFound: 404,
+  TooManyPairingRequests: 429,
+  PairingNotFound: 404,
+  PairingExpired: 410,
+  PairingAlreadyApproved: 409,
+  PairingAlreadyClaimed: 409,
+  PairingLocked: 409,
+  PairingCodeMismatch: 422,
+  RunnerNotFound: 404,
+  RunnerUnauthenticated: 401,
   // Lease durations come from configuration, never from a request, so one reaching HTTP is a bug.
   InvalidLeaseDuration: 500,
   // Only the worker parses commit IDs, from git's own output, so one reaching HTTP is a bug.
