@@ -5,6 +5,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableRunnerDeps,
   unavailableTicketDeps,
 } from './unavailable.ts';
 import { preAuthRoute, preAuthWrites, type PreAuthWrite } from './pre-auth-route.ts';
@@ -23,6 +24,7 @@ async function aServer(): Promise<FastifyInstance> {
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
+      runners: unavailableRunnerDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

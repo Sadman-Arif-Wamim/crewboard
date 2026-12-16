@@ -16,6 +16,7 @@ import { sessionCookieName } from '../auth/cookies.ts';
 import {
   unavailableAuthDeps,
   unavailableFeedDeps,
+  unavailableRunnerDeps,
   unavailableTicketDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
@@ -68,6 +69,7 @@ beforeAll(async () => {
         projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore),
         projectReader: createProjectReader({ pool: app, eventStore }),
       },
+      runners: unavailableRunnerDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

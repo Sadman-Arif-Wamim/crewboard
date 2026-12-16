@@ -8,6 +8,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableRunnerDeps,
   unavailableTicketDeps,
 } from './auth/unavailable.ts';
 
@@ -65,6 +66,7 @@ describe('server against real Postgres', () => {
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
+        runners: unavailableRunnerDeps(),
         tickets: unavailableTicketDeps(),
       },
     );

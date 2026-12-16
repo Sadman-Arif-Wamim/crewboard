@@ -6,6 +6,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableRunnerDeps,
   unavailableTicketDeps,
 } from './auth/unavailable.ts';
 
@@ -40,6 +41,7 @@ describe('request tracing over a real socket', () => {
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
+        runners: unavailableRunnerDeps(),
         tickets: unavailableTicketDeps(),
       },
     );

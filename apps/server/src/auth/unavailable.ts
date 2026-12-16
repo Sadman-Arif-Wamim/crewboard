@@ -6,6 +6,7 @@ import { createFeedHub } from '../feed/hub.ts';
 import type { FeedDeps } from '../feed/routes.ts';
 import { systemFeedTimers } from '../feed/timers.ts';
 import type { ProjectDeps } from '../routes/projects.ts';
+import type { RunnerDeps } from '../routes/runners.ts';
 import type { TicketDeps } from '../routes/tickets.ts';
 import type { AuthDeps } from './routes.ts';
 
@@ -107,5 +108,29 @@ export function unavailableTicketDeps(): TicketDeps {
         latestEventSeq: unavailable,
       };
     },
+  };
+}
+
+/** Runner dependencies whose storage fails if used, for building the server without a database. */
+export function unavailableRunnerDeps(): RunnerDeps {
+  const unavailable = () => Promise.reject(new Error('Runner storage is not available here.'));
+  return {
+    registry: {
+      requestPairing: unavailable,
+      claimPairing: unavailable,
+      listPendingPairings: unavailable,
+      listRunners: unavailable,
+      findByCredential: unavailable,
+      recordSeen: unavailable,
+    },
+    runnerStoreIn: () => ({
+      lockPairing: unavailable,
+      recordWrongCode: unavailable,
+      saveApproval: unavailable,
+      lockRunner: unavailable,
+      revoke: unavailable,
+    }),
+    codes: { matches: () => false },
+    pairingLimiter: { tryTake: () => true },
   };
 }

@@ -15,6 +15,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableRunnerDeps,
   unavailableTicketDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
@@ -60,6 +61,7 @@ beforeEach(async () => {
       auth: { ...unavailableAuthDeps(), clock, identityStore: store },
       feed: { ...unavailableFeedDeps(), hub, events: fakeEvents, timers },
       projects: unavailableProjectDeps(),
+      runners: unavailableRunnerDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

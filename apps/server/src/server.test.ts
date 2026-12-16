@@ -18,6 +18,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableRunnerDeps,
   unavailableTicketDeps,
 } from './auth/unavailable.ts';
 
@@ -58,6 +59,7 @@ async function aServer(
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
+      runners: unavailableRunnerDeps(),
       tickets: unavailableTicketDeps(),
     },
   );
@@ -142,6 +144,7 @@ describe('server', () => {
         auth: unavailableAuthDeps(),
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
+        runners: unavailableRunnerDeps(),
         tickets: unavailableTicketDeps(),
       });
       const response = await server.inject({ method: 'GET', url: '/healthz' });
@@ -177,6 +180,7 @@ describe('server', () => {
           auth: unavailableAuthDeps(),
           feed: unavailableFeedDeps(),
           projects: unavailableProjectDeps(),
+          runners: unavailableRunnerDeps(),
           tickets: unavailableTicketDeps(),
         },
         logs.stream,
@@ -226,6 +230,12 @@ describe('server', () => {
         '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}',
         '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/blockers/{blocker_id}',
         '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/events',
+        '/v1/orgs/{org_id}/runner-pairings',
+        '/v1/orgs/{org_id}/runner-pairings/{pairing_id}/approve',
+        '/v1/orgs/{org_id}/runner-pairings/{pairing_id}/claim',
+        '/v1/orgs/{org_id}/runners',
+        '/v1/orgs/{org_id}/runners/me',
+        '/v1/orgs/{org_id}/runners/{runner_id}',
         '/v1/seeds',
       ]);
       expect(document.paths['/healthz']).toMatchObject({

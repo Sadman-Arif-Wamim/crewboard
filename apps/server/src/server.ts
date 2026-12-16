@@ -23,6 +23,7 @@ import { registerRequestSignal } from './http/request-signal.ts';
 import { openApiComponents, problemJsonSchema } from './http/problems.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
+import { registerRunnerRoutes, type RunnerDeps } from './routes/runners.ts';
 import { registerSeedRoutes } from './routes/seeds.ts';
 import { registerTicketBlockerRoutes } from './routes/ticket-blockers.ts';
 import { registerTicketHistoryRoutes } from './routes/ticket-history.ts';
@@ -44,6 +45,7 @@ export interface ServerDeps extends HealthDeps {
   readonly auth: AuthDeps;
   readonly feed: FeedDeps;
   readonly projects: ProjectDeps;
+  readonly runners: RunnerDeps;
   readonly tickets: TicketDeps;
 }
 
@@ -127,6 +129,7 @@ export async function buildServer(
   registerTicketRoutes(app, { ...deps.tickets, ...routeDeps });
   registerTicketBlockerRoutes(app, { ...deps.tickets, ...routeDeps });
   registerTicketHistoryRoutes(app, { ...deps.tickets, ...routeDeps });
+  registerRunnerRoutes(app, { ...deps.runners, ...routeDeps, random: deps.auth.random });
   registerSeedRoutes(app, {
     sessions: { clock: deps.auth.clock, store: deps.auth.identityStore, tracer: deps.auth.tracer },
   });
