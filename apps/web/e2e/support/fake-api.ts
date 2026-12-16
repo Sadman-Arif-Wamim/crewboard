@@ -57,6 +57,23 @@ export interface FakeEvent {
   readonly payload: { readonly ticket_id: string; readonly [field: string]: unknown };
 }
 
+/** A request to pair a runner, with the code its log would show; the list never sends it. */
+export interface FakePairing {
+  readonly id: string;
+  readonly name: string;
+  readonly code: string;
+  readonly requested_at: string;
+  readonly expires_at: string;
+}
+
+export interface FakeRunner {
+  readonly id: string;
+  readonly name: string;
+  readonly status: 'idle' | 'offline';
+  readonly last_seen_at: string;
+  readonly paired_at: string;
+}
+
 export interface RecordedRequest {
   readonly method: string;
   readonly path: string;
@@ -83,6 +100,10 @@ interface FakeState {
    * feed sends those after the position it starts at.
    */
   events: FakeEvent[];
+  /** The organization's requests to pair a runner that may be approved. */
+  pairings: FakePairing[];
+  /** The organization's paired runners, in the order they were paired. */
+  runners: FakeRunner[];
 }
 
 export interface FakeApi {
@@ -182,6 +203,36 @@ export function aFakeProject(overrides: Partial<FakeProject> = {}): FakeProject 
     seed: null,
     created_at: '2027-01-15T08:00:00.000Z',
     repository_status: 'setting_up',
+    ...overrides,
+  };
+}
+
+let runnerCount = 0;
+
+/** A request to pair a runner, made a minute ago, that may be approved for 9 more minutes. */
+export function aFakePairing(overrides: Partial<FakePairing> = {}): FakePairing {
+  runnerCount += 1;
+  const now = Date.now();
+  return {
+    id: `0193a000-0000-7000-b000-${String(runnerCount).padStart(12, '0')}`,
+    name: `runner-${String(runnerCount)}`,
+    code: 'KDPW7QXM',
+    requested_at: new Date(now - 60_000).toISOString(),
+    expires_at: new Date(now + 540_000).toISOString(),
+    ...overrides,
+  };
+}
+
+/** A runner, idle and seen just now unless told otherwise. */
+export function aFakeRunner(overrides: Partial<FakeRunner> = {}): FakeRunner {
+  runnerCount += 1;
+  const now = new Date().toISOString();
+  return {
+    id: `0193a000-0000-7000-c000-${String(runnerCount).padStart(12, '0')}`,
+    name: `runner-${String(runnerCount)}`,
+    status: 'idle',
+    last_seen_at: now,
+    paired_at: now,
     ...overrides,
   };
 }
@@ -289,6 +340,64 @@ function textOf(body: Readonly<Record<string, unknown>>, field: string): string 
   return typeof value === 'string' ? value.trim() : undefined;
 }
 
+const runnersPath =
+  /^\/v1\/orgs\/([^/]+)\/(runner-pairings|runners)(?:\/([^/]+)(?:\/(approve))?)?$/;
+
+/** Lists, approves and revokes runners as the server does, once the person is a member. */
+function answerRunners(
+  api: FakeApi,
+  request: Request,
+  [, , collection, id, action]: RegExpExecArray,
+): FakeAnswer {
+  const { state } = api;
+  const route = `${request.method()} ${collection ?? ''}${id === undefined ? '' : '/:id'}${action === undefined ? '' : `/${action}`}`;
+  switch (route) {
+    case 'GET runner-pairings':
+      return json(200, {
+        items: state.pairings.map(({ id, name, requested_at, expires_at }) => ({
+          id,
+          name,
+          requested_at,
+          expires_at,
+        })),
+      });
+    case 'GET runners':
+      return json(200, { items: state.runners, next_cursor: null });
+    case 'POST runner-pairings/:id/approve': {
+      const pairing = state.pairings.find((candidate) => candidate.id === id);
+      if (pairing === undefined) {
+        return problem(404, 'PairingNotFound', 'There is no such request to pair a runner.');
+      }
+      const typed = (textOf(bodyOf(request), 'code') ?? '').replace(/[\s-]/g, '').toUpperCase();
+      if (typed !== pairing.code) {
+        return problem(422, 'PairingCodeMismatch', 'That is not the code in the runner’s log.');
+      }
+      state.pairings = state.pairings.filter((candidate) => candidate !== pairing);
+      const now = new Date().toISOString();
+      state.runners = [
+        ...state.runners,
+        aFakeRunner({ name: pairing.name, last_seen_at: now, paired_at: now }),
+      ];
+      return json(200, {
+        id: pairing.id,
+        name: pairing.name,
+        requested_at: pairing.requested_at,
+        expires_at: pairing.expires_at,
+        approved_at: now,
+      });
+    }
+    case 'DELETE runners/:id': {
+      if (!state.runners.some((runner) => runner.id === id)) {
+        return problem(404, 'RunnerNotFound', 'The organization has no such runner.');
+      }
+      state.runners = state.runners.filter((runner) => runner.id !== id);
+      return { status: 204, contentType: 'application/json', body: '' };
+    }
+    default:
+      return problem(404, 'NotFound', `No route matches ${request.method()} ${collection ?? ''}.`);
+  }
+}
+
 const projectsPath = /^\/v1\/orgs\/([^/]+)\/projects$/;
 const ticketsPath = /^\/v1\/orgs\/([^/]+)\/projects\/([^/]+)\/tickets(?:\/([^/]+)(\/events)?)?$/;
 
@@ -363,6 +472,26 @@ function answer(api: FakeApi, request: Request): FakeAnswer {
       return problem(403, 'NotAMember', 'The person is not a member of this organization.');
     }
     return readTickets(state, new URL(request.url()), tickets);
+  }
+  const runners = runnersPath.exec(path);
+  if (runners !== null) {
+    if (!state.signedIn) {
+      return problem(401, 'Unauthenticated', 'Nobody is signed in.');
+    }
+    if (!state.organizations.some((organization) => organization.id === runners[1])) {
+      return problem(403, 'NotAMember', 'The person is not a member of this organization.');
+    }
+    if (request.method() !== 'GET') {
+      const idempotencyKey = request.headers()['idempotency-key'] ?? '';
+      const replay = api.answered.get(idempotencyKey);
+      if (replay !== undefined) {
+        return replay;
+      }
+      const changed = answerRunners(api, request, runners);
+      api.answered.set(idempotencyKey, changed);
+      return changed;
+    }
+    return answerRunners(api, request, runners);
   }
   const organizationId = projectsPath.exec(path)?.[1];
   if (organizationId !== undefined) {
@@ -496,6 +625,8 @@ export async function aFakeApi(
       seeds: exampleSeeds,
       tickets: [],
       events: [],
+      pairings: [],
+      runners: [],
       ...overrides,
     },
     requests: [],

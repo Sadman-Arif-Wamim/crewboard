@@ -25,7 +25,7 @@ test.describe('signing in', () => {
     await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
 
     await expect(page).toHaveURL('/agents');
-    await expect(page.getByText('No agents connected yet')).toBeVisible();
+    await expect(page.getByText('No runners are paired yet.')).toBeVisible();
   });
 
   test('shows the board with the person’s name and no projects after signing in', async ({

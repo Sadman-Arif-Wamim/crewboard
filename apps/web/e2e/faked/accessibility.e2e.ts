@@ -3,7 +3,9 @@ import type { Page } from '@playwright/test';
 import {
   aFakeApi,
   aFakeEvent,
+  aFakePairing,
   aFakeProject,
+  aFakeRunner,
   aFakeTicket,
   exampleOrganizations,
 } from '../support/fake-api.ts';
@@ -66,7 +68,35 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoAxeViolations(page);
 
       await page.getByRole('link', { name: 'Agents and runs' }).click();
-      await expect(page.getByRole('heading', { name: 'No agents connected yet' })).toBeVisible();
+      await expect(page.getByText('No runners are paired yet.')).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+
+    test('the agents page with runners and a request, and its two dialogs', async ({ page }) => {
+      await aFakeApi(page, {
+        signedIn: true,
+        pairings: [aFakePairing({ name: 'build-box' })],
+        runners: [
+          aFakeRunner({ name: 'laptop' }),
+          aFakeRunner({ name: 'old-server', status: 'offline' }),
+        ],
+      });
+      await page.goto('/agents');
+      await expect(page.getByRole('row', { name: /old-server/ })).toBeVisible();
+      await expectNoAxeViolations(page);
+
+      await page.getByRole('button', { name: 'Approve build-box' }).click();
+      const approve = page.getByRole('dialog', { name: 'Approve runner' });
+      await approve.getByRole('button', { name: 'Approve runner' }).click();
+      await expect(approve.getByLabel('Code from the runner’s log')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+      await expectNoAxeViolations(page);
+      await page.keyboard.press('Escape');
+
+      await page.getByRole('button', { name: 'Revoke laptop' }).click();
+      await expect(page.getByRole('dialog', { name: 'Revoke runner' })).toBeVisible();
       await expectNoAxeViolations(page);
     });
 
