@@ -37,6 +37,8 @@ const scope = '@crewboard/';
 const packageRanks: ReadonlyMap<string, number> = new Map([
   [`${scope}kernel`, 0],
   [`${scope}domain`, 1],
+  // Pure, like domain: the worker, runner and docs share it, and domain never needs it.
+  [`${scope}pipeline-spec`, 1],
   [`${scope}app`, 2],
   [`${scope}db`, 3],
   [`${scope}telemetry`, 3],
@@ -49,6 +51,7 @@ const appRank = 4;
 const coreAllowlist: ReadonlyMap<string, readonly string[]> = new Map([
   [`${scope}kernel`, []],
   [`${scope}domain`, ['zod']],
+  [`${scope}pipeline-spec`, ['zod']],
   [`${scope}app`, []],
 ]);
 

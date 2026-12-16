@@ -95,8 +95,8 @@ describe('findViolations', () => {
     });
 
     it('rejects a package with no layer', () => {
-      expect(messagesFor([aPackage('pipeline-spec')])).toEqual([
-        '@crewboard/pipeline-spec: has no layer; assign it one in scripts/boundaries/check.ts',
+      expect(messagesFor([aPackage('unlayered')])).toEqual([
+        '@crewboard/unlayered: has no layer; assign it one in scripts/boundaries/check.ts',
       ]);
     });
   });

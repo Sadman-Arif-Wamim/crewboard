@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "stages": [
+    {
+      "name": "build",
+      "kind": "agent",
+      "timeout_minutes": 60,
+      "retry": {
+        "max_attempts": 3,
+        "initial_interval_seconds": 10,
+        "backoff_coefficient": 2,
+        "max_interval_seconds": 300
+      },
+      "test_command": ["npm", "test"]
+    },
+    {
+      "name": "qa",
+      "kind": "agent",
+      "timeout_minutes": 60,
+      "retry": {
+        "max_attempts": 3,
+        "initial_interval_seconds": 10,
+        "backoff_coefficient": 2,
+        "max_interval_seconds": 300
+      }
+    },
+    { "name": "review", "kind": "human", "timeout_minutes": 10080 },
+    {
+      "name": "merge",
+      "kind": "merge",
+      "timeout_minutes": 30,
+      "retry": {
+        "max_attempts": 3,
+        "initial_interval_seconds": 10,
+        "backoff_coefficient": 2,
+        "max_interval_seconds": 300
+      }
+    }
+  ]
+}
