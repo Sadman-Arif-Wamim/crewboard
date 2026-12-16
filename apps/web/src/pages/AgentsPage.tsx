@@ -1,17 +1,171 @@
-import { EmptyState } from '../components/EmptyState.tsx';
+import { useQuery } from '@tanstack/react-query';
+import { getRouteApi, useRouteContext } from '@tanstack/react-router';
+import { useEffect, useState } from 'react';
+import type { PendingPairing, Runner } from '../api.ts';
+import { ApproveRunnerDialog } from '../components/ApproveRunnerDialog.tsx';
+import { RevokeRunnerDialog } from '../components/RevokeRunnerDialog.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
-import { AgentIcon } from '../components/icons.tsx';
 import { TopBar } from '../components/TopBar.tsx';
+import { lastSeen, pendingPairingsQuery, runnersQuery, statusLabel, timeLeft } from '../runners.ts';
+import './AgentsPage.css';
 
+const workspace = getRouteApi('/_signed-in/_workspace');
+
+/** The time now, moved on every few seconds, so "min left" and "min ago" stay true. */
+function useNow(intervalMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, intervalMs);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [intervalMs]);
+  return now;
+}
+
+/**
+ * The organization's runners and the requests to pair new ones (ADR 0026). Names come from the
+ * runners themselves, so they are untrusted and only ever rendered as text.
+ */
 export function AgentsPage() {
+  const { organization } = workspace.useRouteContext();
+  const { api } = useRouteContext({ from: '__root__' });
+  const pending = useQuery(pendingPairingsQuery(api, organization.id));
+  const runners = useQuery(runnersQuery(api, organization.id));
+  const now = useNow(5_000);
+  const [approving, setApproving] = useState<PendingPairing | undefined>(undefined);
+  const [revoking, setRevoking] = useState<Runner | undefined>(undefined);
+
   return (
     <>
       <title>crewboard · Agents and runs</title>
       <StepHeading className="visually-hidden">Agents and runs</StepHeading>
       <TopBar page="Agents and runs" />
-      <EmptyState icon={<AgentIcon />} title="No agents connected yet">
-        Agents connect through a runner on your own machine. Their runs appear here as they work.
-      </EmptyState>
+      <div className="agents-page">
+        <section className="agents-section" aria-labelledby="pair-title">
+          <h2 id="pair-title" className="agents-title">
+            Pair a runner
+          </h2>
+          <p className="agents-text">
+            Agents work through a runner on your own machine. Start one with this organization’s ID:{' '}
+            <code className="agents-org-id">{organization.id}</code>. It prints a code in its log;
+            approve it below by typing that code.
+          </p>
+        </section>
+
+        <section className="agents-section" aria-labelledby="pending-title">
+          <h2 id="pending-title" className="agents-title">
+            Waiting for approval
+          </h2>
+          <p className="agents-warning">
+            Approve only a runner you started yourself. Anyone who knows this organization’s ID can
+            ask to pair one.
+          </p>
+          {pending.isError ? (
+            <p className="agents-text" role="alert">
+              Requests couldn’t be loaded. They will be read again in a few seconds.
+            </p>
+          ) : pending.data === undefined ? (
+            <p className="agents-text">Loading…</p>
+          ) : pending.data.length === 0 ? (
+            <p className="agents-text">No runner is waiting.</p>
+          ) : (
+            <ul className="agents-pending">
+              {pending.data.map((pairing) => (
+                <li key={pairing.id} className="agents-pending-item">
+                  <span className="agents-name">{pairing.name}</span>
+                  <span className="agents-muted">{timeLeft(pairing.expires_at, now)}</span>
+                  <button
+                    type="button"
+                    className="agents-button"
+                    aria-label={`Approve ${pairing.name}`}
+                    onClick={() => {
+                      setApproving(pairing);
+                    }}
+                  >
+                    Approve…
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="agents-section" aria-labelledby="runners-title">
+          <h2 id="runners-title" className="agents-title">
+            Runners
+          </h2>
+          {runners.isError ? (
+            <p className="agents-text" role="alert">
+              Runners couldn’t be loaded. They will be read again shortly.
+            </p>
+          ) : runners.data === undefined ? (
+            <p className="agents-text">Loading…</p>
+          ) : runners.data.length === 0 ? (
+            <p className="agents-text">No runners are paired yet.</p>
+          ) : (
+            <table className="agents-table">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Last seen</th>
+                  <th scope="col">
+                    <span className="visually-hidden">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {runners.data.map((runner) => (
+                  <tr key={runner.id}>
+                    <th scope="row" className="agents-name">
+                      {runner.name}
+                    </th>
+                    <td>
+                      <span className={`agents-status agents-status-${runner.status}`}>
+                        {statusLabel(runner.status)}
+                      </span>
+                    </td>
+                    <td>
+                      <time dateTime={runner.last_seen_at}>
+                        {lastSeen(runner.last_seen_at, now)}
+                      </time>
+                    </td>
+                    <td className="agents-actions">
+                      <button
+                        type="button"
+                        className="agents-button agents-button-danger"
+                        aria-label={`Revoke ${runner.name}`}
+                        onClick={() => {
+                          setRevoking(runner);
+                        }}
+                      >
+                        Revoke…
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      </div>
+      <ApproveRunnerDialog
+        organizationId={organization.id}
+        pairing={approving}
+        onClose={() => {
+          setApproving(undefined);
+        }}
+      />
+      <RevokeRunnerDialog
+        organizationId={organization.id}
+        runner={revoking}
+        onClose={() => {
+          setRevoking(undefined);
+        }}
+      />
     </>
   );
 }

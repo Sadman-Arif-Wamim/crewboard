@@ -1,0 +1,138 @@
+/* The Agents page: panels of 1px lines and 10px corners, as elsewhere, without shadows. */
+.agents-page {
+  max-width: 880px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.agents-section {
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agents-section p {
+  margin: 0;
+}
+
+.agents-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.agents-text {
+  color: var(--fg2);
+}
+
+.agents-org-id {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.agents-warning {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+}
+
+.agents-muted {
+  color: var(--fg3);
+  font-size: 12px;
+}
+
+/* Names are the runners' own and may be long: wrap anywhere rather than overflow. */
+.agents-name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.agents-pending {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agents-pending-item {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.agents-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.agents-table th,
+.agents-table td {
+  padding: 10px 8px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  font-weight: 400;
+}
+
+.agents-table thead th {
+  border-top: 0;
+  color: var(--fg3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.agents-table th.agents-name {
+  font-weight: 500;
+}
+
+.agents-actions {
+  text-align: right;
+}
+
+.agents-status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.agents-status-idle {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.agents-status-offline {
+  background: var(--sunken);
+  color: var(--fg2);
+}
+
+.agents-button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.agents-button:hover {
+  background: var(--sunken);
+}
+
+.agents-button-danger {
+  color: var(--bad);
+}

@@ -1,5 +1,12 @@
 import { addSavedPasskey, addVirtualAuthenticator } from '../support/authenticator.ts';
-import { aFakeApi, aFakeProject, aFakeTicket, exampleOrganizations } from '../support/fake-api.ts';
+import {
+  aFakeApi,
+  aFakePairing,
+  aFakeProject,
+  aFakeRunner,
+  aFakeTicket,
+  exampleOrganizations,
+} from '../support/fake-api.ts';
 import { expect, expectVisibleFocus, organizationSwitcher, tabTo, test } from '../support/test.ts';
 
 test.describe('with the keyboard alone', () => {
@@ -23,7 +30,7 @@ test.describe('with the keyboard alone', () => {
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/agents');
     await expect(page.getByRole('heading', { name: 'Agents and runs' })).toBeFocused();
-    await expect(page.getByRole('heading', { name: 'No agents connected yet' })).toBeVisible();
+    await expect(page.getByText('No runners are paired yet.')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Agents and runs' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -179,5 +186,48 @@ test.describe('with the keyboard alone', () => {
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/board');
     await expect(organizationSwitcher(page, 'Demo Labs')).toBeVisible();
+  });
+
+  test('approves a runner by its code, then revokes another', async ({ page }) => {
+    const api = await aFakeApi(page, {
+      signedIn: true,
+      pairings: [aFakePairing({ name: 'build-box', code: 'KDPW7QXM' })],
+      runners: [aFakeRunner({ name: 'old-server' })],
+    });
+    await page.goto('/agents');
+    await expect(page.getByRole('heading', { name: 'Agents and runs' })).toBeFocused();
+
+    await tabTo(page, 'Approve build-box');
+    await page.keyboard.press('Enter');
+    const approve = page.getByRole('dialog', { name: 'Approve runner' });
+    await expect(approve.getByLabel('Code from the runner’s log')).toBeFocused();
+    await expectVisibleFocus(page);
+    await page.keyboard.type('kdpw-7qxm');
+    await tabTo(page, 'Approve runner');
+    await page.keyboard.press('Enter');
+    await expect(approve).toBeHidden();
+    await expect(page.getByRole('row', { name: /build-box/ })).toBeVisible();
+
+    await tabTo(page, 'Revoke old-server');
+    await page.keyboard.press('Enter');
+    const revoke = page.getByRole('dialog', { name: 'Revoke runner' });
+    await expect(revoke).toBeVisible();
+    await tabTo(page, 'Revoke runner');
+    await page.keyboard.press('Enter');
+    await expect(revoke).toBeHidden();
+    await expect(page.getByRole('row', { name: /old-server/ })).toBeHidden();
+    expect(api.state.runners.map((runner) => runner.name)).toEqual(['build-box']);
+  });
+
+  test('closes the approve dialog with Escape, back on its button', async ({ page }) => {
+    await aFakeApi(page, { signedIn: true, pairings: [aFakePairing({ name: 'build-box' })] });
+    await page.goto('/agents');
+    await expect(page.getByRole('heading', { name: 'Agents and runs' })).toBeFocused();
+    await tabTo(page, 'Approve build-box');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog', { name: 'Approve runner' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Approve build-box' })).toBeFocused();
   });
 });
