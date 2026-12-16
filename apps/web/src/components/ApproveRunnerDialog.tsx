@@ -19,11 +19,17 @@ export function ApproveRunnerDialog({
   organizationId,
   pairing,
   onClose,
+  onSettled,
 }: {
   readonly organizationId: string;
   /** The request to approve; the dialog is open while there is one. */
   readonly pairing: PendingPairing | undefined;
   readonly onClose: () => void;
+  /**
+   * Called, before the dialog closes, once the request is approved or can no longer be: it
+   * leaves the waiting list, and with it the button that opened the dialog. Says what happened.
+   */
+  readonly onSettled: (announcement: string) => void;
 }) {
   const { api, queryClient } = useRouteContext({ from: '__root__' });
   const dialog = useRef<HTMLDialogElement>(null);
@@ -47,6 +53,9 @@ export function ApproveRunnerDialog({
         queryClient.invalidateQueries({ queryKey: runnersQueryKey(organizationId) }),
       ]);
       if (answer.kind === 'ok') {
+        onSettled(
+          `Approved ${pairing?.name ?? 'the runner'}. It will be listed under Runners once it connects.`,
+        );
         dialog.current?.close();
         return;
       }
@@ -55,6 +64,8 @@ export function ApproveRunnerDialog({
         setCodeError(refusal.message);
         document.getElementById(`${ids}-code`)?.focus();
       } else {
+        // The request can no longer be approved, so it is gone from the list when this closes.
+        onSettled(refusal.message);
         setFormError(refusal.message);
       }
     },

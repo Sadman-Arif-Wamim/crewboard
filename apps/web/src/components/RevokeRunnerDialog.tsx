@@ -10,11 +10,17 @@ export function RevokeRunnerDialog({
   organizationId,
   runner,
   onClose,
+  onRevoked,
 }: {
   readonly organizationId: string;
   /** The runner to revoke; the dialog is open while there is one. */
   readonly runner: Runner | undefined;
   readonly onClose: () => void;
+  /**
+   * Called, before the dialog closes, once the runner is gone, and with it the button that
+   * opened the dialog. Says what happened.
+   */
+  readonly onRevoked: (announcement: string) => void;
 }) {
   const { api, queryClient } = useRouteContext({ from: '__root__' });
   const dialog = useRef<HTMLDialogElement>(null);
@@ -28,6 +34,7 @@ export function RevokeRunnerDialog({
     onSuccess: async () => {
       // Revoked now or already: either way the runner is gone.
       await queryClient.invalidateQueries({ queryKey: runnersQueryKey(organizationId) });
+      onRevoked(`Revoked ${runner?.name ?? 'the runner'}.`);
       dialog.current?.close();
     },
     onError: () => {
