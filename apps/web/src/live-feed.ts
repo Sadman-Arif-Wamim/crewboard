@@ -14,6 +14,24 @@ export const maxTicketReads = 20;
 export const refusedRetryBaseMs = 1_000;
 export const refusedRetryMaxMs = 60_000;
 
+/** The first wait before reopening a dropped feed; it doubles each time, up to the maximum. */
+export const reconnectBaseMs = 1_000;
+export const reconnectMaxMs = 30_000;
+
+/**
+ * How long to wait before attempt `attempt` (0 for the first): half jitter below a ceiling that
+ * starts at `baseMs` and doubles up to `maxMs`, so clients that dropped together spread out.
+ */
+export function backoffMs(
+  attempt: number,
+  baseMs: number,
+  maxMs: number,
+  random: () => number,
+): number {
+  const ceilingMs = Math.min(maxMs, baseMs * 2 ** attempt);
+  return ceilingMs / 2 + (random() * ceilingMs) / 2;
+}
+
 const feedPath = '/v1/orgs/{org_id}/events/stream' satisfies keyof paths;
 
 /** The feed's URL, starting after `afterSeq`, the position the board was read at. */
@@ -82,9 +100,9 @@ export interface FeedHandlers {
 export type ConnectFeed = (url: string, handlers: FeedHandlers) => { readonly close: () => void };
 
 /**
- * Opens the feed with the browser's `EventSource`. After a dropped connection it reconnects to
- * the same URL by itself and sends `Last-Event-ID`, so the stream resumes after the last event
- * it delivered. A refused request (401, 403, 400) closes it for good.
+ * Opens the feed with the browser's `EventSource`. `onError(false)` means the browser is about
+ * to reconnect by itself; `onError(true)` means the request was refused (401, 403, 400) and the
+ * stream is closed for good.
  */
 export const connectEventSource: ConnectFeed = (url, handlers) => {
   const source = new EventSource(url);
@@ -128,6 +146,12 @@ export interface FollowFeedOptions {
  * Follows the feed for one project's board until `stop`. Reads run one at a time, each starting
  * after the last one finished, so each reads a snapshot no older than the one before and the
  * board never goes back in time.
+ *
+ * The board owns its resume position. The browser would reconnect a dropped stream to the same
+ * URL, whose `after` is still where the page loaded, and rely on `Last-Event-ID` alone; wherever
+ * that header is lost (a proxy, or test interception), every reconnect would replay everything
+ * since the page loaded. So a dropped stream is closed and reopened, after a backoff, with
+ * `after` set to the last event received (ADR 0023).
  */
 export function followFeed(options: FollowFeedOptions): { readonly stop: () => void } {
   let connection: { readonly close: () => void } | undefined;
@@ -135,6 +159,11 @@ export function followFeed(options: FollowFeedOptions): { readonly stop: () => v
   /** When the connection dropped, if it has not come back since. */
   let disconnectedAt: number | undefined;
   let refusals = 0;
+  /** Drops in a row since a stream last opened. */
+  let drops = 0;
+  /** The seq of the last event received, where a reopened stream resumes. */
+  let lastSeq = options.afterSeq;
+  /** Cancels the waiting retry or reconnect: at most one waits at a time. */
   let cancelRetry: (() => void) | undefined;
   /** Tickets named by events since the last read started. */
   const pending = new Set<string>();
@@ -146,13 +175,20 @@ export function followFeed(options: FollowFeedOptions): { readonly stop: () => v
     reads = reads.then(read);
   }
 
+  function cancelWaiting(): void {
+    cancelRetry?.();
+    cancelRetry = undefined;
+  }
+
   function disconnect(): void {
+    cancelWaiting();
     connection?.close();
     connection = undefined;
   }
 
+  /** Opens a stream after `afterSeq`; the only connection, so any other is closed first. */
   function open(afterSeq: number): void {
-    disconnectedAt = undefined;
+    disconnect();
     connection = options.connect(feedUrl(options.organizationId, afterSeq), {
       onOpen,
       onMessage,
@@ -160,8 +196,17 @@ export function followFeed(options: FollowFeedOptions): { readonly stop: () => v
     });
   }
 
+  function wait(delayMs: number, then: () => void): void {
+    cancelWaiting();
+    cancelRetry = options.setTimer(() => {
+      cancelRetry = undefined;
+      then();
+    }, delayMs);
+  }
+
   function onOpen(): void {
     refusals = 0;
+    drops = 0;
     const gapMs = disconnectedAt === undefined ? 0 : options.nowEpochMs() - disconnectedAt;
     disconnectedAt = undefined;
     if (gapMs > longGapMs) {
@@ -176,6 +221,7 @@ export function followFeed(options: FollowFeedOptions): { readonly stop: () => v
       resync();
       return;
     }
+    lastSeq = Math.max(lastSeq, event.seq);
     if (event.ticket?.projectId !== options.projectId) {
       return;
     }
@@ -188,18 +234,21 @@ export function followFeed(options: FollowFeedOptions): { readonly stop: () => v
 
   function onError(closedForGood: boolean): void {
     disconnectedAt ??= options.nowEpochMs();
-    if (!closedForGood) {
+    disconnect();
+    if (closedForGood) {
+      // Refused: read the board again, which shows why (or goes to sign-in), then reopen.
+      const delayMs = backoffMs(refusals, refusedRetryBaseMs, refusedRetryMaxMs, options.random);
+      refusals += 1;
+      wait(delayMs, resync);
       return;
     }
-    disconnect();
-    const ceilingMs = Math.min(refusedRetryMaxMs, refusedRetryBaseMs * 2 ** refusals);
-    refusals += 1;
-    // Half jitter: never sooner than half the ceiling, so a refusing server is not hammered.
-    const delayMs = ceilingMs / 2 + (options.random() * ceilingMs) / 2;
-    cancelRetry = options.setTimer(() => {
-      cancelRetry = undefined;
-      resync();
-    }, delayMs);
+    // Dropped: reopen after the last event received, not where the page loaded. The gap rule
+    // still applies when the new stream opens, measured from the first drop.
+    const delayMs = backoffMs(drops, reconnectBaseMs, reconnectMaxMs, options.random);
+    drops += 1;
+    wait(delayMs, () => {
+      open(lastSeq);
+    });
   }
 
   async function readPending(): Promise<void> {
@@ -248,6 +297,8 @@ export function followFeed(options: FollowFeedOptions): { readonly stop: () => v
     }
     // `stop` may have run while the board was read.
     if (isRunning()) {
+      disconnectedAt = undefined;
+      lastSeq = seq;
       open(seq);
     }
   }
@@ -259,8 +310,6 @@ export function followFeed(options: FollowFeedOptions): { readonly stop: () => v
 
   function stop(): void {
     stopped = true;
-    cancelRetry?.();
-    cancelRetry = undefined;
     disconnect();
     pending.clear();
   }

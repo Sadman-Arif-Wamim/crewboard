@@ -6,6 +6,7 @@ import {
   maxTicketReads,
   parseEventSeq,
   parseFeedEvent,
+  reconnectMaxMs,
   refusedRetryMaxMs,
   type FeedHandlers,
   type FollowFeedOptions,
@@ -210,43 +211,103 @@ describe('followFeed', () => {
     expect(ticketReads).toEqual([['ticket-1'], ['ticket-2', 'ticket-3']]);
   });
 
-  it('resumes by itself after a short gap, without reading the board', async () => {
-    const { current, connections, clock, boardReads } = aFeed();
+  it('reopens a dropped stream after the last event received, after a backoff', async () => {
+    const { current, connections, timers, boardReads } = aFeed();
+    current().handlers.onMessage(aboutTicket(8, 'ticket-1'));
+    // Events of other projects move the position too: the stream sent them.
+    current().handlers.onMessage(aboutTicket(9, 'ticket-9', 'project-2'));
+    current().handlers.onError(false);
+    expect(current().closed).toBe(true);
+    expect(timers.map((timer) => timer.delayMs)).toEqual([750]);
+    timers[0]?.callback();
+    await settle();
+    expect(connections.map((connection) => connection.url)).toEqual([
+      '/v1/orgs/org-1/events/stream?after=7',
+      '/v1/orgs/org-1/events/stream?after=9',
+    ]);
+    expect(boardReads()).toBe(0);
+  });
+
+  it('reopens where the board was read when no event arrived', () => {
+    const { current, connections, timers } = aFeed();
+    current().handlers.onError(false);
+    timers[0]?.callback();
+    expect(connections.at(-1)?.url).toBe('/v1/orgs/org-1/events/stream?after=7');
+  });
+
+  it(`doubles the reconnect backoff up to ${String(reconnectMaxMs)} ms, and resets it on open`, () => {
+    const { current, timers } = aFeed();
+    for (let drop = 0; drop < 7; drop += 1) {
+      current().handlers.onError(false);
+      timers.at(-1)?.callback();
+    }
+    expect(timers.map((timer) => timer.delayMs)).toEqual([
+      750,
+      1_500,
+      3_000,
+      6_000,
+      12_000,
+      (reconnectMaxMs * 3) / 4,
+      (reconnectMaxMs * 3) / 4,
+    ]);
+    current().handlers.onOpen();
+    current().handlers.onError(false);
+    expect(timers.at(-1)?.delayMs).toBe(750);
+  });
+
+  it('resumes after a short gap without reading the board', async () => {
+    const { current, connections, timers, clock, boardReads } = aFeed();
     current().handlers.onError(false);
     clock.nowMs += longGapMs;
+    timers[0]?.callback();
     current().handlers.onOpen();
     await settle();
-    expect(connections).toHaveLength(1);
+    expect(connections).toHaveLength(2);
     expect(current().closed).toBe(false);
     expect(boardReads()).toBe(0);
   });
 
   it('after a long gap, reads the board and reopens after it instead of resuming', async () => {
-    const { current, connections, clock, boardReads, setBoardSeq } = aFeed();
+    const { current, connections, timers, clock, boardReads, setBoardSeq } = aFeed();
     setBoardSeq(80);
     current().handlers.onError(false);
     clock.nowMs += longGapMs + 1;
+    timers[0]?.callback();
     current().handlers.onOpen();
     expect(current().closed).toBe(true);
     await settle();
     expect(boardReads()).toBe(1);
     expect(connections.map((connection) => connection.url)).toEqual([
       '/v1/orgs/org-1/events/stream?after=7',
+      '/v1/orgs/org-1/events/stream?after=7',
       '/v1/orgs/org-1/events/stream?after=80',
     ]);
   });
 
-  it('measures a gap from when the connection first dropped', async () => {
-    const { current, clock, boardReads } = aFeed();
+  it('measures a gap from the first drop, across failed reconnects', async () => {
+    const { current, timers, clock, boardReads } = aFeed();
     current().handlers.onError(false);
     clock.nowMs += longGapMs;
+    timers.at(-1)?.callback();
     current().handlers.onError(false);
     clock.nowMs += 1;
+    timers.at(-1)?.callback();
     current().handlers.onOpen();
     await settle();
     expect(boardReads()).toBe(1);
   });
 
+  it('cancels a waiting reconnect when the board is read again meanwhile', async () => {
+    const { current, connections, timers } = aFeed({
+      readTickets: () => Promise.reject(new Error('offline')),
+    });
+    current().handlers.onMessage(aboutTicket(8, 'ticket-1'));
+    current().handlers.onError(false);
+    await settle();
+    expect(timers[0]?.cancelled).toBe(true);
+    expect(connections).toHaveLength(2);
+    expect(connections[1]?.url).toBe('/v1/orgs/org-1/events/stream?after=50');
+  });
   it(`reads the board instead of more than ${String(maxTicketReads)} tickets at once`, async () => {
     const { current, ticketReads, boardReads, connections } = aFeed();
     for (let ticket = 0; ticket <= maxTicketReads; ticket += 1) {
@@ -313,13 +374,20 @@ describe('followFeed', () => {
     expect(timers.at(-1)?.delayMs).toBe(750);
   });
 
-  it('stops for good when the board cannot be read again', async () => {
+  // The board's read is what sends a session that ended to sign-in (use-live-board.ts).
+  it('after a refusal, reads the board once and, when that fails, retries nothing', async () => {
+    let boardReads = 0;
     const { current, connections, timers } = aFeed({
-      readBoard: () => Promise.reject(new Error('signed out')),
+      readBoard: () => {
+        boardReads += 1;
+        return Promise.reject(new Error('signed out'));
+      },
     });
     current().handlers.onError(true);
+    expect(boardReads).toBe(0);
     timers[0]?.callback();
     await settle();
+    expect(boardReads).toBe(1);
     expect(connections).toHaveLength(1);
     expect(timers).toHaveLength(1);
   });
