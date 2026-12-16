@@ -60,6 +60,7 @@ Still to come:
 Temporal runs in the Compose stack, and the worker connects to it. Everything else in this section is planned.
 
 - Ticket pipelines as Temporal workflows <Badge type="info" text="Planned" />, one per ticket, with stages as activities and human gates as signals ([ADR 0004](adr/0004-temporal-for-pipelines)).
+- Runners pair with an organization ([ADR 0026](adr/0026-runner-pairing)): a runner asks, a signed-in person types the code from its log to approve it, and the runner then receives a credential of its own, which can be revoked.
 - Leases with fencing tokens <Badge type="info" text="Planned" />, so a runner that wakes up late can never overwrite newer work ([ADR 0008](adr/0008-leases-with-fencing-tokens)).
 - Runners as ACP clients, and an MCP server per run <Badge type="info" text="Planned" /> offering the board's tools to agents ([ADR 0005](adr/0005-acp-and-mcp-for-agents)).
 - Capability tokens for agents <Badge type="info" text="Planned" />, narrowed for sub-agents but never widened ([ADR 0011](adr/0011-capability-tokens-for-agents)).

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-06
 - Amended: 2026-12-12, organizations named in the path
+- Amended: 2026-12-16, runner pairing adds two pre-auth writes of its own (ADR 0026)
 
 ## Context
 
