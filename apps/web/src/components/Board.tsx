@@ -1,6 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link, getRouteApi, useMatch, useRouteContext } from '@tanstack/react-router';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { isSignedOutError, type Ticket } from '../api.ts';
 import {
   boardColumns,
   cardAt,
@@ -14,6 +15,7 @@ import {
 import './Board.css';
 import { EmptyState } from './EmptyState.tsx';
 import { BoardIcon } from './icons.tsx';
+import { useLiveBoard } from './use-live-board.ts';
 
 const projectRoute = getRouteApi('/_signed-in/_workspace/projects/$projectId');
 
@@ -26,7 +28,10 @@ function useOpenTicketId(): string | undefined {
   return panel?.params.ticketId;
 }
 
-/** A project's tickets, one column per state. */
+/**
+ * A project's tickets, one column per state, kept current by the live feed. A polite live region
+ * says where cards moved; it is always in the page, so screen readers notice it change.
+ */
 export function Board({
   organizationId,
   projectId,
@@ -39,11 +44,28 @@ export function Board({
   const { api } = useRouteContext({ from: '__root__' });
   const tickets = useQuery(ticketsQuery(api, organizationId, projectId));
   const columns = useMemo(() => boardColumns(tickets.data ?? []), [tickets.data]);
+  const announcement = useLiveBoard(organizationId, projectId, tickets);
+  return (
+    <>
+      <p className="visually-hidden" aria-live="polite">
+        {announcement}
+      </p>
+      <BoardBody tickets={tickets} columns={columns} projectName={projectName} />
+    </>
+  );
+}
 
-  if (tickets.isPending) {
-    return <p className="board-message">Loading tickets…</p>;
-  }
-  if (tickets.isError) {
+function BoardBody({
+  tickets,
+  columns,
+  projectName,
+}: {
+  readonly tickets: UseQueryResult<readonly Ticket[]>;
+  readonly columns: readonly BoardColumn[];
+  readonly projectName: string;
+}) {
+  // A session that ended is on its way to sign-in (useLiveBoard): there is nothing to retry.
+  if (tickets.isError && !isSignedOutError(tickets.error)) {
     return (
       <div className="board-message" role="alert">
         <p>The tickets couldn’t be loaded.</p>
@@ -58,6 +80,9 @@ export function Board({
         </button>
       </div>
     );
+  }
+  if (tickets.data === undefined) {
+    return <p className="board-message">Loading tickets…</p>;
   }
   if (tickets.data.length === 0) {
     return (

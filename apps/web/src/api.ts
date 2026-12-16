@@ -1,5 +1,7 @@
 import type { CrewboardClient, paths } from '@crewboard/sdk';
 import { queryOptions } from '@tanstack/react-query';
+import type { TicketsSnapshot } from './live-board.ts';
+import { parseEventSeq } from './live-feed.ts';
 
 type JsonOf<T> = T extends { content: { 'application/json': infer Body } } ? Body : never;
 
@@ -181,9 +183,14 @@ export function createApi(client: CrewboardClient) {
       return projects;
     },
 
-    /** Every ticket of a project, in the order they were created, read a page at a time. */
-    async tickets(organizationId: string, projectId: string): Promise<readonly Ticket[]> {
+    /**
+     * Every ticket of a project, in the order they were created, read a page at a time, and the
+     * seq to open the live feed after. That is the first page's: later pages are read from later
+     * snapshots, so the feed may send again a change the board already has, but never misses one.
+     */
+    async tickets(organizationId: string, projectId: string): Promise<TicketsSnapshot> {
       const tickets: Ticket[] = [];
+      let seq: number | undefined;
       let cursor: string | undefined;
       do {
         const result = await client.GET('/v1/orgs/{org_id}/projects/{project_id}/tickets', {
@@ -195,10 +202,14 @@ export function createApi(client: CrewboardClient) {
         if (result.data === undefined) {
           throw new UnexpectedResponseError('Listing tickets', result.response.status);
         }
+        seq ??= parseEventSeq(result.response.headers.get('crewboard-event-seq'));
+        if (seq === undefined) {
+          throw new Error('Listing tickets answered without a valid Crewboard-Event-Seq.');
+        }
         tickets.push(...result.data.items);
         cursor = result.data.next_cursor ?? undefined;
       } while (cursor !== undefined);
-      return tickets;
+      return { tickets, seq };
     },
 
     /**
@@ -299,6 +310,11 @@ export function createApi(client: CrewboardClient) {
 export type Api = ReturnType<typeof createApi>;
 
 export const meQueryKey = ['me'] as const;
+
+/** Whether an error is the server saying nobody is signed in any more. */
+export function isSignedOutError(error: unknown): boolean {
+  return error instanceof UnexpectedResponseError && error.status === 401;
+}
 
 /** Who is signed in. Kept for a minute, so moving between pages does not ask every time. */
 export function meQuery(api: Api) {
