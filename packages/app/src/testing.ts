@@ -540,3 +540,5 @@ export function createRecordingTracer(): RecordingTracer {
     },
   };
 }
+
+export { createInMemoryRunners, type InMemoryRunners } from './runners/test-support.ts';
