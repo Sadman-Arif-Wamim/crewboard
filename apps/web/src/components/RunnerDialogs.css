@@ -1,0 +1,131 @@
+/* The approve and revoke dialogs of the Agents page, like the create-project dialog: 1px lines,
+   8px controls, 10px panels, and no shadows. */
+.runner-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--fg);
+}
+
+.runner-dialog::backdrop {
+  background: rgb(14 14 17 / 45%);
+}
+
+.runner-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.runner-form p {
+  margin: 0;
+}
+
+.runner-dialog-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.runner-dialog-name strong {
+  overflow-wrap: anywhere;
+}
+
+.runner-warning {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--fg);
+}
+
+.runner-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.runner-input {
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-weight: 400;
+}
+
+.runner-input.mono {
+  font-family: var(--font-mono);
+  letter-spacing: 0.08em;
+}
+
+.runner-input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+
+.runner-hint {
+  color: var(--fg3);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.runner-field-error {
+  color: var(--bad);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.runner-alert {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.runner-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.runner-primary,
+.runner-secondary,
+.runner-danger {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-weight: 500;
+}
+
+.runner-primary {
+  border: 0;
+  background: var(--acc);
+  color: var(--panel);
+}
+
+.runner-danger {
+  border: 0;
+  background: var(--bad);
+  color: var(--panel);
+}
+
+.runner-primary:disabled,
+.runner-danger:disabled {
+  opacity: 0.7;
+}
+
+.runner-secondary {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--fg2);
+}
+
+.runner-secondary:hover {
+  background: var(--sunken);
+}
