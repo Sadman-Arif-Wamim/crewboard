@@ -9,6 +9,7 @@ export {
   ProjectId,
   RunId,
   RunnerId,
+  RunnerPairingId,
   SessionId,
   TicketId,
   UserId,

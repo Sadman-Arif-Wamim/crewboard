@@ -81,6 +81,10 @@ export const LeaseId: IdKind<LeaseId> = defineId('LeaseId');
 export type RunnerId = Brand<string, 'RunnerId'>;
 export const RunnerId: IdKind<RunnerId> = defineId('RunnerId');
 
+/** Identifies one request of a runner to pair with an organization. */
+export type RunnerPairingId = Brand<string, 'RunnerPairingId'>;
+export const RunnerPairingId: IdKind<RunnerPairingId> = defineId('RunnerPairingId');
+
 /** Identifies one passkey a person registered. */
 export type PasskeyId = Brand<string, 'PasskeyId'>;
 export const PasskeyId: IdKind<PasskeyId> = defineId('PasskeyId');
