@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useRouteContext } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PendingPairing, Runner } from '../api.ts';
 import { ApproveRunnerDialog } from '../components/ApproveRunnerDialog.tsx';
 import { RevokeRunnerDialog } from '../components/RevokeRunnerDialog.tsx';
@@ -37,6 +37,28 @@ export function AgentsPage() {
   const now = useNow(5_000);
   const [approving, setApproving] = useState<PendingPairing | undefined>(undefined);
   const [revoking, setRevoking] = useState<Runner | undefined>(undefined);
+  const pendingHeading = useRef<HTMLHeadingElement>(null);
+  const runnersHeading = useRef<HTMLHeadingElement>(null);
+  const [announcement, setAnnouncement] = useState('');
+  // Where focus goes once a dialog closes, when the button that opened it is gone.
+  const afterClose = useRef<
+    | { readonly heading: RefObject<HTMLHeadingElement | null>; readonly announcement: string }
+    | undefined
+  >(undefined);
+
+  /**
+   * Runs as a dialog closes, after the browser has returned focus to the button that opened
+   * it. If that button is going away, focus moves to its section's heading instead, so keyboard
+   * users keep their place, and the change is announced.
+   */
+  function afterDialogCloses() {
+    const next = afterClose.current;
+    afterClose.current = undefined;
+    if (next !== undefined) {
+      next.heading.current?.focus();
+      setAnnouncement(next.announcement);
+    }
+  }
 
   return (
     <>
@@ -44,6 +66,9 @@ export function AgentsPage() {
       <StepHeading className="visually-hidden">Agents and runs</StepHeading>
       <TopBar page="Agents and runs" />
       <div className="agents-page">
+        <p className="visually-hidden" role="status">
+          {announcement}
+        </p>
         <section className="agents-section" aria-labelledby="pair-title">
           <h2 id="pair-title" className="agents-title">
             Pair a runner
@@ -56,7 +81,7 @@ export function AgentsPage() {
         </section>
 
         <section className="agents-section" aria-labelledby="pending-title">
-          <h2 id="pending-title" className="agents-title">
+          <h2 id="pending-title" ref={pendingHeading} tabIndex={-1} className="agents-title">
             Waiting for approval
           </h2>
           <p className="agents-warning">
@@ -94,7 +119,7 @@ export function AgentsPage() {
         </section>
 
         <section className="agents-section" aria-labelledby="runners-title">
-          <h2 id="runners-title" className="agents-title">
+          <h2 id="runners-title" ref={runnersHeading} tabIndex={-1} className="agents-title">
             Runners
           </h2>
           {runners.isError ? (
@@ -157,6 +182,10 @@ export function AgentsPage() {
         pairing={approving}
         onClose={() => {
           setApproving(undefined);
+          afterDialogCloses();
+        }}
+        onSettled={(message) => {
+          afterClose.current = { heading: pendingHeading, announcement: message };
         }}
       />
       <RevokeRunnerDialog
@@ -164,6 +193,10 @@ export function AgentsPage() {
         runner={revoking}
         onClose={() => {
           setRevoking(undefined);
+          afterDialogCloses();
+        }}
+        onRevoked={(message) => {
+          afterClose.current = { heading: runnersHeading, announcement: message };
         }}
       />
     </>

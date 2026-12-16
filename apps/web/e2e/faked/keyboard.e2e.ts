@@ -206,6 +206,11 @@ test.describe('with the keyboard alone', () => {
     await tabTo(page, 'Approve runner');
     await page.keyboard.press('Enter');
     await expect(approve).toBeHidden();
+    // The Approve button left with the request, so focus moves to its section, and says why.
+    await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeFocused();
+    await expect(page.getByRole('status')).toHaveText(
+      'Approved build-box. It will be listed under Runners once it connects.',
+    );
     await expect(page.getByRole('row', { name: /build-box/ })).toBeVisible();
 
     await tabTo(page, 'Revoke old-server');
@@ -215,7 +220,12 @@ test.describe('with the keyboard alone', () => {
     await tabTo(page, 'Revoke runner');
     await page.keyboard.press('Enter');
     await expect(revoke).toBeHidden();
+    // The Revoke button left with the runner, so focus moves to the Runners section.
+    await expect(page.getByRole('heading', { name: 'Runners', exact: true })).toBeFocused();
+    await expect(page.getByRole('status')).toHaveText('Revoked old-server.');
     await expect(page.getByRole('row', { name: /old-server/ })).toBeHidden();
+    // Tab continues from the section, with visible focus, to the runner that remains.
+    await tabTo(page, 'Revoke build-box');
     expect(api.state.runners.map((runner) => runner.name)).toEqual(['build-box']);
   });
 
