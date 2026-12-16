@@ -8,6 +8,7 @@ export {
   PasskeyId,
   ProjectId,
   RunId,
+  RunnerId,
   SessionId,
   TicketId,
   UserId,
