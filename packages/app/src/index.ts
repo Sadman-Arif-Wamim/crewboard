@@ -66,6 +66,31 @@ export {
   type RepositoryStore,
 } from './projects/repository-ports.ts';
 export {
+  approveRunnerPairing,
+  claimRunnerPairing,
+  requestRunnerPairing,
+  type ApprovePairingFailure,
+  type ClaimAnswer,
+  type PairingRequestDeps,
+} from './runners/pairing.ts';
+export type {
+  ClaimOutcome,
+  PairingCodes,
+  RunnerPageRequest,
+  RunnerRegistry,
+  RunnerStore,
+  StoredPairing,
+} from './runners/ports.ts';
+export {
+  authenticateRunnerRequest,
+  listPendingPairings,
+  listRunners,
+  revokeRunner,
+  type ListedRunner,
+  type RunnerPage,
+  type RunnerReadDeps,
+} from './runners/runners.ts';
+export {
   addBlocker,
   removeBlocker,
   type AddBlockerFailure,
