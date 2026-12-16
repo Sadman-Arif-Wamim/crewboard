@@ -1,6 +1,15 @@
 // Builders for integration tests. They write as the schema owner, a superuser that row-level
 // security does not apply to, so a test can set up several organizations at once.
-import { OrgId, ProjectId, TicketId, UserId, type IdGenerator } from '@crewboard/kernel';
+import { createHash } from 'node:crypto';
+import {
+  OrgId,
+  ProjectId,
+  RunnerId,
+  RunnerPairingId,
+  TicketId,
+  UserId,
+  type IdGenerator,
+} from '@crewboard/kernel';
 import type { DatabasePool } from '../pool.ts';
 
 export async function anOrganization(owner: DatabasePool, ids: IdGenerator): Promise<OrgId> {
@@ -16,8 +25,8 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
 }
 
 /**
- * An organization with a member, a project with two tickets, one waiting for the other, and an
- * idempotency record.
+ * An organization with a member, a project with two tickets, one waiting for the other, an
+ * idempotency record, a paired runner and a request to pair another.
  */
 export async function aPopulatedOrganization(
   owner: DatabasePool,
@@ -60,6 +69,19 @@ export async function aPopulatedOrganization(
      )
      VALUES ($1, 'user', $2, $3, $4, 204, now(), now() + interval '1 day')`,
     [orgId, userId, 'example-idempotency-key', Buffer.alloc(32, 1)],
+  );
+  // Hashes stand in for secrets nobody needs here. A credential hash must be unique, so it is
+  // the runner ID's own.
+  const runnerId = RunnerId.generate(ids);
+  await owner.query(
+    `INSERT INTO runners (id, org_id, name, credential_hash, approved_by, paired_at, last_seen_at)
+     VALUES ($1, $2, 'example-runner', $3, $4, now(), now())`,
+    [runnerId, orgId, createHash('sha256').update(runnerId).digest(), userId],
+  );
+  await owner.query(
+    `INSERT INTO runner_pairings (id, org_id, name, code_hash, poll_secret_hash, requested_at, expires_at)
+     VALUES ($1, $2, 'example-request', $3, $4, now(), now() + interval '10 minutes')`,
+    [RunnerPairingId.generate(ids), orgId, Buffer.alloc(32, 2), Buffer.alloc(32, 3)],
   );
   return { orgId, userId, projectId };
 }

@@ -8,7 +8,7 @@ import {
   requestPairing,
   type RequestedPairing,
 } from '@crewboard/domain';
-import { OrgId, RunnerId, type UserId } from '@crewboard/kernel';
+import { OrgId, RunnerId, type Clock, type UserId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -57,11 +57,20 @@ const name = (() => {
   return parsed.value;
 })();
 
-async function aRequest(orgId: OrgId, nowEpochMs = startEpochMs): Promise<RequestedPairing> {
+/**
+ * Asks to pair a runner. `nowEpochMs` is when the registry clears expired requests; the request
+ * itself is made at `requestClock`'s time, which is fixed unless a test passes its own.
+ */
+async function aRequest(
+  orgId: OrgId,
+  nowEpochMs = startEpochMs,
+  requestClock: Clock = clock,
+): Promise<RequestedPairing> {
   const requested = await registry().requestPairing(
     orgId,
     nowEpochMs,
-    (organization) => requestPairing({ clock, ids, random }, { orgId, name, organization }),
+    (organization) =>
+      requestPairing({ clock: requestClock, ids, random }, { orgId, name, organization }),
     neverAborts,
   );
   if (!requested.ok) {
@@ -312,11 +321,20 @@ describe('the runner registry and store', () => {
   it('lists the requests still waiting for a person, oldest first', async () => {
     const orgId = await anOrganization(postgres.owner, ids);
     const person = await aUser(postgres.owner, ids);
-    const first = await aRequest(orgId);
-    const second = await aRequest(orgId, startEpochMs + 1);
-    const approved = await aRequest(orgId, startEpochMs + 2);
+    // Each request a second after the last, so their order is their age, not their random IDs.
+    const requestClock = createManualClock({ startEpochMs });
+    const first = await aRequest(orgId, requestClock.nowEpochMs(), requestClock);
+    requestClock.advanceMs(1_000);
+    const second = await aRequest(orgId, requestClock.nowEpochMs(), requestClock);
+    requestClock.advanceMs(1_000);
+    const approved = await aRequest(orgId, requestClock.nowEpochMs(), requestClock);
     await approve(orgId, approved, person, approved.code);
-    const waiting = await registry().listPendingPairings(orgId, startEpochMs + 3, neverAborts);
+    requestClock.advanceMs(1_000);
+    const waiting = await registry().listPendingPairings(
+      orgId,
+      requestClock.nowEpochMs(),
+      neverAborts,
+    );
     expect(waiting.map((pairing) => pairing.id)).toEqual([first.pairing.id, second.pairing.id]);
     expect(
       await registry().listPendingPairings(orgId, first.pairing.expiresAtEpochMs + 1, neverAborts),
