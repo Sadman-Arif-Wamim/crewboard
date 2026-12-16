@@ -111,6 +111,15 @@ const statusByCode = {
   ProjectNotFound: 404,
   TicketNotFound: 404,
   UnknownSeed: 422,
+  // ADR 0008: a runner whose lease is not the current one gets 409 and changes nothing.
+  StaleLease: 409,
+  LeaseExpired: 409,
+  LeaseHeld: 409,
+  LeaseNotHeld: 409,
+  LeaseNotDue: 409,
+  InvalidFencingToken: 400,
+  // Lease durations come from configuration, never from a request, so one reaching HTTP is a bug.
+  InvalidLeaseDuration: 500,
   // Only the worker parses commit IDs, from git's own output, so one reaching HTTP is a bug.
   InvalidCommitId: 500,
   // crewboard builds every event itself, so an event the catalogue refuses is a server bug.

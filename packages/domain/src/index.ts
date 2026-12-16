@@ -34,6 +34,36 @@ export {
   type SelfDependency,
   type TicketGraph,
 } from './graph/graph.ts';
+export type {
+  InvalidFencingToken,
+  InvalidLeaseDuration,
+  LeaseExpired,
+  LeaseHeld,
+  LeaseNotDue,
+  LeaseNotHeld,
+  StaleLease,
+} from './lease/errors.ts';
+export {
+  checkRunnerWrite,
+  expireLease,
+  grantLease,
+  maxLeaseDurationMs,
+  minLeaseDurationMs,
+  noFencingToken,
+  parseFencingToken,
+  parseLeaseDuration,
+  releaseLease,
+  renewLease,
+  unleasedStage,
+  type AvailableLease,
+  type ExpiredLease,
+  type FencingToken,
+  type HeldLease,
+  type LeaseClaim,
+  type LeaseDeps,
+  type LeaseDurationMs,
+  type StageLease,
+} from './lease/lease.ts';
 export {
   decideCreateProject,
   maxProjectKeyLength,
