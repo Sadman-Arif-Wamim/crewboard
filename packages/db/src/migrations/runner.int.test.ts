@@ -93,6 +93,8 @@ describe('migrate against Postgres', () => {
       'passkey_credentials',
       'project_repositories',
       'projects',
+      'runner_pairings',
+      'runners',
       'schema_migrations',
       'sessions',
       'ticket_blockers',
