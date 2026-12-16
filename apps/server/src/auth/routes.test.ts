@@ -26,6 +26,7 @@ import { sessionCookieName } from './cookies.ts';
 import {
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableRunnerDeps,
   unavailableTicketDeps,
 } from './unavailable.ts';
 
@@ -54,6 +55,7 @@ beforeEach(async () => {
       },
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
+      runners: unavailableRunnerDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

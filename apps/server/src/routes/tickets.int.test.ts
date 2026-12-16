@@ -17,7 +17,11 @@ import { systemClock, systemIdGenerator } from '@crewboard/kernel/system';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sessionCookieName } from '../auth/cookies.ts';
-import { unavailableAuthDeps, unavailableFeedDeps } from '../auth/unavailable.ts';
+import {
+  unavailableAuthDeps,
+  unavailableFeedDeps,
+  unavailableRunnerDeps,
+} from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { aSignedUpPerson } from '../test-support/sign-up.ts';
 
@@ -68,6 +72,7 @@ beforeAll(async () => {
         projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore),
         projectReader: createProjectReader({ pool: app, eventStore }),
       },
+      runners: unavailableRunnerDeps(),
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
         blockerStoreIn: (transaction) => blockerStoreIn(transaction, eventStore),

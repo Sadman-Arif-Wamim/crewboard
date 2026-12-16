@@ -2,6 +2,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableRunnerDeps,
   unavailableTicketDeps,
 } from './auth/unavailable.ts';
 import { buildServer } from './server.ts';
@@ -19,6 +20,7 @@ export async function buildOpenApiDocument(): Promise<unknown> {
       auth: unavailableAuthDeps(),
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
+      runners: unavailableRunnerDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

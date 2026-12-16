@@ -10,6 +10,9 @@ import {
   deleteExpiredIdempotencyRecords,
   pingDatabase,
   createProjectReader,
+  createRunnerRegistry,
+  pairingCodes,
+  runnerStoreIn,
   createTicketHistoryReader,
   createTicketReader,
   projectStoreIn,
@@ -28,6 +31,7 @@ import { createFeedHub } from './feed/hub.ts';
 import { systemFeedTimers } from './feed/timers.ts';
 import { createFeedEvents, startFeedNotifications } from './feed/wiring.ts';
 import { startIdempotencyCleanup } from './idempotency-cleanup.ts';
+import { createRateLimiter, pairingRequestLimit } from './http/rate-limit.ts';
 import { currentTraceId } from './http/trace-id.ts';
 import { buildServer } from './server.ts';
 import { shutDown } from './shutdown.ts';
@@ -75,6 +79,12 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
       projects: {
         projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore),
         projectReader: createProjectReader({ pool: lazyPool, eventStore }),
+      },
+      runners: {
+        registry: createRunnerRegistry({ pool: lazyPool, eventStore }),
+        runnerStoreIn: (transaction) => runnerStoreIn(transaction, eventStore),
+        codes: pairingCodes,
+        pairingLimiter: createRateLimiter({ clock: systemClock, ...pairingRequestLimit }),
       },
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
