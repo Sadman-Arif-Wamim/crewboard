@@ -41,6 +41,10 @@ export default defineConfig({
         ],
       },
       {
+        text: 'Reference',
+        items: [{ text: 'Pipeline file', link: '/reference/pipeline' }],
+      },
+      {
         text: 'Devlog',
         items: [{ text: 'Phase 0: foundation', link: '/devlog/phase-0' }],
       },
