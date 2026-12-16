@@ -60,6 +60,8 @@ export interface FakeEvent {
 export interface RecordedRequest {
   readonly method: string;
   readonly path: string;
+  /** The query string, with its `?`, or empty. */
+  readonly search: string;
   readonly headers: Readonly<Record<string, string>>;
 }
 
@@ -76,7 +78,10 @@ interface FakeState {
   readonly seeds: readonly FakeSeed[];
   /** The tickets of every project, in creation order. */
   tickets: FakeTicket[];
-  /** The events about tickets, in any order; a ticket's history is those naming it. */
+  /**
+   * The events about tickets, in any order; a ticket's history is those naming it, and the live
+   * feed sends those after the position it starts at.
+   */
   events: FakeEvent[];
 }
 
@@ -88,7 +93,12 @@ export interface FakeApi {
   /** Each project creation as the board sent it: its body and its Idempotency-Key. */
   readonly projectCreations: { readonly body: unknown; readonly idempotencyKey: string }[];
   /** The answers already given, by Idempotency-Key, replayed as the server does. */
-  readonly answered: Map<string, ReturnType<typeof json>>;
+  readonly answered: Map<string, FakeAnswer>;
+  /**
+   * Holds every live feed request from now on, unanswered, until the returned function is
+   * called. The requests are recorded as they arrive.
+   */
+  holdFeed(): () => void;
 }
 
 export const exampleSeeds: readonly FakeSeed[] = [
@@ -120,7 +130,7 @@ let eventCount = 0;
  * so events made later are newer.
  */
 export function aFakeEvent(
-  ticket: Pick<FakeTicket, 'id'>,
+  ticket: Pick<FakeTicket, 'id' | 'project_id'>,
   type: string,
   overrides: {
     readonly payload?: Record<string, unknown>;
@@ -137,7 +147,7 @@ export function aFakeEvent(
     occurred_at: fakeTime,
     actor: overrides.actor ?? { kind: 'user', user_id: 'user-example-1' },
     trace_id: '4bf92f3577b34da6a3ce929d0e0e4736',
-    payload: { ticket_id: ticket.id, ...overrides.payload },
+    payload: { project_id: ticket.project_id, ticket_id: ticket.id, ...overrides.payload },
   };
 }
 
@@ -187,7 +197,15 @@ function challenge(): string {
   return randomBytes(32).toString('base64url');
 }
 
-function problem(status: number, code: string, detail: string) {
+/** A response as `route.fulfill` takes it. */
+interface FakeAnswer {
+  readonly status: number;
+  readonly contentType: string;
+  readonly body: string;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+function problem(status: number, code: string, detail: string): FakeAnswer {
   return {
     status,
     contentType: 'application/problem+json',
@@ -202,8 +220,54 @@ function problem(status: number, code: string, detail: string) {
   };
 }
 
-function json(status: number, body: unknown) {
-  return { status, contentType: 'application/json', body: JSON.stringify(body) };
+function json(
+  status: number,
+  body: unknown,
+  headers: Readonly<Record<string, string>> = {},
+): FakeAnswer {
+  return { status, contentType: 'application/json', body: JSON.stringify(body), headers };
+}
+
+/** The seq of the organization's latest event: the fake's events are all there is. */
+function latestSeq(state: FakeState): number {
+  return Math.max(0, ...state.events.map((event) => event.seq));
+}
+
+/** `Crewboard-Event-Seq`, as reads of tickets send it. */
+function eventSeqHeader(state: FakeState): Readonly<Record<string, string>> {
+  return { 'crewboard-event-seq': String(latestSeq(state)) };
+}
+
+const feedPath = /^\/v1\/orgs\/([^/]+)\/events\/stream$/;
+
+/** How long the browser waits before reconnecting once the fake ends a stream, in ms. */
+const feedRetryMs = 200;
+
+/**
+ * The live feed, as server-sent events: every event after `Last-Event-ID`, else after `after`,
+ * else after the latest. The fake can't hold a stream open, so it ends each one and the browser
+ * reconnects by itself, sending `Last-Event-ID` when it has received an event.
+ */
+function readFeed(state: FakeState, request: Request, organizationId: string): FakeAnswer {
+  if (!state.signedIn) {
+    return problem(401, 'Unauthenticated', 'Nobody is signed in.');
+  }
+  if (!state.organizations.some((organization) => organization.id === organizationId)) {
+    return problem(403, 'NotAMember', 'The person is not a member of this organization.');
+  }
+  const position =
+    request.headers()['last-event-id'] ?? new URL(request.url()).searchParams.get('after');
+  const after = position === null ? latestSeq(state) : Number(position);
+  const lines = state.events
+    .filter((event) => event.seq > after)
+    .toSorted((left, right) => left.seq - right.seq)
+    .map((event) => `id: ${String(event.seq)}\ndata: ${JSON.stringify(event)}\n\n`);
+  return {
+    status: 200,
+    contentType: 'text/event-stream',
+    body: [`retry: ${String(feedRetryMs)}\n\n`, ...lines].join(''),
+    headers: { 'cache-control': 'no-store' },
+  };
 }
 
 function bodyOf(request: Request): Readonly<Record<string, unknown>> {
@@ -233,18 +297,18 @@ function readTickets(
   state: FakeState,
   url: URL,
   [, , projectId, ticketId, events]: RegExpExecArray,
-): ReturnType<typeof json> {
+): FakeAnswer {
   const inProject = state.tickets.filter((ticket) => ticket.project_id === projectId);
   if (ticketId === undefined) {
     // One page holds them all: the board's tests don't need a second one.
-    return json(200, { items: inProject, next_cursor: null });
+    return json(200, { items: inProject, next_cursor: null }, eventSeqHeader(state));
   }
   const ticket = inProject.find((candidate) => candidate.id === ticketId);
   if (ticket === undefined) {
     return problem(404, 'TicketNotFound', 'The project has no ticket with that ID.');
   }
   if (events === undefined) {
-    return json(200, ticket);
+    return json(200, ticket, eventSeqHeader(state));
   }
   // The fake's cursor is readable; the real one is opaque, and the board never builds one.
   const before = Number(url.searchParams.get('cursor')?.replace('before-', '') ?? Infinity);
@@ -260,7 +324,7 @@ function readTickets(
   });
 }
 
-function createProject(api: FakeApi, request: Request): ReturnType<typeof json> {
+function createProject(api: FakeApi, request: Request): FakeAnswer {
   const body = bodyOf(request);
   const name = textOf(body, 'name') ?? '';
   const key = (textOf(body, 'key') ?? '').toUpperCase();
@@ -286,7 +350,7 @@ function createProject(api: FakeApi, request: Request): ReturnType<typeof json> 
   return json(201, project);
 }
 
-function answer(api: FakeApi, request: Request): ReturnType<typeof json> {
+function answer(api: FakeApi, request: Request): FakeAnswer {
   const { state } = api;
   const path = new URL(request.url()).pathname;
   const route = `${request.method()} ${path}`;
@@ -438,16 +502,35 @@ export async function aFakeApi(
     lastSignUp: undefined,
     projectCreations: [],
     answered: new Map(),
+    holdFeed: () => {
+      let release: () => void = () => undefined;
+      feedGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        feedGate = undefined;
+        release();
+      };
+    },
   };
+  let feedGate: Promise<void> | undefined;
   await page.route(
     (url) => url.pathname.startsWith('/v1/'),
     async (route: Route) => {
       const request = route.request();
+      const url = new URL(request.url());
       api.requests.push({
         method: request.method(),
-        path: new URL(request.url()).pathname,
+        path: url.pathname,
+        search: url.search,
         headers: request.headers(),
       });
+      const feed = request.method() === 'GET' ? feedPath.exec(url.pathname) : null;
+      if (feed !== null) {
+        await feedGate;
+        await route.fulfill(readFeed(api.state, request, feed[1] ?? ''));
+        return;
+      }
       await route.fulfill(answer(api, request));
     },
   );

@@ -1,16 +1,25 @@
 import { ticketStatuses, type TicketStatus } from '@crewboard/sdk';
 import { queryOptions } from '@tanstack/react-query';
 import type { Api, Ticket } from './api.ts';
+import type { TicketsSnapshot } from './live-board.ts';
 
 export function ticketsQueryKey(organizationId: string, projectId: string) {
   return ['tickets', organizationId, projectId] as const;
 }
 
-/** Every ticket of a project, for its board. */
+/**
+ * Every ticket of a project, for its board. The cache holds the snapshot with its seq; those who
+ * read the query see the tickets. The live feed keeps it current (use-live-board.ts), and its
+ * reads must run one at a time, so the query never reads again by itself.
+ */
 export function ticketsQuery(api: Api, organizationId: string, projectId: string) {
   return queryOptions({
     queryKey: ticketsQueryKey(organizationId, projectId),
-    queryFn: () => api.tickets(organizationId, projectId),
+    queryFn: (): Promise<TicketsSnapshot> => api.tickets(organizationId, projectId),
+    select: (snapshot) => snapshot.tickets,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 
