@@ -1,4 +1,4 @@
-import { OrgId, ProjectId, TicketId, UserId, type IdKind } from '@crewboard/kernel';
+import { OrgId, ProjectId, RunnerId, TicketId, UserId, type IdKind } from '@crewboard/kernel';
 import { z } from 'zod';
 import type { MembershipRole } from '../identity/sign-up.ts';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
@@ -52,4 +52,10 @@ export const eventCatalogue = {
   ),
   'ticket.blocker_added': eventType(blockerChange),
   'ticket.blocker_removed': eventType(blockerChange),
+  'runner.paired': eventType(
+    z.strictObject({ org_id: id(OrgId), runner_id: id(RunnerId), approved_by: id(UserId) }),
+  ),
+  'runner.revoked': eventType(
+    z.strictObject({ org_id: id(OrgId), runner_id: id(RunnerId), revoked_by: id(UserId) }),
+  ),
 } as const satisfies EventCatalogue;

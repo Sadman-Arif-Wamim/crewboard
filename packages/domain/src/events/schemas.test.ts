@@ -8,10 +8,11 @@ const projectId = '01936d8a-0000-7000-8000-000000000003';
 const ticketId = '01936d8a-0000-7000-8000-000000000004';
 const blockerId = '01936d8a-0000-7000-8000-000000000005';
 const commit = '3b18e512dba79e4c8300dd08aeb37f8e728b8dad';
+const runnerId = '01936d8a-0000-7000-8000-000000000006';
 
 // The payloads the identity store writes at sign-up, the project store at creation, the
 // repository store when a project's repository is ready, and the ticket store at creation and
-// when a ticket's blockers change.
+// when a ticket's blockers change, and the runner store when a runner is paired or revoked.
 const valid = [
   ['organization.created', { org_id: orgId, created_by: userId }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'owner' }],
@@ -36,6 +37,8 @@ const valid = [
         },
       ] as const,
   ),
+  ['runner.paired', { org_id: orgId, runner_id: runnerId, approved_by: userId }],
+  ['runner.revoked', { org_id: orgId, runner_id: runnerId, revoked_by: userId }],
 ] as const;
 
 describe('the catalogue event types', () => {
@@ -116,6 +119,17 @@ describe('the catalogue event types', () => {
       },
       'payload.blocker_id',
     ],
+    ['runner.paired', { org_id: orgId, runner_id: runnerId }, 'payload.approved_by'],
+    [
+      'runner.paired',
+      { org_id: orgId, runner_id: runnerId, approved_by: userId, name: 'build-box' },
+      'payload',
+    ],
+    [
+      'runner.revoked',
+      { org_id: orgId, runner_id: 'not-an-id', revoked_by: userId },
+      'payload.runner_id',
+    ],
   ])('refuse an invalid %s payload at %j', (type, payload, path) => {
     expect(checkNewEvent(eventCatalogue, { type, version: 1, payload })).toMatchObject({
       ok: false,
@@ -125,7 +139,7 @@ describe('the catalogue event types', () => {
 
   it('have no version past 1 yet', () => {
     expect(Object.values(eventCatalogue).map((versions) => versions.latestVersion)).toEqual([
-      1, 1, 1, 1, 1, 1, 1,
+      1, 1, 1, 1, 1, 1, 1, 1, 1,
     ]);
   });
 });
