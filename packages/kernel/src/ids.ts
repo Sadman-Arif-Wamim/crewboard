@@ -77,6 +77,10 @@ export const RunId: IdKind<RunId> = defineId('RunId');
 export type LeaseId = Brand<string, 'LeaseId'>;
 export const LeaseId: IdKind<LeaseId> = defineId('LeaseId');
 
+/** Identifies a runner, the process that holds leases and runs agents on stages. */
+export type RunnerId = Brand<string, 'RunnerId'>;
+export const RunnerId: IdKind<RunnerId> = defineId('RunnerId');
+
 /** Identifies one passkey a person registered. */
 export type PasskeyId = Brand<string, 'PasskeyId'>;
 export const PasskeyId: IdKind<PasskeyId> = defineId('PasskeyId');
