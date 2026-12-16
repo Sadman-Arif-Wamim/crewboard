@@ -170,6 +170,9 @@ describe('createTicketHistoryReader', () => {
     });
   });
 
+  // Seeding appends 3,000 events one by one through the event store (architecture rule 3), each
+  // chained to the one before, which can outlast the default 5 s on a slow runner. Like the
+  // feed's plan test, it gets a minute.
   it('reads a page through events_org_id_ticket_id_seq_idx, finding the stored events', async () => {
     const { orgId, projectId, userId, waiting } = await aProjectWithHistory();
     // Real-shaped events about 3,000 other tickets, so the planner has a reason to choose.
@@ -226,5 +229,5 @@ describe('createTicketHistoryReader', () => {
       expect(indexLine, `the plan reads ${indexName}`).toBeDefined();
       expect(indexLine).toMatch(/\(actual time=[^)]*rows=[1-9]\d*/);
     }
-  });
+  }, 60_000);
 });
