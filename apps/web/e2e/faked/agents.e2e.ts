@@ -8,9 +8,11 @@ test.describe('agents page', () => {
       pairings: [aFakePairing({ name: 'build-box', code: 'KDPW7QXM' })],
     });
     await page.goto('/agents');
-    const request = page.getByRole('listitem').filter({ hasText: 'build-box' });
+    // The approve dialog repeats the warning; it is in the page but closed, so look in the section.
+    const waiting = page.getByRole('region', { name: 'Waiting for approval' });
+    const request = waiting.getByRole('listitem').filter({ hasText: 'build-box' });
     await expect(request).toContainText('9 min left');
-    await expect(page.getByText(/Approve only a runner you started yourself/)).toBeVisible();
+    await expect(waiting.getByText(/Approve only a runner you started yourself/)).toBeVisible();
     await expect(page.locator('body')).not.toContainText('KDPW');
     await expect(page.getByText('org-example-1')).toBeVisible();
   });
