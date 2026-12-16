@@ -22,6 +22,14 @@ function feedRequests(api: FakeApi): readonly RecordedRequest[] {
   return api.requests.filter((request) => request.path === feedPath);
 }
 
+/**
+ * Where a feed request asks to resume: its Last-Event-ID, else its `after` parameter, as the
+ * server reads them (ADR 0023), or null when it names neither.
+ */
+function resumePosition(request: RecordedRequest): string | null {
+  return request.headers['last-event-id'] ?? new URLSearchParams(request.search).get('after');
+}
+
 function listReads(api: FakeApi): number {
   return api.requests.filter((request) => request.method === 'GET' && request.path === listPath)
     .length;
@@ -69,14 +77,9 @@ test.describe('the live board', () => {
       '“Add a health endpoint” moved to In QA.',
     );
 
-    // Each stream the fake ends is resumed by the browser after the last event it received.
-    await expect
-      .poll(() =>
-        feedRequests(api).some(
-          (request) => request.headers['last-event-id'] === String(submitted.seq),
-        ),
-      )
-      .toBe(true);
+    // Each stream the fake ends is resumed after the last event it delivered. ADR 0023 allows
+    // Last-Event-ID or ?after=, so the test reads either; a failure prints every position.
+    await expect.poll(() => feedRequests(api).map(resumePosition)).toContain(String(submitted.seq));
     expect(listReads(api)).toBe(1);
   });
 
