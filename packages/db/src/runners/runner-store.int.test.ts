@@ -336,8 +336,12 @@ describe('the runner registry and store', () => {
       neverAborts,
     );
     expect(waiting.map((pairing) => pairing.id)).toEqual([first.pairing.id, second.pairing.id]);
-    expect(
-      await registry().listPendingPairings(orgId, first.pairing.expiresAtEpochMs + 1, neverAborts),
-    ).toEqual([]);
+    // They expire a second apart too: a request is listed only before its expiry.
+    const listedAt = async (epochMs: number) =>
+      (await registry().listPendingPairings(orgId, epochMs, neverAborts)).map(
+        (pairing) => pairing.id,
+      );
+    expect(await listedAt(first.pairing.expiresAtEpochMs)).toEqual([second.pairing.id]);
+    expect(await listedAt(approved.pairing.expiresAtEpochMs)).toEqual([]);
   });
 });
