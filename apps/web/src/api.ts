@@ -31,6 +31,13 @@ export type TicketEvent = JsonOf<
   paths['/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/events']['get']['responses'][200]
 >['items'][number];
 
+export type PendingPairing = JsonOf<
+  paths['/v1/orgs/{org_id}/runner-pairings']['get']['responses'][200]
+>['items'][number];
+export type Runner = JsonOf<
+  paths['/v1/orgs/{org_id}/runners']['get']['responses'][200]
+>['items'][number];
+
 /** A page of a ticket's history, newest first, and where the next, older one starts. */
 export interface TicketHistoryPage {
   readonly events: readonly TicketEvent[];
@@ -287,6 +294,76 @@ export function createApi(client: CrewboardClient) {
         },
       });
       return answer('Creating a project', result, [409, 422]);
+    },
+
+    /** The requests to pair a runner that may be approved now. Their codes are never listed. */
+    async pendingPairings(organizationId: string): Promise<readonly PendingPairing[]> {
+      const result = await client.GET('/v1/orgs/{org_id}/runner-pairings', {
+        params: { path: { org_id: organizationId } },
+      });
+      if (result.data === undefined) {
+        throw new UnexpectedResponseError('Listing runner requests', result.response.status);
+      }
+      return result.data.items;
+    },
+
+    /** Every runner of the organization, following the pages to the last. */
+    async runners(organizationId: string): Promise<readonly Runner[]> {
+      const runners: Runner[] = [];
+      let cursor: string | undefined;
+      do {
+        const result = await client.GET('/v1/orgs/{org_id}/runners', {
+          params: {
+            path: { org_id: organizationId },
+            query: { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+          },
+        });
+        if (result.data === undefined) {
+          throw new UnexpectedResponseError('Listing runners', result.response.status);
+        }
+        runners.push(...result.data.items);
+        cursor = result.data.next_cursor ?? undefined;
+      } while (cursor !== undefined);
+      return runners;
+    },
+
+    /** Approves a runner by the code the person typed from its log. */
+    async approvePairing(
+      organizationId: string,
+      pairingId: string,
+      code: string,
+      idempotencyKey: string,
+    ): Promise<Answer<unknown>> {
+      const result = await client.POST('/v1/orgs/{org_id}/runner-pairings/{pairing_id}/approve', {
+        params: {
+          path: { org_id: organizationId, pairing_id: pairingId },
+          header: { 'idempotency-key': idempotencyKey },
+        },
+        body: { code },
+      });
+      return answer('Approving a runner', result, [404, 409, 410, 422]);
+    },
+
+    /** Revokes a runner. One revoked already, or never paired, is refused with 404. */
+    async revokeRunner(
+      organizationId: string,
+      runnerId: string,
+      idempotencyKey: string,
+    ): Promise<Answer<null>> {
+      const result = await client.DELETE('/v1/orgs/{org_id}/runners/{runner_id}', {
+        params: {
+          path: { org_id: organizationId, runner_id: runnerId },
+          header: { 'idempotency-key': idempotencyKey },
+        },
+      });
+      if (result.response.status === 204) {
+        return { kind: 'ok', value: null };
+      }
+      const refused = answer('Revoking a runner', result, [404]);
+      if (refused.kind === 'ok') {
+        throw new UnexpectedResponseError('Revoking a runner', result.response.status);
+      }
+      return refused;
     },
 
     /** Signing out is a write, so it names an organization the person belongs to. */
