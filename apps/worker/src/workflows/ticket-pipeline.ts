@@ -23,10 +23,15 @@ import {
   setHandler,
   TimeoutFailure,
 } from '@temporalio/workflow';
-import type { PipelineActivities, TicketRef } from '../activities/pipeline-activities.ts';
+import type {
+  PipelineActivities,
+  SettledMerge,
+  TicketRef,
+} from '../activities/pipeline-activities.ts';
 import type {
   PlannedAgentStage,
   PlannedHumanStage,
+  PlannedMergeStage,
   PlannedStage,
   StageReport,
 } from '../pipelines/planned-stages.ts';
@@ -66,6 +71,12 @@ interface WorkBase {
   readonly runId: RunId | null;
 }
 
+/** A person's approval, of the work as it stood then. New work needs a new one. */
+interface Approval {
+  readonly commit: CommitId;
+  readonly reviewer: UserId;
+}
+
 const boardRetry = {
   initialInterval: '1 second',
   backoffCoefficient: 2,
@@ -76,6 +87,10 @@ const boardRetry = {
 // left in a stage its pipeline has finished. Refusals are thrown as non-retryable.
 const { enterTicketStage, finishTicket, blockTicket } = proxyActivities<PipelineActivities>({
   startToCloseTimeout: '30 seconds',
+  retry: boardRetry,
+});
+const { giveUpMerge } = proxyActivities<PipelineActivities>({
+  startToCloseTimeout: '5 minutes',
   retry: boardRetry,
 });
 const { preparePipeline } = proxyActivities<PipelineActivities>({
@@ -107,6 +122,7 @@ const refusals: ReadonlySet<string> = new Set([
   'TicketMoved',
   'BlockersNotDone',
   'InvalidTransition',
+  'RunSuperseded',
 ]);
 
 /** The refusal an activity failed with; undefined for any other error. */
@@ -133,6 +149,16 @@ async function prepare(ticket: TicketRef) {
   }
 }
 
+/** A stage's retry policy, as Temporal takes it. */
+function retryOf(retry: PlannedAgentStage['retry']) {
+  return {
+    maximumAttempts: retry.maxAttempts,
+    initialInterval: retry.initialIntervalSeconds * 1_000,
+    backoffCoefficient: retry.backoffCoefficient,
+    maximumInterval: retry.maxIntervalSeconds * 1_000,
+  };
+}
+
 /** Runs a stage's attempts; a stage that fails them all blocks the ticket. */
 async function runStage(
   ticket: TicketRef,
@@ -141,17 +167,13 @@ async function runStage(
     readonly runId: RunId;
     readonly base: WorkBase;
     readonly returnedBy: StageJobId | null;
+    readonly conflictedRun?: RunId;
   },
 ): Promise<StageReport> {
   const { retry, timeoutMs, name, role } = stage;
   const { runAgentStage } = proxyActivities<PipelineActivities>({
     startToCloseTimeout: timeoutMs,
-    retry: {
-      maximumAttempts: retry.maxAttempts,
-      initialInterval: retry.initialIntervalSeconds * 1_000,
-      backoffCoefficient: retry.backoffCoefficient,
-      maximumInterval: retry.maxIntervalSeconds * 1_000,
-    },
+    retry: retryOf(retry),
   });
   try {
     return await runAgentStage({ ...ticket, ...work, stage: name, role });
@@ -199,6 +221,52 @@ async function decisionOn(
   return decision;
 }
 
+/**
+ * Merges the approved work, with the stage's attempts. Once those are used up, the ticket is blocked,
+ * unless an attempt that seemed to fail had already moved `main`.
+ */
+async function runMerge(
+  ticket: TicketRef,
+  stage: PlannedMergeStage,
+  from: TicketPosition,
+  base: WorkBase,
+  approval: Approval | undefined,
+): Promise<SettledMerge | { readonly kind: 'blocked'; readonly reason: string }> {
+  if (approval === undefined) {
+    throw new Blocked('No person approved the ticket.');
+  }
+  if (approval.commit !== base.commit) {
+    throw new Blocked(
+      `The work changed after a person approved it, so the stage "${stage.name}" did not merge it.`,
+    );
+  }
+  if (base.runId === null) {
+    throw new Blocked(`The stage "${stage.name}" has no change to merge.`);
+  }
+  const request = {
+    ...{ ...ticket, from, approvedBy: approval.reviewer },
+    approved: { runId: base.runId, commit: approval.commit },
+  };
+  const { mergeTicket } = proxyActivities<PipelineActivities>({
+    startToCloseTimeout: stage.timeoutMs,
+    retry: retryOf(stage.retry),
+  });
+  try {
+    return await mergeTicket(request);
+  } catch (error) {
+    if (!(error instanceof ActivityFailure) || refusalOf(error) !== undefined) {
+      throw error;
+    }
+    // Git's own message can hold local paths, so people get the stage and operators the log.
+    const reason =
+      error.cause instanceof ApplicationFailure && error.cause.type === 'ApprovedCommitMissing'
+        ? `The stage "${stage.name}" failed: the repository does not hold the approved commit.`
+        : `The stage "${stage.name}" could not merge the approved work into main.`;
+    const report = await giveUpMerge({ ...request, reason });
+    return report.kind === 'blocked' ? { kind: 'blocked', reason } : report;
+  }
+}
+
 async function runStages(
   ticket: TicketRef,
   decisions: StageDecision[],
@@ -209,7 +277,8 @@ async function runStages(
   let returnedBy: StageJobId | null = null;
   let sentBack = false;
   let qaReturns = 0;
-  let approvedBy: UserId | undefined;
+  let approval: Approval | undefined;
+  let conflictedRun: RunId | undefined;
 
   const enter = async (role: PipelineRole): Promise<TicketPosition> => {
     at = await enterTicketStage({ ...ticket, from: at, role, sentBack });
@@ -226,7 +295,10 @@ async function runStages(
         if (runId === null) {
           throw ApplicationFailure.nonRetryable('A ticket in an agent stage has no run.', 'NoRun');
         }
-        const report = await runStage(ticket, stage, { runId, base, returnedBy });
+        const report = await runStage(ticket, stage, {
+          ...{ runId, base, returnedBy },
+          ...(conflictedRun === undefined ? {} : { conflictedRun }),
+        });
         if (report.kind === 'returned') {
           qaReturns += 1;
           if (qaReturns >= maxQaReturns) {
@@ -244,6 +316,7 @@ async function runStages(
           qaReturns = 0;
         }
         returnedBy = null;
+        conflictedRun = undefined;
         base = report.commit === null ? base : { commit: report.commit, runId };
         index += 1;
         break;
@@ -252,28 +325,47 @@ async function runStages(
         await enter('human');
         const { decision, reviewerId } = await decisionOn(stage, base.commit, decisions);
         if (decision === 'request_changes') {
+          approval = undefined;
           sentBack = true;
           index = buildStageBefore(stages, index);
           break;
         }
-        approvedBy = parsed(UserId.parse(reviewerId));
+        approval = { commit: base.commit, reviewer: parsed(UserId.parse(reviewerId)) };
         index += 1;
         break;
       }
-      case 'merge':
-        throw new Blocked('The ticket is approved, but crewboard can’t merge yet.');
+      case 'merge': {
+        const merge = await runMerge(ticket, stage, at, base, approval);
+        // The merge moved the ticket with it: to Done, to Blocked, or back to a new build run.
+        if (merge.kind === 'merged') {
+          return { kind: 'done' };
+        }
+        if (merge.kind === 'blocked') {
+          return merge;
+        }
+        at = merge.at;
+        conflictedRun = base.runId ?? undefined;
+        // `main` moved on, so the work is done again from the commit it conflicted with.
+        base = { commit: merge.mainCommit, runId: null };
+        approval = undefined;
+        index = buildStageBefore(stages, index);
+        break;
+      }
       default:
         return assertNever(stage);
     }
   }
-  if (approvedBy === undefined) {
+  if (approval === undefined) {
     throw new Blocked('No person approved the ticket.');
   }
-  await finishTicket({ ...ticket, from: at, approvedBy });
+  await finishTicket({ ...ticket, from: at, approvedBy: approval.reviewer });
   return { kind: 'done' };
 }
 
-/** Runs the ticket's stages to the end: done on a person's approval, or blocked with a reason. */
+/**
+ * Runs the ticket's stages to the end: done on a person's approval, and merged if the pipeline has
+ * a merge stage, or blocked with a reason.
+ */
 export async function ticketPipeline(input: TicketPipelineInput): Promise<TicketPipelineResult> {
   const ticket: TicketRef = {
     orgId: parsed(OrgId.parse(input.orgId)),

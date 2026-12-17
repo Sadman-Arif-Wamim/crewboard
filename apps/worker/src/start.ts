@@ -34,10 +34,12 @@ import { startHealthServer, type HealthServer } from './health.ts';
 import { coreLogLevel, createLogger, toTemporalLogger } from './logger.ts';
 import { startOutboxDispatcher, type RunningDispatcher } from './outbox-dispatcher.ts';
 import { outboxLagReader } from './outbox-lag.ts';
+import { pipelineStarter } from './pipelines/pipeline-starter.ts';
 import { readPipeline } from './pipelines/read-pipeline.ts';
 import { stageJobCompleter } from './pipelines/stage-job-completer.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
 import { createRepository, seedsDir } from './repositories/create-repository.ts';
+import { projectMain } from './repositories/merge-commit.ts';
 import { createGit } from '@crewboard/git';
 import { checkRepositoriesDir } from './repositories/repos-dir.ts';
 import { repositoryProvisioner } from './repositories/repository-provisioner.ts';
@@ -202,6 +204,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     ids: systemIdGenerator,
     catalogue: eventCatalogue,
   });
+  const tracer = createUseCaseTracer();
   /**
    * Every outbox consumer, in delivery order. With none, the dispatcher stays idle, so no event
    * is marked delivered that nothing received (ADR 0021).
@@ -209,9 +212,9 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
   const outboxConsumers: readonly OutboxConsumer[] = [
     repositoryProvisioner({ client, taskQueue, eventStore }),
     stageJobCompleter({ client }),
+    pipelineStarter({ client, taskQueue, tracer }),
   ];
   const dispatcherRuns = outboxConsumers.length > 0;
-  const tracer = createUseCaseTracer();
 
   let worker: Worker;
   try {
@@ -230,7 +233,9 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
             clock: systemClock,
             ids: systemIdGenerator,
             tracer,
+            main: projectMain({ git, reposDir: repositories.dir }),
           }),
+          random: systemRandom,
         }),
         ...createRepositoryActivities({
           createRepository: (request, signal) =>
