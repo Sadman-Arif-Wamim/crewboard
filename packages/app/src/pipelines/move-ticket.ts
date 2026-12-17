@@ -61,6 +61,8 @@ export interface TicketPosition {
 /** What a stage does for its ticket, for each kind of stage a ticket waits in. */
 export type PipelineRole = 'build' | 'qa' | 'human';
 
+export type BlockFailure = InvalidTransition | BlockReasonRequired;
+
 export type MoveFailure = TicketNotFound | TicketMoved | BlockersNotDone | InvalidTransition;
 
 /** The longest reason a blocked ticket keeps. */
@@ -162,6 +164,23 @@ export function enterStage(
   });
 }
 
+/** Brings a locked ticket to review, whatever stage it left, so a person's approval can end it. */
+export async function moveToReview(
+  deps: PipelineDeps,
+  ticket: Ticket,
+  traceId: string,
+): Promise<Result<Ticket, HopFailure>> {
+  if (ticket.status === TicketStatus.InReview) {
+    return ok(ticket);
+  }
+  const hop = await nextHop(deps, ticket, 'human', false);
+  if (!hop.ok) {
+    return hop;
+  }
+  await deps.store.saveTicket(hop.value, ticket.status, traceId);
+  return ok(hop.value.ticket);
+}
+
 /**
  * Finishes a ticket whose stages have all passed, on the approval of `approvedBy`, the last person
  * who approved a stage. A pipeline that ends with an agent's stage passes through review first.
@@ -172,7 +191,7 @@ export function finishTicket(
   input: PipelineTicket & { readonly from: TicketPosition; readonly approvedBy: UserId },
 ): Promise<Result<TicketPosition, MoveFailure>> {
   return inUseCaseSpan(deps.tracer, 'finishTicket', async () => {
-    let ticket = await deps.store.lockTicket(input.projectId, input.ticketId);
+    const ticket = await deps.store.lockTicket(input.projectId, input.ticketId);
     if (ticket === undefined) {
       return err(ticketNotFound);
     }
@@ -182,19 +201,15 @@ export function finishTicket(
     if (!isAt(ticket, input.from)) {
       return err(ticketMoved(ticket));
     }
-    if (ticket.status !== TicketStatus.InReview) {
-      const hop = await nextHop(deps, ticket, 'human', false);
-      if (!hop.ok) {
-        return hop;
-      }
-      await deps.store.saveTicket(hop.value, ticket.status, input.traceId);
-      ticket = hop.value.ticket;
+    const review = await moveToReview(deps, ticket, input.traceId);
+    if (!review.ok) {
+      return review;
     }
-    const approved = approve(deps, ticket, { reviewerId: input.approvedBy });
+    const approved = approve(deps, review.value, { reviewerId: input.approvedBy });
     if (!approved.ok) {
       return approved;
     }
-    await deps.store.saveTicket(approved.value, ticket.status, input.traceId);
+    await deps.store.saveTicket(approved.value, review.value.status, input.traceId);
     return ok(positionOf(approved.value.ticket));
   });
 }
@@ -210,6 +225,24 @@ function reasonText(reason: string): string {
     .slice(0, maxBlockReasonLength);
 }
 
+/** Blocks a locked ticket for `reason`, and ends every job it still has open. */
+export async function blockLockedTicket(
+  deps: PipelineDeps,
+  ticket: Ticket,
+  input: { readonly reason: string; readonly traceId: string },
+): Promise<Result<TicketPosition, BlockFailure>> {
+  const blocked = block(deps, ticket, { reason: reasonText(input.reason) });
+  if (!blocked.ok) {
+    return blocked;
+  }
+  for (const open of await deps.store.lockOpenJobs(ticket.id)) {
+    const { job, event } = abandonStageJob(open, deps.clock, 'superseded');
+    await deps.store.saveAbandoned(job, event, input.traceId);
+  }
+  await deps.store.saveTicket(blocked.value, ticket.status, input.traceId);
+  return ok(positionOf(blocked.value.ticket));
+}
+
 /**
  * Stops the ticket for `reason`, and ends every job it still has open, so no runner goes on working
  * on it. Safe to repeat: a ticket already blocked keeps the reason it has.
@@ -217,7 +250,7 @@ function reasonText(reason: string): string {
 export function blockTicket(
   deps: PipelineDeps,
   input: PipelineTicket & { readonly reason: string },
-): Promise<Result<TicketPosition, TicketNotFound | InvalidTransition | BlockReasonRequired>> {
+): Promise<Result<TicketPosition, TicketNotFound | BlockFailure>> {
   return inUseCaseSpan(deps.tracer, 'blockTicket', async () => {
     const ticket = await deps.store.lockTicket(input.projectId, input.ticketId);
     if (ticket === undefined) {
@@ -226,15 +259,6 @@ export function blockTicket(
     if (ticket.status === TicketStatus.Blocked) {
       return ok(positionOf(ticket));
     }
-    const blocked = block(deps, ticket, { reason: reasonText(input.reason) });
-    if (!blocked.ok) {
-      return blocked;
-    }
-    for (const open of await deps.store.lockOpenJobs(ticket.id)) {
-      const { job, event } = abandonStageJob(open, deps.clock, 'superseded');
-      await deps.store.saveAbandoned(job, event, input.traceId);
-    }
-    await deps.store.saveTicket(blocked.value, ticket.status, input.traceId);
-    return ok(positionOf(blocked.value.ticket));
+    return blockLockedTicket(deps, ticket, input);
   });
 }
