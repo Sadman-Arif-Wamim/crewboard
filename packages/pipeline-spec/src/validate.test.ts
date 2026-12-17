@@ -83,7 +83,7 @@ describe('validatePipelineSpec', () => {
   });
 
   it('accepts an agent stage without a test command, and a pipeline without a merge stage', () => {
-    const result = validatePipelineSpec(aPipeline(anAgent('build')));
+    const result = validatePipelineSpec(aPipeline(anAgent('build'), aHuman('review')));
     expect(result.ok && result.value.stages[0]).toEqual(
       expect.objectContaining({ kind: 'agent', testCommand: undefined }),
     );
@@ -128,7 +128,10 @@ describe('validatePipelineSpec', () => {
 
   it('names each unknown field, at its path', () => {
     expect(
-      problemsOf({ ...aPipeline(anAgent('build', { timeout: 5 })), owner: 'someone' }),
+      problemsOf({
+        ...aPipeline(anAgent('build', { timeout: 5 }), aHuman('review')),
+        owner: 'someone',
+      }),
     ).toEqual([
       { path: 'stages[0].timeout', message: 'A pipeline file has no field named "timeout".' },
       { path: 'owner', message: 'A pipeline file has no field named "owner".' },
@@ -139,19 +142,17 @@ describe('validatePipelineSpec', () => {
     expect(problemsOf(aPipeline())).toEqual([
       { path: 'stages', message: 'A pipeline needs at least one stage.' },
     ]);
-    const tooMany = Array.from({ length: maxStages + 1 }, (_, index) =>
-      anAgent(`a${String(index)}`),
-    );
-    expect(problemsOf(aPipeline(...tooMany))).toEqual([
+    const tooMany = Array.from({ length: maxStages }, (_, index) => anAgent(`a${String(index)}`));
+    expect(problemsOf(aPipeline(...tooMany, aHuman('review')))).toEqual([
       { path: 'stages', message: `A pipeline has at most ${String(maxStages)} stages.` },
     ]);
   });
 
   it('checks each stage even when there are too many', () => {
-    const tooMany = Array.from({ length: maxStages + 1 }, (_, index) =>
+    const tooMany = Array.from({ length: maxStages }, (_, index) =>
       anAgent(`a${String(index)}`, index === 3 ? { timeout_minutes: 0 } : {}),
     );
-    expect(problemsOf(aPipeline(...tooMany))).toEqual([
+    expect(problemsOf(aPipeline(...tooMany, aHuman('review')))).toEqual([
       {
         path: 'stages[3].timeout_minutes',
         message: 'timeout_minutes must be a whole number from 1 to 43200.',
@@ -161,27 +162,31 @@ describe('validatePipelineSpec', () => {
   });
 
   it('refuses an unknown kind', () => {
-    expect(problemsOf(aPipeline({ name: 'deploy', kind: 'deploy', timeout_minutes: 5 }))).toEqual([
-      { path: 'stages[0].kind', message: 'kind must be one of agent, human or merge.' },
-    ]);
+    expect(
+      problemsOf(
+        aPipeline({ name: 'deploy', kind: 'deploy', timeout_minutes: 5 }, aHuman('review')),
+      ),
+    ).toEqual([{ path: 'stages[0].kind', message: 'kind must be one of agent, human or merge.' }]);
   });
 
   it('refuses a stage name that is not lowercase letters, digits and hyphens, or too long', () => {
     const message =
       'name must be 1 to 32 lowercase letters, digits and hyphens, starting with a letter.';
     for (const name of ['', 'Build', '1st', '-qa', 'run tests', 'b'.repeat(33)]) {
-      expect(problemsOf(aPipeline(anAgent(name))), name).toEqual([
+      expect(problemsOf(aPipeline(anAgent(name), aHuman('review'))), name).toEqual([
         { path: 'stages[0].name', message },
       ]);
     }
-    expect(problemsOf(aPipeline(anAgent('build', { name: 7 })))).toEqual([
+    expect(problemsOf(aPipeline(anAgent('build', { name: 7 }), aHuman('review')))).toEqual([
       { path: 'stages[0].name', message: 'name must be text.' },
     ]);
   });
 
   it('refuses a timeout outside 1 minute to 30 days, or not whole', () => {
     for (const timeout of [0, 43_201, 1.5, '60', null]) {
-      expect(problemsOf(aPipeline(anAgent('build', { timeout_minutes: timeout })))).toEqual([
+      expect(
+        problemsOf(aPipeline(anAgent('build', { timeout_minutes: timeout }), aHuman('review'))),
+      ).toEqual([
         {
           path: 'stages[0].timeout_minutes',
           message: 'timeout_minutes must be a whole number from 1 to 43200.',
@@ -228,6 +233,7 @@ describe('validatePipelineSpec', () => {
               max_interval_seconds: 86_401,
             },
           }),
+          aHuman('review'),
         ),
       ),
     ).toEqual([
@@ -257,7 +263,10 @@ describe('validatePipelineSpec', () => {
     ] as const) {
       expect(
         problemsOf(
-          aPipeline(anAgent('build', { retry: { ...retry, backoff_coefficient: coefficient } })),
+          aPipeline(
+            anAgent('build', { retry: { ...retry, backoff_coefficient: coefficient } }),
+            aHuman('review'),
+          ),
         ),
       ).toEqual([{ path: 'stages[0].retry.backoff_coefficient', message }]);
     }
@@ -270,6 +279,7 @@ describe('validatePipelineSpec', () => {
           anAgent('build', {
             retry: { ...retry, initial_interval_seconds: 60, max_interval_seconds: 59 },
           }),
+          aHuman('review'),
         ),
       ),
     ).toEqual([
@@ -284,6 +294,7 @@ describe('validatePipelineSpec', () => {
           anAgent('build', {
             retry: { ...retry, initial_interval_seconds: 60, max_interval_seconds: 60 },
           }),
+          aHuman('review'),
         ),
       ).ok,
     ).toBe(true);
@@ -291,7 +302,7 @@ describe('validatePipelineSpec', () => {
 
   it('limits the test command: 1 to 32 arguments, each 1 to 1,024 characters, no NUL', () => {
     const at = (testCommand: unknown) =>
-      problemsOf(aPipeline(anAgent('build', { test_command: testCommand })));
+      problemsOf(aPipeline(anAgent('build', { test_command: testCommand }), aHuman('review')));
     expect(at([])).toEqual([
       {
         path: 'stages[0].test_command',
@@ -339,9 +350,9 @@ describe('validatePipelineSpec', () => {
   });
 
   it('refuses two stages with one name, at the second', () => {
-    expect(problemsOf(aPipeline(anAgent('build'), anAgent('qa'), anAgent('build')))).toEqual([
-      { path: 'stages[2].name', message: 'Another stage is already named "build".' },
-    ]);
+    expect(
+      problemsOf(aPipeline(anAgent('build'), anAgent('qa'), anAgent('build'), aHuman('review'))),
+    ).toEqual([{ path: 'stages[2].name', message: 'Another stage is already named "build".' }]);
   });
 
   it('allows at most one merge stage, and only last', () => {
@@ -368,6 +379,16 @@ describe('validatePipelineSpec', () => {
     ]);
   });
 
+  it('needs a human stage even when nothing is merged (architecture rule 10)', () => {
+    const problem = {
+      path: 'stages',
+      message:
+        'A pipeline needs a human stage: a ticket is done only when a person approves it (architecture rule 10).',
+    };
+    expect(problemsOf(aPipeline(anAgent('build'), anAgent('qa')))).toEqual([problem]);
+    expect(validatePipelineSpec(aPipeline(anAgent('build'), aHuman('review'))).ok).toBe(true);
+  });
+
   it('reports the rules between stages even when stages have problems of their own', () => {
     expect(
       problemsOf(aPipeline(anAgent('build', { timeout_minutes: 0 }), anAgent('build'), aMerge())),
@@ -389,7 +410,14 @@ describe('validatePipelineSpec', () => {
     const unnamed = anAgent('build', { name: undefined });
     expect(
       problemsOf(
-        aPipeline(unnamed, unnamed, anAgent('x', { name: 7 }), anAgent('y', { name: 7 }), null),
+        aPipeline(
+          unnamed,
+          unnamed,
+          anAgent('x', { name: 7 }),
+          anAgent('y', { name: 7 }),
+          null,
+          aHuman('review'),
+        ),
       ),
     ).toEqual([
       { path: 'stages[0].name', message: 'name must be text.' },
