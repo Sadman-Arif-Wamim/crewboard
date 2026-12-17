@@ -53,6 +53,9 @@ importers:
 
   apps/runner:
     dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: 2.15.0
+        version: 2.15.0(zod@4.6.7)
       '@crewboard/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -62,9 +65,15 @@ importers:
       '@crewboard/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@crewboard/pipeline-spec':
+        specifier: workspace:*
+        version: link:../../packages/pipeline-spec
       '@crewboard/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@crewboard/sim':
+        specifier: workspace:*
+        version: link:../../packages/sim
       '@crewboard/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
