@@ -73,6 +73,7 @@ export function gitEnvironment(
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: gitNullPath,
     GIT_TERMINAL_PROMPT: '0',
+    GIT_ATTR_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: gitIdentity.name,
     GIT_AUTHOR_EMAIL: gitIdentity.email,
     GIT_COMMITTER_NAME: gitIdentity.name,
@@ -81,13 +82,31 @@ export function gitEnvironment(
   };
 }
 
+/**
+ * Settings given on every command line, which outrank every configuration file, a repository's
+ * own included: no hook runs, no commit or tag is signed, and no file system monitor program
+ * starts, whatever a repository's configuration says. Runners work on people's own computers, so
+ * nothing of theirs may shape what crewboard runs or commits.
+ */
+export const gitCommandLineSettings: readonly string[] = [
+  '-c',
+  `core.hooksPath=${gitNullPath}`,
+  '-c',
+  'commit.gpgSign=false',
+  '-c',
+  'tag.gpgSign=false',
+  '-c',
+  'core.fsmonitor=false',
+];
+
 function hasExitCode(error: unknown): error is { code: unknown; stderr: unknown } {
   return typeof error === 'object' && error !== null && 'code' in error && 'stderr' in error;
 }
 
 /**
  * Creates a git runner. Each command stops when its caller's signal aborts or after
- * `timeoutMs`, whichever comes first. Hooks never run: `core.hooksPath` points at nothing.
+ * `timeoutMs`, whichever comes first. Hooks, signing and file system monitors never run: see
+ * `gitCommandLineSettings`.
  */
 export function createGit(options: {
   readonly timeoutMs: number;
@@ -98,18 +117,14 @@ export function createGit(options: {
     run: async (args, { cwd, env, signal }) => {
       const stopped = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
       try {
-        const { stdout } = await execFileAsync(
-          'git',
-          ['-c', `core.hooksPath=${gitNullPath}`, ...args],
-          {
-            ...(cwd === undefined ? {} : { cwd }),
-            env: gitEnvironment(options.host, env),
-            signal: stopped,
-            maxBuffer: maxOutputBytes,
-            windowsHide: true,
-            encoding: 'utf8',
-          },
-        );
+        const { stdout } = await execFileAsync('git', [...gitCommandLineSettings, ...args], {
+          ...(cwd === undefined ? {} : { cwd }),
+          env: gitEnvironment(options.host, env),
+          signal: stopped,
+          maxBuffer: maxOutputBytes,
+          windowsHide: true,
+          encoding: 'utf8',
+        });
         return stdout;
       } catch (error) {
         // Stopped by the caller or the timeout: say which, rather than how the process died.

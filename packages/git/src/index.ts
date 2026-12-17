@@ -1,5 +1,6 @@
 export {
   createGit,
+  gitCommandLineSettings,
   gitEnvironment,
   GitFailed,
   gitIdentity,
