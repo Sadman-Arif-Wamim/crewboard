@@ -5,6 +5,7 @@ import {
   createSeededRandom,
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
+import { parseCommitId } from '../project/repository.ts';
 import { parseFencingToken, parseLeaseDuration, type FencingToken } from '../lease/lease.ts';
 import {
   checkStageJobWrite,
@@ -25,6 +26,8 @@ function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly
   }
   return result.value;
 }
+
+const baseCommit = parsed(parseCommitId('c0ffee'.padEnd(40, '0')));
 
 const durationMs = parsed(parseLeaseDuration(30_000));
 const token = (value: number): FencingToken => parsed(parseFencingToken(value));
@@ -50,6 +53,7 @@ function aQueuedJob(
     runId: RunId.generate(ids),
     stage: 'build',
     attempt: 1,
+    baseCommit,
     queuedAtEpochMs: startEpochMs,
     status: 'queued',
     lease: { status: 'available', fencingToken: startingToken },

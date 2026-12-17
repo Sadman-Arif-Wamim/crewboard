@@ -195,6 +195,10 @@ const serverStatusByCode = {
   IdempotencyKeyInFlight: 409,
   InvalidFeedPosition: 400,
   InvalidCursor: 400,
+  // A job's repository (ADR 0028). Its base commit must be on main; building it is capped.
+  BaseCommitUnavailable: 409,
+  BundleBuildsBusy: 503,
+  BundleBuildTimedOut: 503,
 } as const;
 
 export type ServerProblemCode = keyof typeof serverStatusByCode;

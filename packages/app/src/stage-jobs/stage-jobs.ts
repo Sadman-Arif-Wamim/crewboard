@@ -16,14 +16,16 @@ import {
 import {
   err,
   ok,
+  type CancellationSignal,
   type Clock,
   type IdGenerator,
+  type OrgId,
   type Result,
   type RunnerId,
   type StageJobId,
 } from '@crewboard/kernel';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
-import type { StageJobStore } from './ports.ts';
+import type { StageJobReader, StageJobStore } from './ports.ts';
 
 export interface StageJobDeps {
   readonly clock: Clock;
@@ -53,6 +55,24 @@ export async function withFencedJob<T>(
   const job = await deps.store.lock(input.jobId);
   const leased = checkStageJobWrite(job, deps.clock, input.claim);
   return leased.ok ? write(leased.value) : leased;
+}
+
+/**
+ * Checks that the runner still holds the job, before the server hands it the job's repository
+ * (ADR 0028). The same check as a fenced write, on the job as it is now; nothing is written.
+ */
+export function checkRepositoryFetch(
+  deps: { readonly clock: Clock; readonly reader: StageJobReader; readonly tracer: Tracer },
+  input: FencedWrite & { readonly orgId: OrgId },
+  signal: CancellationSignal,
+): Promise<Result<LeasedStageJob, FencedWriteFailure>> {
+  return inUseCaseSpan(deps.tracer, 'checkRepositoryFetch', async () =>
+    checkStageJobWrite(
+      await deps.reader.findJob(input.orgId, input.jobId, signal),
+      deps.clock,
+      input.claim,
+    ),
+  );
 }
 
 /** What a claim got: a job and its lease, or nothing to do. */

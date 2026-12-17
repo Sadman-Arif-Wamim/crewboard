@@ -15,6 +15,7 @@ import {
 } from '@crewboard/kernel/testing';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { parseCommitId } from '../project/repository.ts';
 import { parseFencingToken, parseLeaseDuration, type FencingToken } from '../lease/lease.ts';
 import {
   claimStageJob,
@@ -30,6 +31,8 @@ function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly
   }
   return result.value;
 }
+
+const baseCommit = parsed(parseCommitId('c0ffee'.padEnd(40, '0')));
 
 const fixedIds = createSeededIdGenerator(
   createManualClock({ startEpochMs: 1_800_000_000_000 }),
@@ -90,6 +93,7 @@ describe('stage jobs under any interleaving of claims, waits and writes', () => 
             runId: RunId.generate(fixedIds),
             stage: 'build',
             attempt: 1,
+            baseCommit,
             queuedAtEpochMs: clock.nowEpochMs(),
             status: 'queued',
             lease: { status: 'available', fencingToken: parsed(parseFencingToken(startingToken)) },

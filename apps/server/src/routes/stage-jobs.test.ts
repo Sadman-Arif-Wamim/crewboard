@@ -1,3 +1,6 @@
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   createInMemoryRunners,
   createInMemoryStageJobs,
@@ -6,6 +9,7 @@ import {
   type InMemoryStageJobs,
 } from '@crewboard/app/testing';
 import {
+  parseCommitId,
   parseFencingToken,
   parseLeaseDuration,
   parseRunnerName,
@@ -27,6 +31,7 @@ import {
   unavailableTicketDeps,
 } from '../auth/unavailable.ts';
 import { createRateLimiter } from '../http/rate-limit.ts';
+import type { BundleBuild, BundleRequest, RepositoryBundler } from '../repositories/bundles.ts';
 import { buildServer } from '../server.ts';
 import { inMemoryIdempotentWrites } from '../test-support/writes.ts';
 
@@ -45,10 +50,53 @@ function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly
 let keys = 0;
 let runnerCount = 0;
 
+const baseCommit = parsed(parseCommitId('c0ffee'.padEnd(40, '0')));
+const bundleBytes = 'example bundle bytes';
+
+/** A bundler that answers what the test asks for, writing real files for built bundles. */
+interface FakeBundles {
+  readonly bundler: RepositoryBundler;
+  /** What the next build answers; `built` unless set. */
+  next: Exclude<BundleBuild['kind'], 'built'> | 'built';
+  readonly requests: BundleRequest[];
+  /** The folder built bundles are written to, which disposing them empties. */
+  readonly folder: string;
+}
+
+async function aFakeBundler(): Promise<FakeBundles> {
+  const folder = await mkdtemp(join(tmpdir(), 'crewboard-stage-jobs-test-'));
+  let built = 0;
+  const fake: FakeBundles = {
+    next: 'built',
+    requests: [],
+    folder,
+    bundler: {
+      build: async (request) => {
+        fake.requests.push(request);
+        if (fake.next !== 'built') {
+          return { kind: fake.next };
+        }
+        const path = join(folder, `${String((built += 1))}.bundle`);
+        await writeFile(path, bundleBytes);
+        return {
+          kind: 'built',
+          bundle: {
+            path,
+            sizeBytes: bundleBytes.length,
+            dispose: () => rm(path, { force: true }),
+          },
+        };
+      },
+    },
+  };
+  return fake;
+}
+
 interface StageJobServer {
   readonly server: FastifyInstance;
   readonly runners: InMemoryRunners;
   readonly jobs: InMemoryStageJobs;
+  readonly bundles: FakeBundles;
   readonly orgId: OrgId;
   /** Pairs a runner of `org`; answers the Authorization header its credential makes. */
   aRunner(org: OrgId, name: string): string;
@@ -61,11 +109,18 @@ interface StageJobServer {
     payload?: object,
     key?: string,
   ): Promise<LightMyRequestResponse>;
+  /** A runner's GET of a job's repository, sending `fencingToken` unless it is undefined. */
+  repositoryOf(
+    authorization: string,
+    jobId: string,
+    fencingToken: number | string | undefined,
+  ): Promise<LightMyRequestResponse>;
 }
 
 async function aStageJobServer(): Promise<StageJobServer> {
   const runners = createInMemoryRunners();
   const jobs = createInMemoryStageJobs();
+  const bundles = await aFakeBundler();
   const orgId = OrgId.generate(ids);
   runners.addOrganization(orgId);
   const server = await buildServer(
@@ -92,6 +147,8 @@ async function aStageJobServer(): Promise<StageJobServer> {
       stageJobs: {
         stageJobStoreIn: (transaction) => jobs.storeFor(transaction.orgId),
         leaseDurationMs: parsed(parseLeaseDuration(30_000)),
+        stageJobReader: jobs.reader,
+        bundler: bundles.bundler,
       },
       tickets: unavailableTicketDeps(),
     },
@@ -100,6 +157,7 @@ async function aStageJobServer(): Promise<StageJobServer> {
     server,
     runners,
     jobs,
+    bundles,
     orgId,
     aRunner: (org, name) => {
       // Each runner's credential differs from every other's in its first four bytes.
@@ -127,6 +185,7 @@ async function aStageJobServer(): Promise<StageJobServer> {
         runId: RunId.generate(ids),
         stage: 'build',
         attempt: 1,
+        baseCommit,
         queuedAtEpochMs: clock.nowEpochMs(),
         status: 'queued',
         lease: { status: 'available', fencingToken: parsed(parseFencingToken(0)) },
@@ -140,6 +199,17 @@ async function aStageJobServer(): Promise<StageJobServer> {
         url: `/v1/orgs/${orgId}/stage-jobs/${path}`,
         headers: { authorization, 'idempotency-key': key },
         ...(payload === undefined ? {} : { payload }),
+      }),
+    repositoryOf: (authorization, jobId, fencingToken) =>
+      server.inject({
+        method: 'GET',
+        url: `/v1/orgs/${orgId}/stage-jobs/${jobId}/repository`,
+        headers: {
+          authorization,
+          ...(fencingToken === undefined
+            ? {}
+            : { 'crewboard-fencing-token': String(fencingToken) }),
+        },
       }),
   };
 }
@@ -156,6 +226,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await setup.server.close();
+  await rm(setup.bundles.folder, { recursive: true, force: true });
 });
 
 const runnerWrite = (...args: Parameters<StageJobServer['runnerWrite']>) =>
@@ -181,6 +252,7 @@ describe('POST /v1/orgs/{org_id}/stage-jobs/claim', () => {
         run_id: job.runId,
         stage: 'build',
         attempt: 1,
+        base_commit: baseCommit,
       },
       lease: {
         fencing_token: 1,
@@ -296,6 +368,83 @@ describe('the writes on a claimed job', () => {
   });
 });
 
+describe('GET /v1/orgs/{org_id}/stage-jobs/{job_id}/repository', () => {
+  /** A job alice has claimed, with fencing token 1. */
+  async function aClaimedJob() {
+    const job = aJob();
+    expect((await runnerWrite(alice, 'claim')).statusCode).toBe(200);
+    return job;
+  }
+
+  it('answers the holder the bundle of the job’s project at its base commit', async () => {
+    const job = await aClaimedJob();
+
+    const response = await setup.repositoryOf(alice, job.id, 1);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('application/x-git-bundle');
+    expect(response.headers['content-length']).toBe(String(bundleBytes.length));
+    expect(response.body).toBe(bundleBytes);
+    expect(setup.bundles.requests).toEqual([
+      { orgId: setup.orgId, projectId: job.projectId, baseCommit },
+    ]);
+    // The bundle is removed once it has been sent.
+    await expect.poll(() => readdir(setup.bundles.folder)).toEqual([]);
+  });
+
+  it('records nothing and leaves the lease as it was', async () => {
+    const job = await aClaimedJob();
+    const before = setup.jobs.job(job.id);
+    await setup.repositoryOf(alice, job.id, 1);
+    expect(setup.jobs.job(job.id)).toEqual(before);
+    expect(setup.jobs.events).toEqual(['StageJobClaimed']);
+  });
+
+  it.each([
+    ['busy', 'BundleBuildsBusy'],
+    ['timed-out', 'BundleBuildTimedOut'],
+  ] as const)('answers 503 with Retry-After when the build is %s', async (outcome, code) => {
+    const job = await aClaimedJob();
+    setup.bundles.next = outcome;
+    const response = await setup.repositoryOf(alice, job.id, 1);
+    expect(response.statusCode).toBe(503);
+    expect(response.headers['retry-after']).toBe('5');
+    expect(response.json()).toMatchObject({ code });
+  });
+
+  it('answers 409 when the base commit is not on main', async () => {
+    const job = await aClaimedJob();
+    setup.bundles.next = 'base-commit-unavailable';
+    const response = await setup.repositoryOf(alice, job.id, 1);
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: 'BaseCommitUnavailable' });
+  });
+
+  it('refuses another runner, an expired lease and an unknown job before building', async () => {
+    const job = await aClaimedJob();
+    expect((await setup.repositoryOf(bob, job.id, 1)).json()).toMatchObject({
+      code: 'StaleLease',
+    });
+    expect((await setup.repositoryOf(alice, 'not-a-job-id', 1)).statusCode).toBe(404);
+    expect((await setup.repositoryOf(alice, StageJobId.generate(ids), 1)).json()).toMatchObject({
+      code: 'StageJobNotFound',
+    });
+    clock.advanceMs(30_000);
+    expect((await setup.repositoryOf(alice, job.id, 1)).json()).toMatchObject({
+      code: 'LeaseExpired',
+    });
+    expect(setup.bundles.requests).toEqual([]);
+  });
+
+  it('requires a runner credential and a fencing token', async () => {
+    const job = await aClaimedJob();
+    expect((await setup.repositoryOf('Bearer nothing', job.id, 1)).statusCode).toBe(401);
+    expect((await setup.repositoryOf(alice, job.id, undefined)).statusCode).toBe(400);
+    expect((await setup.repositoryOf(alice, job.id, 'one')).statusCode).toBe(400);
+    expect(setup.bundles.requests).toEqual([]);
+  });
+});
+
 // The contract of every runner write on a stage job (ADR 0008): sent with a token another claim
 // has replaced, it gets 409 StaleLease and changes nothing. The routes come from the server's own
 // OpenAPI description, so a new one is covered here, or this test fails until it is.
@@ -351,4 +500,35 @@ describe('every runner write on a stage job', () => {
       expect(setup.jobs.events).toEqual(eventsBefore);
     },
   );
+});
+
+// Reads on a stage job are fenced too (ADR 0028): only the lease's current holder may read the
+// job's repository. Like the writes above, the routes come from the server's own description.
+describe('every runner read on a stage job', () => {
+  async function fencedReads(): Promise<readonly string[]> {
+    await setup.server.ready();
+    // Safe: @fastify/swagger always returns an OpenAPI document, which has a paths object.
+    const document = setup.server.swagger() as { paths: Record<string, Record<string, unknown>> };
+    return Object.entries(document.paths).flatMap(([path, operations]) => {
+      const action = fencedPath.exec(path)?.[1];
+      return action === undefined || !('get' in operations) ? [] : [action];
+    });
+  }
+
+  it('is one this contract knows how to call', async () => {
+    expect(await fencedReads()).toEqual(['repository']);
+  });
+
+  it('refuses a stale token with 409, building nothing', async () => {
+    const job = setup.aJob();
+    expect((await setup.runnerWrite(alice, 'claim')).statusCode).toBe(200);
+    clock.advanceMs(30_000);
+    expect((await setup.runnerWrite(bob, 'claim')).statusCode).toBe(200);
+
+    const response = await setup.repositoryOf(alice, job.id, 1);
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: 'StaleLease' });
+    expect(setup.bundles.requests).toEqual([]);
+  });
 });

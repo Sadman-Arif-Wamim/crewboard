@@ -23,6 +23,7 @@ import {
   type LeaseClaim,
   type LeaseDurationMs,
 } from '../lease/lease.ts';
+import type { CommitId } from '../project/repository.ts';
 import type { StageJobNotClaimable, StageJobNotFound } from './errors.ts';
 
 /** How a runner finished a stage job. */
@@ -47,6 +48,11 @@ export interface StageJobWork {
   readonly stage: string;
   /** 1 for the first attempt; each retry is a new job with the next number. */
   readonly attempt: number;
+  /**
+   * The commit on the project's `main` the job starts from, set when the job is created. The
+   * runner checks it out on the run's branch (ADR 0028).
+   */
+  readonly baseCommit: CommitId;
   readonly queuedAtEpochMs: number;
 }
 

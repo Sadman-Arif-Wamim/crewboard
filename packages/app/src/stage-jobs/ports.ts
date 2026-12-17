@@ -9,7 +9,13 @@ import type {
   StageJobCompleted,
   StageJobReleased,
 } from '@crewboard/domain';
-import type { StageJobId } from '@crewboard/kernel';
+import type { CancellationSignal, OrgId, StageJobId } from '@crewboard/kernel';
+
+/** Reads a stage job outside any write, in a transaction of its own. */
+export interface StageJobReader {
+  /** The organization's job, as it is now; undefined if the organization has none. */
+  findJob(orgId: OrgId, id: StageJobId, signal: CancellationSignal): Promise<StageJob | undefined>;
+}
 
 /**
  * Stage jobs inside the transaction of a runner's write, which also stores its idempotency

@@ -1,9 +1,11 @@
 import {
+  checkRepositoryFetch,
   claimNextJob,
   completeJob,
   releaseJob,
   renewJobLease,
   type RunnerRegistry,
+  type StageJobReader,
   type StageJobStore,
   type Tracer,
 } from '@crewboard/app';
@@ -14,12 +16,24 @@ import {
   type LeasedStageJob,
   type LeaseDurationMs,
 } from '@crewboard/domain';
-import type { Clock, IdGenerator } from '@crewboard/kernel';
+import { assertNever, type Clock, type IdGenerator } from '@crewboard/kernel';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { runnerContextOf } from '../auth/runner-credentials.ts';
-import { fencedRunnerRoute, fencingTokenField } from '../http/fenced-write.ts';
+import {
+  fencedRunnerRead,
+  fencedRunnerRoute,
+  fencingTokenField,
+  fencingTokenHeader,
+} from '../http/fenced-write.ts';
 import { resultResponse, writeRoute, type WriteDeps } from '../http/idempotency.ts';
+import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
+import { requestSignalOf } from '../http/request-signal.ts';
+import {
+  bundleRetryAfterSeconds,
+  bundleStream,
+  type RepositoryBundler,
+} from '../repositories/bundles.ts';
 import { eventSeqHeader } from './projects.ts';
 
 /** What the stage-job routes need from the composition root. */
@@ -28,6 +42,10 @@ export interface StageJobRouteConfig {
   readonly stageJobStoreIn: (transaction: OrgTransaction) => StageJobStore;
   /** From CREWBOARD_LEASE_DURATION_MS. */
   readonly leaseDurationMs: LeaseDurationMs;
+  /** Reads a job outside any write, to check a repository fetch. */
+  readonly stageJobReader: StageJobReader;
+  /** Builds the bundle of a job's repository, capped and timed (ADR 0028). */
+  readonly bundler: RepositoryBundler;
 }
 
 export interface StageJobRouteDeps extends StageJobRouteConfig {
@@ -40,6 +58,9 @@ export interface StageJobRouteDeps extends StageJobRouteConfig {
 }
 
 const tags = ['stage jobs'];
+
+/** The media type of a git bundle, as the repository endpoint answers it. */
+const bundleContentType = 'application/x-git-bundle';
 
 const credentialNote =
   'For runners only: send the runner credential as a bearer token. A session cookie is ignored.';
@@ -63,6 +84,11 @@ const claimedSchema = z.object({
     run_id: z.string(),
     stage: z.string().describe('The stage of the ticket’s pipeline to run.'),
     attempt: z.number().int().describe('1 for the stage’s first attempt.'),
+    base_commit: z
+      .string()
+      .describe(
+        'The commit on the project’s main to start from. GET the job’s repository to fetch it.',
+      ),
   }),
   lease: leaseSchema,
 });
@@ -129,6 +155,7 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
             run_id: job.runId,
             stage: job.stage,
             attempt: job.attempt,
+            base_commit: job.baseCommit,
           },
           lease: leaseJson(job, deps.leaseDurationMs),
         },
@@ -215,6 +242,81 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
         return completed.ok
           ? { status: 204, headers: { [eventSeqHeader]: String(completed.value.eventSeq) } }
           : resultResponse(request, completed, { status: 204 });
+      },
+    },
+  );
+
+  fencedRunnerRead(
+    app,
+    { contextOf: caller.contextOf },
+    {
+      url: '/v1/orgs/:org_id/stage-jobs/:job_id/repository',
+      summary: 'A runner fetches the repository of a job it is working on, as a git bundle',
+      description: `${credentialNote} Send the lease's fencing token in the ${fencingTokenHeader} header. The bundle holds the project's main, which holds the job's base_commit: fetch it into a repository, then check out base_commit. Building a bundle runs git on the server, so a server builds only a few at once; a 503 carries Retry-After.`,
+      tags,
+      response: {
+        200: {
+          description: 'The bundle (git bundle format, as `git bundle create` writes it)',
+          content: {
+            [bundleContentType]: { schema: z.string() },
+          },
+        },
+        503: problemResponse(
+          'BundleBuildsBusy: the server is building as many bundles as it may. BundleBuildTimedOut: the build ran too long. Try again after Retry-After.',
+        ),
+      },
+      handler: async ({ request, reply, context, read }) => {
+        const signal = requestSignalOf(request);
+        const checked = await checkRepositoryFetch(
+          { clock: deps.clock, reader: deps.stageJobReader, tracer: deps.tracer },
+          { ...read, orgId: context.orgId },
+          signal,
+        );
+        if (!checked.ok) {
+          return sendProblem(reply, domainProblem(request, checked.error));
+        }
+        const job = checked.value;
+        const build = await deps.bundler.build(
+          { orgId: job.orgId, projectId: job.projectId, baseCommit: job.baseCommit },
+          signal,
+        );
+        switch (build.kind) {
+          case 'built':
+            return reply
+              .code(200)
+              .type(bundleContentType)
+              .header('content-length', build.bundle.sizeBytes)
+              .send(bundleStream(build.bundle));
+          case 'base-commit-unavailable':
+            return sendProblem(
+              reply,
+              serverProblem(
+                request,
+                'BaseCommitUnavailable',
+                'The job’s base commit is not on its project’s main.',
+              ),
+            );
+          case 'busy':
+            return sendProblem(
+              reply.header('retry-after', bundleRetryAfterSeconds),
+              serverProblem(
+                request,
+                'BundleBuildsBusy',
+                'The server is building as many repository bundles as it may. Try again later.',
+              ),
+            );
+          case 'timed-out':
+            return sendProblem(
+              reply.header('retry-after', bundleRetryAfterSeconds),
+              serverProblem(
+                request,
+                'BundleBuildTimedOut',
+                'Building the repository bundle took too long. Try again later.',
+              ),
+            );
+          default:
+            return assertNever(build);
+        }
       },
     },
   );

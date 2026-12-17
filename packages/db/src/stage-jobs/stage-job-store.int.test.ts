@@ -16,13 +16,14 @@ import {
 } from '@crewboard/kernel/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore } from '../events/event-store.ts';
-import { anOrganization, aQueuedStageJob, aUser } from '../test-support/seed.ts';
+import { anOrganization, aQueuedStageJob, aUser, exampleBaseCommit } from '../test-support/seed.ts';
 import {
   startMigratedPostgres,
   startupTimeoutMs,
   type TestPostgres,
 } from '../test-support/postgres.ts';
 import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
+import { createStageJobReader } from './stage-job-reader.ts';
 import { nextClaimableSql, stageJobStoreIn } from './stage-job-store.ts';
 
 const startEpochMs = 1_800_000_000_000;
@@ -268,6 +269,46 @@ describe('the fenced writes', () => {
       'stage_job.claimed',
       'stage_job.claimed',
     ]);
+  });
+});
+
+describe('createStageJobReader', () => {
+  it('reads a job with its base commit, as its organization sees it', async () => {
+    const { orgId, aJob } = await anOrganizationWithRunners();
+    const other = await anOrganizationWithRunners();
+    const jobId = await aJob(3);
+    const reader = createStageJobReader({ pool: postgres.app });
+
+    expect(await reader.findJob(orgId, jobId, AbortSignal.timeout(10_000))).toMatchObject({
+      id: jobId,
+      status: 'queued',
+      baseCommit: exampleBaseCommit,
+      lease: { status: 'available', fencingToken: 3 },
+    });
+    expect(await reader.findJob(other.orgId, jobId, AbortSignal.timeout(10_000))).toBeUndefined();
+  });
+
+  it('refuses a new job without a base commit, or with one that is not a commit ID', async () => {
+    const { orgId, aJob } = await anOrganizationWithRunners();
+    const jobId = await aJob();
+    const [job] = (
+      await postgres.owner.query<Record<string, unknown>>(
+        'SELECT project_id, ticket_id FROM stage_jobs WHERE id = $1',
+        [jobId],
+      )
+    ).rows;
+    for (const baseCommit of [null, 'not-a-commit']) {
+      await expect(
+        postgres.owner.query(
+          `INSERT INTO stage_jobs (
+             id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at,
+             status, fencing_token
+           )
+           VALUES (gen_random_uuid(), $1, $2, $3, gen_random_uuid(), 'build', 1, $4, now(), 'queued', 0)`,
+          [orgId, job?.['project_id'], job?.['ticket_id'], baseCommit],
+        ),
+      ).rejects.toThrow(/violates check constraint/);
+    }
   });
 });
 
