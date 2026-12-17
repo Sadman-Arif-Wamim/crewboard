@@ -127,7 +127,29 @@ describe('eventWords', () => {
     ['tool_call.decided', {}, 'Was refused a tool'],
     ['artifact.attached', {}, 'Attached a document'],
     ['review.requested', {}, 'Asked for a review'],
-    ['ticket.started', {}, 'ticket.started'],
+    ['ticket.marked_ready', {}, 'Ready to start'],
+    ['ticket.started', {}, 'Started'],
+    ['ticket.submitted_for_qa', {}, 'Sent to QA'],
+    ['ticket.passed_qa', {}, 'Passed QA'],
+    ['ticket.failed_qa', {}, 'Sent back by QA'],
+    ['ticket.submitted_for_review', {}, 'Sent for review'],
+    ['ticket.work_resumed', {}, 'Back to work'],
+    ['ticket.approved', {}, 'Approved'],
+    ['ticket.changes_requested', {}, 'Changes asked for in review'],
+    ['ticket.blocked', { from: 'InQa' }, 'Blocked'],
+    ['ticket.unblocked', {}, 'Unblocked'],
+    ['stage_job.queued', { stage: 'build' }, 'Waiting for a runner for the build stage'],
+    [
+      'stage_job.abandoned',
+      { stage: 'build', reason: 'lease_expired' },
+      'Lost the runner for the build stage',
+    ],
+    [
+      'stage_job.abandoned',
+      { stage: 'build', reason: 'superseded' },
+      'Stopped waiting for the build stage',
+    ],
+    ['example.unknown', {}, 'example.unknown'],
   ])('says %s with %o as “%s”', (type, payload, words) => {
     expect(eventWords(anEvent(type, payload), titleOf)).toBe(words);
   });
