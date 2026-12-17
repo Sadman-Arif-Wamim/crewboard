@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 import { parseLeaseDuration, type LeaseDurationMs } from '@crewboard/domain';
 import { err, ok, type DomainError, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
+import type { BundleLimits } from './repositories/bundles.ts';
 
 /** The server's configuration, parsed once from the environment at startup. */
 export interface ServerConfig {
@@ -24,6 +25,7 @@ export interface ServerConfig {
    * every third of it, so it must outlast two missed renewals (ADR 0027).
    */
   readonly leaseDurationMs: LeaseDurationMs;
+  readonly repositories: RepositoriesConfig;
   /** The folder holding the board's production build. Without it the server serves no pages. */
   readonly webRoot?: string;
 }
@@ -36,6 +38,13 @@ export interface WebAuthnConfig {
   readonly rpName: string;
   /** Origins whose pages may sign in, and send write requests from a browser. */
   readonly allowedOrigins: readonly string[];
+}
+
+/** Where the server reads repositories from, and how it builds runners' bundles (ADR 0028). */
+export interface RepositoriesConfig {
+  /** The worker's repositories folder (ADR 0025), which the server only reads. */
+  readonly reposDir: string;
+  readonly bundles: BundleLimits;
 }
 
 /** Limits on the live feed (ADR 0023). */
@@ -131,6 +140,17 @@ const environmentSchema = z.object({
       }
       return duration.value;
     }),
+  CREWBOARD_REPOS_DIR: z
+    .string({ error: 'Expected the absolute path of the repositories folder (ADR 0025).' })
+    .refine(isAbsolute, 'Expected an absolute path to the repositories folder.'),
+  // Each build runs git on the server; more at once are refused with 503 and Retry-After.
+  CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: z.coerce.number().int().min(1).max(64).default(2),
+  CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .max(3_600_000)
+    .default(60_000),
   CREWBOARD_WEB_ROOT: z
     .string()
     .refine(isAbsolute, 'Expected an absolute path to the board’s build folder, apps/web/dist.')
@@ -226,6 +246,13 @@ export function parseConfig(
       maxConcurrentReads: values.CREWBOARD_FEED_MAX_CONCURRENT_READS,
     },
     leaseDurationMs: values.CREWBOARD_LEASE_DURATION_MS,
+    repositories: {
+      reposDir: values.CREWBOARD_REPOS_DIR,
+      bundles: {
+        maxConcurrentBuilds: values.CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS,
+        buildTimeoutMs: values.CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS,
+      },
+    },
     ...(values.CREWBOARD_WEB_ROOT === undefined ? {} : { webRoot: values.CREWBOARD_WEB_ROOT }),
   });
 }
