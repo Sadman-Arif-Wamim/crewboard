@@ -2,14 +2,14 @@ import type { JobTicket, StageJobReader } from '@crewboard/app';
 import { parseLane, parseTicketDescription, parseTicketTitle } from '@crewboard/domain';
 import type { CancellationSignal, OrgId, StageJobId } from '@crewboard/kernel';
 import { withAbortSignal } from '../abort-signal.ts';
-import { stringField } from '../rows.ts';
+import { nullableStringField, stringField } from '../rows.ts';
 import { queryRunnerOf, withOrgTransaction, type TransactionPool } from '../transaction.ts';
 import { stageJobColumns, stageJobFrom } from './stage-job-rows.ts';
 
 const oneJobSql = `SELECT ${stageJobColumns} FROM stage_jobs WHERE org_id = $1 AND id = $2`;
 
-/** The text of the job's ticket. The ticket always exists: the job's foreign key needs it. */
-const jobTicketSql = `SELECT t.title, t.description, t.lane
+/** The text of the job's ticket, and the notes the job was queued with. The ticket always exists: the job's foreign key needs it. */
+const jobTicketSql = `SELECT t.title, t.description, t.lane, j.notes
 FROM stage_jobs AS j
 JOIN tickets AS t ON t.org_id = j.org_id AND t.project_id = j.project_id AND t.id = j.ticket_id
 WHERE j.org_id = $1 AND j.id = $2`;
@@ -21,7 +21,12 @@ function jobTicketFrom(row: unknown): JobTicket {
   if (!title.ok || !description.ok || !lane.ok) {
     throw new Error('A stored ticket does not parse.');
   }
-  return { title: title.value, description: description.value, lane: lane.value };
+  return {
+    title: title.value,
+    description: description.value,
+    lane: lane.value,
+    notes: nullableStringField(row, 'notes'),
+  };
 }
 
 /**

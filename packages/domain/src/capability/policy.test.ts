@@ -53,6 +53,7 @@ function aSetup(tools: readonly AgentTool[] = ['get_ticket', 'post_progress']) {
       stage: 'build',
       attempt: 1,
       baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
+      baseRunId: null,
       queuedAtEpochMs: startEpochMs,
       status: 'queued',
       lease: { status: 'available', fencingToken: parsed(parseFencingToken(4)) },

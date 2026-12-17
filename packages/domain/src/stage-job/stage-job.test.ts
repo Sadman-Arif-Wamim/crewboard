@@ -9,10 +9,12 @@ import { parseCommitId } from '../project/repository.ts';
 import { parseFencingToken, parseLeaseDuration, type FencingToken } from '../lease/lease.ts';
 import type { StageJobResult } from './run-result.ts';
 import {
+  abandonStageJob,
   checkStageJobWrite,
   claimStageJob,
   completeStageJob,
-  isClaimable,
+  isOverdue,
+  queueStageJob,
   releaseStageJob,
   renewStageJobLease,
   type LeasedStageJob,
@@ -68,6 +70,7 @@ function aQueuedJob(
     stage: 'build',
     attempt: 1,
     baseCommit,
+    baseRunId: null,
     queuedAtEpochMs: startEpochMs,
     status: 'queued',
     lease: { status: 'available', fencingToken: startingToken },
@@ -110,27 +113,7 @@ describe('claimStageJob', () => {
     });
   });
 
-  it('refuses a job another runner holds, until its lease runs out', () => {
-    const setup = aSetup();
-    const job = claimed(setup);
-    expect(isClaimable(job, setup.clock)).toBe(false);
-    expect(claimStageJob(job, setup.deps, { runner: setup.bob, durationMs })).toEqual({
-      ok: false,
-      error: {
-        code: 'StageJobNotClaimable',
-        message: 'The stage job is finished, or another runner’s lease on it has not run out.',
-      },
-    });
-    setup.clock.advanceMs(29_999);
-    expect(isClaimable(job, setup.clock)).toBe(false);
-    setup.clock.advanceMs(1);
-    expect(isClaimable(job, setup.clock)).toBe(true);
-    expect(
-      parsed(claimStageJob(job, setup.deps, { runner: setup.bob, durationMs })).job.lease,
-    ).toMatchObject({ holder: setup.bob, fencingToken: 2 });
-  });
-
-  it('refuses a finished job', () => {
+  it('refuses a job that is not queued, even once its lease has run out', () => {
     const setup = aSetup();
     const leased = claimed(setup);
     const done = parsed(
@@ -140,16 +123,120 @@ describe('claimStageJob', () => {
         result: succeededRun,
       }),
     ).job;
-    expect(isClaimable(done, setup.clock)).toBe(false);
-    expect(claimStageJob(done, setup.deps, { runner: setup.bob, durationMs })).toMatchObject({
-      ok: false,
-      error: { code: 'StageJobNotClaimable' },
+    const { job: abandoned } = abandonStageJob(leased, setup.clock, 'superseded');
+    setup.clock.advanceMs(30_000);
+    for (const job of [leased, done, abandoned]) {
+      expect(claimStageJob(job, setup.deps, { runner: setup.bob, durationMs }), job.status).toEqual(
+        {
+          ok: false,
+          error: {
+            code: 'StageJobNotClaimable',
+            message: 'The stage job is not waiting for a runner.',
+          },
+        },
+      );
+    }
+  });
+});
+
+describe('queueStageJob', () => {
+  function someWork(setup: ReturnType<typeof aSetup>) {
+    const { orgId, projectId, ticketId, runId, stage, baseRunId } = aQueuedJob(setup.ids);
+    return { orgId, projectId, ticketId, runId, stage, baseCommit, baseRunId };
+  }
+
+  it('queues a stage’s first attempt, never leased, and records it', () => {
+    const setup = aSetup();
+    const work = someWork(setup);
+    const { job, event } = queueStageJob(setup.deps, work, undefined);
+    expect(job).toEqual({
+      ...work,
+      id: job.id,
+      attempt: 1,
+      queuedAtEpochMs: startEpochMs,
+      status: 'queued',
+      lease: { status: 'available', fencingToken: 0 },
+    });
+    expect(event).toEqual({
+      type: 'StageJobQueued',
+      version: 1,
+      occurredAtEpochMs: startEpochMs,
+      payload: {
+        orgId: work.orgId,
+        projectId: work.projectId,
+        ticketId: work.ticketId,
+        runId: work.runId,
+        jobId: job.id,
+        stage: 'build',
+        attempt: 1,
+      },
     });
   });
 
-  it('counts a queued job as claimable', () => {
+  it('queues a retry as a new job, whose first grant is above the last attempt’s', () => {
     const setup = aSetup();
-    expect(isClaimable(aQueuedJob(setup.ids), setup.clock)).toBe(true);
+    const { job: ended } = abandonStageJob(
+      claimed(setup, aQueuedJob(setup.ids, token(6))),
+      setup.clock,
+      'lease_expired',
+    );
+    const { job: retry } = queueStageJob(setup.deps, someWork(setup), ended);
+    expect(retry.id).not.toBe(ended.id);
+    expect(retry.attempt).toBe(2);
+    const claim = parsed(claimStageJob(retry, setup.deps, { runner: setup.bob, durationMs }));
+    expect([ended.lease.fencingToken, claim.job.lease.fencingToken]).toEqual([7, 8]);
+  });
+});
+
+describe('isOverdue', () => {
+  it('is true only of a leased job whose lease has run out', () => {
+    const setup = aSetup();
+    const job = claimed(setup);
+    setup.clock.advanceMs(29_999);
+    expect(isOverdue(job, setup.clock)).toBe(false);
+    setup.clock.advanceMs(1);
+    expect(isOverdue(job, setup.clock)).toBe(true);
+    expect(isOverdue(aQueuedJob(setup.ids), setup.clock)).toBe(false);
+    expect(isOverdue(abandonStageJob(job, setup.clock, 'lease_expired').job, setup.clock)).toBe(
+      false,
+    );
+  });
+});
+
+describe('abandonStageJob', () => {
+  it('ends the job with its last token and the reason, and refuses its runner from then on', () => {
+    const setup = aSetup();
+    const leased = claimed(setup, aQueuedJob(setup.ids, token(2)));
+    setup.clock.advanceMs(5_000);
+    const { job, event } = abandonStageJob(leased, setup.clock, 'superseded');
+    expect(job).toEqual({
+      ...leased,
+      status: 'abandoned',
+      lease: { status: 'available', fencingToken: 3 },
+      reason: 'superseded',
+      abandonedAtEpochMs: startEpochMs + 5_000,
+    });
+    expect(event).toEqual({
+      type: 'StageJobAbandoned',
+      version: 1,
+      occurredAtEpochMs: startEpochMs + 5_000,
+      payload: {
+        orgId: leased.orgId,
+        projectId: leased.projectId,
+        ticketId: leased.ticketId,
+        runId: leased.runId,
+        jobId: leased.id,
+        stage: 'build',
+        attempt: 1,
+        fencingToken: 3,
+        reason: 'superseded',
+      },
+    });
+    const claim = { holder: setup.alice, fencingToken: token(3) };
+    expect(checkStageJobWrite(job, setup.clock, claim)).toMatchObject({
+      ok: false,
+      error: { code: 'StaleLease' },
+    });
   });
 });
 
@@ -172,10 +259,11 @@ describe('the fenced writes', () => {
 
   it('refuses a stale token, another runner, and a job nobody holds', () => {
     const setup = aSetup();
-    const first = claimed(setup);
-    setup.clock.advanceMs(30_000);
-    const second = parsed(claimStageJob(first, setup.deps, { runner: setup.alice, durationMs }));
     const stale = { holder: setup.alice, fencingToken: token(1) };
+    const released = releaseStageJob(claimed(setup), setup.clock, { ...stale, reason: 'shutdown' });
+    const second = parsed(
+      claimStageJob(parsed(released).job, setup.deps, { runner: setup.alice, durationMs }),
+    );
     for (const result of [
       renewStageJobLease(second.job, setup.clock, { ...stale, durationMs }),
       releaseStageJob(second.job, setup.clock, { ...stale, reason: 'shutdown' }),

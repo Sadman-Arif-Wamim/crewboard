@@ -79,8 +79,8 @@ describe('the tools that write', () => {
   it.each(['post_progress', 'attach_artifact', 'request_review'] as const)(
     '%s changes nothing once another runner holds the lease, and records the refusal',
     async (tool) => {
-      const { deps, call, stored, run, clock } = await aSetup();
-      clock.advanceMs(30_000);
+      const { deps, call, stored, run } = await aSetup();
+      run.handBack();
       await run.claim();
       const input = { ...call, name: 'Notes', text: 'Late.', summary: 'Late.' };
       const refused = {

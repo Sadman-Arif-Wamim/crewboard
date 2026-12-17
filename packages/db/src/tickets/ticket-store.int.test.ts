@@ -1,4 +1,4 @@
-import { createTicket, eventCatalogue } from '@crewboard/domain';
+import { createTicket, eventCatalogue, TicketStatus, ticketStatusChanges } from '@crewboard/domain';
 import { ProjectId, type OrgId, type UserId } from '@crewboard/kernel';
 import {
   createManualClock,
@@ -173,16 +173,18 @@ describe('ticketStoreIn', () => {
 });
 
 describe('the application role on tickets', () => {
-  it('may select every column and insert every column but status, and nothing else', async () => {
+  it('may insert every column but a ticket’s state, and update only that state', async () => {
     const granted = await postgres.owner.query<{ privilege: string; column: string }>(`
       SELECT privilege_type AS privilege, column_name AS column
       FROM information_schema.column_privileges
       WHERE grantee = 'crewboard_app' AND table_schema = 'public' AND table_name = 'tickets'
       ORDER BY privilege_type, column_name`);
     const columns = ['created_at', 'description', 'id', 'lane', 'org_id', 'project_id', 'title'];
+    const state = ['approved_by', 'block_reason', 'run_id', 'status', 'status_since'];
     expect(granted.rows).toEqual([
       ...columns.map((column) => ({ privilege: 'INSERT', column })),
-      ...[...columns, 'status'].sort().map((column) => ({ privilege: 'SELECT', column })),
+      ...[...columns, ...state].sort().map((column) => ({ privilege: 'SELECT', column })),
+      ...state.map((column) => ({ privilege: 'UPDATE', column })),
     ]);
 
     const tableWide = await postgres.owner.query<{ privilege: string }>(`
@@ -192,7 +194,7 @@ describe('the application role on tickets', () => {
     expect(tableWide.rows).toEqual([{ privilege: 'SELECT' }]);
   });
 
-  it('cannot write a status directly: not on insert, update or delete', async () => {
+  it('cannot store a ticket that starts past draft, rename one or delete one', async () => {
     const { orgId, projectId } = await aPopulatedOrganization(postgres.owner, ids);
     const ticketId = ids.next();
     const statements: readonly [string, readonly unknown[]][] = [
@@ -201,7 +203,6 @@ describe('the application role on tickets', () => {
          VALUES ($1, $2, $3, 'Already done', '', 'backend', 'Done', now())`,
         [ticketId, orgId, projectId],
       ],
-      ["UPDATE tickets SET status = 'Done'", []],
       ["UPDATE tickets SET title = 'Renamed'", []],
       ['DELETE FROM tickets', []],
     ];
@@ -211,5 +212,57 @@ describe('the application role on tickets', () => {
     // The ticket the test tried to write as already done was never stored.
     const written = await asApp(orgId, 'SELECT status FROM tickets WHERE id = $1', [ticketId]);
     expect(written.rows).toEqual([]);
+  });
+
+  // Rule 1 in the database (ADR 0033): every pair of statuses, tried directly in SQL by the role
+  // the application connects as, against the domain's own list of changes.
+  it('changes a status in SQL only as a domain transition does', async () => {
+    const statuses = Object.values(TicketStatus);
+    const { orgId, userId, projectId } = await aPopulatedOrganization(postgres.owner, ids);
+    /** The columns a status needs beside it, so only the change itself can be refused. */
+    const stateOf = (status: TicketStatus): readonly unknown[] => [
+      status,
+      status === 'Draft' ? null : new Date(clock.nowEpochMs()),
+      status === 'InProgress' || status === 'InQa' ? ids.next() : null,
+      status === 'Done' ? userId : null,
+      status === 'Blocked' ? 'Waiting for credentials' : null,
+    ];
+    for (const from of statuses) {
+      for (const to of statuses.filter((status) => status !== from)) {
+        const ticketId = ids.next();
+        await postgres.owner.query(
+          `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at,
+             status, status_since, run_id, approved_by, block_reason)
+           VALUES ($1, $2, $3, 'Example ticket', '', 'docs', now(), $4, $5, $6, $7, $8)`,
+          [ticketId, orgId, projectId, ...stateOf(from)],
+        );
+        const change = asApp(
+          orgId,
+          `UPDATE tickets SET status = $2, status_since = $3, run_id = $4, approved_by = $5,
+             block_reason = $6 WHERE id = $1 RETURNING status`,
+          [ticketId, ...stateOf(to)],
+        );
+        if (ticketStatusChanges[from].includes(to)) {
+          expect((await change).rows, `${from} to ${to}`).toEqual([{ status: to }]);
+        } else {
+          await expect(change, `${from} to ${to}`).rejects.toMatchObject({
+            code: '23514',
+            constraint: 'tickets_status_change',
+            message: `A ticket cannot change from ${from} to ${to}.`,
+          });
+        }
+      }
+    }
+  }, 60_000);
+
+  it('cannot jump a draft straight to done, as even the owner cannot', async () => {
+    const { orgId, userId } = await aPopulatedOrganization(postgres.owner, ids);
+    const jump = `UPDATE tickets SET status = 'Done', status_since = now(), approved_by = $1
+      WHERE org_id = $2`;
+    const refused = { code: '23514', constraint: 'tickets_status_change' };
+    await expect(asApp(orgId, jump, [userId, orgId])).rejects.toMatchObject(refused);
+    await expect(postgres.owner.query(jump, [userId, orgId])).rejects.toMatchObject(refused);
+    const stored = await asApp(orgId, 'SELECT DISTINCT status FROM tickets', []);
+    expect(stored.rows).toEqual([{ status: 'Draft' }]);
   });
 });

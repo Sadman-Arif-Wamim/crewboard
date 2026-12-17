@@ -149,9 +149,10 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
   }
   return {
     stageJobStoreIn: () => ({
-      lockNextClaimable: unavailable,
+      lockNextDue: unavailable,
       lock: unavailable,
       saveClaim: unavailable,
+      saveAbandoned: unavailable,
       saveRenewal: unavailable,
       saveRelease: unavailable,
       saveCompletion: unavailable,

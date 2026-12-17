@@ -1,6 +1,6 @@
 import type { TicketReader } from '@crewboard/app';
 import { createTicket, eventCatalogue, type DraftTicket } from '@crewboard/domain';
-import { ProjectId, TicketId, type OrgId, type UserId } from '@crewboard/kernel';
+import { ProjectId, RunId, TicketId, type OrgId, type UserId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -189,14 +189,53 @@ describe('createTicketReader', () => {
     ).toMatchObject({ ok: false, error: { code: 'TicketNotFound' } });
   });
 
-  it('throws on a stored ticket in a state this version cannot read yet', async () => {
-    const { orgId, projectId } = await anOrganizationWithAProject();
-    await postgres.owner.query("UPDATE tickets SET status = 'Ready' WHERE project_id = $1", [
-      projectId,
-    ]);
-    await expect(
-      reader.list(orgId, projectId, { afterId: undefined, limit: 10 }, signal()),
-    ).rejects.toThrow('A stored ticket is Ready, which this version cannot read yet.');
+  it('reads a ticket in every state, with only the data that state carries', async () => {
+    const { orgId, userId, projectId } = await anOrganizationWithAProject();
+    const [runId, since] = [RunId.generate(ids), new Date(clock.nowEpochMs())];
+    const at = since.getTime();
+    const none = { runId: null, approvedBy: null, reason: null };
+    for (const [stored, state] of [
+      [{ ...none, status: 'Ready' }, { readyAtEpochMs: at }],
+      [
+        { ...none, status: 'InProgress', runId },
+        { runId, startedAtEpochMs: at },
+      ],
+      [
+        { ...none, status: 'InQa', runId },
+        { runId, qaStartedAtEpochMs: at },
+      ],
+      [{ ...none, status: 'InReview' }, { reviewRequestedAtEpochMs: at }],
+      [
+        { ...none, status: 'Done', approvedBy: userId },
+        { approvedBy: userId, doneAtEpochMs: at },
+      ],
+      [
+        { ...none, status: 'Blocked', reason: 'Why.' },
+        { reason: 'Why.', blockedAtEpochMs: at },
+      ],
+    ] as const) {
+      const id = TicketId.generate(ids);
+      await postgres.owner.query(
+        `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at,
+           status, status_since, run_id, approved_by, block_reason)
+         VALUES ($1, $2, $3, 'Example ticket', 'Some work.', 'docs', $5, $4, $5, $6, $7, $8)`,
+        [
+          ...[id, orgId, projectId, stored.status, since],
+          ...[stored.runId, stored.approvedBy, stored.reason],
+        ],
+      );
+      const found = await reader.get(orgId, projectId, id, signal());
+      expect(found.ok && found.value.ticket, stored.status).toEqual({
+        id,
+        projectId,
+        title: 'Example ticket',
+        description: 'Some work.',
+        lane: 'docs',
+        createdAtEpochMs: at,
+        status: stored.status,
+        ...state,
+      });
+    }
   });
 
   it('rejects when its caller’s signal has aborted', async () => {

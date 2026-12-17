@@ -69,6 +69,7 @@ describe('readAgentTicket', () => {
     expect(await readAgentTicket(deps, call(), signal)).toMatchObject({
       error: { code: 'LeaseExpired' },
     });
+    run.handBack();
     await run.claim();
     expect(await readAgentTicket(deps, call(), signal)).toMatchObject({
       error: { code: 'StaleCapability' },

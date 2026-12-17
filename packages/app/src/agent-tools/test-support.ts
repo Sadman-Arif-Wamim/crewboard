@@ -157,8 +157,9 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
       },
     ),
   );
+  const jobId = StageJobId.generate(ids);
   jobs.add({
-    id: StageJobId.generate(ids),
+    id: jobId,
     orgId,
     projectId: project.id,
     ticketId: ticket.id,
@@ -166,11 +167,26 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
     stage: 'build',
     attempt: 1,
     baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
+    baseRunId: null,
     queuedAtEpochMs: clock.nowEpochMs(),
     status: 'queued',
     lease: { status: 'available', fencingToken: parsed(parseFencingToken(0)) },
   });
-  /** A runner claims the job, once its lease is free; answers the job and its run's capability. */
+  /** Puts the job back in the queue with its token, as its runner does when it shuts down. */
+  const handBack = (): void => {
+    const held = jobs.job(jobId);
+    if (held === undefined) {
+      throw new Error('Expected the job.');
+    }
+    const { id, projectId, ticketId, runId, stage, attempt, baseCommit, baseRunId } = held;
+    jobs.add({
+      ...{ id, orgId, projectId, ticketId, runId, stage, attempt, baseCommit, baseRunId },
+      queuedAtEpochMs: held.queuedAtEpochMs,
+      status: 'queued',
+      lease: { status: 'available', fencingToken: held.lease.fencingToken },
+    });
+  };
+  /** A runner claims the queued job; answers the job and its run's capability. */
   const claim = async (): Promise<{
     readonly job: LeasedStageJob;
     readonly capability: RunCapability;
@@ -197,6 +213,7 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
   return {
     ...(await claim()),
     claim,
+    handBack,
     traceId,
     ticket,
     blocker,

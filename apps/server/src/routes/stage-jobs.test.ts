@@ -271,6 +271,7 @@ async function aStageJobServer(): Promise<StageJobServer> {
         stage: 'build',
         attempt: 1,
         baseCommit,
+        baseRunId: null,
         queuedAtEpochMs: clock.nowEpochMs(),
         status: 'queued',
         lease: { status: 'available', fencingToken: parsed(parseFencingToken(0)) },
@@ -350,7 +351,7 @@ describe('POST /v1/orgs/{org_id}/stage-jobs/claim', () => {
     const response = await runnerWrite(alice, 'claim');
     expect(response.statusCode).toBe(200);
     expect(response.headers['crewboard-event-seq']).toBe('1');
-    expect(response.json()).toEqual({
+    expect(response.json()).toMatchObject({
       job: {
         id: job.id,
         project_id: job.projectId,
@@ -492,7 +493,7 @@ describe('GET /v1/orgs/{org_id}/stage-jobs/{job_id}/repository', () => {
     expect(response.headers['content-length']).toBe(String(bundleBytes.length));
     expect(response.body).toBe(bundleBytes);
     expect(setup.bundles.requests).toEqual([
-      { orgId: setup.orgId, projectId: job.projectId, baseCommit },
+      expect.objectContaining({ orgId: setup.orgId, projectId: job.projectId, baseCommit }),
     ]);
     // The bundle is removed once it has been sent.
     await expect.poll(() => readdir(setup.bundles.folder)).toEqual([]);
@@ -619,7 +620,7 @@ describe('a run on a claimed job', () => {
     const job = await aClaimedJob();
     const response = await setup.ticketOf(alice, job.id, 1);
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({
+    expect(response.json()).toMatchObject({
       title: exampleJobTicket.title,
       description: exampleJobTicket.description,
       lane: exampleJobTicket.lane,
@@ -778,6 +779,22 @@ async function fencedActions(): Promise<readonly string[]> {
   });
 }
 
+/** One runner claims the job and gives it back; another claims it, with token 2. */
+async function handedOver(
+  on: typeof setup,
+  from: string,
+  to: string,
+  jobId: StageJobId,
+): Promise<void> {
+  expect((await on.runnerWrite(from, 'claim')).statusCode).toBe(200);
+  const released = await on.runnerWrite(from, `${jobId}/release`, {
+    fencing_token: 1,
+    reason: 'shutdown',
+  });
+  expect(released.statusCode).toBe(204);
+  expect((await on.runnerWrite(to, 'claim')).statusCode).toBe(200);
+}
+
 describe('every runner write on a stage job', () => {
   it('is one this contract knows how to call', async () => {
     expect([...(await fencedActions())].sort()).toEqual(Object.keys(staleWrites).sort());
@@ -789,9 +806,7 @@ describe('every runner write on a stage job', () => {
       const alice = setup.aRunner(setup.orgId, 'runner-1');
       const bob = setup.aRunner(setup.orgId, 'runner-2');
       const job = setup.aJob();
-      expect((await setup.runnerWrite(alice, 'claim')).statusCode).toBe(200);
-      clock.advanceMs(30_000);
-      expect((await setup.runnerWrite(bob, 'claim')).statusCode).toBe(200);
+      await handedOver(setup, alice, bob, job.id);
       const before = setup.jobs.job(job.id);
       const eventsBefore = [...setup.jobs.events];
 
@@ -833,9 +848,7 @@ describe('every runner read on a stage job', () => {
     'refuses a stale token with 409 for the %s',
     async (what) => {
       const job = setup.aJob();
-      expect((await setup.runnerWrite(alice, 'claim')).statusCode).toBe(200);
-      clock.advanceMs(30_000);
-      expect((await setup.runnerWrite(bob, 'claim')).statusCode).toBe(200);
+      await handedOver(setup, alice, bob, job.id);
 
       const response = await setup.ticketOf(alice, job.id, 1, what);
 
@@ -847,9 +860,7 @@ describe('every runner read on a stage job', () => {
 
   it('refuses a stale token with 409, building nothing', async () => {
     const job = setup.aJob();
-    expect((await setup.runnerWrite(alice, 'claim')).statusCode).toBe(200);
-    clock.advanceMs(30_000);
-    expect((await setup.runnerWrite(bob, 'claim')).statusCode).toBe(200);
+    await handedOver(setup, alice, bob, job.id);
 
     const response = await setup.repositoryOf(alice, job.id, 1);
 

@@ -1,8 +1,10 @@
 import {
+  abandonStageJob,
   admitProgress,
   checkStageJobWrite,
   claimStageJob,
   completeStageJob,
+  isOverdue,
   releaseStageJob,
   renewStageJobLease,
   type LeaseClaim,
@@ -110,13 +112,22 @@ export type ClaimedJob =
   | { readonly kind: 'claimed'; readonly job: LeasedStageJob; readonly eventSeq: number }
   | { readonly kind: 'none' };
 
-/** Grants the organization's oldest claimable job to the runner, for the configured duration. */
+/**
+ * Grants the organization's oldest queued job to the runner, for the configured duration. On the
+ * way it abandons every job it meets whose lease ran out: its pipeline hears of it from the event
+ * and queues a new attempt, above the old one's fencing token (ADR 0032).
+ */
 export function claimNextJob(
   deps: StageJobDeps & { readonly ids: IdGenerator; readonly leaseDurationMs: LeaseDurationMs },
   input: { readonly runnerId: RunnerId; readonly traceId: string },
 ): Promise<ClaimedJob> {
   return inUseCaseSpan(deps.tracer, 'claimNextJob', async () => {
-    const job = await deps.store.lockNextClaimable(deps.clock.nowEpochMs());
+    let job = await deps.store.lockNextDue(deps.clock.nowEpochMs());
+    while (job !== undefined && isOverdue(job, deps.clock)) {
+      const abandoned = abandonStageJob(job, deps.clock, 'lease_expired');
+      await deps.store.saveAbandoned(abandoned.job, abandoned.event, input.traceId);
+      job = await deps.store.lockNextDue(deps.clock.nowEpochMs());
+    }
     if (job === undefined) {
       return { kind: 'none' };
     }

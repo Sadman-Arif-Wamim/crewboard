@@ -1,5 +1,5 @@
 // In-memory stage jobs, for tests of this package and of the server. It keeps what the use cases
-// rely on from Postgres: an organization sees only its own jobs, claims take the oldest claimable
+// rely on from Postgres: an organization sees only its own jobs, claims look at the oldest due
 // job first, and every save is a conditional update that throws when nothing matches.
 import {
   parseLane,
@@ -35,6 +35,7 @@ export const exampleJobTicket: JobTicket = {
   title: parsedOrThrow(parseTicketTitle('Add a greeting')),
   description: parsedOrThrow(parseTicketDescription('script: add-greeting')),
   lane: parsedOrThrow(parseLane('backend')),
+  notes: null,
 };
 
 export interface InMemoryStageJobs {
@@ -87,7 +88,7 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
         return job?.orgId === orgId ? job : undefined;
       };
       return {
-        lockNextClaimable: (nowEpochMs) =>
+        lockNextDue: (nowEpochMs) =>
           Promise.resolve(
             [...jobs.values()]
               .filter(
@@ -104,8 +105,23 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
         lock: (id) => Promise.resolve(ofOrg(id)),
         saveClaim: (job, previousToken, event) =>
           Promise.resolve(
-            save(job, ofOrg(job.id)?.lease.fencingToken === previousToken, event.type),
+            save(
+              job,
+              ofOrg(job.id)?.status === 'queued' &&
+                ofOrg(job.id)?.lease.fencingToken === previousToken,
+              event.type,
+            ),
           ),
+        saveAbandoned: (job, event) => {
+          const before = ofOrg(job.id);
+          save(
+            job,
+            (before?.status === 'queued' || before?.status === 'leased') &&
+              before.lease.fencingToken === job.lease.fencingToken,
+            event.type,
+          );
+          return Promise.resolve();
+        },
         saveRenewal: (job, claim, nowEpochMs) => {
           save(job, holds(ofOrg(job.id), claim, nowEpochMs));
           return Promise.resolve();

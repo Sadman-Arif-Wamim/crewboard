@@ -14,7 +14,12 @@ import { agentTools } from '../capability/capability.ts';
 import { toolCallDecisions, toolCallRefusalReasons } from '../capability/decision.ts';
 import type { MembershipRole } from '../identity/sign-up.ts';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
-import { stageJobOutcomes, stageJobReleaseReasons } from '../stage-job/stage-job.ts';
+import {
+  stageJobAbandonReasons,
+  stageJobOutcomes,
+  stageJobReleaseReasons,
+} from '../stage-job/stage-job.ts';
+import { TicketStatus } from '../ticket/ticket.ts';
 import { eventType, type EventCatalogue } from './catalogue.ts';
 
 function id<Id>(kind: IdKind<Id>) {
@@ -30,18 +35,31 @@ const blockerChange = z.strictObject({
   changed_by: id(UserId),
 });
 
-/**
- * Which runner worked on which ticket's stage, with the lease's fencing token. Stage names follow
- * the pipeline file's rule (pipeline-spec), repeated here because domain cannot import it.
- */
-const stageJobFields = {
+/** Which ticket changed status. */
+const ticketFields = {
   org_id: id(OrgId),
   project_id: id(ProjectId),
   ticket_id: id(TicketId),
+};
+const ticketChange = z.strictObject(ticketFields);
+/** A status change that starts a new run. */
+const ticketRunChange = z.strictObject({ ...ticketFields, run_id: id(RunId) });
+
+/**
+ * Which attempt at which ticket's stage. Stage names follow the pipeline file's rule
+ * (pipeline-spec), repeated here because domain cannot import it.
+ */
+const stageAttemptFields = {
+  ...ticketFields,
   run_id: id(RunId),
   job_id: id(StageJobId),
   stage: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
   attempt: z.number().int().min(1),
+};
+
+/** Which runner worked on the attempt, with the lease's fencing token. */
+const stageJobFields = {
+  ...stageAttemptFields,
   runner_id: id(RunnerId),
   fencing_token: z.number().int().min(1),
 };
@@ -91,18 +109,39 @@ export const eventCatalogue = {
   ),
   'ticket.blocker_added': eventType(blockerChange),
   'ticket.blocker_removed': eventType(blockerChange),
+  'ticket.marked_ready': eventType(ticketChange),
+  'ticket.started': eventType(ticketRunChange),
+  'ticket.submitted_for_qa': eventType(ticketRunChange),
+  'ticket.passed_qa': eventType(ticketChange),
+  'ticket.failed_qa': eventType(ticketRunChange),
+  'ticket.submitted_for_review': eventType(ticketChange),
+  'ticket.work_resumed': eventType(ticketRunChange),
+  'ticket.approved': eventType(z.strictObject({ ...ticketFields, approved_by: id(UserId) })),
+  'ticket.changes_requested': eventType(ticketRunChange),
+  // Why it was blocked is free text, so it stays on the ticket.
+  'ticket.blocked': eventType(z.strictObject({ ...ticketFields, from: z.enum(TicketStatus) })),
+  'ticket.unblocked': eventType(ticketChange),
   'runner.paired': eventType(
     z.strictObject({ org_id: id(OrgId), runner_id: id(RunnerId), approved_by: id(UserId) }),
   ),
   'runner.revoked': eventType(
     z.strictObject({ org_id: id(OrgId), runner_id: id(RunnerId), revoked_by: id(UserId) }),
   ),
+  'stage_job.queued': eventType(z.strictObject(stageAttemptFields)),
   'stage_job.claimed': eventType(z.strictObject(stageJobFields)),
   'stage_job.released': eventType(
     z.strictObject({ ...stageJobFields, reason: z.enum(stageJobReleaseReasons) }),
   ),
   'stage_job.completed': eventType(
     z.strictObject({ ...stageJobFields, outcome: z.enum(stageJobOutcomes) }),
+  ),
+  // The token is the last one granted for the job: 0 when no runner ever claimed it.
+  'stage_job.abandoned': eventType(
+    z.strictObject({
+      ...stageAttemptFields,
+      fencing_token: z.number().int().min(0),
+      reason: z.enum(stageJobAbandonReasons),
+    }),
   ),
   // `reason` says why a refused call was refused, and is null for an allowed one.
   'tool_call.decided': eventType(

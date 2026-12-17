@@ -95,6 +95,7 @@ function aSetup() {
       stage: 'build',
       attempt: 1,
       baseCommit,
+      baseRunId: null,
       queuedAtEpochMs: startEpochMs - ageMs,
       status: 'queued',
       lease: { status: 'available', fencingToken: token(startingToken) },
@@ -113,6 +114,19 @@ async function claimedBy(setup: Setup, runnerId: RunnerId) {
     throw new Error('Expected a job to claim.');
   }
   return claim;
+}
+
+/** The runner gives its job back, and another one claims it, with the next token. */
+async function handedOver(setup: Setup, from: RunnerId, to: RunnerId) {
+  const { job } = await claimedBy(setup, from);
+  const released = await releaseJob(setup.deps, {
+    jobId: job.id,
+    claim: { holder: from, fencingToken: job.lease.fencingToken },
+    reason: 'shutdown',
+    traceId,
+  });
+  expect(released.ok).toBe(true);
+  return claimedBy(setup, to);
 }
 
 describe('claimNextJob', () => {
@@ -141,16 +155,42 @@ describe('claimNextJob', () => {
     expect(setup.tracer.spans.map((span) => span.name)).toEqual(['app.claimNextJob']);
   });
 
-  it('claims a job again once its lease has run out, by the app’s clock', async () => {
+  it('abandons every job whose lease has run out, by the app’s clock, and claims the next', async () => {
     const setup = aSetup();
-    setup.aJob();
+    const lost = [setup.aJob(5_000), setup.aJob(4_000)];
     await claimedBy(setup, setup.alice);
+    await claimedBy(setup, setup.alice);
+    setup.clock.advanceMs(29_999);
     expect(await claimNextJob(setup.deps, { runnerId: setup.bob, traceId })).toEqual({
       kind: 'none',
     });
+    setup.clock.advanceMs(1);
+    const next = setup.aJob(3_000);
+    const claim = await claimedBy(setup, setup.bob);
+    expect(claim.job).toMatchObject({ id: next.id, lease: { holder: setup.bob, fencingToken: 1 } });
+    for (const { id } of lost) {
+      expect(setup.jobs.job(id)).toMatchObject({
+        status: 'abandoned',
+        reason: 'lease_expired',
+        lease: { status: 'available', fencingToken: 1 },
+      });
+    }
+    expect(setup.jobs.events.slice(2)).toEqual([
+      'StageJobAbandoned',
+      'StageJobAbandoned',
+      'StageJobClaimed',
+    ]);
+  });
+
+  it('abandons an overdue job even with nothing else to claim', async () => {
+    const setup = aSetup();
+    const job = setup.aJob();
+    await claimedBy(setup, setup.alice);
     setup.clock.advanceMs(30_000);
-    const again = await claimedBy(setup, setup.bob);
-    expect(again.job.lease).toMatchObject({ holder: setup.bob, fencingToken: 2 });
+    expect(await claimNextJob(setup.deps, { runnerId: setup.bob, traceId })).toEqual({
+      kind: 'none',
+    });
+    expect(setup.jobs.job(job.id)?.status).toBe('abandoned');
   });
 });
 
@@ -227,11 +267,9 @@ describe('the fenced writes', () => {
   it('refuse a stale token, an expired lease and an unknown job, changing nothing', async () => {
     const setup = aSetup();
     setup.aJob();
-    const first = await claimedBy(setup, setup.alice);
-    setup.clock.advanceMs(30_000);
-    const second = await claimedBy(setup, setup.bob);
-    const before = setup.jobs.job(first.job.id);
-    const stale = { jobId: first.job.id, claim: { holder: setup.alice, fencingToken: token(1) } };
+    const second = await handedOver(setup, setup.alice, setup.bob);
+    const before = setup.jobs.job(second.job.id);
+    const stale = { jobId: second.job.id, claim: { holder: setup.alice, fencingToken: token(1) } };
     expect(await renewJobLease(setup.deps, stale)).toMatchObject({
       ok: false,
       error: { code: 'StaleLease' },
@@ -258,8 +296,8 @@ describe('the fenced writes', () => {
     expect(
       await renewJobLease(setup.deps, { ...stale, jobId: StageJobId.generate(setup.ids) }),
     ).toMatchObject({ ok: false, error: { code: 'StageJobNotFound' } });
-    expect(setup.jobs.job(first.job.id)).toEqual(before);
-    expect(setup.jobs.events).toEqual(['StageJobClaimed', 'StageJobClaimed']);
+    expect(setup.jobs.job(second.job.id)).toEqual(before);
+    expect(setup.jobs.events).toEqual(['StageJobClaimed', 'StageJobReleased', 'StageJobClaimed']);
   });
 
   it('never run the write when the guard refuses', async () => {
@@ -314,9 +352,7 @@ describe('checkRepositoryFetch', () => {
   it('refuses a stale token, an expired lease, and another organization’s job', async () => {
     const setup = aSetup();
     setup.aJob();
-    const first = await claimedBy(setup, setup.alice);
-    setup.clock.advanceMs(30_000);
-    await claimedBy(setup, setup.bob);
+    const first = await handedOver(setup, setup.alice, setup.bob);
     const deps = { clock: setup.clock, reader: setup.jobs.reader, tracer: setup.tracer };
     const check = (orgId: OrgId, holder: RunnerId, fencingToken: number) =>
       checkRepositoryFetch(
@@ -365,9 +401,7 @@ describe('readJobTicket', () => {
   it('refuses a stale token, an expired lease, and another organization’s job', async () => {
     const setup = aSetup();
     setup.aJob();
-    const first = await claimedBy(setup, setup.alice);
-    setup.clock.advanceMs(30_000);
-    await claimedBy(setup, setup.bob);
+    const first = await handedOver(setup, setup.alice, setup.bob);
     const deps = { clock: setup.clock, reader: setup.jobs.reader, tracer: setup.tracer };
     const read = (orgId: OrgId, holder: RunnerId, fencingToken: number) =>
       readJobTicket(
@@ -448,9 +482,7 @@ describe('pushRunBranch', () => {
   it('imports nothing for a stale token', async () => {
     const setup = aSetup();
     setup.aJob();
-    const first = await claimedBy(setup, setup.alice);
-    setup.clock.advanceMs(30_000);
-    await claimedBy(setup, setup.bob);
+    const first = await handedOver(setup, setup.alice, setup.bob);
 
     const pushed = await pushRunBranch(
       setup.deps,
@@ -508,9 +540,7 @@ describe('recordProgress', () => {
   it('refuses a stale token, storing nothing', async () => {
     const setup = aSetup();
     setup.aJob();
-    const first = await claimedBy(setup, setup.alice);
-    setup.clock.advanceMs(30_000);
-    await claimedBy(setup, setup.bob);
+    const first = await handedOver(setup, setup.alice, setup.bob);
 
     expect(
       await recordProgress(setup.deps, {

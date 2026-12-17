@@ -4,15 +4,21 @@ import type { EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
 import { stageJobResultJson } from './stage-job-results.ts';
-import { stageJobColumns, stageJobFrom, stageJobPayloadJson } from './stage-job-rows.ts';
+import {
+  stageAttemptPayloadJson,
+  stageJobColumns,
+  stageJobFrom,
+  stageJobPayloadJson,
+} from './stage-job-rows.ts';
 
 /**
- * The one statement that picks a job to claim: the organization's oldest job that is queued or
+ * The one statement a claim looks for a job with: the organization's oldest job that is queued or
  * whose lease ran out by `$2`, the app's clock. `SKIP LOCKED` passes over a job another claim has
- * locked, so two runners claiming at once never get the same one and neither waits.
+ * locked, so two runners claiming at once never get the same one and neither waits. The status
+ * list is stage_jobs_open_idx's, so the planner can use it.
  */
-export const nextClaimableSql = `SELECT ${stageJobColumns} FROM stage_jobs
-WHERE org_id = $1 AND status <> 'completed'
+export const nextDueSql = `SELECT ${stageJobColumns} FROM stage_jobs
+WHERE org_id = $1 AND status IN ('queued', 'leased')
   AND (status = 'queued' OR lease_expires_at <= $2)
 ORDER BY queued_at, id
 LIMIT 1
@@ -67,8 +73,8 @@ export function stageJobStoreIn(
   };
 
   return {
-    lockNextClaimable: async (nowEpochMs) => {
-      const found = await runner.query(nextClaimableSql, [orgId, new Date(nowEpochMs)]);
+    lockNextDue: async (nowEpochMs) => {
+      const found = await runner.query(nextDueSql, [orgId, new Date(nowEpochMs)]);
       const [row] = found.rows;
       return row === undefined ? undefined : stageJobFrom(row);
     },
@@ -86,7 +92,7 @@ export function stageJobStoreIn(
       await update(
         `UPDATE stage_jobs SET status = 'leased', fencing_token = $4, lease_id = $5,
            holder_runner_id = $6, lease_expires_at = $7
-         WHERE org_id = $1 AND id = $2 AND fencing_token = $3 AND status <> 'completed'`,
+         WHERE org_id = $1 AND id = $2 AND fencing_token = $3 AND status = 'queued'`,
         [
           orgId,
           job.id,
@@ -98,6 +104,29 @@ export function stageJobStoreIn(
         ],
       );
       return append('stage_job.claimed', event.payload, {}, traceId);
+    },
+
+    saveAbandoned: async (job, event, traceId) => {
+      await update(
+        `UPDATE stage_jobs SET status = 'abandoned', lease_id = NULL, holder_runner_id = NULL,
+           lease_expires_at = NULL, abandoned_at = $4, abandon_reason = $5
+         WHERE org_id = $1 AND id = $2 AND fencing_token = $3 AND status IN ('queued', 'leased')`,
+        [orgId, job.id, job.lease.fencingToken, new Date(job.abandonedAtEpochMs), job.reason],
+      );
+      const appended = await eventStore.append(transaction, {
+        type: 'stage_job.abandoned',
+        version: 1,
+        actor: { kind: 'system', component: 'pipeline' },
+        traceId,
+        payload: {
+          ...stageAttemptPayloadJson(event.payload),
+          fencing_token: event.payload.fencingToken,
+          reason: event.payload.reason,
+        },
+      });
+      if (!appended.ok) {
+        throw new Error(appended.error.message);
+      }
     },
 
     saveRenewal: async (job, claim, nowEpochMs) => {

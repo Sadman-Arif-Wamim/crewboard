@@ -21,6 +21,16 @@ const stageJob = {
   fencing_token: 3,
 };
 
+const ticket = { org_id: orgId, project_id: projectId, ticket_id: ticketId };
+const ticketRun = { ...ticket, run_id: stageJob.run_id };
+const stageAttempt = {
+  ...ticketRun,
+  job_id: stageJob.job_id,
+  stage: stageJob.stage,
+  attempt: stageJob.attempt,
+};
+const abandoned = { ...stageAttempt, fencing_token: 0, reason: 'lease_expired' };
+
 const agent = {
   org_id: orgId,
   project_id: projectId,
@@ -63,6 +73,28 @@ const valid = [
   ),
   ['runner.paired', { org_id: orgId, runner_id: runnerId, approved_by: userId }],
   ['runner.revoked', { org_id: orgId, runner_id: runnerId, revoked_by: userId }],
+  ...(
+    [
+      'ticket.marked_ready',
+      'ticket.passed_qa',
+      'ticket.submitted_for_review',
+      'ticket.unblocked',
+    ] as const
+  ).map((type) => [type, ticket] as const),
+  ...(
+    [
+      'ticket.started',
+      'ticket.submitted_for_qa',
+      'ticket.failed_qa',
+      'ticket.work_resumed',
+      'ticket.changes_requested',
+    ] as const
+  ).map((type) => [type, ticketRun] as const),
+  ['ticket.approved', { ...ticket, approved_by: userId }],
+  ['ticket.blocked', { ...ticket, from: 'InQa' }],
+  ['stage_job.queued', stageAttempt],
+  ['stage_job.abandoned', abandoned],
+  ['stage_job.abandoned', { ...abandoned, reason: 'superseded' }],
   ['stage_job.claimed', stageJob],
   ['stage_job.released', { ...stageJob, reason: 'shutdown' }],
   ['stage_job.released', { ...stageJob, reason: 'runner_error' }],
@@ -163,6 +195,14 @@ describe('the catalogue event types', () => {
       { org_id: orgId, runner_id: 'not-an-id', revoked_by: userId },
       'payload.runner_id',
     ],
+    ['ticket.started', ticket, 'payload.run_id'],
+    ['ticket.passed_qa', ticketRun, 'payload'],
+    ['ticket.approved', ticket, 'payload.approved_by'],
+    ['ticket.blocked', { ...ticket, from: 'in_qa' }, 'payload.from'],
+    ['ticket.blocked', { ...ticket, from: 'InQa', reason: 'Tests fail' }, 'payload'],
+    ['stage_job.queued', stageJob, 'payload'],
+    ['stage_job.abandoned', { ...abandoned, fencing_token: -1 }, 'payload.fencing_token'],
+    ['stage_job.abandoned', { ...abandoned, reason: 'bored' }, 'payload.reason'],
     ['stage_job.claimed', { ...stageJob, stage: 'Build' }, 'payload.stage'],
     ['stage_job.claimed', { ...stageJob, stage: 'build stage' }, 'payload.stage'],
     ['stage_job.claimed', { ...stageJob, attempt: 0 }, 'payload.attempt'],
@@ -187,8 +227,8 @@ describe('the catalogue event types', () => {
   });
 
   it('have no version past 1 yet', () => {
-    expect(Object.values(eventCatalogue).map((versions) => versions.latestVersion)).toEqual([
-      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    ]);
+    for (const [type, versions] of Object.entries(eventCatalogue)) {
+      expect(versions.latestVersion, type).toBe(1);
+    }
   });
 });
