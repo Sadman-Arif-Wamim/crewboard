@@ -2716,6 +2716,7 @@ export interface paths {
                                 stage: string;
                                 attempt: number;
                                 base_commit: string;
+                                base_run_id: string | null;
                             };
                             lease: {
                                 fencing_token: number;
@@ -3066,7 +3067,7 @@ export interface paths {
         put?: never;
         /**
          * A runner finishes a job with its outcome and what the run produced
-         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. A run that succeeded names its change, which must be the tip of its pushed branch, and its passed (or not configured) test. A run that failed names a reason, and its change and test when it got that far: an empty change is empty_change, a failed test tests_failed, never succeeded. Crewboard-Event-Seq holds the seq of its stage_job.completed event.
+         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. A run that succeeded names its change, which must be the tip of its pushed branch, and its passed (or not configured) test; its change is null only when it checked the ticket's work and found nothing to change. A run that failed names a reason, and its change and test when it got that far: an empty change is empty_change, a failed test tests_failed, never succeeded. Crewboard-Event-Seq holds the seq of its stage_job.completed event.
          */
         post: {
             parameters: {
@@ -3094,7 +3095,7 @@ export interface paths {
                                 insertions: number;
                                 deletions: number;
                             };
-                        };
+                        } | null;
                         test: {
                             /** @enum {string} */
                             status: "not_configured";
@@ -3239,7 +3240,7 @@ export interface paths {
         };
         /**
          * A runner fetches the repository of a job it is working on, as a git bundle
-         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header. The bundle holds the project's main, which holds the job's base_commit: fetch it into a repository, then check out base_commit. Building a bundle runs git on the server, so a server builds only a few at once; a 503 carries Retry-After.
+         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header. The bundle holds the project's main and, when the job has a base_run_id, that run's branch; one of them holds the job's base_commit: fetch it into a repository, then check out base_commit. Building a bundle runs git on the server, so a server builds only a few at once; a 503 carries Retry-After.
          */
         get: {
             parameters: {
@@ -3363,6 +3364,7 @@ export interface paths {
                             title: string;
                             description: string;
                             lane: string;
+                            notes: string | null;
                         };
                     };
                 };

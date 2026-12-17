@@ -36,6 +36,14 @@ describe('parseStageJobResult', () => {
     ).toBe(true);
   });
 
+  it('accepts a run that checked the work and changed nothing, whatever its test said', () => {
+    expect(parseStageJobResult({ outcome: 'succeeded', change: null, test: passed })).toEqual({
+      ok: true,
+      value: { outcome: 'succeeded', change: null, test: passed },
+    });
+    expect(failed({ change: null })).toMatchObject({ ok: true, value: { change: null } });
+  });
+
   it('refuses a commit that is not a commit ID, and a change of no file', () => {
     expect(
       parseStageJobResult({
@@ -68,9 +76,8 @@ describe('parseStageJobResult', () => {
     expect(failed({ test: { ...failedTest, exitCode: null } }).ok).toBe(true);
   });
 
-  it('refuses a test failure without a failed test or a change', () => {
+  it('refuses a test failure without a failed test', () => {
     expect(failed({ test: passed }).ok).toBe(false);
-    expect(failed({ change: null }).ok).toBe(false);
     expect(failed({ reason: 'tests_timed_out' }).ok).toBe(false);
     expect(
       failed({
@@ -154,8 +161,7 @@ describe('parseStageJobResult', () => {
         'message must not hold control characters other than \\n and \\t.',
       ],
       [failed({ reason: 'empty_change', test: null }), 'An empty_change failure has no change.'],
-      [failed({ change: null }), 'A tests_failed failure has a change and a failed test.'],
-      [failed({ test: null }), 'A tests_failed failure has a change and a failed test.'],
+      [failed({ test: null }), 'A tests_failed failure has a failed test.'],
       [failed({ change: { ...change, commit: 'x' } }), 'change.commit: '],
       [failed({ test: { ...failedTest, durationMs: -1 } }), 'test.duration_ms'],
     ];

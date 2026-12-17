@@ -97,7 +97,7 @@ describe('createRepositoryBundler with real git', () => {
     const first = await commitOn('refs/heads/main', 'first');
     const base = await commitOn('refs/heads/main', 'second', first);
     await commitOn('refs/heads/main', 'third', base);
-    const request: BundleRequest = { orgId, projectId, baseCommit: base };
+    const request: BundleRequest = { orgId, projectId, baseCommit: base, baseBranch: null };
 
     const build = await bundler().build(request, signal);
     if (build.kind !== 'built') {
@@ -124,12 +124,48 @@ describe('createRepositoryBundler with real git', () => {
     const main = await commitOn('refs/heads/main', 'first');
     const elsewhere = await commitOn('refs/heads/elsewhere', 'off main');
     for (const baseCommit of [elsewhere, commit('b'.repeat(40))]) {
-      expect(await bundler().build({ orgId, projectId, baseCommit }, signal)).toEqual({
-        kind: 'base-commit-unavailable',
-      });
+      const request = { orgId, projectId, baseCommit, baseBranch: null };
+      expect(await bundler().build(request, signal)).toEqual({ kind: 'base-commit-unavailable' });
     }
     expect(main).not.toBe(elsewhere);
     expect(await readdir(tempDir)).toEqual([]);
+  });
+});
+
+describe('a job that continues from an earlier run', () => {
+  const baseBranch = 'crewboard/example-ticket/example-run';
+
+  it('gets main and that run’s branch, and no other run’s', async () => {
+    const main = await commitOn('refs/heads/main', 'first');
+    const built = await commitOn(`refs/heads/${baseBranch}`, 'built', main);
+    await commitOn('refs/heads/crewboard/example-ticket/other-run', 'other', main);
+
+    const build = await bundler().build(
+      { orgId, projectId, baseCommit: built, baseBranch },
+      signal,
+    );
+    if (build.kind !== 'built') {
+      throw new Error(`Expected a bundle, got ${build.kind}.`);
+    }
+    const heads = await git.run(['bundle', 'list-heads', build.bundle.path], { signal });
+    expect(heads.trim().split('\n').sort()).toEqual(
+      [`${main} refs/heads/main`, `${built} refs/heads/${baseBranch}`].sort(),
+    );
+    await build.bundle.dispose();
+  });
+
+  it('answers unavailable for a commit of another run, or a branch that is gone', async () => {
+    const main = await commitOn('refs/heads/main', 'first');
+    await commitOn(`refs/heads/${baseBranch}`, 'built', main);
+    const other = await commitOn('refs/heads/crewboard/example-ticket/other-run', 'other', main);
+    for (const request of [
+      { baseCommit: other, baseBranch },
+      { baseCommit: main, baseBranch: 'crewboard/example-ticket/no-run' },
+    ]) {
+      expect(await bundler().build({ orgId, projectId, ...request }, signal)).toEqual({
+        kind: 'base-commit-unavailable',
+      });
+    }
   });
 });
 
@@ -168,7 +204,10 @@ describe('a bundle download cut off partway', () => {
     });
     const app = fastify();
     app.get('/bundle', async (_request, reply) => {
-      const build = await bundles.build({ orgId, projectId, baseCommit: main }, signal);
+      const build = await bundles.build(
+        { orgId, projectId, baseCommit: main, baseBranch: null },
+        signal,
+      );
       if (build.kind !== 'built') {
         throw new Error(`Expected a bundle, got ${build.kind}.`);
       }

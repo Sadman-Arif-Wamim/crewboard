@@ -1,6 +1,7 @@
 // What a runner reports when it finishes a stage job (P1-26): the commit it pushed, what changed,
 // and how the stage's test command went; or, for a failed run, why it failed. A run never passes
-// without a change, and never passes with a failed test.
+// with a failed test. Only a stage that checks work may pass without a change: the pipeline knows
+// which stage that is, so it refuses a build that passed with none.
 import {
   err,
   ok,
@@ -35,7 +36,7 @@ export const runFailureReasons = [
   'agent_stopped',
   /** The pipeline has no agent stage of the job's name. */
   'stage_not_runnable',
-  /** The job's base commit is not on its project's main. */
+  /** The job's base commit is not where the job says it is: on main, or on a run's branch. */
   'repository_unavailable',
   /** The job's repository is larger than the runner accepts. */
   'repository_too_large',
@@ -90,10 +91,11 @@ export interface NotConfiguredTest {
 
 export type TestRun = PassedTest | FailedTest | TimedOutTest | NotConfiguredTest;
 
-/** A run that passed: it changed something, and its test passed or the stage has none. */
+/** A run that passed: its test passed, or the stage has none. */
 export interface SucceededRun {
   readonly outcome: 'succeeded';
-  readonly change: RunChange;
+  /** Null when the run checked the work and found nothing to change. */
+  readonly change: RunChange | null;
   readonly test: PassedTest | NotConfiguredTest;
 }
 
@@ -115,7 +117,7 @@ export type StageJobResult = SucceededRun | FailedRun;
 export type RawStageJobResult =
   | {
       readonly outcome: 'succeeded';
-      readonly change: RawRunChange;
+      readonly change: RawRunChange | null;
       readonly test: PassedTest | NotConfiguredTest;
     }
   | {
@@ -153,7 +155,10 @@ function isCount(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
-function checkChange(raw: RawRunChange): Result<RunChange, InvalidRunResult> {
+function checkChange(raw: RawRunChange | null): Result<RunChange | null, InvalidRunResult> {
+  if (raw === null) {
+    return ok(null);
+  }
   const commit = parseCommitId(raw.commit);
   if (!commit.ok) {
     return invalid(`change.commit: ${commit.error.message}`);
@@ -216,7 +221,7 @@ export function parseStageJobResult(
   if (hasControlCharacters(raw.message)) {
     return invalid('message must not hold control characters other than \\n and \\t.');
   }
-  const change = raw.change === null ? ok(null) : checkChange(raw.change);
+  const change = checkChange(raw.change);
   if (!change.ok) {
     return change;
   }
@@ -228,8 +233,8 @@ export function parseStageJobResult(
     return invalid('An empty_change failure has no change.');
   }
   const needed = requiredTest[raw.reason];
-  if (needed !== undefined && (test.value?.status !== needed || change.value === null)) {
-    return invalid(`A ${raw.reason} failure has a change and a ${needed} test.`);
+  if (needed !== undefined && test.value?.status !== needed) {
+    return invalid(`A ${raw.reason} failure has a ${needed} test.`);
   }
   return ok({
     outcome: 'failed',

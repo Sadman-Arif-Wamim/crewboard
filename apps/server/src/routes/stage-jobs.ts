@@ -15,6 +15,7 @@ import {
 import type { OrgTransaction } from '@crewboard/db';
 import {
   parseStageJobResult,
+  runBranchName,
   stageJobReleaseReasons,
   type CapabilityLifetimeMs,
   type LeasedStageJob,
@@ -111,7 +112,13 @@ const claimedSchema = z.object({
     base_commit: z
       .string()
       .describe(
-        'The commit on the project’s main to start from. GET the job’s repository to fetch it.',
+        'The commit to start from: on the project’s main, or on the branch of base_run_id. GET the job’s repository to fetch it.',
+      ),
+    base_run_id: z
+      .string()
+      .nullable()
+      .describe(
+        'The ticket’s earlier run whose branch, crewboard/<ticket_id>/<base_run_id>, holds base_commit; null when main does.',
       ),
   }),
   lease: leaseSchema,
@@ -180,6 +187,7 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
             stage: job.stage,
             attempt: job.attempt,
             base_commit: job.baseCommit,
+            base_run_id: job.baseRunId,
           },
           lease: leaseJson(job, deps.leaseDurationMs),
         },
@@ -249,7 +257,7 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
       method: 'POST',
       url: '/v1/orgs/:org_id/stage-jobs/:job_id/complete',
       summary: 'A runner finishes a job with its outcome and what the run produced',
-      description: `${credentialNote} A run that succeeded names its change, which must be the tip of its pushed branch, and its passed (or not configured) test. A run that failed names a reason, and its change and test when it got that far: an empty change is empty_change, a failed test tests_failed, never succeeded. Crewboard-Event-Seq holds the seq of its stage_job.completed event.`,
+      description: `${credentialNote} A run that succeeded names its change, which must be the tip of its pushed branch, and its passed (or not configured) test; its change is null only when it checked the ticket's work and found nothing to change. A run that failed names a reason, and its change and test when it got that far: an empty change is empty_change, a failed test tests_failed, never succeeded. Crewboard-Event-Seq holds the seq of its stage_job.completed event.`,
       tags,
       body: completionBody,
       response: { 204: z.null().describe('Completed.') },
@@ -281,7 +289,7 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
     {
       url: '/v1/orgs/:org_id/stage-jobs/:job_id/repository',
       summary: 'A runner fetches the repository of a job it is working on, as a git bundle',
-      description: `${credentialNote} Send the lease's fencing token in the ${fencingTokenHeader} header. The bundle holds the project's main, which holds the job's base_commit: fetch it into a repository, then check out base_commit. Building a bundle runs git on the server, so a server builds only a few at once; a 503 carries Retry-After.`,
+      description: `${credentialNote} Send the lease's fencing token in the ${fencingTokenHeader} header. The bundle holds the project's main and, when the job has a base_run_id, that run's branch; one of them holds the job's base_commit: fetch it into a repository, then check out base_commit. Building a bundle runs git on the server, so a server builds only a few at once; a 503 carries Retry-After.`,
       tags,
       response: {
         200: {
@@ -306,7 +314,12 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
         }
         const job = checked.value;
         const build = await deps.bundler.build(
-          { orgId: job.orgId, projectId: job.projectId, baseCommit: job.baseCommit },
+          {
+            orgId: job.orgId,
+            projectId: job.projectId,
+            baseCommit: job.baseCommit,
+            baseBranch: job.baseRunId === null ? null : runBranchName(job.ticketId, job.baseRunId),
+          },
           signal,
         );
         switch (build.kind) {
@@ -322,7 +335,7 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
               serverProblem(
                 request,
                 'BaseCommitUnavailable',
-                'The job’s base commit is not on its project’s main.',
+                'The job’s base commit is not on its project’s main, nor on the branch of the run it continues from.',
               ),
             );
           case 'busy':

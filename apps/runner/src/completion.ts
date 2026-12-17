@@ -11,15 +11,17 @@ type CompletionBody = DistributiveOmit<
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-function changeJson(change: RunChange) {
-  return {
-    commit: change.commit,
-    diff: {
-      files_changed: change.diff.filesChanged,
-      insertions: change.diff.insertions,
-      deletions: change.diff.deletions,
-    },
-  };
+function changeJson(change: RunChange | null) {
+  return change === null
+    ? null
+    : {
+        commit: change.commit,
+        diff: {
+          files_changed: change.diff.filesChanged,
+          insertions: change.diff.insertions,
+          deletions: change.diff.deletions,
+        },
+      };
 }
 
 function testJson(test: TestRun) {
@@ -59,7 +61,7 @@ export function completionBodyOf(result: StageJobResult): CompletionBody {
     outcome: 'failed',
     reason: result.reason,
     message: result.message,
-    change: result.change === null ? null : changeJson(result.change),
+    change: changeJson(result.change),
     test: result.test === null ? null : testJson(result.test),
   };
 }
