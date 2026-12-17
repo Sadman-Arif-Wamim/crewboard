@@ -106,6 +106,8 @@ function actorJson(actor: EventActor) {
       return { kind: 'system' as const, component: actor.component };
     case 'runner':
       return { kind: 'runner' as const, runner_id: actor.runnerId };
+    case 'agent':
+      return { kind: 'agent' as const, run_id: actor.runId };
     default:
       return assertNever(actor);
   }

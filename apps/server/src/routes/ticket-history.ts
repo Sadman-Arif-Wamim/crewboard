@@ -20,6 +20,9 @@ const actorSchema = z
     z
       .object({ kind: z.literal('runner'), runner_id: z.string() })
       .describe('A paired runner, by ID.'),
+    z
+      .object({ kind: z.literal('agent'), run_id: z.string() })
+      .describe('The agent of a run, by the run’s ID.'),
   ])
   .describe('Who caused the event, by ID only.');
 

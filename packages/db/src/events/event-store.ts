@@ -4,6 +4,7 @@ import {
   EventId,
   err,
   ok,
+  RunId,
   RunnerId,
   UserId,
   type Clock,
@@ -22,7 +23,9 @@ export type EventActor =
   /** A part of crewboard acting on its own, such as `scheduler`. */
   | { readonly kind: 'system'; readonly component: string }
   /** A paired runner, writing with its credential. */
-  | { readonly kind: 'runner'; readonly runnerId: RunnerId };
+  | { readonly kind: 'runner'; readonly runnerId: RunnerId }
+  /** The agent of one run, calling the board's tools with its capability token. */
+  | { readonly kind: 'agent'; readonly runId: RunId };
 
 /** An event to append. The store assigns its ID, sequence number, time and hashes. */
 export interface NewEvent {
@@ -138,6 +141,8 @@ function actorJson(actor: EventActor): JsonValue {
       return { kind: 'system', component: actor.component };
     case 'runner':
       return { kind: 'runner', runner_id: actor.runnerId };
+    case 'agent':
+      return { kind: 'agent', run_id: actor.runId };
     default:
       return assertNever(actor);
   }
@@ -210,8 +215,14 @@ function storedActor(row: unknown): EventActor {
         return { kind: 'runner', runnerId: runnerId.value };
       }
     }
+    if (actor.kind === 'agent' && 'run_id' in actor) {
+      const runId = RunId.parse(actor.run_id);
+      if (runId.ok) {
+        return { kind: 'agent', runId: runId.value };
+      }
+    }
   }
-  throw new Error('Stored actor is neither a user, a system component nor a runner.');
+  throw new Error('Stored actor is neither a user, a system component, a runner nor an agent.');
 }
 
 /** For this package's readers: a stored event row, upcast to the latest version of its type. */

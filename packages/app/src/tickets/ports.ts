@@ -13,6 +13,7 @@ import type {
   OrgId,
   ProjectId,
   Result,
+  RunId,
   RunnerId,
   TicketId,
   UserId,
@@ -105,11 +106,12 @@ export interface TicketReader {
   ): Promise<Result<FoundTicket, ProjectNotFound | TicketNotFound>>;
 }
 
-/** Who caused an event: a person, a part of crewboard or a runner, by ID only (ADR 0009). */
+/** Who caused an event: a person, a part of crewboard, a runner or a run’s agent, by ID only (ADR 0009). */
 export type HistoryActor =
   | { readonly kind: 'user'; readonly userId: UserId }
   | { readonly kind: 'system'; readonly component: string }
-  | { readonly kind: 'runner'; readonly runnerId: RunnerId };
+  | { readonly kind: 'runner'; readonly runnerId: RunnerId }
+  | { readonly kind: 'agent'; readonly runId: RunId };
 
 /** A stored event about a ticket, upcast to the latest version of its type (ADR 0010). */
 export interface HistoryEvent {

@@ -1,4 +1,4 @@
-import type { OrgId } from '@crewboard/kernel';
+import { RunId, type OrgId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -83,6 +83,24 @@ async function verify(orgId: OrgId, pageSize?: number) {
 }
 
 describe('appending events', () => {
+  it('names an agent by its run, and reads it back', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const actor = { kind: 'agent', runId: RunId.generate(ids) } as const;
+    await appendOne(orgId, { type: 'example.recorded', version: 1, actor, traceId, payload: {} });
+
+    const stored = await postgres.owner.query('SELECT actor FROM events WHERE org_id = $1', [
+      orgId,
+    ]);
+    expect(stored.rows).toEqual([{ actor: { kind: 'agent', run_id: actor.runId } }]);
+    const [event] = await withOrgTransaction(
+      postgres.app,
+      orgId,
+      (transaction) => store.readEvents(transaction, { afterSeq: 0 }),
+      options(),
+    );
+    expect(event?.actor).toEqual(actor);
+  });
+
   it('stores the envelope, the outbox row and the new head together', async () => {
     const orgId = await anOrganization(postgres.owner, ids);
     const userId = await aUser(postgres.owner, ids);
