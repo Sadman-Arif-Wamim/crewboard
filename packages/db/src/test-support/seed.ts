@@ -35,7 +35,8 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
 /**
  * An organization with a member, a project with two tickets, one waiting for the other, an
  * idempotency record, a paired runner holding a stage job of the first ticket, with one progress
- * entry, an artifact and a request for a review, and a request to pair another runner.
+ * entry, an artifact and a request for a review, a merge of the other ticket, and a request to pair
+ * another runner.
  */
 export async function aPopulatedOrganization(
   owner: DatabasePool,
@@ -127,6 +128,13 @@ export async function aPopulatedOrganization(
     `INSERT INTO stage_job_review_requests (org_id, job_id, fencing_token, summary, requested_at)
      VALUES ($1, $2, 1, 'Example summary.', now())`,
     [orgId, stageJobId],
+  );
+  await owner.query(
+    `INSERT INTO ticket_merges (
+       org_id, project_id, ticket_id, run_id, approved_commit, outcome, merge_commit, decided_at
+     )
+     VALUES ($1, $2, $3, $4, $5, 'merged', $5, now())`,
+    [orgId, projectId, blockerId, RunId.generate(ids), exampleBaseCommit],
   );
   return { orgId, userId, projectId };
 }
