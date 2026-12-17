@@ -17,6 +17,7 @@ describe('gitEnvironment', () => {
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_CONFIG_GLOBAL: gitNullPath,
       GIT_TERMINAL_PROMPT: '0',
+      GIT_ATTR_NOSYSTEM: '1',
       GIT_AUTHOR_NAME: 'crewboard',
       GIT_AUTHOR_EMAIL: 'crewboard@crewboard.invalid',
       GIT_COMMITTER_NAME: 'crewboard',
