@@ -163,6 +163,15 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
     branches: { tipOf: unavailable, importBundle: unavailable },
     capabilityTokens: { sign: unavailable, verify: unavailable },
     capabilityLifetimeMs: capabilityLifetimeMs.value,
+    agentTools: {
+      log: { record: unavailable },
+      dependencyReader: { dependenciesOf: unavailable },
+      logIn: () => ({ record: unavailable }),
+      artifactStoreIn: () => ({ countOf: unavailable, add: unavailable }),
+      reviewStoreIn: () => ({ isRequested: unavailable, add: unavailable }),
+      maxArtifactBytes: 256 * 1024,
+    },
+    agentCallLimiter: { tryTake: () => true },
     maxBranchBytes: 1024 * 1024,
     tempDir: '/unavailable',
   };

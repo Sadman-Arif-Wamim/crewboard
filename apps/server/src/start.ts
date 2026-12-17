@@ -3,7 +3,10 @@
 import { rm } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
+  agentArtifactStoreIn,
+  agentReviewStoreIn,
   checkDatabaseRole,
+  createDependencyReader,
   createEventStore,
   createIdempotentWrites,
   createIdentityStore,
@@ -13,6 +16,8 @@ import {
   createProjectReader,
   createRunnerRegistry,
   createStageJobReader,
+  createToolCallLog,
+  toolCallLogIn,
   pairingCodes,
   progressStoreIn,
   runnerStoreIn,
@@ -37,6 +42,7 @@ import { createFeedHub } from './feed/hub.ts';
 import { systemFeedTimers } from './feed/timers.ts';
 import { createFeedEvents, startFeedNotifications } from './feed/wiring.ts';
 import { startIdempotencyCleanup } from './idempotency-cleanup.ts';
+import { agentCallLimit } from './mcp/route.ts';
 import { createRateLimiter, pairingRequestLimit } from './http/rate-limit.ts';
 import { currentTraceId } from './http/trace-id.ts';
 import {
@@ -136,6 +142,15 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
           clock: systemClock,
         }),
         capabilityLifetimeMs: config.capabilities.lifetimeMs,
+        agentTools: {
+          log: createToolCallLog({ pool: lazyPool, eventStore }),
+          dependencyReader: createDependencyReader({ pool: lazyPool }),
+          logIn: (transaction) => toolCallLogIn(transaction, eventStore),
+          artifactStoreIn: (transaction) => agentArtifactStoreIn(transaction, eventStore),
+          reviewStoreIn: (transaction) => agentReviewStoreIn(transaction, eventStore),
+          maxArtifactBytes: config.maxArtifactBytes,
+        },
+        agentCallLimiter: createRateLimiter({ clock: systemClock, ...agentCallLimit }),
         maxBranchBytes,
         tempDir: bundleTempDir,
       },

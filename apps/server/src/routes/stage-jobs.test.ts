@@ -36,6 +36,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableStageJobDeps,
   unavailableTicketDeps,
 } from '../auth/unavailable.ts';
 import { createRateLimiter } from '../http/rate-limit.ts';
@@ -213,6 +214,7 @@ async function aStageJobServer(): Promise<StageJobServer> {
         pairingLimiter: createRateLimiter({ clock, limit: 3, windowMs: 600_000, maxClients: 10 }),
       },
       stageJobs: {
+        ...unavailableStageJobDeps(),
         stageJobStoreIn: (transaction) => jobs.storeFor(transaction.orgId),
         leaseDurationMs: parsed(parseLeaseDuration(30_000)),
         stageJobReader: jobs.reader,

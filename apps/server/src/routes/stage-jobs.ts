@@ -32,7 +32,9 @@ import {
 } from '../http/fenced-write.ts';
 import { resultResponse, writeRoute, type WriteDeps } from '../http/idempotency.ts';
 import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
+import type { RateLimiter } from '../http/rate-limit.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
+import type { AgentToolConfig } from '../mcp/tool-call.ts';
 import {
   bundleRetryAfterSeconds,
   bundleStream,
@@ -42,7 +44,7 @@ import { eventSeqHeader } from './projects.ts';
 import { completionBody, rawResultOf } from './run-result-body.ts';
 import { registerRunRoutes } from './stage-job-runs.ts';
 
-/** What the stage-job routes need from the composition root. */
+/** What the stage-job routes, and the tools of the jobs' agents, need from the composition root. */
 export interface StageJobRouteConfig {
   /** Stage jobs inside a runner's write transaction, which also records its key. */
   readonly stageJobStoreIn: (transaction: OrgTransaction) => StageJobStore;
@@ -60,6 +62,10 @@ export interface StageJobRouteConfig {
   readonly capabilityTokens: CapabilityTokens;
   /** From CREWBOARD_CAPABILITY_LIFETIME_MS. */
   readonly capabilityLifetimeMs: CapabilityLifetimeMs;
+  /** What the jobs' agents read and write through the board's tools. */
+  readonly agentTools: AgentToolConfig;
+  /** Caps how often each run's agent may call. */
+  readonly agentCallLimiter: RateLimiter;
   /** From CREWBOARD_RUN_BRANCH_MAX_BYTES. */
   readonly maxBranchBytes: number;
   /** The server's own temporary folder, where a pushed bundle waits while it is checked. */
