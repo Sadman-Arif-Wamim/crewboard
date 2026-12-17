@@ -102,6 +102,7 @@ describe('migrate against Postgres', () => {
       'stage_job_review_requests',
       'stage_jobs',
       'ticket_blockers',
+      'ticket_merges',
       'tickets',
       'users',
       'webauthn_challenges',
