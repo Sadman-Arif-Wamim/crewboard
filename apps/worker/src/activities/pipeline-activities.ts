@@ -1,8 +1,17 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   blockTicket,
   enterStage,
   finishTicket,
+  giveUpMerge,
+  mergeTicket,
+  startAttemptAfterConflict,
   startStageAttempt,
+  type ApprovedCommit,
+  type MainBranch,
+  type MergeDeps,
+  type MergeFailure,
+  type MergeReport,
   type MoveFailure,
   type PipelineDeps,
   type PipelineRole,
@@ -11,6 +20,7 @@ import {
   type Tracer,
 } from '@crewboard/app';
 import {
+  mergeStoreIn,
   pipelineStoreIn,
   withOrgTransaction,
   type EventStore,
@@ -23,6 +33,7 @@ import type {
   IdGenerator,
   OrgId,
   ProjectId,
+  Random,
   Result,
   RunId,
   StageJobId,
@@ -30,6 +41,7 @@ import type {
   UserId,
 } from '@crewboard/kernel';
 import { ApplicationFailure, CompleteAsyncError, Context } from '@temporalio/activity';
+import { ApprovedCommitMissing } from '../repositories/merge-commit.ts';
 import { stageReport, type StageReport } from '../pipelines/planned-stages.ts';
 import type { PipelineRequest, PreparedPipeline } from '../pipelines/read-pipeline.ts';
 
@@ -56,12 +68,29 @@ export interface AgentStageRequest extends TicketRef {
   readonly base: { readonly commit: CommitId; readonly runId: RunId | null };
   /** The job that sent the work back, if one did. */
   readonly returnedBy: StageJobId | null;
+  /** The run whose merge conflicted, when that is why the ticket is being built again. */
+  readonly conflictedRun?: RunId;
 }
 
 export interface FinishTicketRequest extends TicketRef {
   readonly from: TicketPosition;
   readonly approvedBy: UserId;
 }
+
+export interface MergeTicketRequest extends TicketRef {
+  readonly from: TicketPosition;
+  /** The commit the person approved, the only one that may be merged. */
+  readonly approved: ApprovedCommit;
+  readonly approvedBy: UserId;
+}
+
+export interface GiveUpMergeRequest extends MergeTicketRequest {
+  /** Why the ticket is blocked, unless its work turns out to be on `main`. */
+  readonly reason: string;
+}
+
+/** What a merge stage came to, once no other merge is in its way. */
+export type SettledMerge = Exclude<MergeReport, { readonly kind: 'busy' }>;
 
 export interface BlockTicketRequest extends TicketRef {
   readonly reason: string;
@@ -81,7 +110,23 @@ export interface PipelineSteps {
     DomainError<string>
   >;
   readonly finishTicket: Step<FinishTicketRequest, TicketPosition, MoveFailure>;
+  readonly mergeTicket: Step<MergeTicketRequest, MergeReport, MergeFailure>;
+  readonly giveUpMerge: Step<
+    GiveUpMergeRequest,
+    MergeReport | { readonly kind: 'blocked' },
+    DomainError<string>
+  >;
   readonly blockTicket: Step<BlockTicketRequest, TicketPosition, DomainError<string>>;
+}
+
+/** Queues a job with what sent the work back to it: a job's findings, or a merge's conflict. */
+export function startAttempt(
+  deps: PipelineDeps & Pick<MergeDeps, 'merges'>,
+  { conflictedRun, ...request }: AgentStageRequest & { readonly taskToken: Uint8Array },
+) {
+  return conflictedRun === undefined
+    ? startStageAttempt(deps, request)
+    : startAttemptAfterConflict(deps, { ...request, conflictedRun });
 }
 
 /** The steps through Postgres, as the worker takes them. */
@@ -91,24 +136,40 @@ export function pipelineStepsInPostgres(deps: {
   readonly clock: Clock;
   readonly ids: IdGenerator;
   readonly tracer: Tracer;
+  /** Every project's `main`, which only the merge stage moves. */
+  readonly main: MainBranch;
 }): PipelineSteps {
-  const { pool, eventStore, clock, ids, tracer } = deps;
+  const { pool, eventStore, clock, ids, tracer, main } = deps;
   const step =
     <Input, Value, Failure>(
-      useCase: (deps: PipelineDeps, input: Input) => Promise<Result<Value, Failure>>,
+      useCase: (
+        deps: PipelineDeps & MergeDeps,
+        input: Input,
+        signal: AbortSignal,
+      ) => Promise<Result<Value, Failure>>,
     ): Step<Input & Pick<TicketRef, 'orgId'>, Value, Failure> =>
     (request, signal) =>
       withOrgTransaction(
         pool,
         request.orgId,
         (transaction) =>
-          useCase({ clock, ids, tracer, store: pipelineStoreIn(transaction, eventStore) }, request),
+          useCase(
+            {
+              ...{ clock, ids, tracer, main },
+              store: pipelineStoreIn(transaction, eventStore),
+              merges: mergeStoreIn(transaction, eventStore),
+            },
+            request,
+            signal,
+          ),
         { signal },
       );
   return {
     enterStage: step(enterStage),
-    startStageAttempt: step(startStageAttempt),
+    startStageAttempt: step(startAttempt),
     finishTicket: step(finishTicket),
+    mergeTicket: step(mergeTicket),
+    giveUpMerge: step(giveUpMerge),
     blockTicket: step(blockTicket),
   };
 }
@@ -120,6 +181,42 @@ export interface PipelineActivityDeps {
     signal: AbortSignal,
   ) => Promise<PreparedPipeline>;
   readonly steps: PipelineSteps;
+  /** Spreads the waits of merges into one repository. */
+  readonly random: Random;
+}
+
+/** The longest wait before asking again for a repository another merge holds. */
+const maxBusyWaitMs = 1_000;
+
+/**
+ * Repeats `attempt` while another merge holds the repository. Each try is a transaction of its own,
+ * so a waiting merge holds no database connection. It stops with the activity's own time, which
+ * Temporal does not signal to an activity that sends no heartbeats.
+ */
+async function onceFree<T extends { readonly kind: string }>(
+  random: Random,
+  attempt: (signal: AbortSignal) => Promise<Result<T, DomainError<string>>>,
+): Promise<Exclude<T, { readonly kind: 'busy' }>> {
+  const { cancellationSignal, info } = Context.current();
+  const signal = AbortSignal.any([
+    cancellationSignal,
+    AbortSignal.timeout(info.startToCloseTimeoutMs),
+  ]);
+  for (;;) {
+    const report = accepted(await attempt(signal));
+    if (isFree(report)) {
+      return report;
+    }
+    // Between a quarter of the longest wait and all of it.
+    const share = 0.25 + (0.75 * random.nextUint32()) / 2 ** 32;
+    await sleep(share * maxBusyWaitMs, undefined, { signal });
+  }
+}
+
+function isFree<T extends { readonly kind: string }>(
+  report: T,
+): report is Exclude<T, { readonly kind: 'busy' }> {
+  return report.kind !== 'busy';
 }
 
 /** The step's value. A refusal would be the same on every attempt, so it is not retried. */
@@ -135,8 +232,21 @@ function accepted<T>(result: Result<T, DomainError<string>>): T {
  * already did its work changes nothing. Anything thrown but a refusal, such as Postgres being away,
  * is retried.
  */
-export function createPipelineActivities({ readPipeline, steps }: PipelineActivityDeps) {
+export function createPipelineActivities({ readPipeline, steps, random }: PipelineActivityDeps) {
   const signal = () => Context.current().cancellationSignal;
+  const logMerge = (
+    { orgId, ticketId, approved }: MergeTicketRequest,
+    report: SettledMerge | { readonly kind: 'blocked' },
+  ) => {
+    Context.current().log.info('merge settled', {
+      org_id: orgId,
+      ticket_id: ticketId,
+      run_id: approved.runId,
+      approved_commit: approved.commit,
+      outcome: report.kind,
+      ...(report.kind === 'merged' ? { merge_commit: report.mergeCommit } : {}),
+    });
+  };
   return {
     /** The stages the ticket goes through, and the commit its work starts from. */
     preparePipeline: (request: PipelineRequest): Promise<PreparedPipeline> =>
@@ -176,6 +286,32 @@ export function createPipelineActivities({ readPipeline, steps }: PipelineActivi
     /** Marks the ticket done, on a person's approval. */
     finishTicket: async (request: FinishTicketRequest): Promise<TicketPosition> =>
       accepted(await steps.finishTicket(request, signal())),
+
+    /**
+     * Merges the approved commit into `main` and finishes the ticket, or sends it back to build on
+     * a conflict (ADR 0035). Merges into one repository wait here for each other.
+     */
+    mergeTicket: async (request: MergeTicketRequest): Promise<SettledMerge> => {
+      try {
+        const report = await onceFree(random, (stop) => steps.mergeTicket(request, stop));
+        logMerge(request, report);
+        return report;
+      } catch (error) {
+        if (error instanceof ApprovedCommitMissing) {
+          throw ApplicationFailure.nonRetryable(error.message, error.name);
+        }
+        throw error;
+      }
+    },
+
+    /** Blocks a ticket whose merge failed, unless its work reached `main` after all. */
+    giveUpMerge: async (
+      request: GiveUpMergeRequest,
+    ): Promise<SettledMerge | { readonly kind: 'blocked' }> => {
+      const report = await onceFree(random, (stop) => steps.giveUpMerge(request, stop));
+      logMerge(request, report);
+      return report;
+    },
 
     /** Stops the ticket, with the reason shown to people. */
     blockTicket: async (request: BlockTicketRequest): Promise<TicketPosition> =>

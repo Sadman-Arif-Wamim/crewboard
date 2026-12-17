@@ -62,6 +62,9 @@ const eventStore = createEventStore({ clock, ids, catalogue: eventCatalogue });
 /** Run branches whose tips the tests set; git itself is the server's concern. */
 const branches = createInMemoryRunBranches();
 
+/** No pipeline here has a merge stage. */
+const noMerge = () => Promise.reject(new Error('not used'));
+
 let db: TestPostgres;
 let client: Client;
 let clientConnection: Connection;
@@ -90,7 +93,11 @@ beforeAll(async () => {
           baseCommit: commitOf(0xba5e),
           stages: [{ ...buildStage, retry }, reviewStage],
         }),
-      steps: pipelineStepsInPostgres({ pool: db.app, eventStore, clock, ids, tracer }),
+      random: systemRandom,
+      steps: pipelineStepsInPostgres({
+        ...{ pool: db.app, eventStore, clock, ids, tracer },
+        main: { merge: noMerge, findMerge: noMerge },
+      }),
     }),
   });
   running = worker.run();

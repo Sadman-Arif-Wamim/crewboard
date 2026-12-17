@@ -28,6 +28,9 @@ export interface PlannedHumanStage {
 export interface PlannedMergeStage {
   readonly name: string;
   readonly role: 'merge';
+  /** One attempt's, the wait for other merges into the repository included. */
+  readonly timeoutMs: number;
+  readonly retry: RetryPolicy;
 }
 
 export type PlannedStage = PlannedAgentStage | PlannedHumanStage | PlannedMergeStage;
@@ -46,7 +49,7 @@ function planned(stage: Stage): PlannedStage {
     case 'human':
       return { name, role: 'human', timeoutMs };
     case 'merge':
-      return { name, role: 'merge' };
+      return { name, role: 'merge', timeoutMs, retry: stage.retry };
     default:
       return assertNever(stage);
   }

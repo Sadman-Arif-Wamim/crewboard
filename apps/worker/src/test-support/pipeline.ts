@@ -3,10 +3,14 @@
 // the task tokens and the retries are real.
 import {
   stageVerdict,
-  startStageAttempt,
   blockTicket,
   enterStage,
   finishTicket,
+  giveUpMerge,
+  mergeTicket,
+  type MainBranch,
+  type MergeDeps,
+  type MergeStore,
   type PipelineDeps,
   type StageJobAttachments,
 } from '@crewboard/app';
@@ -34,6 +38,7 @@ import {
 import { ApplicationFailure, type Client } from '@temporalio/client';
 import {
   createPipelineActivities,
+  startAttempt,
   type AgentStageRequest,
   type PipelineActivityDeps,
 } from '../activities/pipeline-activities.ts';
@@ -63,10 +68,11 @@ const retry = {
   backoffCoefficient: 2,
   maxIntervalSeconds: 300,
 };
-/** The default pipeline's stages, without its merge. */
+/** The default pipeline's stages. */
 export const buildStage = { name: 'build', role: 'build', timeoutMs: 3_600_000, retry } as const;
 export const qaStage = { name: 'qa', role: 'qa', timeoutMs: 3_600_000, retry } as const;
 export const reviewStage = { name: 'review', role: 'human', timeoutMs: 604_800_000 } as const;
+export const mergeStage = { name: 'merge', role: 'merge', timeoutMs: 600_000, retry } as const;
 
 export function built(commit: CommitId): StageJobResult {
   return {
@@ -96,6 +102,7 @@ export function failedFor(reason: 'agent_failed' | 'invalid_job'): StageJobResul
  * and a tracer, which only test files may import, so each test file makes its own.
  */
 export interface TestBoard extends PipelineDeps {
+  readonly mergeStore: MergeStore;
   readonly tickets: Map<TicketId, Ticket>;
   readonly jobs: Map<StageJobId, StageJob>;
   readonly attachments: ReadonlyMap<StageJobId, StageJobAttachments>;
@@ -110,10 +117,16 @@ export function aPipelineTicket(options: {
   /** One for each job, in the order they are queued; `silent` leaves the job open. */
   readonly results: readonly (StageJobResult | 'silent')[];
   readonly readPipeline?: PipelineActivityDeps['readPipeline'];
+  /** The project's main, for a pipeline with a merge stage. */
+  readonly main?: MainBranch;
 }) {
   const { client, stages, board: pipelines } = options;
   const { clock, ids, store, tracer } = pipelines;
-  const deps: PipelineDeps = { clock, ids, store, tracer };
+  const noMain = () => Promise.reject(new Error('The test has no main to merge into.'));
+  const deps: PipelineDeps & MergeDeps = {
+    ...{ clock, ids, store, tracer, merges: pipelines.mergeStore },
+    main: options.main ?? { merge: noMain, findMerge: noMain },
+  };
   const [orgId, projectId] = [OrgId.generate(ids), ProjectId.generate(ids)];
   const reviewerId = UserId.generate(ids);
   const draft = createTicket(deps, {
@@ -163,13 +176,16 @@ export function aPipelineTicket(options: {
     readPipeline:
       options.readPipeline ??
       (() => Promise.resolve({ kind: 'ready', baseCommit: commitOf(0xba5e), stages })),
+    random: { nextUint32: () => 0 },
     steps: {
       enterStage: (request) => enterStage(deps, request),
       finishTicket: (request) => finishTicket(deps, request),
       blockTicket: (request) => blockTicket(deps, request),
+      mergeTicket: (request, signal) => mergeTicket(deps, request, signal),
+      giveUpMerge: (request, signal) => giveUpMerge(deps, request, signal),
       startStageAttempt: async (request) => {
         attempts.push(request);
-        const started = await startStageAttempt(deps, request);
+        const started = await startAttempt(deps, request);
         if (started.ok && started.value.kind === 'queued') {
           const { jobId } = started.value;
           tokens.set(jobId, request.taskToken);

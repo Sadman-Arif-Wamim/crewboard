@@ -1,12 +1,15 @@
 import { parseCommitId } from '@crewboard/domain';
 import { err, ok, OrgId, ProjectId, RunId, StageJobId, TicketId, UserId } from '@crewboard/kernel';
+import { createSeededRandom } from '@crewboard/kernel/testing';
 import { CompleteAsyncError } from '@temporalio/activity';
 import { MockActivityEnvironment } from '@temporalio/testing';
 import { describe, expect, it } from 'vitest';
+import { ApprovedCommitMissing } from '../repositories/merge-commit.ts';
 import { silentLogger } from '../test-support/temporal.ts';
 import {
   createPipelineActivities,
   type AgentStageRequest,
+  type MergeTicketRequest,
   type PipelineSteps,
   type TicketRef,
 } from './pipeline-activities.ts';
@@ -42,17 +45,19 @@ const unused = () => Promise.reject(new Error('not used'));
 function activities(steps: Partial<PipelineSteps>) {
   return createPipelineActivities({
     readPipeline: unused,
+    random: createSeededRandom(35),
     steps: {
       ...{ enterStage: unused, startStageAttempt: unused },
       ...{ finishTicket: unused, blockTicket: unused },
+      ...{ mergeTicket: unused, giveUpMerge: unused },
       ...steps,
     },
   });
 }
 
 /** Keeps the SDK's activity log lines out of test output. */
-function mockEnvironment(): MockActivityEnvironment {
-  return new MockActivityEnvironment(undefined, { logger: silentLogger });
+function mockEnvironment(startToCloseTimeoutMs = 60_000): MockActivityEnvironment {
+  return new MockActivityEnvironment({ startToCloseTimeoutMs }, { logger: silentLogger });
 }
 
 describe('runAgentStage', () => {
@@ -80,22 +85,72 @@ describe('runAgentStage', () => {
   });
 });
 
+const mergeRequest: MergeTicketRequest = {
+  ...{ ...ticket, from: { status: 'InReview', runId: null } },
+  approved: { runId: stageRequest.runId, commit },
+  approvedBy: parsed(UserId.parse(id(6))),
+};
+
+describe('mergeTicket', () => {
+  it('waits while another merge holds the repository, asking again each time', async () => {
+    let busy = 2;
+    const attempt = () =>
+      Promise.resolve(
+        ok(
+          busy-- > 0
+            ? ({ kind: 'busy' } as const)
+            : ({ kind: 'merged', mergeCommit: commit } as const),
+        ),
+      );
+    const { mergeTicket, giveUpMerge } = activities({
+      ...{ mergeTicket: attempt, giveUpMerge: attempt },
+    });
+    const merged = { kind: 'merged', mergeCommit: commit };
+    await expect(mockEnvironment().run(mergeTicket, mergeRequest)).resolves.toEqual(merged);
+    expect(busy).toBe(-1);
+    busy = 1;
+    const giveUp = { ...mergeRequest, reason: 'Example.' };
+    await expect(mockEnvironment().run(giveUpMerge, giveUp)).resolves.toEqual(merged);
+  });
+
+  it('stops waiting when its own time is up, which Temporal does not signal', async () => {
+    const env = mockEnvironment(300);
+    const { mergeTicket } = activities({
+      mergeTicket: () => Promise.resolve(ok({ kind: 'busy' })),
+    });
+    await expect(env.run(mergeTicket, mergeRequest)).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('does not retry when the approved commit is gone', async () => {
+    const { mergeTicket } = activities({
+      mergeTicket: () => Promise.reject(new ApprovedCommitMissing()),
+    });
+    await expect(mockEnvironment().run(mergeTicket, mergeRequest)).rejects.toMatchObject({
+      ...{ type: 'ApprovedCommitMissing', nonRetryable: true },
+    });
+  });
+});
+
 describe('every step', () => {
   it('fails a refusal as non-retryable, typed with its code', async () => {
     const refuse = () => Promise.resolve(err(moved));
-    const { enterTicketStage, runAgentStage, finishTicket, blockTicket } = activities({
+    const refusing = activities({
       enterStage: refuse,
       startStageAttempt: refuse,
       finishTicket: refuse,
       blockTicket: refuse,
+      mergeTicket: refuse,
+      giveUpMerge: refuse,
     });
     const approvedBy = parsed(UserId.parse(id(6)));
     const env = mockEnvironment();
     for (const attempt of [
-      env.run(enterTicketStage, { ...ticket, from, role: 'build', sentBack: false }),
-      env.run(runAgentStage, stageRequest),
-      env.run(finishTicket, { ...ticket, from, approvedBy }),
-      env.run(blockTicket, { ...ticket, reason: 'Example.' }),
+      env.run(refusing.enterTicketStage, { ...ticket, from, role: 'build', sentBack: false }),
+      env.run(refusing.runAgentStage, stageRequest),
+      env.run(refusing.finishTicket, { ...ticket, from, approvedBy }),
+      env.run(refusing.blockTicket, { ...ticket, reason: 'Example.' }),
+      env.run(refusing.mergeTicket, mergeRequest),
+      env.run(refusing.giveUpMerge, { ...mergeRequest, reason: 'Example.' }),
     ]) {
       await expect(attempt).rejects.toMatchObject({ type: 'TicketMoved', nonRetryable: true });
     }
