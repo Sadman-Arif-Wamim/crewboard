@@ -1,0 +1,236 @@
+// A job's whole run against real git and the simulated agent over stdio, with the API faked: the
+// scripted files appear in the workspace, the work is committed as crewboard and pushed as the
+// run's branch, and the test command decides between succeeded and failed.
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ProgressEntry } from '@crewboard/domain';
+import { createGit, type Git } from '@crewboard/git';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  builtInAgentCommand,
+  runAgentJob,
+  type AgentJobDeps,
+  type AgentWorkspace,
+  type BranchPush,
+} from './agent-job.ts';
+import type { ClaimedJob } from './api.ts';
+import { allowlistedEnvironment } from './programs.ts';
+
+const git: Git = createGit({ timeoutMs: 30_000, host: process.env });
+const signal = new AbortController().signal;
+const branch = 'crewboard/example-ticket/example-run';
+
+let root: string;
+let workspace: AgentWorkspace;
+let baseCommit: string;
+let sentProgress: ProgressEntry[];
+let pushedBundles: string[];
+
+const retry = {
+  max_attempts: 1,
+  initial_interval_seconds: 1,
+  backoff_coefficient: 1,
+  max_interval_seconds: 1,
+};
+
+/** A pipeline whose build stage runs `script` with Node as its test command. */
+function pipelineTesting(script: string) {
+  return JSON.stringify({
+    version: 1,
+    stages: [
+      {
+        name: 'build',
+        kind: 'agent',
+        timeout_minutes: 5,
+        retry,
+        test_command: [process.execPath, '-e', script],
+      },
+      { name: 'review', kind: 'human', timeout_minutes: 60 },
+      { name: 'merge', kind: 'merge', timeout_minutes: 5, retry },
+    ],
+  });
+}
+
+/** A checkout like the runner's: a worktree of a cache repository, on the run's branch. */
+async function aWorkspace(files: Readonly<Record<string, string>>): Promise<AgentWorkspace> {
+  const source = join(root, 'source');
+  await git.run(['init', '--quiet', '--initial-branch=main', source], { signal });
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(join(source, path, '..'), { recursive: true });
+    await writeFile(join(source, path), content);
+  }
+  await git.run(['-C', source, 'add', '--all'], { signal });
+  await git.run(['-C', source, 'commit', '--quiet', '-m', 'base'], { signal });
+  baseCommit = (await git.run(['-C', source, 'rev-parse', 'HEAD'], { signal })).trim();
+  const cache = join(root, 'cache.git');
+  await git.run(['clone', '--quiet', '--bare', source, cache], { signal });
+  const path = join(root, 'workspace');
+  await git.run(
+    [`--git-dir=${cache}`, 'worktree', 'add', '--quiet', '-B', branch, path, baseCommit],
+    { signal },
+  );
+  const gitDir = (await git.run(['rev-parse', '--absolute-git-dir'], { signal, cwd: path })).trim();
+  return { path, branch, gitDir };
+}
+
+function aJob(): ClaimedJob {
+  return {
+    id: 'example-job',
+    projectId: 'example-project',
+    ticketId: 'example-ticket',
+    runId: 'example-run',
+    stage: 'build',
+    attempt: 1,
+    baseCommit,
+    fencingToken: 1,
+    leaseDurationMs: 30_000,
+  };
+}
+
+function deps(
+  options: { description?: string; push?: (path: string) => Promise<BranchPush> } = {},
+): AgentJobDeps {
+  return {
+    api: {
+      ticketOf: () =>
+        Promise.resolve({
+          kind: 'ticket',
+          ticket: {
+            title: 'Add a greeting',
+            description: options.description ?? 'script: add-greeting',
+            lane: 'backend',
+          },
+        }),
+      sendProgress: (_job, entries) => {
+        sentProgress.push(...entries);
+        return Promise.resolve('stored');
+      },
+      pushBranch:
+        options.push === undefined
+          ? async (_job, path) => {
+              pushedBundles.push(await readFile(path, 'latin1'));
+              const tip = await git.run(['rev-parse', `refs/heads/${branch}`], {
+                signal,
+                env: { GIT_DIR: workspace.gitDir },
+              });
+              return { kind: 'pushed', commit: tip.trim() };
+            }
+          : (_job, path) => options.push?.(path) ?? Promise.reject(new Error('unreachable')),
+    },
+    git,
+    agent: {
+      command: [...builtInAgentCommand(), '--seed', '5'],
+      env: allowlistedEnvironment(process.env),
+      startTimeoutMs: 20_000,
+    },
+    tests: { env: allowlistedEnvironment(process.env), timeoutMs: 20_000 },
+    bundlePathOf: () => join(root, 'branch.bundle'),
+    log: { warn: () => undefined },
+  };
+}
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'crewboard-agent-job-int-'));
+  sentProgress = [];
+  pushedBundles = [];
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+describe('runAgentJob with the simulated agent', () => {
+  it('writes the scripted file, commits and pushes it, and succeeds when the test passes', async () => {
+    workspace = await aWorkspace({
+      '.crewboard/pipeline.json': pipelineTesting(
+        'require("node:fs").accessSync("src/greeting.js"); console.log("greeting found")',
+      ),
+    });
+
+    const run = await runAgentJob(deps(), aJob(), workspace, signal);
+
+    expect(await readFile(join(workspace.path, 'src', 'greeting.js'), 'utf8')).toContain(
+      'Hello, ${name}!',
+    );
+    expect(run).toMatchObject({
+      kind: 'finished',
+      result: {
+        outcome: 'succeeded',
+        change: { diff: { filesChanged: 1, insertions: 3, deletions: 0 } },
+        test: { status: 'passed', outputTail: 'greeting found\n' },
+      },
+    });
+    expect(pushedBundles).toHaveLength(1);
+    expect(pushedBundles[0]).toContain(`refs/heads/${branch}`);
+    expect(sentProgress.map((entry) => entry.kind)).toEqual(
+      expect.arrayContaining(['thought', 'message', 'tool_call']),
+    );
+  }, 60_000);
+
+  it('fails as tests_failed, with the pushed change, when the test fails', async () => {
+    workspace = await aWorkspace({
+      '.crewboard/pipeline.json': pipelineTesting('process.exit(1)'),
+    });
+    const run = await runAgentJob(deps(), aJob(), workspace, signal);
+    expect(run).toMatchObject({
+      kind: 'finished',
+      result: {
+        outcome: 'failed',
+        reason: 'tests_failed',
+        change: { diff: { filesChanged: 1 } },
+        test: { status: 'failed', exitCode: 1 },
+      },
+    });
+    expect(pushedBundles).toHaveLength(1);
+  }, 60_000);
+
+  it('fails as empty_change when the agent’s work changes nothing', async () => {
+    workspace = await aWorkspace({
+      '.crewboard/pipeline.json': pipelineTesting('process.exit(0)'),
+      'src/greeting.js': 'export function greeting(name) {\n  return `Hello, ${name}!`;\n}\n',
+    });
+    const run = await runAgentJob(deps(), aJob(), workspace, signal);
+    expect(run).toMatchObject({
+      kind: 'finished',
+      result: { outcome: 'failed', reason: 'empty_change', change: null, test: null },
+    });
+    expect(pushedBundles).toEqual([]);
+  }, 60_000);
+
+  it('fails as agent_failed when the agent refuses, pushing nothing', async () => {
+    workspace = await aWorkspace({
+      '.crewboard/pipeline.json': pipelineTesting('process.exit(0)'),
+    });
+    const run = await runAgentJob(
+      deps({ description: 'script: refuse' }),
+      aJob(),
+      workspace,
+      signal,
+    );
+    expect(run).toMatchObject({ kind: 'finished', result: { reason: 'agent_failed' } });
+    expect(pushedBundles).toEqual([]);
+  }, 60_000);
+
+  it('fails as branch_too_large when the server will not take the branch’s size', async () => {
+    workspace = await aWorkspace({
+      '.crewboard/pipeline.json': pipelineTesting('process.exit(0)'),
+    });
+    const run = await runAgentJob(
+      deps({ push: () => Promise.resolve({ kind: 'too-large' }) }),
+      aJob(),
+      workspace,
+      signal,
+    );
+    expect(run).toMatchObject({
+      kind: 'finished',
+      result: { reason: 'branch_too_large', change: null },
+    });
+  }, 60_000);
+
+  it('fails a job whose stage the pipeline at the base commit cannot run', async () => {
+    workspace = await aWorkspace({ 'README.md': 'Example\n' });
+    const run = await runAgentJob(deps(), { ...aJob(), stage: 'review' }, workspace, signal);
+    expect(run).toMatchObject({ kind: 'finished', result: { reason: 'stage_not_runnable' } });
+  }, 60_000);
+});

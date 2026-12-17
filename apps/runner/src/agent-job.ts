@@ -1,0 +1,194 @@
+// A job's whole run (P1-25, P1-26), in the workspace made for it: reads the ticket through the
+// API, runs the agent on it, commits what the agent changed under crewboard's identity, pushes
+// the run's branch, runs the stage's test command, and answers the result the job completes with.
+// An empty change or a failed test is a failed run, never a passed one.
+import { rm } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { parseCommitId, type StageJobResult } from '@crewboard/domain';
+import type { Git } from '@crewboard/git';
+import { promptFor, runAgent, type PromptTicket } from './agent-session.ts';
+import type { ClaimedJob } from './api.ts';
+import { createProgressRecorder, type ProgressAnswer } from './progress.ts';
+import type { ProgressEntry } from '@crewboard/domain';
+import {
+  bundleBranch,
+  commitWork,
+  failedRun,
+  runTests,
+  stageAtBase,
+  type RunCheckout,
+} from './run-work.ts';
+
+/** What the run asks the API, as the lease's holder. */
+export interface RunApi {
+  ticketOf(
+    job: ClaimedJob,
+    signal: AbortSignal,
+  ): Promise<{ readonly kind: 'ticket'; readonly ticket: PromptTicket } | LostLease>;
+  sendProgress(
+    job: ClaimedJob,
+    entries: readonly ProgressEntry[],
+    signal: AbortSignal,
+  ): Promise<ProgressAnswer>;
+  pushBranch(job: ClaimedJob, bundlePath: string, signal: AbortSignal): Promise<BranchPush>;
+}
+
+/** The lease is someone else's now, or the credential was revoked: the run stops. */
+export type LostLease = { readonly kind: 'lost' } | { readonly kind: 'revoked' };
+
+export type BranchPush =
+  | { readonly kind: 'pushed'; readonly commit: string }
+  | { readonly kind: 'too-large' }
+  /** The server would not take the branch; a fault of the runner's, not the agent's. */
+  | { readonly kind: 'refused'; readonly message: string }
+  | LostLease;
+
+export interface AgentJobDeps {
+  readonly api: RunApi;
+  readonly git: Git;
+  readonly agent: {
+    readonly command: readonly [string, ...string[]];
+    readonly env: Readonly<Record<string, string>>;
+    readonly startTimeoutMs: number;
+  };
+  readonly tests: { readonly env: Readonly<Record<string, string>>; readonly timeoutMs: number };
+  /** Where the job's branch bundle is written before it is pushed. */
+  bundlePathOf(job: ClaimedJob): string;
+  readonly log: { warn(details: Record<string, unknown>, message: string): void };
+}
+
+/** A checkout of the job's base commit on its run's branch. */
+export interface AgentWorkspace {
+  readonly path: string;
+  readonly branch: string;
+  readonly gitDir: string;
+}
+
+export type AgentJobResult =
+  { readonly kind: 'finished'; readonly result: StageJobResult } | { readonly kind: 'stopped' };
+
+const stopped: AgentJobResult = { kind: 'stopped' };
+
+function finished(result: StageJobResult): AgentJobResult {
+  return { kind: 'finished', result };
+}
+
+/** The simulated agent that ships with the runner, started over stdio by the same Node. */
+export function builtInAgentCommand(): readonly [string, ...string[]] {
+  return [process.execPath, fileURLToPath(import.meta.resolve('@crewboard/sim/stdio'))];
+}
+
+function isAborted(signal: AbortSignal): boolean {
+  return signal.aborted;
+}
+
+export async function runAgentJob(
+  deps: AgentJobDeps,
+  job: ClaimedJob,
+  workspace: AgentWorkspace,
+  signal: AbortSignal,
+): Promise<AgentJobResult> {
+  const baseCommit = parseCommitId(job.baseCommit);
+  if (!baseCommit.ok) {
+    return finished(failedRun('invalid_job', 'The server sent a base commit that does not parse.'));
+  }
+  const checkout: RunCheckout = { ...workspace, baseCommit: baseCommit.value };
+  const found = await stageAtBase(deps.git, checkout, job.stage, signal);
+  if (!found.ok) {
+    return finished(failedRun('stage_not_runnable', found.message));
+  }
+  const ticket = await deps.api.ticketOf(job, signal);
+  if (ticket.kind !== 'ticket') {
+    return stopped;
+  }
+
+  const progress = createProgressRecorder({
+    send: (entries) => deps.api.sendProgress(job, entries, signal),
+    log: deps.log,
+  });
+  let agent;
+  try {
+    agent = await runAgent({
+      ...deps.agent,
+      workspace: workspace.path,
+      prompt: promptFor(ticket.ticket),
+      turnTimeoutMs: found.stage.timeoutMinutes * 60_000,
+      progress,
+      signal,
+    });
+  } finally {
+    await progress.close();
+  }
+  if (agent.kind === 'stopped' || signal.aborted) {
+    return stopped;
+  }
+  if (agent.kind === 'failed') {
+    return finished(failedRun(agent.reason, agent.message));
+  }
+
+  const work = await commitWork(
+    deps.git,
+    checkout,
+    `crewboard: ${job.stage} for ticket ${job.ticketId}\n\nRun ${job.runId}, attempt ${String(job.attempt)}.`,
+    signal,
+  );
+  if (work.kind === 'empty') {
+    return finished(failedRun('empty_change', 'The agent finished without changing any file.'));
+  }
+
+  // Pushed before the tests run, so a failed test's change is on the server to look at.
+  const bundlePath = deps.bundlePathOf(job);
+  let pushed: BranchPush;
+  try {
+    await bundleBranch(deps.git, checkout, bundlePath, signal);
+    pushed = await deps.api.pushBranch(job, bundlePath, signal);
+  } finally {
+    await rm(bundlePath, { force: true });
+  }
+  switch (pushed.kind) {
+    case 'lost':
+    case 'revoked':
+      return stopped;
+    case 'too-large':
+      return finished(
+        failedRun('branch_too_large', 'The run’s branch is larger than the server accepts.'),
+      );
+    case 'refused':
+      throw new Error(`The server refused the run’s branch: ${pushed.message}`);
+    case 'pushed':
+      if (pushed.commit !== work.commit) {
+        throw new Error('The server answered another commit than the one the runner pushed.');
+      }
+  }
+
+  const change = { commit: work.commit, diff: work.diff };
+  const test = await runTests(found.stage, { cwd: workspace.path, ...deps.tests, signal });
+  // Read again: the narrowing from the check above does not hold across awaits.
+  if (isAborted(signal)) {
+    return stopped;
+  }
+  switch (test.status) {
+    case 'passed':
+    case 'not_configured':
+      return finished({ outcome: 'succeeded', change, test });
+    case 'failed':
+      return finished({
+        outcome: 'failed',
+        reason: 'tests_failed',
+        message:
+          test.exitCode === null
+            ? 'The test command did not run to an exit code.'
+            : `The test command exited with code ${String(test.exitCode)}.`,
+        change,
+        test,
+      });
+    case 'timed_out':
+      return finished({
+        outcome: 'failed',
+        reason: 'tests_timed_out',
+        message: `The test command ran longer than ${String(deps.tests.timeoutMs)} ms.`,
+        change,
+        test,
+      });
+  }
+}
