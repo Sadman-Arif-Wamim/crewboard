@@ -59,7 +59,7 @@ Each kind adds its own:
 
 - **`agent`**: an agent works on the ticket. It needs a `retry` policy, and may have a `test_command`. When it has one, the stage passes only if the command succeeds. Its timeout covers one attempt, including the wait for a runner. An agent stage named `qa` [checks the work](#the-qa-stage) instead of building it.
 - **`human`**: a person decides. It has no `retry`: a person's decision is not tried again, and its timeout is the deadline for it. When the deadline passes, the ticket is blocked.
-- **`merge`**: the ticket's work is merged. It needs a `retry` policy. crewboard can't merge yet: for now, a ticket that reaches this stage is blocked, with its work approved.
+- **`merge`**: the ticket's work is merged. It needs a `retry` policy. Its timeout covers one attempt, including the wait for other merges into the same repository. See [the merge stage](#the-merge-stage).
 
 A field the file does not know, such as a misspelt `timeout`, is a problem, not ignored.
 
@@ -86,6 +86,14 @@ An agent stage named `qa` checks what the stages before it built. It differs fro
 - When its `test_command` fails or takes too long, the ticket goes back to the nearest agent stage before `qa` that builds, and that stage's agent is told what failed. This is not a retry. After three such returns in a row, the ticket is blocked.
 
 When a person asks for changes at a `human` stage, the ticket goes back the same way. If no stage before it builds, the ticket is blocked.
+
+### The `merge` stage
+
+crewboard merges exactly the commit the person approved into `main`, as one merge commit per ticket. The ticket is then done, and the tickets that wait for it can start.
+
+- If the work conflicts with `main`, nothing on `main` changes. The ticket goes back to the nearest agent stage before that builds. That stage starts again from the current `main`, and its agent is told what conflicted. The new work needs a new approval.
+- If an agent stage changed the work after the last approval, the ticket is blocked. Put the `human` stage after every stage that builds.
+- If every attempt fails, the ticket is blocked.
 
 ## Rules between stages
 
