@@ -1,7 +1,8 @@
 // A simulated coding agent that speaks the Agent Client Protocol through the official library
 // (@agentclientprotocol/sdk), so the runner can be tested end to end without a model. Each prompt
 // names a session script by a line `script: <id>`; the agent plays its steps as session updates
-// and file writes through the client's file system methods, then ends the turn with the script's
+// and file writes through the client's file system methods, calls the tools of the MCP server the
+// session names, then ends the turn with the script's
 // end reason. Everything it sends is decided by the script and the seed: the same pair gives the
 // same session, update for update.
 import { isAbsolute, join } from 'node:path';
@@ -18,6 +19,13 @@ import {
 } from '@agentclientprotocol/sdk';
 import type { Random } from '@crewboard/kernel';
 import { createSeededRandom } from '@crewboard/kernel/testing';
+import {
+  connectBoardTools,
+  httpServerOf,
+  traceMetaOf,
+  type BoardTools,
+  type HttpMcpServer,
+} from './board-tools.ts';
 import type { ScriptCatalogue, ScriptStep, SessionScript } from './script.ts';
 
 export interface SimAgentOptions {
@@ -38,6 +46,10 @@ const maxChunkCodePoints = 24;
 
 interface Session {
   readonly cwd: string;
+  /** Where the board's tools are, if the client offered them. Its headers hold a credential. */
+  readonly server: HttpMcpServer | undefined;
+  /** The trace context to send with every tool call. */
+  readonly traceMeta: Readonly<Record<string, string>>;
   /** Aborts the prompt turn in progress, if there is one. */
   turn: AbortController | undefined;
 }
@@ -109,6 +121,7 @@ export function createSimAgent(options: SimAgentOptions): AgentApp {
     // Fresh for every turn, so a script plays the same whatever came before it.
     const random = createSeededRandom(options.seed);
     let toolCalls = 0;
+    let tools: BoardTools | undefined;
     const update = (sessionUpdate: SessionUpdate) =>
       client.notify('session/update', { sessionId, update: sessionUpdate });
 
@@ -150,16 +163,55 @@ export function createSimAgent(options: SimAgentOptions): AgentApp {
           });
           return;
         }
+        case 'call_tool': {
+          toolCalls += 1;
+          const id = toolCallId(random, toolCalls);
+          await update({
+            sessionUpdate: 'tool_call',
+            toolCallId: id,
+            title: `Call ${next.tool}`,
+            kind: 'other',
+            status: 'in_progress',
+          });
+          let answered = false;
+          try {
+            if (session.server === undefined) {
+              throw new Error('The session names no MCP server.');
+            }
+            tools ??= await connectBoardTools(session.server, {
+              ...simAgentInfo,
+              meta: session.traceMeta,
+              signal,
+            });
+            answered = await tools.call(next.tool, next.arguments, signal);
+          } catch (error) {
+            // A cancelled turn ends as cancelled below, whatever its call was doing.
+            if (!signal.aborted) {
+              throw error;
+            }
+          } finally {
+            await update({
+              sessionUpdate: 'tool_call_update',
+              toolCallId: id,
+              status: answered ? 'completed' : 'failed',
+            });
+          }
+          return;
+        }
       }
     };
 
-    for (const next of script.steps) {
-      if (signal.aborted) {
-        return 'cancelled';
+    try {
+      for (const next of script.steps) {
+        if (signal.aborted) {
+          return 'cancelled';
+        }
+        await step(next);
       }
-      await step(next);
+      return signal.aborted ? 'cancelled' : script.end;
+    } finally {
+      await tools?.close();
     }
-    return signal.aborted ? 'cancelled' : script.end;
   }
 
   return agent({ name: simAgentInfo.name })
@@ -167,7 +219,7 @@ export function createSimAgent(options: SimAgentOptions): AgentApp {
       capabilities = params.clientCapabilities ?? {};
       return {
         protocolVersion: PROTOCOL_VERSION,
-        agentCapabilities: { loadSession: false },
+        agentCapabilities: { loadSession: false, mcpCapabilities: { http: true } },
         agentInfo: simAgentInfo,
         authMethods: [],
       };
@@ -178,7 +230,12 @@ export function createSimAgent(options: SimAgentOptions): AgentApp {
       }
       sessionCount += 1;
       const sessionId = `sim-session-${String(sessionCount)}`;
-      sessions.set(sessionId, { cwd: params.cwd, turn: undefined });
+      sessions.set(sessionId, {
+        cwd: params.cwd,
+        server: httpServerOf(params.mcpServers),
+        traceMeta: traceMetaOf(params._meta),
+        turn: undefined,
+      });
       return { sessionId };
     })
     .onRequest('session/prompt', async ({ params, client, signal }) => {
@@ -197,6 +254,12 @@ export function createSimAgent(options: SimAgentOptions): AgentApp {
         throw RequestError.invalidRequest(
           { script: script.id },
           `the script "${script.id}" writes files, but the client did not offer fs.writeTextFile in initialize.`,
+        );
+      }
+      if (script.steps.some((step) => step.kind === 'call_tool') && session.server === undefined) {
+        throw RequestError.invalidRequest(
+          { script: script.id },
+          `the script "${script.id}" calls tools, but session/new named no MCP server over HTTP.`,
         );
       }
       const turn = new AbortController();
