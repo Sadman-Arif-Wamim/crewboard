@@ -10,10 +10,13 @@
     "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
     "@crewboard/domain": "workspace:*",
     "@crewboard/git": "workspace:*",
     "@crewboard/kernel": "workspace:*",
+    "@crewboard/pipeline-spec": "workspace:*",
     "@crewboard/sdk": "workspace:*",
+    "@crewboard/sim": "workspace:*",
     "@crewboard/telemetry": "workspace:*",
     "pino": "10.4.0",
     "zod": "4.6.7"

@@ -101,7 +101,7 @@ USER node
 # Node runs as PID 1 in exec form, so SIGTERM reaches the worker's own shutdown handler.
 CMD ["node", "apps/worker/src/main.ts"]
 
-# The runner, which claims stage jobs and will run agents in them (ADR 0027). Agents work in git
+# The runner, which claims stage jobs and runs agents in them (ADRs 0027, 0029). Agents work in git
 # checkouts, so it needs git, unpinned for the worker's reason. Its data folder holds its
 # credential: created owned by node, the user it runs as, and closed to everyone else; Docker
 # copies both into an empty named volume mounted there.
@@ -116,7 +116,9 @@ COPY --from=runner-deps /app/package.json /app/package.json
 COPY --from=runner-deps /app/node_modules /app/node_modules
 COPY --from=runner-deps /app/packages/kernel /app/packages/kernel
 COPY --from=runner-deps /app/packages/domain /app/packages/domain
+COPY --from=runner-deps /app/packages/pipeline-spec /app/packages/pipeline-spec
 COPY --from=runner-deps /app/packages/sdk /app/packages/sdk
+COPY --from=runner-deps /app/packages/sim /app/packages/sim
 COPY --from=runner-deps /app/packages/telemetry /app/packages/telemetry
 COPY --from=runner-deps /app/packages/git /app/packages/git
 COPY --from=runner-deps /app/apps/runner /app/apps/runner
