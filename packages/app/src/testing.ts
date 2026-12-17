@@ -542,3 +542,4 @@ export function createRecordingTracer(): RecordingTracer {
 }
 
 export { createInMemoryRunners, type InMemoryRunners } from './runners/test-support.ts';
+export { createInMemoryStageJobs, type InMemoryStageJobs } from './stage-jobs/test-support.ts';

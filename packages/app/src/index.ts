@@ -90,6 +90,19 @@ export {
   type RunnerPage,
   type RunnerReadDeps,
 } from './runners/runners.ts';
+export type { StageJobStore } from './stage-jobs/ports.ts';
+export {
+  claimNextJob,
+  completeJob,
+  releaseJob,
+  renewJobLease,
+  unknownJob,
+  withFencedJob,
+  type ClaimedJob,
+  type FencedWrite,
+  type FencedWriteFailure,
+  type StageJobDeps,
+} from './stage-jobs/stage-jobs.ts';
 export {
   addBlocker,
   removeBlocker,
