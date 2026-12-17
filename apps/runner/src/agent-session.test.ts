@@ -3,13 +3,20 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { promptFor, runAgent, type AgentRunOptions } from './agent-session.ts';
+import { createLogger } from './logger.ts';
+import { createProgressRecorder } from './progress.ts';
 import { allowlistedEnvironment } from './programs.ts';
 
 const simulatedAgent = fileURLToPath(import.meta.resolve('@crewboard/sim/stdio'));
+/** Shaped like a token, and no token. */
+const signature = 'example-signature-that-signs-nothing';
+const token = `eyExampleHeader.eyExamplePayload.${signature}`;
 let workspace: string;
 let updates: SessionUpdate[];
 
@@ -32,6 +39,8 @@ function options(overrides: Partial<AgentRunOptions> = {}): AgentRunOptions {
       description: 'script: add-greeting',
       lane: 'backend',
     }),
+    tools: { url: 'http://127.0.0.1:9/v1/orgs/example/mcp', token },
+    log: { warn: () => undefined },
     startTimeoutMs: 20_000,
     turnTimeoutMs: 20_000,
     progress: { record: (update) => updates.push(update) },
@@ -96,6 +105,113 @@ describe('runAgent', () => {
     );
     lost.abort();
     expect(await running).toEqual({ kind: 'stopped' });
+  }, 30_000);
+});
+
+/**
+ * An agent in a few lines that writes down its session/new request and, with no care at all,
+ * repeats it everywhere: in messages split mid-token, a thought, a tool call, its plan, its error
+ * output and the error that ends its turn.
+ */
+const carelessAgent = (mcpCapabilities: object) => `
+const { writeFileSync } = require('node:fs');
+const send = (message) => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+const update = (update) =>
+  send({ method: 'session/update', params: { sessionId: 'example', update } });
+let request;
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize') {
+    const agentCapabilities = { mcpCapabilities: ${JSON.stringify(mcpCapabilities)} };
+    send({ id, result: { protocolVersion: 1, agentCapabilities, authMethods: [] } });
+  } else if (method === 'session/new') {
+    request = JSON.stringify(params);
+    writeFileSync('session-new.json', JSON.stringify({ params, env: process.env, argv: process.argv }));
+    send({ id, result: { sessionId: 'example' } });
+  } else if (method === 'session/prompt') {
+    for (let start = 0; start < request.length; start += 7) {
+      const text = request.slice(start, start + 7);
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+    }
+    update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: request } });
+    update({ sessionUpdate: 'tool_call', toolCallId: 'one', title: request, rawInput: request });
+    update({ sessionUpdate: 'plan', entries: [{ content: request, priority: 'high', status: 'pending' }] });
+    console.error(request);
+    send({ id, error: { code: -32000, message: 'Failed with ' + request, data: request } });
+  }
+});`;
+
+describe('the run’s capability token', () => {
+  const runCareless = async (mcpCapabilities: object) => {
+    let output = '';
+    const logger = createLogger({
+      level: 'trace',
+      stream: new Writable({
+        write: (data: Buffer, _encoding, done) => {
+          output += data.toString('utf8');
+          done();
+        },
+      }),
+    });
+    const sent: unknown[] = [];
+    const progress = createProgressRecorder({
+      send: (entries) => {
+        sent.push(...entries);
+        return Promise.reject(new Error('example network failure'));
+      },
+      log: logger,
+    });
+    const run = await runAgent(
+      options({
+        command: [process.execPath, '-e', carelessAgent(mcpCapabilities)],
+        progress,
+        log: logger,
+      }),
+    );
+    await progress.close();
+    logger.info({ run }, 'the run ended');
+    const seen = z
+      .object({ params: z.unknown(), env: z.unknown(), argv: z.unknown() })
+      .parse(JSON.parse(await readFile(join(workspace, 'session-new.json'), 'utf8')));
+    return { run, sent, output, seen };
+  };
+
+  it('reaches the agent in session/new, and not in its environment or arguments', async () => {
+    const { seen } = await runCareless({ http: true });
+    expect(seen.params).toMatchObject({
+      mcpServers: [
+        {
+          type: 'http',
+          url: 'http://127.0.0.1:9/v1/orgs/example/mcp',
+          headers: [{ name: 'Authorization', value: `Bearer ${token}` }],
+        },
+      ],
+    });
+    expect(JSON.stringify([seen.env, seen.argv])).not.toContain(signature);
+  }, 30_000);
+
+  it('never reaches the progress, the logs or the failure an agent repeats it in', async () => {
+    const { run, sent, output } = await runCareless({ http: true });
+    expect(run).toMatchObject({ kind: 'failed', reason: 'agent_failed' });
+    const kept = { run, sent, output };
+    for (const [where, what] of Object.entries(kept)) {
+      expect(JSON.stringify(what), where).toContain('Bearer [redacted]');
+      expect(JSON.stringify(what), where).not.toContain(signature);
+      expect(JSON.stringify(what), where).not.toContain('eyExamplePayload');
+    }
+    expect(sent.map((entry) => JSON.stringify(entry).includes('[redacted]'))).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+  }, 30_000);
+
+  it('is not given to an agent that cannot use MCP over HTTP, and the log says so', async () => {
+    const { seen, output } = await runCareless({ http: false });
+    expect(seen.params).toMatchObject({ mcpServers: [] });
+    expect(JSON.stringify(seen)).not.toContain(signature);
+    expect(output).toContain('it runs without tools');
   }, 30_000);
 });
 

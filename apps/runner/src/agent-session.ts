@@ -1,6 +1,6 @@
 // Runs a job's agent (P1-25): starts the agent's command in the workspace, speaks ACP to it over
-// its standard streams, opens a session in the workspace and sends the ticket as the prompt. The
-// agent reads and writes files only through the runner, inside the workspace, and is granted only
+// its standard streams, opens a session in the workspace with the board's tools, and sends the
+// ticket as the prompt. The agent reads and writes files only through the runner, inside the workspace, and is granted only
 // permissions that stay there. Every step has a timeout: a stuck agent is stopped, and the run
 // fails with a reason that says so.
 import { Readable, Writable } from 'node:stream';
@@ -12,8 +12,10 @@ import {
   type StopReason,
 } from '@agentclientprotocol/sdk';
 import { maxRunFailureMessageLength } from '@crewboard/domain';
+import { currentTraceCarrier } from '@crewboard/telemetry';
 import { cleanOutput, OutputTail, startProgram, stopGraceMs } from './programs.ts';
 import type { ProgressRecorder } from './progress.ts';
+import { createRedactor, redactUpdates } from './redact.ts';
 import {
   decidePermission,
   openWorkspaceFiles,
@@ -55,17 +57,29 @@ export function promptFor(ticket: PromptTicket): string {
   ].join('\n');
 }
 
+/** The board's tools, as the agent reaches them: an MCP server over HTTP. */
+export interface AgentTools {
+  readonly url: string;
+  /**
+   * The run's capability token, a secret. The agent gets it in session/new and nowhere else: an
+   * environment variable or an argument would show in the host's process list.
+   */
+  readonly token: string;
+}
+
 export interface AgentRunOptions {
   /** The agent's executable and arguments. */
   readonly command: readonly [string, ...string[]];
   readonly env: Readonly<Record<string, string>>;
   readonly workspace: string;
   readonly prompt: string;
+  readonly tools: AgentTools;
   /** How long initialize and session/new may each take. */
   readonly startTimeoutMs: number;
   /** How long the prompt turn may take: the stage's timeout. */
   readonly turnTimeoutMs: number;
   readonly progress: Pick<ProgressRecorder, 'record'>;
+  readonly log: { warn(details: Record<string, unknown>, message: string): void };
   /** Aborts when the lease is lost or the runner is stopping. */
   readonly signal: AbortSignal;
 }
@@ -84,15 +98,6 @@ type Ending =
   | { readonly kind: 'timed-out'; readonly message: string }
   | { readonly kind: 'stopped' }
   | { readonly kind: 'exited' };
-
-function failed(reason: 'agent_failed' | 'agent_timed_out', message: string): AgentRun {
-  return {
-    kind: 'failed',
-    reason,
-    message:
-      cleanOutput(message).replace(/\n/g, ' ').slice(0, maxRunFailureMessageLength) || reason,
-  };
-}
 
 /** A refused path, as the JSON-RPC error the agent gets back. */
 async function inWorkspace<T>(path: string, operation: () => Promise<T>): Promise<T> {
@@ -129,6 +134,17 @@ function clientFor(files: WorkspaceFiles, progress: AgentRunOptions['progress'])
 
 /** Runs the agent to the end of its turn, or stops it; never throws for what the agent does. */
 export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
+  const redactor = createRedactor(options.tools.token);
+  const updates = redactUpdates(redactor, options.progress.record);
+  const failed = (reason: 'agent_failed' | 'agent_timed_out', message: string): AgentRun => ({
+    kind: 'failed',
+    reason,
+    message:
+      redactor
+        .redact(cleanOutput(message))
+        .replace(/\n/g, ' ')
+        .slice(0, maxRunFailureMessageLength) || reason,
+  });
   const files = await openWorkspaceFiles(options.workspace);
   const program = startProgram({
     command: options.command,
@@ -175,7 +191,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
     Readable.toWeb(program.stdout) as ReadableStream<Uint8Array>,
     { maxMessageBytes: maxAgentMessageBytes },
   );
-  const turn = clientFor(files, options.progress).connectWith(
+  const turn = clientFor(files, updates).connectWith(
     stream,
     async (context): Promise<StopReason> => {
       deadline(options.startTimeoutMs, 'initialize');
@@ -189,7 +205,27 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
         );
       }
       deadline(options.startTimeoutMs, 'session/new');
-      const session = await context.buildSession(files.root).start();
+      const offersTools = initialized.agentCapabilities?.mcpCapabilities?.http === true;
+      if (!offersTools) {
+        options.log.warn({}, 'the agent cannot use MCP servers over HTTP; it runs without tools');
+      }
+      const session = await context
+        .buildSession({
+          cwd: files.root,
+          mcpServers: offersTools
+            ? [
+                {
+                  type: 'http',
+                  name: 'crewboard',
+                  url: options.tools.url,
+                  headers: [{ name: 'Authorization', value: `Bearer ${options.tools.token}` }],
+                },
+              ]
+            : [],
+          // ACP reserves the W3C names in _meta, so the agent's tool calls can join this trace.
+          _meta: { ...currentTraceCarrier() },
+        })
+        .start();
       notifyCancel = () => context.notify('session/cancel', { sessionId: session.sessionId });
       if (ending !== undefined) {
         await notifyCancel();
@@ -243,7 +279,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
       return { kind: 'stopped' };
     }
     const detail = error instanceof Error ? error.message : 'The agent failed.';
-    const said = stderr.text(500).trim();
+    const said = redactor.redact(stderr.text(500)).trim();
     return failed('agent_failed', said === '' ? detail : `${detail} It said: ${said}`);
   } finally {
     clearTimeout(timer);
@@ -255,5 +291,6 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
       new Promise((resolve) => setTimeout(resolve, stopGraceMs)),
     ]);
     await program.stop();
+    updates.end();
   }
 }

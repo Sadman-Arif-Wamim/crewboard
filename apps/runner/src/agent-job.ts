@@ -1,13 +1,15 @@
-// A job's whole run (P1-25, P1-26), in the workspace made for it: reads the ticket through the
-// API, runs the agent on it, commits what the agent changed under crewboard's identity, pushes
+// A job's whole run (P1-25, P1-26, P1-31), in the workspace made for it: reads the ticket and gets
+// the run's capability token through the API, runs the agent on it with the board's tools, commits what the agent changed under crewboard's identity, pushes
 // the run's branch, runs the stage's test command, and answers the result the job completes with.
 // An empty change or a failed test is a failed run, never a passed one.
 import { rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { parseCommitId, type StageJobResult } from '@crewboard/domain';
+import { parseCommitId, type StageJobResult, type TestRun } from '@crewboard/domain';
 import type { Git } from '@crewboard/git';
 import { promptFor, runAgent, type PromptTicket } from './agent-session.ts';
 import type { ClaimedJob } from './api.ts';
+import { createRedactor } from './redact.ts';
+import type { CapabilityApi } from './run-api.ts';
 import { createProgressRecorder, type ProgressAnswer } from './progress.ts';
 import type { ProgressEntry } from '@crewboard/domain';
 import {
@@ -44,7 +46,9 @@ export type BranchPush =
   | LostLease;
 
 export interface AgentJobDeps {
-  readonly api: RunApi;
+  readonly api: RunApi & CapabilityApi;
+  /** Where the organization's agents reach the board's tools over MCP. */
+  readonly toolsUrl: string;
   readonly git: Git;
   readonly agent: {
     readonly command: readonly [string, ...string[]];
@@ -101,6 +105,11 @@ export async function runAgentJob(
   if (ticket.kind !== 'ticket') {
     return stopped;
   }
+  const capability = await deps.api.capabilityOf(job, signal);
+  if (capability.kind !== 'capability') {
+    return stopped;
+  }
+  const redactor = createRedactor(capability.token);
 
   const progress = createProgressRecorder({
     send: (entries) => deps.api.sendProgress(job, entries, signal),
@@ -112,6 +121,8 @@ export async function runAgentJob(
       ...deps.agent,
       workspace: workspace.path,
       prompt: promptFor(ticket.ticket),
+      tools: { url: deps.toolsUrl, token: capability.token },
+      log: deps.log,
       turnTimeoutMs: found.stage.timeoutMinutes * 60_000,
       progress,
       signal,
@@ -162,7 +173,10 @@ export async function runAgentJob(
   }
 
   const change = { commit: work.commit, diff: work.diff };
-  const test = await runTests(found.stage, { cwd: workspace.path, ...deps.tests, signal });
+  const ran = await runTests(found.stage, { cwd: workspace.path, ...deps.tests, signal });
+  // The tests run the agent's code, which may print what the agent left in a file.
+  const test: TestRun =
+    ran.status === 'not_configured' ? ran : { ...ran, outputTail: redactor.redact(ran.outputTail) };
   // Read again: the narrowing from the check above does not hold across awaits.
   if (isAborted(signal)) {
     return stopped;
