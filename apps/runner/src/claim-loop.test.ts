@@ -1,0 +1,331 @@
+import { createManualClock, createSeededRandom } from '@crewboard/kernel/testing';
+import { describe, expect, it } from 'vitest';
+import type { ClaimAnswer, ClaimedJob, FencedAnswer, StageJobApi } from './api.ts';
+import { backoffMs, jittered, startClaimLoop, type ClaimLoopOptions } from './claim-loop.ts';
+import { cannotRunAgentsYet, type JobHandler, type JobResult } from './job-handler.ts';
+
+const options: ClaimLoopOptions = { idlePollMs: 5_000, maxBackoffMs: 8_000 };
+
+const aJob: ClaimedJob = {
+  id: '01936d8a-0000-7000-8000-000000000010',
+  projectId: '01936d8a-0000-7000-8000-000000000011',
+  ticketId: '01936d8a-0000-7000-8000-000000000012',
+  runId: '01936d8a-0000-7000-8000-000000000013',
+  stage: 'build',
+  attempt: 1,
+  fencingToken: 3,
+  leaseDurationMs: 30_000,
+};
+
+interface PendingSleep {
+  readonly durationMs: number;
+  wake(): void;
+}
+
+type Scripted<T> = T | Error;
+
+/** A promise the test settles. */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (error: Error) => void = () => undefined;
+  const promise = new Promise<T>((settle, fail) => {
+    resolve = settle;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+/**
+ * Runs the loop against a scripted API. Each claim or renewal takes the next scripted answer,
+ * `none` or `done` once there are none left. Every wait is handed to the test, which wakes it;
+ * waking moves the manual clock on by the wait, so nothing really sleeps.
+ */
+function aLoop(script: {
+  readonly claims?: Scripted<ClaimAnswer>[];
+  readonly renewals?: Scripted<FencedAnswer>[];
+  readonly handler?: JobHandler;
+}) {
+  const clock = createManualClock({ startEpochMs: Date.UTC(2027, 0, 15, 8) });
+  const calls: string[] = [];
+  const logs: { readonly level: string; readonly message: string }[] = [];
+  const pending: PendingSleep[] = [];
+  const waiters: ((sleep: PendingSleep) => void)[] = [];
+  const answer = <T>(queue: Scripted<T>[] | undefined, fallback: T): Promise<T> => {
+    const next = queue?.shift() ?? fallback;
+    return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
+  };
+  const api: StageJobApi = {
+    claim: () => {
+      calls.push('claim');
+      return answer(script.claims, { kind: 'none' });
+    },
+    renew: (job) => {
+      calls.push(`renew ${String(job.fencingToken)}`);
+      return answer(script.renewals, { kind: 'done' });
+    },
+    release: (_job, reason) => {
+      calls.push(`release ${reason}`);
+      return Promise.resolve({ kind: 'done' });
+    },
+    complete: (_job, outcome) => {
+      calls.push(`complete ${outcome}`);
+      return Promise.resolve({ kind: 'done' });
+    },
+  };
+  const log = (level: string) => (_details: Record<string, unknown>, message: string) => {
+    logs.push({ level, message });
+  };
+  const loop = startClaimLoop(
+    {
+      api,
+      handler: script.handler ?? cannotRunAgentsYet({ warn: log('warn') }),
+      clock,
+      random: createSeededRandom(7),
+      sleep: (durationMs, signal) =>
+        new Promise<void>((resolve, reject) => {
+          if (signal.aborted) {
+            reject(new Error('The wait was aborted.'));
+            return;
+          }
+          const sleep: PendingSleep = {
+            durationMs,
+            wake: () => {
+              clock.advanceMs(durationMs);
+              resolve();
+            },
+          };
+          // An aborted wait is no longer the test's to wake.
+          signal.addEventListener(
+            'abort',
+            () => {
+              const index = pending.indexOf(sleep);
+              if (index !== -1) {
+                pending.splice(index, 1);
+              }
+              reject(new Error('The wait was aborted.'));
+            },
+            { once: true },
+          );
+          const waiter = waiters.shift();
+          if (waiter === undefined) {
+            pending.push(sleep);
+          } else {
+            waiter(sleep);
+          }
+        }),
+      log: { info: log('info'), warn: log('warn'), error: log('error') },
+    },
+    options,
+  );
+  /** The next wait the loop starts, once it starts it. */
+  const nextSleep = (): Promise<PendingSleep> => {
+    const sleep = pending.shift();
+    return sleep === undefined
+      ? new Promise((resolve) => waiters.push(resolve))
+      : Promise.resolve(sleep);
+  };
+  return { loop, calls, logs, nextSleep, clock };
+}
+
+/** A handler the test finishes, which records the signal it was given. */
+function aControlledHandler() {
+  const result = deferred<JobResult>();
+  const seen: { signal?: AbortSignal } = {};
+  const handler: JobHandler = {
+    run: (_job, signal) => {
+      seen.signal = signal;
+      return result.promise;
+    },
+  };
+  return { handler, result, seen };
+}
+
+describe('jittered and backoffMs', () => {
+  it('waits between half and all of the duration', () => {
+    const random = createSeededRandom(1);
+    for (let n = 0; n < 100; n += 1) {
+      const waited = jittered(1_000, random);
+      expect(waited).toBeGreaterThanOrEqual(500);
+      expect(waited).toBeLessThanOrEqual(1_000);
+    }
+  });
+
+  it('doubles from the first wait up to the cap', () => {
+    const always = { nextUint32: () => 2 ** 32 - 1 };
+    const backoff = { initialMs: 1_000, maxMs: 8_000 };
+    expect([1, 2, 3, 4, 5].map((failures) => backoffMs(failures, always, backoff))).toEqual([
+      1_000, 2_000, 4_000, 8_000, 8_000,
+    ]);
+  });
+});
+
+describe('startClaimLoop', () => {
+  it('claims again after the idle interval, with jitter, when no job is waiting', async () => {
+    const { loop, calls, nextSleep } = aLoop({});
+    const first = await nextSleep();
+    expect(first.durationMs).toBeGreaterThanOrEqual(2_500);
+    expect(first.durationMs).toBeLessThanOrEqual(5_000);
+    first.wake();
+    await nextSleep();
+    expect(calls).toEqual(['claim', 'claim']);
+    expect(await loop.stop()).toBe('stopped');
+  });
+
+  it('backs off longer after each failure, and starts over after a success', async () => {
+    const failure = new Error('connection refused');
+    const { loop, calls, logs, nextSleep } = aLoop({
+      claims: [failure, failure, failure, { kind: 'none' }, failure],
+    });
+    const waits: number[] = [];
+    for (let n = 0; n < 5; n += 1) {
+      const sleep = await nextSleep();
+      waits.push(sleep.durationMs);
+      sleep.wake();
+    }
+    await nextSleep();
+    expect(calls).toHaveLength(6);
+    // 1, 2 and 4 seconds with jitter, the idle wait, then 1 second again.
+    expect(waits[0]).toBeLessThanOrEqual(1_000);
+    expect(waits[1]).toBeGreaterThanOrEqual(1_000);
+    expect(waits[1]).toBeLessThanOrEqual(2_000);
+    expect(waits[2]).toBeGreaterThanOrEqual(2_000);
+    expect(waits[2]).toBeLessThanOrEqual(4_000);
+    expect(waits[3]).toBeGreaterThanOrEqual(2_500);
+    expect(waits[4]).toBeLessThanOrEqual(1_000);
+    expect(logs.filter((line) => line.level === 'warn')).toHaveLength(4);
+    await loop.stop();
+  });
+
+  it('runs a job with the placeholder handler, which fails it at once', async () => {
+    const { loop, calls, logs } = aLoop({ claims: [{ kind: 'claimed', job: aJob }] });
+    await expect.poll(() => calls).toEqual(['claim', 'complete failed', 'claim']);
+    expect(logs).toContainEqual({
+      level: 'warn',
+      message: 'this runner cannot run agents yet, so the job fails',
+    });
+    await loop.stop();
+  });
+
+  it('renews the lease every third of its duration while the job runs', async () => {
+    const { handler, result } = aControlledHandler();
+    const { loop, calls, nextSleep, clock } = aLoop({
+      claims: [{ kind: 'claimed', job: aJob }],
+      handler,
+    });
+    const started = clock.nowEpochMs();
+    for (let n = 0; n < 3; n += 1) {
+      const renewal = await nextSleep();
+      expect(renewal.durationMs).toBe(10_000);
+      renewal.wake();
+    }
+    await nextSleep().then((sleep) => {
+      expect(sleep.durationMs).toBe(10_000);
+    });
+    result.resolve({ kind: 'finished', outcome: 'succeeded' });
+    await nextSleep();
+    expect(clock.nowEpochMs() - started).toBe(30_000);
+    expect(calls).toEqual([
+      'claim',
+      'renew 3',
+      'renew 3',
+      'renew 3',
+      'complete succeeded',
+      'claim',
+    ]);
+    await loop.stop();
+  });
+
+  it('keeps renewing after a failed renewal, which the next may make up for', async () => {
+    const { handler, result } = aControlledHandler();
+    const { loop, calls, nextSleep } = aLoop({
+      claims: [{ kind: 'claimed', job: aJob }],
+      renewals: [new Error('timed out')],
+      handler,
+    });
+    (await nextSleep()).wake();
+    (await nextSleep()).wake();
+    await nextSleep();
+    result.resolve({ kind: 'finished', outcome: 'succeeded' });
+    await nextSleep();
+    expect(calls).toEqual(['claim', 'renew 3', 'renew 3', 'complete succeeded', 'claim']);
+    await loop.stop();
+  });
+
+  it('stops the job when the lease is lost, and writes nothing more for it', async () => {
+    const { handler, result, seen } = aControlledHandler();
+    const { loop, calls, nextSleep } = aLoop({
+      claims: [{ kind: 'claimed', job: aJob }],
+      renewals: [{ kind: 'lost', code: 'StaleLease' }],
+      handler,
+    });
+    (await nextSleep()).wake();
+    await expect.poll(() => seen.signal?.aborted).toBe(true);
+    result.resolve({ kind: 'stopped' });
+    await nextSleep();
+    expect(calls).toEqual(['claim', 'renew 3', 'claim']);
+    await loop.stop();
+  });
+
+  it('releases a job its handler stops for shutdown, then ends', async () => {
+    const { handler, result, seen } = aControlledHandler();
+    const { loop, calls, nextSleep } = aLoop({ claims: [{ kind: 'claimed', job: aJob }], handler });
+    await nextSleep();
+    const stopped = loop.stop();
+    expect(seen.signal?.aborted).toBe(true);
+    result.resolve({ kind: 'stopped' });
+    expect(await stopped).toBe('stopped');
+    expect(calls).toEqual(['claim', 'release shutdown']);
+  });
+
+  it('completes a job that finishes during shutdown, renewing until it does', async () => {
+    const { handler, result } = aControlledHandler();
+    const { loop, calls, nextSleep } = aLoop({ claims: [{ kind: 'claimed', job: aJob }], handler });
+    const renewal = await nextSleep();
+    const stopped = loop.stop();
+    renewal.wake();
+    await nextSleep();
+    result.resolve({ kind: 'finished', outcome: 'succeeded' });
+    expect(await stopped).toBe('stopped');
+    expect(calls).toEqual(['claim', 'renew 3', 'complete succeeded']);
+  });
+
+  it('releases a job whose handler throws, as the runner’s error', async () => {
+    const { handler, result } = aControlledHandler();
+    const { loop, calls, logs, nextSleep } = aLoop({
+      claims: [{ kind: 'claimed', job: aJob }],
+      handler,
+    });
+    await nextSleep();
+    result.reject(new Error('git is missing'));
+    await expect.poll(() => calls).toContain('release runner_error');
+    expect(logs).toContainEqual({ level: 'error', message: 'the job failed to run' });
+    await loop.stop();
+  });
+
+  it('ends when the server no longer knows its credential', async () => {
+    const { loop, calls } = aLoop({ claims: [{ kind: 'revoked' }] });
+    expect(await loop.ended).toBe('revoked');
+    expect(calls).toEqual(['claim']);
+  });
+
+  it('ends when a renewal finds the credential revoked, writing nothing for the job', async () => {
+    const { handler, result, seen } = aControlledHandler();
+    const { loop, calls, nextSleep } = aLoop({
+      claims: [{ kind: 'claimed', job: aJob }],
+      renewals: [{ kind: 'revoked' }],
+      handler,
+    });
+    (await nextSleep()).wake();
+    await expect.poll(() => seen.signal?.aborted).toBe(true);
+    result.resolve({ kind: 'stopped' });
+    expect(await loop.ended).toBe('revoked');
+    expect(calls).toEqual(['claim', 'renew 3']);
+  });
+
+  it('stops at once while it waits, claiming nothing more', async () => {
+    const { loop, calls, nextSleep } = aLoop({});
+    await nextSleep();
+    expect(await loop.stop()).toBe('stopped');
+    expect(calls).toEqual(['claim']);
+  });
+});
