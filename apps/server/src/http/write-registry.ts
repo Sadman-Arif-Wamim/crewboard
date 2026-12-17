@@ -1,10 +1,11 @@
-// The three ways a write endpoint may be registered. The write guard (idempotency.ts) refuses any
+// The four ways a write endpoint may be registered. The write guard (idempotency.ts) refuses any
 // POST, PUT, PATCH or DELETE handler that none of them created. Only object identity is kept,
 // and the sets grow with the routes registered, so they are a registry, not shared mutable state.
 
 const idempotentHandlers = new WeakSet<object>();
 const preAuthHandlers = new WeakSet<object>();
 const runnerPairingHandlers = new WeakSet<object>();
+const agentToolHandlers = new WeakSet<object>();
 const fencedHandlers = new WeakSet<object>();
 
 /** Records a handler created by `writeRoute`, which makes it idempotent. */
@@ -22,12 +23,21 @@ export function registerRunnerPairingHandler(handler: object): void {
   runnerPairingHandlers.add(handler);
 }
 
-/** Whether a write handler was created by `writeRoute`, `preAuthRoute` or `runnerPairingRoute`. */
+/**
+ * Records the MCP endpoint's handler. MCP sends no Idempotency-Key, so its tools that write make
+ * each call idempotent themselves (mcp/write-tools.ts, ADR 0031).
+ */
+export function registerAgentToolHandler(handler: object): void {
+  agentToolHandlers.add(handler);
+}
+
+/** Whether a write handler was created one of these ways. */
 export function isRegisteredWriteHandler(handler: object): boolean {
   return (
     idempotentHandlers.has(handler) ||
     preAuthHandlers.has(handler) ||
-    runnerPairingHandlers.has(handler)
+    runnerPairingHandlers.has(handler) ||
+    agentToolHandlers.has(handler)
   );
 }
 

@@ -1,0 +1,90 @@
+// What the board's tools share (P1-29, P1-30): who calls, how a call joins its run's trace, and
+// how a use case's result is told to the agent.
+import type {
+  AgentArtifactStore,
+  AgentReviewStore,
+  DependencyReader,
+  ProgressStore,
+  StageJobReader,
+  StageJobStore,
+  TicketReader,
+  ToolCallLog,
+  Tracer,
+} from '@crewboard/app';
+import type { IdempotentWrites, OrgTransaction } from '@crewboard/db';
+import type { AgentTool, RunCapability } from '@crewboard/domain';
+import type { Clock, DomainError, IdGenerator, Result } from '@crewboard/kernel';
+import { inRemoteTrace } from '@crewboard/telemetry';
+import type { CallToolResult, ServerContext } from '@modelcontextprotocol/server';
+
+/** What agents' tool calls need from the composition root, beside what other routes use. */
+export interface AgentToolConfig {
+  /** Records the decision on a call that only reads, in a transaction of its own. */
+  readonly log: ToolCallLog;
+  readonly dependencyReader: DependencyReader;
+  readonly logIn: (transaction: OrgTransaction) => ToolCallLog;
+  readonly artifactStoreIn: (transaction: OrgTransaction) => AgentArtifactStore;
+  readonly reviewStoreIn: (transaction: OrgTransaction) => AgentReviewStore;
+  /** From CREWBOARD_ARTIFACT_MAX_BYTES. */
+  readonly maxArtifactBytes: number;
+}
+
+export interface AgentToolDeps extends AgentToolConfig {
+  readonly clock: Clock;
+  readonly ids: IdGenerator;
+  readonly tracer: Tracer;
+  /** The trace ID to record on events, read inside the call's trace. */
+  readonly traceId: () => string;
+  readonly stageJobReader: StageJobReader;
+  readonly ticketReader: TicketReader;
+  readonly idempotentWrites: IdempotentWrites;
+  readonly stageJobStoreIn: (transaction: OrgTransaction) => StageJobStore;
+  readonly progressStoreIn: (transaction: OrgTransaction) => ProgressStore;
+}
+
+/** The agent behind one request. Its token is not here: nothing past authentication needs it. */
+export interface AgentCaller {
+  readonly capability: RunCapability;
+  readonly signal: AbortSignal;
+  /** Takes the caller's own token out of text it sent, so it is never stored or logged. */
+  readonly redact: (text: string) => string;
+  readonly log: { error(details: object, message: string): void };
+}
+
+/** An error the agent can act on: the code says what happened, the message what it means. */
+export function toolError(error: DomainError<string>): CallToolResult {
+  return {
+    isError: true,
+    content: [{ type: 'text', text: `${error.code}: ${error.message}` }],
+  };
+}
+
+/** A tool's answer, as structured content and as the same JSON in text for older clients. */
+function toolAnswer(value: Record<string, unknown>): CallToolResult {
+  return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
+}
+
+/**
+ * Runs one call inside the trace its `_meta` names, and answers its result. An exception is logged
+ * here and told to the agent as a plain failure: left to the SDK, its message would reach the agent.
+ */
+export function answerCall<T>(
+  caller: AgentCaller,
+  tool: AgentTool,
+  context: ServerContext,
+  call: () => Promise<Result<T, DomainError<string>>>,
+  toJson: (value: T) => Record<string, unknown>,
+): Promise<CallToolResult> {
+  return inRemoteTrace(context.mcpReq._meta ?? {}, async () => {
+    try {
+      const result = await call();
+      return result.ok ? toolAnswer(toJson(result.value)) : toolError(result.error);
+    } catch (error) {
+      caller.log.error({ err: error, tool, run_id: caller.capability.runId }, 'a tool call failed');
+      return toolError({
+        code: 'ToolCallFailed',
+        message: 'crewboard could not run the tool. Nothing was changed; try again.',
+      });
+    }
+  });
+}
