@@ -3,6 +3,7 @@
 // filling the database. Progress is not part of the hash-chained event log.
 import { err, ok, type DomainError, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
+import { utf8Bytes } from './utf8.ts';
 
 /** The longest text one entry holds, in UTF-8 bytes. A longer message starts a new entry. */
 export const maxProgressTextBytes = 8 * 1024;
@@ -29,16 +30,6 @@ export const progressToolKinds = [
   'other',
 ] as const;
 export const progressToolStatuses = ['pending', 'in_progress', 'completed', 'failed'] as const;
-
-/** The length of `text` in UTF-8, counting a lone surrogate as the 3 bytes of U+FFFD. */
-function utf8Bytes(text: string): number {
-  let bytes = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-  }
-  return bytes;
-}
 
 const text = z
   .string()

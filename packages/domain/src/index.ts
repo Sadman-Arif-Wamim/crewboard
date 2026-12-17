@@ -16,6 +16,14 @@ export type {
   WrongTicket,
 } from './capability/errors.ts';
 export {
+  toolCallDecided,
+  toolCallDecisions,
+  toolCallRefusalReasons,
+  type AgentEventPayload,
+  type ToolCallDecided,
+  type ToolCallRefusalReason,
+} from './capability/decision.ts';
+export {
   decideToolCall,
   type ToolCall,
   type ToolCallRefusal,
@@ -154,6 +162,28 @@ export type {
   StageJobNotClaimable,
   StageJobNotFound,
 } from './stage-job/errors.ts';
+export {
+  admitArtifact,
+  attachArtifact,
+  maxArtifactNameLength,
+  maxArtifactsPerJob,
+  parseArtifactDraft,
+  type Artifact,
+  type ArtifactAttached,
+  type ArtifactDraft,
+  type ArtifactLimitReached,
+  type InvalidArtifact,
+} from './stage-job/artifact.ts';
+export {
+  maxReviewSummaryBytes,
+  parseReviewSummary,
+  requestReview,
+  type InvalidReviewSummary,
+  type ReviewAlreadyRequested,
+  type ReviewRequest,
+  type ReviewRequested,
+  type ReviewSummary,
+} from './stage-job/review-request.ts';
 export {
   admitProgress,
   maxPlanEntries,
