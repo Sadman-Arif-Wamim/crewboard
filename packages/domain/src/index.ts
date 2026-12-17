@@ -126,7 +126,52 @@ export {
   type RunnerCurrentJob,
   type RunnerWorkStatus,
 } from './runner/current-job.ts';
-export type { StageJobNotClaimable, StageJobNotFound } from './stage-job/errors.ts';
+export type {
+  RunBranchMissing,
+  StageJobNotClaimable,
+  StageJobNotFound,
+} from './stage-job/errors.ts';
+export {
+  admitProgress,
+  maxPlanEntries,
+  maxPlanEntryLength,
+  maxProgressBatchBytes,
+  maxProgressBytesPerJob,
+  maxProgressEntriesPerBatch,
+  maxProgressEntriesPerJob,
+  maxProgressTextBytes,
+  maxProgressTitleLength,
+  parseProgressBatch,
+  progressEntryBytes,
+  progressEntryJsonSchema,
+  progressToolKinds,
+  progressToolStatuses,
+  type InvalidProgress,
+  type ProgressEntry,
+  type ProgressLimitReached,
+  type ProgressTotals,
+} from './stage-job/progress.ts';
+export {
+  maxRunFailureMessageLength,
+  maxTestOutputTailLength,
+  parseStageJobResult,
+  runBranchName,
+  runFailureReasons,
+  type DiffStats,
+  type FailedRun,
+  type FailedTest,
+  type InvalidRunResult,
+  type NotConfiguredTest,
+  type PassedTest,
+  type RawRunChange,
+  type RawStageJobResult,
+  type RunChange,
+  type RunFailureReason,
+  type StageJobResult,
+  type SucceededRun,
+  type TestRun,
+  type TimedOutTest,
+} from './stage-job/run-result.ts';
 export {
   checkStageJobWrite,
   claimStageJob,
