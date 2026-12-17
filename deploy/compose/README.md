@@ -19,6 +19,7 @@ sh deploy/compose/wait-healthy.sh    # with COMPOSE_FILE=deploy/compose/compose.
 | `migrate`            | One-shot job: applies crewboard's migrations         |                                                                |
 | `server`             | The crewboard server, serving the board              | <http://localhost:8080>                                        |
 | `worker`             | The Temporal worker                                  | <http://127.0.0.1:8081/healthz> (health check)                 |
+| `runner`             | A runner, only with `--profile runner`               |                                                                |
 
 Every long-running service has a health check, and each service starts only after the services it needs are ready. The `server` and `worker` images are built from this checkout by [`deploy/docker/Dockerfile`](../docker/Dockerfile); `docker compose up --build` rebuilds them after a change. They run as an unprivileged user, with production dependencies only. Temporal keeps its data in its own `temporal` and `temporal_visibility` databases, owned by its own role, on the same Postgres (ADR 0004).
 
@@ -59,6 +60,17 @@ pnpm --filter @crewboard/worker dev
 ```
 
 The worker's settings and their defaults are in [`apps/worker/.env.example`](../../apps/worker/.env.example).
+
+## A runner
+
+A runner claims stage jobs from the server and will run agents in them ([ADR 0027](../../docs/adr/0027-stage-jobs-and-the-runner-claim-protocol.md)). Until agents arrive, it fails every job it claims. It belongs to one organization, so it starts only with the `runner` profile, once you have set that organization's ID, shown on the Agents page, in `.env` as `CREWBOARD_RUNNER_ORG_ID`:
+
+```bash
+docker compose -f deploy/compose/compose.yaml --profile runner up -d runner
+docker compose -f deploy/compose/compose.yaml logs runner
+```
+
+On first start it asks to pair and logs a pairing code: approve it on the Agents page by typing that code. It names itself `CREWBOARD_RUNNER_NAME`, `runner-1` unless set, never the machine's host name. Its credential stays in its own `runner-data` volume, at `/var/lib/crewboard-runner/credential.json`, readable only by the unprivileged user it runs as; it refuses to start if others could read the file. If you revoke the runner, it stops and says so: delete the volume, `docker compose -f deploy/compose/compose.yaml rm -sv runner && docker volume rm crewboard_runner-data`, then start it again to pair anew. Its settings are in [`apps/runner/.env.example`](../../apps/runner/.env.example).
 
 ## Traces
 
