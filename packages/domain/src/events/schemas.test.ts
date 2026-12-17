@@ -9,10 +9,22 @@ const ticketId = '01936d8a-0000-7000-8000-000000000004';
 const blockerId = '01936d8a-0000-7000-8000-000000000005';
 const commit = '3b18e512dba79e4c8300dd08aeb37f8e728b8dad';
 const runnerId = '01936d8a-0000-7000-8000-000000000006';
+const stageJob = {
+  org_id: orgId,
+  project_id: projectId,
+  ticket_id: ticketId,
+  run_id: '01936d8a-0000-7000-8000-000000000007',
+  job_id: '01936d8a-0000-7000-8000-000000000008',
+  stage: 'build',
+  attempt: 1,
+  runner_id: runnerId,
+  fencing_token: 3,
+};
 
 // The payloads the identity store writes at sign-up, the project store at creation, the
 // repository store when a project's repository is ready, and the ticket store at creation and
-// when a ticket's blockers change, and the runner store when a runner is paired or revoked.
+// when a ticket's blockers change, the runner store when a runner is paired or revoked, and the
+// stage job store when a runner claims, releases or completes a job.
 const valid = [
   ['organization.created', { org_id: orgId, created_by: userId }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'owner' }],
@@ -39,6 +51,11 @@ const valid = [
   ),
   ['runner.paired', { org_id: orgId, runner_id: runnerId, approved_by: userId }],
   ['runner.revoked', { org_id: orgId, runner_id: runnerId, revoked_by: userId }],
+  ['stage_job.claimed', stageJob],
+  ['stage_job.released', { ...stageJob, reason: 'shutdown' }],
+  ['stage_job.released', { ...stageJob, reason: 'runner_error' }],
+  ['stage_job.completed', { ...stageJob, outcome: 'succeeded' }],
+  ['stage_job.completed', { ...stageJob, outcome: 'failed' }],
 ] as const;
 
 describe('the catalogue event types', () => {
@@ -130,6 +147,15 @@ describe('the catalogue event types', () => {
       { org_id: orgId, runner_id: 'not-an-id', revoked_by: userId },
       'payload.runner_id',
     ],
+    ['stage_job.claimed', { ...stageJob, stage: 'Build' }, 'payload.stage'],
+    ['stage_job.claimed', { ...stageJob, stage: 'build stage' }, 'payload.stage'],
+    ['stage_job.claimed', { ...stageJob, attempt: 0 }, 'payload.attempt'],
+    ['stage_job.claimed', { ...stageJob, fencing_token: 0 }, 'payload.fencing_token'],
+    ['stage_job.claimed', { ...stageJob, job_id: 'not-an-id' }, 'payload.job_id'],
+    ['stage_job.released', stageJob, 'payload.reason'],
+    ['stage_job.released', { ...stageJob, reason: 'tired' }, 'payload.reason'],
+    ['stage_job.completed', { ...stageJob, outcome: 'passed' }, 'payload.outcome'],
+    ['stage_job.completed', { ...stageJob, outcome: 'failed', title: 'x' }, 'payload'],
   ])('refuse an invalid %s payload at %j', (type, payload, path) => {
     expect(checkNewEvent(eventCatalogue, { type, version: 1, payload })).toMatchObject({
       ok: false,
@@ -139,7 +165,7 @@ describe('the catalogue event types', () => {
 
   it('have no version past 1 yet', () => {
     expect(Object.values(eventCatalogue).map((versions) => versions.latestVersion)).toEqual([
-      1, 1, 1, 1, 1, 1, 1, 1, 1,
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     ]);
   });
 });

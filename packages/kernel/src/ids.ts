@@ -73,6 +73,10 @@ export const TicketId: IdKind<TicketId> = defineId('TicketId');
 export type RunId = Brand<string, 'RunId'>;
 export const RunId: IdKind<RunId> = defineId('RunId');
 
+/** Identifies one attempt at one stage of a ticket's pipeline, the work a runner claims. */
+export type StageJobId = Brand<string, 'StageJobId'>;
+export const StageJobId: IdKind<StageJobId> = defineId('StageJobId');
+
 /** Identifies a lease on a pipeline stage. */
 export type LeaseId = Brand<string, 'LeaseId'>;
 export const LeaseId: IdKind<LeaseId> = defineId('LeaseId');

@@ -122,6 +122,34 @@ export {
   type RunnerStatus,
 } from './runner/runner.ts';
 export {
+  runnerWorkStatus,
+  type RunnerCurrentJob,
+  type RunnerWorkStatus,
+} from './runner/current-job.ts';
+export type { StageJobNotClaimable, StageJobNotFound } from './stage-job/errors.ts';
+export {
+  checkStageJobWrite,
+  claimStageJob,
+  completeStageJob,
+  isClaimable,
+  releaseStageJob,
+  renewStageJobLease,
+  stageJobOutcomes,
+  stageJobReleaseReasons,
+  type CompletedStageJob,
+  type LeasedStageJob,
+  type QueuedStageJob,
+  type StageJob,
+  type StageJobClaimed,
+  type StageJobCompleted,
+  type StageJobDecision,
+  type StageJobEventPayload,
+  type StageJobOutcome,
+  type StageJobReleaseReason,
+  type StageJobReleased,
+  type StageJobWork,
+} from './stage-job/stage-job.ts';
+export {
   decideCreateProject,
   maxProjectKeyLength,
   minProjectKeyLength,
