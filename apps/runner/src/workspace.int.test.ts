@@ -59,6 +59,7 @@ function aJob(baseCommit: CommitId): WorkspaceJob {
     ticketId: TicketId.generate(ids),
     runId: RunId.generate(ids),
     baseCommit,
+    baseRunId: null,
   };
 }
 
@@ -131,6 +132,30 @@ describe('workspaces with real git', () => {
       signal,
     });
     expect(worktrees).not.toContain(job.id);
+  });
+
+  it('checks out an earlier run’s commit, and reads the pipeline where that work left main', async () => {
+    const start = await commitReadme('first');
+    const baseRunId = RunId.generate(ids);
+    const job = { ...aJob(start), baseRunId };
+    const branch = `crewboard/${job.ticketId}/${baseRunId}`;
+    await git.run(['-C', source, 'switch', '--quiet', '--create', branch], { signal });
+    const built = await commitReadme('built');
+    await git.run(['-C', source, 'switch', '--quiet', 'main'], { signal });
+    await commitReadme('moved on');
+    const workspaces = createWorkspaces({ git, dataDir });
+    const target = { ...job, baseCommit: built };
+    await mkdir(join(dataDir, 'downloads'), { recursive: true });
+    const bundle = ['bundle', 'create', '--quiet', workspaces.downloadPath(target)];
+    await git.run(['-C', source, ...bundle, 'refs/heads/main', `refs/heads/${branch}`], { signal });
+
+    const workspace = await workspaces.create(target, signal);
+
+    expect(await readFile(join(workspace.path, 'README.md'), 'utf8')).toBe('built');
+    expect(workspace.pipelineCommit).toBe(start);
+    await workspaces.remove(target, signal);
+    const gitDir = join(dataDir, 'repositories', orgId, `${projectId}.git`);
+    expect(await branchesOf(gitDir)).toEqual([]);
   });
 
   it('keeps parallel jobs of one project apart, reusing the cache', async () => {

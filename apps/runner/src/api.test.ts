@@ -63,6 +63,7 @@ const job: ClaimedJob = {
   stage: 'build',
   attempt: 1,
   baseCommit: 'c0ffee'.padEnd(40, '0'),
+  baseRunId: null,
   fencingToken: 3,
   leaseDurationMs: 30_000,
 };
@@ -82,6 +83,7 @@ describe('stageJobApi', () => {
           stage: 'build',
           attempt: 1,
           base_commit: job.baseCommit,
+          base_run_id: null,
         },
         lease: {
           fencing_token: 3,

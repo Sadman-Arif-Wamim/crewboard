@@ -53,16 +53,18 @@ function workspaceJobOf(orgId: OrgId, job: ClaimedJob): WorkspaceJob | undefined
   const ticketId = parsed(TicketId.parse(job.ticketId));
   const runId = parsed(RunId.parse(job.runId));
   const baseCommit = parsed(parseCommitId(job.baseCommit));
+  const baseRunId = job.baseRunId === null ? null : parsed(RunId.parse(job.baseRunId));
   if (
     id === undefined ||
     projectId === undefined ||
     ticketId === undefined ||
     runId === undefined ||
-    baseCommit === undefined
+    baseCommit === undefined ||
+    baseRunId === undefined
   ) {
     return undefined;
   }
-  return { id, orgId, projectId, ticketId, runId, baseCommit };
+  return { id, orgId, projectId, ticketId, runId, baseCommit, baseRunId };
 }
 
 export function inWorkspaces(deps: WorkspaceHandlerDeps, inner: WorkspaceJobHandler): JobHandler {
@@ -83,11 +85,11 @@ export function inWorkspaces(deps: WorkspaceHandlerDeps, inner: WorkspaceJobHand
       case 'unavailable':
         log.warn(
           { job_id: job.id, base_commit: job.baseCommit },
-          'the job’s base commit is not on its project’s main, so the job fails',
+          'the job’s base commit is not on the branch it starts from, so the job fails',
         );
         return failed(
           'repository_unavailable',
-          'The job’s base commit is not on its project’s main.',
+          'The job’s base commit is not on its project’s main, nor on the branch of the run it continues from.',
         );
       case 'bundle':
         break;

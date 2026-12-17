@@ -58,6 +58,7 @@ const job: ClaimedJob = {
   stage: 'build',
   attempt: 1,
   baseCommit: 'c0ffee'.padEnd(40, '0'),
+  baseRunId: null,
   fencingToken: 3,
   leaseDurationMs: 30_000,
 };
@@ -66,6 +67,7 @@ const workspace: Workspace = {
   path: 'workspaces/job',
   branch: 'crewboard/ticket/run',
   gitDir: 'repositories/project.git/worktrees/job',
+  pipelineCommit: exampleCommit.value,
 };
 
 const bundle = (text: string): RepositoryAnswer => ({
@@ -127,10 +129,12 @@ describe('inWorkspaces', () => {
     }
   });
 
-  it('fails a job whose base commit is not on main', async () => {
+  it('fails a job whose base commit is not where the job says', async () => {
     const { handler, logs } = aHandler({ answer: { kind: 'unavailable' } });
     expect(await handler.run(job, signal)).toEqual(failedWith('repository_unavailable'));
-    expect(logs).toEqual(['the job’s base commit is not on its project’s main, so the job fails']);
+    expect(logs).toEqual([
+      'the job’s base commit is not on the branch it starts from, so the job fails',
+    ]);
   });
 
   it('fails a job whose repository is larger than the cap, before writing it', async () => {
@@ -144,6 +148,9 @@ describe('inWorkspaces', () => {
 
   it('fails a job whose server sent IDs that do not parse, fetching nothing', async () => {
     const { handler, happened } = aHandler({});
+    expect(await handler.run({ ...job, baseRunId: 'not-an-id' }, signal)).toEqual(
+      failedWith('invalid_job'),
+    );
     expect(await handler.run({ ...job, baseCommit: 'not-a-commit' }, signal)).toEqual(
       failedWith('invalid_job'),
     );

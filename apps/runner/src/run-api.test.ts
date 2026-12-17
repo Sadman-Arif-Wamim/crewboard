@@ -23,6 +23,7 @@ const job: ClaimedJob = {
   stage: 'build',
   attempt: 1,
   baseCommit: 'c0ffee'.padEnd(40, '0'),
+  baseRunId: null,
   fencingToken: 3,
   leaseDurationMs: 30_000,
 };
@@ -77,6 +78,7 @@ describe('runApi', () => {
       title: 'Add a greeting',
       description: 'script: add-greeting',
       lane: 'backend',
+      notes: 'Example notes.',
     };
     const { api, sent } = anApi(() => json(200, ticket));
     expect(await api.ticketOf(job, signal)).toEqual({ kind: 'ticket', ticket });
