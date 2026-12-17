@@ -40,11 +40,19 @@ export interface WebAuthnConfig {
   readonly allowedOrigins: readonly string[];
 }
 
-/** Where the server reads repositories from, and how it builds runners' bundles (ADR 0028). */
+/**
+ * Where the server keeps repositories, how it builds runners' bundles (ADR 0028), and how large a
+ * run's pushed branch may be (ADR 0029).
+ */
 export interface RepositoriesConfig {
-  /** The worker's repositories folder (ADR 0025), which the server only reads. */
+  /**
+   * The repositories folder (ADR 0025). The worker creates repositories and their `main`; the
+   * server reads them and writes only run branches.
+   */
   readonly reposDir: string;
   readonly bundles: BundleLimits;
+  /** The largest bundle a runner may push for its run's branch. */
+  readonly maxBranchBytes: number;
 }
 
 /** Limits on the live feed (ADR 0023). */
@@ -151,6 +159,14 @@ const environmentSchema = z.object({
     .min(1_000)
     .max(3_600_000)
     .default(60_000),
+  // A run's branch arrives as a bundle that the server stores in its temporary folder while it
+  // checks it; a larger one is refused with 413.
+  CREWBOARD_RUN_BRANCH_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024 * 1024)
+    .max(1024 * 1024 * 1024)
+    .default(64 * 1024 * 1024),
   CREWBOARD_WEB_ROOT: z
     .string()
     .refine(isAbsolute, 'Expected an absolute path to the board’s build folder, apps/web/dist.')
@@ -252,6 +268,7 @@ export function parseConfig(
         maxConcurrentBuilds: values.CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS,
         buildTimeoutMs: values.CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS,
       },
+      maxBranchBytes: values.CREWBOARD_RUN_BRANCH_MAX_BYTES,
     },
     ...(values.CREWBOARD_WEB_ROOT === undefined ? {} : { webRoot: values.CREWBOARD_WEB_ROOT }),
   });

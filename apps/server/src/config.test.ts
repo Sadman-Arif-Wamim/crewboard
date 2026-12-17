@@ -44,6 +44,7 @@ describe('parseConfig', () => {
         repositories: {
           reposDir,
           bundles: { maxConcurrentBuilds: 2, buildTimeoutMs: 60_000 },
+          maxBranchBytes: 67_108_864,
         },
       },
     });
@@ -70,6 +71,7 @@ describe('parseConfig', () => {
       CREWBOARD_LEASE_DURATION_MS: '45000',
       CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: '4',
       CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS: '90000',
+      CREWBOARD_RUN_BRANCH_MAX_BYTES: '2097152',
       UNRELATED: 'ignored',
     });
     expect(config).toEqual({
@@ -101,6 +103,7 @@ describe('parseConfig', () => {
         repositories: {
           reposDir,
           bundles: { maxConcurrentBuilds: 4, buildTimeoutMs: 90_000 },
+          maxBranchBytes: 2_097_152,
         },
       },
     });
@@ -180,6 +183,9 @@ describe('parseConfig', () => {
       'CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS',
     ]);
     expect(issuesFor({ CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: '1' })).toEqual([]);
+    expect(issuesFor({ CREWBOARD_RUN_BRANCH_MAX_BYTES: '1048575' })).toEqual([
+      'CREWBOARD_RUN_BRANCH_MAX_BYTES',
+    ]);
   });
 
   it('accepts port 0, which lets the operating system pick a free port', () => {
