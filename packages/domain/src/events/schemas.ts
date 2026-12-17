@@ -1,7 +1,17 @@
-import { OrgId, ProjectId, RunnerId, TicketId, UserId, type IdKind } from '@crewboard/kernel';
+import {
+  OrgId,
+  ProjectId,
+  RunId,
+  RunnerId,
+  StageJobId,
+  TicketId,
+  UserId,
+  type IdKind,
+} from '@crewboard/kernel';
 import { z } from 'zod';
 import type { MembershipRole } from '../identity/sign-up.ts';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
+import { stageJobOutcomes, stageJobReleaseReasons } from '../stage-job/stage-job.ts';
 import { eventType, type EventCatalogue } from './catalogue.ts';
 
 function id<Id>(kind: IdKind<Id>) {
@@ -16,6 +26,22 @@ const blockerChange = z.strictObject({
   blocker_id: id(TicketId),
   changed_by: id(UserId),
 });
+
+/**
+ * Which runner worked on which ticket's stage, with the lease's fencing token. Stage names follow
+ * the pipeline file's rule (pipeline-spec), repeated here because domain cannot import it.
+ */
+const stageJobFields = {
+  org_id: id(OrgId),
+  project_id: id(ProjectId),
+  ticket_id: id(TicketId),
+  run_id: id(RunId),
+  job_id: id(StageJobId),
+  stage: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  attempt: z.number().int().min(1),
+  runner_id: id(RunnerId),
+  fencing_token: z.number().int().min(1),
+};
 
 const membershipRole = z.enum(['owner', 'admin', 'member']) satisfies z.ZodType<MembershipRole>;
 
@@ -57,5 +83,12 @@ export const eventCatalogue = {
   ),
   'runner.revoked': eventType(
     z.strictObject({ org_id: id(OrgId), runner_id: id(RunnerId), revoked_by: id(UserId) }),
+  ),
+  'stage_job.claimed': eventType(z.strictObject(stageJobFields)),
+  'stage_job.released': eventType(
+    z.strictObject({ ...stageJobFields, reason: z.enum(stageJobReleaseReasons) }),
+  ),
+  'stage_job.completed': eventType(
+    z.strictObject({ ...stageJobFields, outcome: z.enum(stageJobOutcomes) }),
   ),
 } as const satisfies EventCatalogue;

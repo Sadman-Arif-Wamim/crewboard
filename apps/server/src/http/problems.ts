@@ -117,6 +117,9 @@ const statusByCode = {
   LeaseHeld: 409,
   LeaseNotHeld: 409,
   LeaseNotDue: 409,
+  StageJobNotFound: 404,
+  // Claims answer 204 when no job can be claimed; refusing one job is for the claim query.
+  StageJobNotClaimable: 409,
   InvalidFencingToken: 400,
   // Runner pairing (ADR 0026). A wrong poll secret is told apart from nothing: both are 404.
   InvalidRunnerName: 422,

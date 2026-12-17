@@ -11,6 +11,7 @@ export {
   RunnerId,
   RunnerPairingId,
   SessionId,
+  StageJobId,
   TicketId,
   UserId,
   parseUuid,
