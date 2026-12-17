@@ -2,10 +2,13 @@
 // security does not apply to, so a test can set up several organizations at once.
 import { createHash } from 'node:crypto';
 import {
+  LeaseId,
   OrgId,
   ProjectId,
+  RunId,
   RunnerId,
   RunnerPairingId,
+  StageJobId,
   TicketId,
   UserId,
   type IdGenerator,
@@ -26,7 +29,8 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
 
 /**
  * An organization with a member, a project with two tickets, one waiting for the other, an
- * idempotency record, a paired runner and a request to pair another.
+ * idempotency record, a paired runner holding a stage job of the first ticket, and a request to
+ * pair another runner.
  */
 export async function aPopulatedOrganization(
   owner: DatabasePool,
@@ -83,5 +87,57 @@ export async function aPopulatedOrganization(
      VALUES ($1, $2, 'example-request', $3, $4, now(), now() + interval '10 minutes')`,
     [RunnerPairingId.generate(ids), orgId, Buffer.alloc(32, 2), Buffer.alloc(32, 3)],
   );
+  await owner.query(
+    `INSERT INTO stage_jobs (
+       id, org_id, project_id, ticket_id, run_id, stage, attempt, queued_at, status,
+       fencing_token, lease_id, holder_runner_id, lease_expires_at
+     )
+     VALUES ($1, $2, $3, $4, $5, 'build', 1, now(), 'leased', 1, $6, $7, now() + interval '30 seconds')`,
+    [
+      StageJobId.generate(ids),
+      orgId,
+      projectId,
+      ticketId,
+      RunId.generate(ids),
+      LeaseId.generate(ids),
+      runnerId,
+    ],
+  );
   return { orgId, userId, projectId };
+}
+
+/**
+ * A queued stage job of the ticket, as the pipeline workflow will create them, starting from
+ * `fencingToken` (0 unless given), queued at `queuedAtEpochMs`.
+ */
+export async function aQueuedStageJob(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  job: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly ticketId: TicketId;
+    readonly queuedAtEpochMs: number;
+    readonly stage?: string;
+    readonly fencingToken?: number;
+  },
+): Promise<StageJobId> {
+  const id = StageJobId.generate(ids);
+  await owner.query(
+    `INSERT INTO stage_jobs (
+       id, org_id, project_id, ticket_id, run_id, stage, attempt, queued_at, status, fencing_token
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, 1, $7, 'queued', $8)`,
+    [
+      id,
+      job.orgId,
+      job.projectId,
+      job.ticketId,
+      RunId.generate(ids),
+      job.stage ?? 'build',
+      new Date(job.queuedAtEpochMs),
+      job.fencingToken ?? 0,
+    ],
+  );
+  return id;
 }
