@@ -49,7 +49,7 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 /**
  * The rules between stages, read from the raw input so they are reported even when a stage has
  * problems of its own: how many stages there are, unique names, one merge stage that comes last,
- * and a person deciding before anything is merged (architecture rule 10).
+ * and a person deciding before anything is merged or done (architecture rule 10).
  */
 function stageRuleProblems(input: unknown): readonly PipelineProblem[] {
   const stages = isRecord(input) ? input['stages'] : undefined;
@@ -85,7 +85,15 @@ function stageRuleProblems(input: unknown): readonly PipelineProblem[] {
   }
   const merges = fields.flatMap(({ kind }, index) => (kind === 'merge' ? [index] : []));
   const [merge, ...extraMerges] = merges;
+  const isHuman = ({ kind }: { readonly kind: unknown }) => kind === 'human';
   if (merge === undefined) {
+    if (stages.length > 0 && !fields.some(isHuman)) {
+      problems.push({
+        path: 'stages',
+        message:
+          'A pipeline needs a human stage: a ticket is done only when a person approves it (architecture rule 10).',
+      });
+    }
     return problems;
   }
   for (const index of extraMerges) {
@@ -100,7 +108,7 @@ function stageRuleProblems(input: unknown): readonly PipelineProblem[] {
       message: 'The merge stage must be the last stage.',
     });
   }
-  if (!fields.slice(0, merge).some(({ kind }) => kind === 'human')) {
+  if (!fields.slice(0, merge).some(isHuman)) {
     problems.push({
       path: `stages[${String(merge)}].kind`,
       message:

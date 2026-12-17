@@ -2,6 +2,8 @@
 
 A pipeline is the list of stages every ticket in a project goes through, in order. A target repository describes its own in `.crewboard/pipeline.json`. Without that file, the project uses the [default pipeline](#the-default-pipeline).
 
+A ticket keeps the pipeline it started with. crewboard reads the file once, when the ticket's work starts, at the commit `main` then points to. A change to the file applies to tickets started after it is on `main`.
+
 The file is JSON. crewboard reads it from the repository, which anyone with write access can change, so it is treated as untrusted input: it is checked against the rules and limits below before anything runs, and every problem is reported with where it is in the file.
 
 ## An example
@@ -55,9 +57,9 @@ Every stage has these fields:
 
 Each kind adds its own:
 
-- **`agent`**: an agent works on the ticket. It needs a `retry` policy, and may have a `test_command`. When it has one, the stage passes only if the command succeeds.
-- **`human`**: a person decides. It has no `retry`: a person's decision is not tried again, and its timeout is the deadline for it.
-- **`merge`**: the ticket's work is merged. It needs a `retry` policy.
+- **`agent`**: an agent works on the ticket. It needs a `retry` policy, and may have a `test_command`. When it has one, the stage passes only if the command succeeds. Its timeout covers one attempt, including the wait for a runner. An agent stage named `qa` [checks the work](#the-qa-stage) instead of building it.
+- **`human`**: a person decides. It has no `retry`: a person's decision is not tried again, and its timeout is the deadline for it. When the deadline passes, the ticket is blocked.
+- **`merge`**: the ticket's work is merged. It needs a `retry` policy. crewboard can't merge yet: for now, a ticket that reaches this stage is blocked, with its work approved.
 
 A field the file does not know, such as a misspelt `timeout`, is a problem, not ignored.
 
@@ -76,9 +78,19 @@ How a failed attempt is tried again. Each wait is `backoff_coefficient` times th
 
 The program to run and its arguments, as a list: `["npm", "test"]`, not `"npm test"`. It runs without a shell, so quotes, pipes and `&&` mean nothing special. To run several commands, put them in a script in the repository and run that.
 
+### The `qa` stage
+
+An agent stage named `qa` checks what the stages before it built. It differs from other agent stages in two ways:
+
+- It may pass without changing anything. Any other agent stage that changes nothing has failed.
+- When its `test_command` fails or takes too long, the ticket goes back to the nearest agent stage before `qa` that builds, and that stage's agent is told what failed. This is not a retry. After three such returns in a row, the ticket is blocked.
+
+When a person asks for changes at a `human` stage, the ticket goes back the same way. If no stage before it builds, the ticket is blocked.
+
 ## Rules between stages
 
 - A pipeline has at least one stage.
+- A pipeline has at least one `human` stage. A ticket is done only when a person has approved it (architecture rule 10).
 - No two stages have the same name.
 - A pipeline has at most one `merge` stage, and it is the last stage.
 - A `merge` stage needs a `human` stage somewhere before it. People decide what is merged (architecture rule 10), so a pipeline cannot let agents merge their own work.
