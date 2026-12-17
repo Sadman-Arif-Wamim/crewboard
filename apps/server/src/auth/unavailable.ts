@@ -1,5 +1,5 @@
 import type { IdentityStore, SignedInStore } from '@crewboard/app';
-import { parseLeaseDuration } from '@crewboard/domain';
+import { parseCapabilityLifetime, parseLeaseDuration } from '@crewboard/domain';
 import type { IdempotentWrites } from '@crewboard/db';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createUseCaseTracer } from '@crewboard/telemetry';
@@ -143,6 +143,10 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
   if (!leaseDurationMs.ok) {
     throw new Error(leaseDurationMs.error.message);
   }
+  const capabilityLifetimeMs = parseCapabilityLifetime(3_600_000);
+  if (!capabilityLifetimeMs.ok) {
+    throw new Error(capabilityLifetimeMs.error.message);
+  }
   return {
     stageJobStoreIn: () => ({
       lockNextClaimable: unavailable,
@@ -157,6 +161,8 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
     bundler: { build: unavailable },
     progressStoreIn: () => ({ totals: unavailable, append: unavailable }),
     branches: { tipOf: unavailable, importBundle: unavailable },
+    capabilityTokens: { sign: unavailable, verify: unavailable },
+    capabilityLifetimeMs: capabilityLifetimeMs.value,
     maxBranchBytes: 1024 * 1024,
     tempDir: '/unavailable',
   };

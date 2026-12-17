@@ -4,6 +4,7 @@ import {
   completeJob,
   releaseJob,
   renewJobLease,
+  type CapabilityTokens,
   type ProgressStore,
   type RunBranches,
   type RunnerRegistry,
@@ -15,6 +16,7 @@ import type { OrgTransaction } from '@crewboard/db';
 import {
   parseStageJobResult,
   stageJobReleaseReasons,
+  type CapabilityLifetimeMs,
   type LeasedStageJob,
   type LeaseDurationMs,
 } from '@crewboard/domain';
@@ -54,6 +56,10 @@ export interface StageJobRouteConfig {
   readonly progressStoreIn: (transaction: OrgTransaction) => ProgressStore;
   /** Reads and writes runs' branches, the server's only git writes (ADR 0029). */
   readonly branches: RunBranches;
+  /** Signs runs' capability tokens (ADR 0011). */
+  readonly capabilityTokens: CapabilityTokens;
+  /** From CREWBOARD_CAPABILITY_LIFETIME_MS. */
+  readonly capabilityLifetimeMs: CapabilityLifetimeMs;
   /** From CREWBOARD_RUN_BRANCH_MAX_BYTES. */
   readonly maxBranchBytes: number;
   /** The server's own temporary folder, where a pushed bundle waits while it is checked. */
@@ -346,6 +352,8 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
     stageJobReader: deps.stageJobReader,
     progressStoreIn: deps.progressStoreIn,
     branches: deps.branches,
+    capabilityTokens: deps.capabilityTokens,
+    capabilityLifetimeMs: deps.capabilityLifetimeMs,
     maxBranchBytes: deps.maxBranchBytes,
     tempDir: deps.tempDir,
     useCaseDeps,

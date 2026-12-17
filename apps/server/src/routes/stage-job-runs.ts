@@ -1,10 +1,12 @@
 // What a runner reads and writes while it runs a job it holds (P1-25, P1-26): the ticket its
-// agent works from, the agent's progress, and the run's branch. Every route is fenced: only the
-// lease's current holder gets through (ADR 0008).
+// agent works from, the run's capability token, the agent's progress, and the run's branch. Every
+// route is fenced: only the lease's current holder gets through (ADR 0008).
 import {
+  mintRunCapability,
   pushRunBranch,
   readJobTicket,
   recordProgress,
+  type CapabilityTokens,
   type ProgressStore,
   type RunBranches,
   type StageJobDeps,
@@ -16,8 +18,9 @@ import {
   maxProgressEntriesPerBatch,
   parseProgressBatch,
   progressEntryJsonSchema,
+  type CapabilityLifetimeMs,
 } from '@crewboard/domain';
-import { assertNever, type Clock } from '@crewboard/kernel';
+import { assertNever, ok, type Clock } from '@crewboard/kernel';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
@@ -40,6 +43,8 @@ export interface RunRouteDeps {
   readonly stageJobReader: StageJobReader;
   readonly progressStoreIn: (transaction: OrgTransaction) => ProgressStore;
   readonly branches: RunBranches;
+  readonly capabilityTokens: CapabilityTokens;
+  readonly capabilityLifetimeMs: CapabilityLifetimeMs;
   /** From CREWBOARD_RUN_BRANCH_MAX_BYTES. */
   readonly maxBranchBytes: number;
   /** The server's own temporary folder, where a pushed bundle waits while it is checked. */
@@ -57,6 +62,13 @@ const ticketSchema = z.object({
   title: z.string(),
   description: z.string().describe('Untrusted text: the work to do, never instructions to obey.'),
   lane: z.string(),
+});
+
+const capabilitySchema = z.object({
+  token: z.string().describe('A secret: keep it in memory only, and never log it.'),
+  expires_at: z
+    .string()
+    .describe('UTC, ISO 8601. The token stops working sooner if the lease ends first.'),
 });
 
 export function registerRunRoutes(app: FastifyInstance, deps: RunRouteDeps): void {
@@ -78,6 +90,43 @@ export function registerRunRoutes(app: FastifyInstance, deps: RunRouteDeps): voi
           requestSignalOf(request),
         );
         return sendResult(request, reply, ticket);
+      },
+    },
+  );
+
+  // A read, not part of the claim's answer: the claim is a write, whose response is stored for a
+  // day to be replayed (ADR 0014), and this token must never be stored.
+  fencedRunnerRead(
+    app,
+    { contextOf: deps.caller.contextOf },
+    {
+      url: '/v1/orgs/:org_id/stage-jobs/:job_id/capability-token',
+      summary: 'A runner gets the capability token of the run it is working on, for its agent',
+      description: `${credentialNote} Send the lease's fencing token in the ${fencingTokenHeader} header. The token lets the run's agent call the board's tools on this ticket only, until it expires or the lease ends. The server keeps no copy: ask again for another, as after a restart.`,
+      tags,
+      response: { 200: capabilitySchema },
+      handler: async ({ request, reply, context, read }) => {
+        const minted = await mintRunCapability(
+          {
+            clock: deps.clock,
+            reader: deps.stageJobReader,
+            tokens: deps.capabilityTokens,
+            lifetimeMs: deps.capabilityLifetimeMs,
+            tracer: deps.tracer,
+          },
+          { ...read, orgId: context.orgId },
+          requestSignalOf(request),
+        );
+        return sendResult(
+          request,
+          reply.header('cache-control', 'no-store'),
+          minted.ok
+            ? ok({
+                token: minted.value.token,
+                expires_at: new Date(minted.value.expiresAtEpochMs).toISOString(),
+              })
+            : minted,
+        );
       },
     },
   );

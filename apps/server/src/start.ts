@@ -31,6 +31,7 @@ import { createGit } from '@crewboard/git';
 import { assertNever } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createUseCaseTracer, type Telemetry } from '@crewboard/telemetry';
+import { createCapabilityTokens } from './auth/capability-tokens.ts';
 import type { ServerConfig } from './config.ts';
 import { createFeedHub } from './feed/hub.ts';
 import { systemFeedTimers } from './feed/timers.ts';
@@ -130,6 +131,11 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
           limits: { timeoutMs: bundles.buildTimeoutMs, maxCommits: maxRunBranchCommits },
           log: gitLog,
         }),
+        capabilityTokens: createCapabilityTokens({
+          privateKey: config.capabilities.privateKey,
+          clock: systemClock,
+        }),
+        capabilityLifetimeMs: config.capabilities.lifetimeMs,
         maxBranchBytes,
         tempDir: bundleTempDir,
       },
