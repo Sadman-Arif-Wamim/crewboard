@@ -53,7 +53,7 @@ export const completionBody = z.discriminatedUnion('outcome', [
   z.object({
     fencing_token: fencingTokenField,
     outcome: z.literal('succeeded'),
-    change: changeSchema,
+    change: changeSchema.nullable(),
     test: z.discriminatedUnion('status', [notConfigured, passed]),
   }),
   z.object({
@@ -68,15 +68,17 @@ export const completionBody = z.discriminatedUnion('outcome', [
 
 export type CompletionBody = z.output<typeof completionBody>;
 
-function rawChange(change: z.output<typeof changeSchema>): RawRunChange {
-  return {
-    commit: change.commit,
-    diff: {
-      filesChanged: change.diff.files_changed,
-      insertions: change.diff.insertions,
-      deletions: change.diff.deletions,
-    },
-  };
+function rawChange(change: z.output<typeof changeSchema> | null): RawRunChange | null {
+  return change === null
+    ? null
+    : {
+        commit: change.commit,
+        diff: {
+          filesChanged: change.diff.files_changed,
+          insertions: change.diff.insertions,
+          deletions: change.diff.deletions,
+        },
+      };
 }
 
 type TestBody =
@@ -119,7 +121,7 @@ export function rawResultOf(body: CompletionBody): RawStageJobResult {
     outcome: 'failed',
     reason: body.reason,
     message: body.message,
-    change: body.change === null ? null : rawChange(body.change),
+    change: rawChange(body.change),
     test: body.test === null ? null : rawTest(body.test),
   };
 }

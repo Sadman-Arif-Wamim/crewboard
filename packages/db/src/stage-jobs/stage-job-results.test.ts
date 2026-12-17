@@ -15,6 +15,7 @@ const change = { commit, diff: { filesChanged: 2, insertions: 7, deletions: 1 } 
 const results: readonly StageJobResult[] = [
   { outcome: 'succeeded', change, test: { status: 'passed', durationMs: 340, outputTail: 'ok\n' } },
   { outcome: 'succeeded', change, test: { status: 'not_configured' } },
+  { outcome: 'succeeded', change: null, test: { status: 'not_configured' } },
   {
     outcome: 'failed',
     reason: 'tests_failed',
@@ -45,7 +46,7 @@ describe('stored stage job results', () => {
   });
 
   it('are stored in snake case, as the API speaks', () => {
-    const [, , failedTest] = results;
+    const [, , , failedTest] = results;
     if (failedTest === undefined) {
       throw new Error('Expected the failed test result.');
     }
@@ -62,7 +63,7 @@ describe('stored stage job results', () => {
     expect(() =>
       stageJobResultFrom({
         outcome: 'succeeded',
-        change: null,
+        change: 'none',
         test: { status: 'not_configured' },
       }),
     ).toThrow('does not parse');

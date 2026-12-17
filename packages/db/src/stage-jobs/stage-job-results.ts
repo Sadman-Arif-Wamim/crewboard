@@ -90,7 +90,10 @@ function stringOf(value: unknown): string {
   return value;
 }
 
-function changeFrom(value: unknown): RawRunChange {
+function changeFrom(value: unknown): RawRunChange | null {
+  if (value === null) {
+    return null;
+  }
   const change = objectOf(value);
   const diff = objectOf(change['diff']);
   return {
@@ -145,7 +148,7 @@ function rawResultFrom(value: unknown): RawStageJobResult {
       outcome: 'failed',
       reason: result['reason'],
       message: stringOf(result['message']),
-      change: result['change'] === null ? null : changeFrom(result['change']),
+      change: changeFrom(result['change']),
       test: result['test'] === null ? null : testFrom(result['test']),
     };
   }

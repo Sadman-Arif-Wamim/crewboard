@@ -1,5 +1,6 @@
-// Builds the git bundle a runner fetches for its job (ADR 0028): the project's `main`, checked to
-// hold the job's base commit. Each build runs git on the server, so builds are capped, each has a
+// Builds the git bundle a runner fetches for its job (ADR 0028): the project's `main`, and the
+// branch of the ticket's earlier run when the job continues from it (ADR 0033), checked to hold the
+// job's base commit. Each build runs git on the server, so builds are capped, each has a
 // timeout, and the bundle lives in a temporary folder of the server's own that is removed on
 // every path: a refusal, a failure, a timeout, or a download that ends or is cut off.
 import { createReadStream, type ReadStream } from 'node:fs';
@@ -32,7 +33,7 @@ export type BundleBuild =
   | { readonly kind: 'built'; readonly bundle: BuiltBundle }
   /** The server is already building as many bundles as it may. */
   | { readonly kind: 'busy' }
-  /** The base commit is not in the repository, or not on `main`. */
+  /** The base commit is not in the repository, or not on the branch the job starts from. */
   | { readonly kind: 'base-commit-unavailable' }
   /** git ran past the build timeout and was stopped. */
   | { readonly kind: 'timed-out' };
@@ -41,10 +42,15 @@ export interface BundleRequest {
   readonly orgId: OrgId;
   readonly projectId: ProjectId;
   readonly baseCommit: CommitId;
+  /** The run's branch that holds `baseCommit`; null when the job starts from `main`. */
+  readonly baseBranch: string | null;
 }
 
 export interface RepositoryBundler {
-  /** Builds a bundle of the project's `main`, which must hold `baseCommit`. */
+  /**
+   * Builds a bundle of the project's `main`, and of `baseBranch` when there is one. The branch the
+   * job starts from must hold `baseCommit`.
+   */
   build(request: BundleRequest, signal: AbortSignal): Promise<BundleBuild>;
 }
 
@@ -73,19 +79,19 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-/** Whether `baseCommit` is a commit in the repository, and on `main`. */
-async function isOnMain(
+/** Whether `baseCommit` is a commit in the repository, and on the branch `ref`. */
+async function isOn(
   git: Git,
   gitDir: string,
   baseCommit: CommitId,
+  ref: string,
   signal: AbortSignal,
 ): Promise<boolean> {
   try {
     await git.run([`--git-dir=${gitDir}`, 'cat-file', '-e', `${baseCommit}^{commit}`], { signal });
-    await git.run(
-      [`--git-dir=${gitDir}`, 'merge-base', '--is-ancestor', baseCommit, 'refs/heads/main'],
-      { signal },
-    );
+    await git.run([`--git-dir=${gitDir}`, 'merge-base', '--is-ancestor', baseCommit, ref], {
+      signal,
+    });
     return true;
   } catch (error) {
     // Both commands answer "no" with a failure exit code; anything else is a fault.
@@ -121,13 +127,15 @@ export function createRepositoryBundler(deps: BundlerDeps): RepositoryBundler {
           // misconfigured server, such as one without the repositories volume.
           throw new Error("The job's project has no repository in CREWBOARD_REPOS_DIR.");
         }
-        if (!(await isOnMain(deps.git, gitDir, request.baseCommit, stopped))) {
+        const main = 'refs/heads/main';
+        const base = request.baseBranch === null ? main : `refs/heads/${request.baseBranch}`;
+        if (!(await isOn(deps.git, gitDir, request.baseCommit, base, stopped))) {
           return { kind: 'base-commit-unavailable' };
         }
         folder = await mkdtemp(join(deps.tempDir, 'bundle-'));
         const path = join(folder, 'repository.bundle');
         await deps.git.run(
-          [`--git-dir=${gitDir}`, 'bundle', 'create', '--quiet', path, 'refs/heads/main'],
+          [`--git-dir=${gitDir}`, 'bundle', 'create', '--quiet', path, ...new Set([main, base])],
           { signal: stopped },
         );
         const { size } = await stat(path);

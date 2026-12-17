@@ -84,7 +84,12 @@ beforeEach(async () => {
   reposDir = join(root, 'repos');
   tempDir = join(root, 'temp');
   await mkdir(tempDir);
-  request = { orgId: OrgId.generate(ids), projectId: ProjectId.generate(ids), baseCommit };
+  request = {
+    orgId: OrgId.generate(ids),
+    projectId: ProjectId.generate(ids),
+    baseCommit,
+    baseBranch: null,
+  };
   await mkdir(repositoryPath(reposDir, request.orgId, request.projectId), { recursive: true });
   warnings.length = 0;
 });
