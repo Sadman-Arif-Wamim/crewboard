@@ -333,10 +333,21 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
         signal,
       );
       return {
-        items: page.runners.map(({ runner, status }) => ({
+        items: page.runners.map(({ runner, status, currentJob }) => ({
           id: runner.id,
           name: runner.name,
           status,
+          current_job:
+            currentJob === undefined
+              ? null
+              : {
+                  id: currentJob.jobId,
+                  project_id: currentJob.projectId,
+                  ticket_id: currentJob.ticketId,
+                  ticket_title: currentJob.ticketTitle,
+                  stage: currentJob.stage,
+                  lease_expires_at: isoTime(currentJob.leaseExpiresAtEpochMs),
+                },
           last_seen_at: isoTime(runner.lastSeenAtEpochMs),
           paired_at: isoTime(runner.pairedAtEpochMs),
         })),

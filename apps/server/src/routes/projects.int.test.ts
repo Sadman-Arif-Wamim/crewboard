@@ -18,6 +18,7 @@ import {
   unavailableFeedDeps,
   unavailableRunnerDeps,
   unavailableTicketDeps,
+  unavailableStageJobDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { aSignedUpPerson } from '../test-support/sign-up.ts';
@@ -70,6 +71,7 @@ beforeAll(async () => {
         projectReader: createProjectReader({ pool: app, eventStore }),
       },
       runners: unavailableRunnerDeps(),
+      stageJobs: unavailableStageJobDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

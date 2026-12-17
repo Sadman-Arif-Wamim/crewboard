@@ -47,6 +47,7 @@ describe('lastSeen', () => {
 
 describe('statusLabel', () => {
   it('names each status', () => {
+    expect(statusLabel('working')).toBe('Working');
     expect(statusLabel('idle')).toBe('Idle');
     expect(statusLabel('offline')).toBe('Offline');
   });

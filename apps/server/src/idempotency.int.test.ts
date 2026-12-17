@@ -19,6 +19,7 @@ import {
   unavailableProjectDeps,
   unavailableRunnerDeps,
   unavailableTicketDeps,
+  unavailableStageJobDeps,
 } from './auth/unavailable.ts';
 
 // Runs against the migrated Compose stack, like server.int.test.ts. The application pool is
@@ -90,6 +91,7 @@ async function aServer(
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
       runners: unavailableRunnerDeps(),
+      stageJobs: unavailableStageJobDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

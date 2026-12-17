@@ -17,6 +17,7 @@ import {
   unavailableProjectDeps,
   unavailableRunnerDeps,
   unavailableTicketDeps,
+  unavailableStageJobDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { createManualFeedTimers, type ManualFeedTimers } from '../test-support/feed-timers.ts';
@@ -62,6 +63,7 @@ beforeEach(async () => {
       feed: { ...unavailableFeedDeps(), hub, events: fakeEvents, timers },
       projects: unavailableProjectDeps(),
       runners: unavailableRunnerDeps(),
+      stageJobs: unavailableStageJobDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

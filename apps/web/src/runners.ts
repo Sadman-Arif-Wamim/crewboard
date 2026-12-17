@@ -3,7 +3,7 @@ import type { Api, Refusal, Runner } from './api.ts';
 
 /** How often waiting requests are read again: a runner polls every 5 seconds, and so does the page. */
 export const pendingPairingsRefetchMs = 5_000;
-/** How often runners are read again, so "offline" shows within a quarter of a minute. */
+/** How often runners are read again, so "offline" and new work show within a quarter of a minute. */
 export const runnersRefetchMs = 15_000;
 
 export function pendingPairingsQueryKey(organizationId: string) {
@@ -57,10 +57,11 @@ export function lastSeen(lastSeenAt: string, nowEpochMs: number): string {
   return new Date(lastSeenAt).toLocaleDateString(undefined, { dateStyle: 'medium' });
 }
 
-const statusLabels = { idle: 'Idle', offline: 'Offline' } as const satisfies Record<
-  Runner['status'],
-  string
->;
+const statusLabels = {
+  working: 'Working',
+  idle: 'Idle',
+  offline: 'Offline',
+} as const satisfies Record<Runner['status'], string>;
 
 export function statusLabel(status: Runner['status']): string {
   return statusLabels[status];

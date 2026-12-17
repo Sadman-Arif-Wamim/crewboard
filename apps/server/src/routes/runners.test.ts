@@ -6,7 +6,15 @@ import {
   type InMemoryRunners,
 } from '@crewboard/app/testing';
 import { parseOrganizationName, startSession } from '@crewboard/domain';
-import { OrgId, PasskeyId, UserId } from '@crewboard/kernel';
+import {
+  OrgId,
+  PasskeyId,
+  ProjectId,
+  RunnerId,
+  StageJobId,
+  TicketId,
+  UserId,
+} from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -20,6 +28,7 @@ import {
   unavailableFeedDeps,
   unavailableProjectDeps,
   unavailableTicketDeps,
+  unavailableStageJobDeps,
 } from '../auth/unavailable.ts';
 import { createRateLimiter } from '../http/rate-limit.ts';
 import { buildServer } from '../server.ts';
@@ -70,6 +79,7 @@ beforeEach(async () => {
         codes: runners.codes,
         pairingLimiter: createRateLimiter({ clock, limit: 3, windowMs: 600_000, maxClients: 10 }),
       },
+      stageJobs: unavailableStageJobDeps(),
       tickets: unavailableTicketDeps(),
     },
   );
@@ -354,14 +364,46 @@ describe('runners', () => {
           id: runnerId,
           name: 'build-box',
           status: 'idle',
+          current_job: null,
           last_seen_at: at(0),
           paired_at: at(0),
         },
       ],
       next_cursor: null,
     });
+    const job = {
+      jobId: StageJobId.generate(ids),
+      projectId: ProjectId.generate(ids),
+      ticketId: TicketId.generate(ids),
+      ticketTitle: 'Add a health endpoint',
+      stage: 'build',
+      leaseExpiresAtEpochMs: clock.nowEpochMs() + 30_000,
+    };
+    const holder = RunnerId.parse(runnerId);
+    if (!holder.ok) {
+      throw new Error('Expected a runner ID.');
+    }
+    runners.setCurrentJob(holder.value, job);
+    expect((await list()).json()).toMatchObject({
+      items: [
+        {
+          status: 'working',
+          current_job: {
+            id: job.jobId,
+            project_id: job.projectId,
+            ticket_id: job.ticketId,
+            ticket_title: 'Add a health endpoint',
+            stage: 'build',
+            lease_expires_at: at(30_000),
+          },
+        },
+      ],
+    });
+    runners.setCurrentJob(holder.value, undefined);
     clock.advanceMs(120_000);
-    expect((await list()).json()).toMatchObject({ items: [{ status: 'offline' }] });
+    expect((await list()).json()).toMatchObject({
+      items: [{ status: 'offline', current_job: null }],
+    });
 
     const revoked = await server.inject({
       method: 'DELETE',

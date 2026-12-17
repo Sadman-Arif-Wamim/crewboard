@@ -6,10 +6,11 @@ import {
   createRunnerRegistry,
   pairingCodes,
   runnerStoreIn,
+  stageJobStoreIn,
   type DatabasePool,
 } from '@crewboard/db';
-import { eventCatalogue } from '@crewboard/domain';
-import type { OrgId } from '@crewboard/kernel';
+import { eventCatalogue, parseLeaseDuration } from '@crewboard/domain';
+import { ProjectId, RunId, StageJobId, TicketId, type OrgId } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createManualClock } from '@crewboard/kernel/testing';
 import type { FastifyInstance } from 'fastify';
@@ -48,6 +49,14 @@ let app: DatabasePool;
 let superuser: DatabasePool;
 let server: FastifyInstance;
 
+function leaseDurationMs() {
+  const duration = parseLeaseDuration(30_000);
+  if (!duration.ok) {
+    throw new Error(duration.error.message);
+  }
+  return duration.value;
+}
+
 const identityStore = () => createIdentityStore({ pool: app, eventStore, clock: systemClock });
 
 beforeAll(async () => {
@@ -82,6 +91,10 @@ beforeAll(async () => {
           windowMs: 600_000,
           maxClients: 10,
         }),
+      },
+      stageJobs: {
+        stageJobStoreIn: (transaction) => stageJobStoreIn(transaction, eventStore),
+        leaseDurationMs: leaseDurationMs(),
       },
       tickets: unavailableTicketDeps(),
     },
@@ -236,5 +249,101 @@ describe('pairing runners against real Postgres', { timeout: 60_000 }, () => {
     await approve(alice.orgId, alice.cookie, pairing);
     const { credential } = (await claim(alice.orgId, pairing)).json<{ credential: string }>();
     expect((await whoAmI(bob.orgId, credential)).statusCode).toBe(401);
+  });
+});
+
+describe('a runner working on a stage job against real Postgres', { timeout: 60_000 }, () => {
+  /** A paired runner of a new organization, and a job of its ticket queued for it. */
+  async function aRunnerWithAJob() {
+    const alice = await aSignedUpPerson(identityStore());
+    const pairing = await askToPair(alice.orgId);
+    expect((await approve(alice.orgId, alice.cookie, pairing)).statusCode).toBe(200);
+    const { credential } = (await claim(alice.orgId, pairing)).json<{ credential: string }>();
+    const [projectId, ticketId, jobId] = [
+      ProjectId.generate(systemIdGenerator),
+      TicketId.generate(systemIdGenerator),
+      StageJobId.generate(systemIdGenerator),
+    ];
+    await superuser.query('INSERT INTO projects (id, org_id, key, name) VALUES ($1, $2, $3, $4)', [
+      projectId,
+      alice.orgId,
+      'EXAMPLE',
+      'Example Project',
+    ]);
+    await superuser.query(
+      `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at)
+       VALUES ($1, $2, $3, 'Add a health endpoint', '', 'backend', now())`,
+      [ticketId, alice.orgId, projectId],
+    );
+    // A second attempt starts above the first attempt's last token.
+    await superuser.query(
+      `INSERT INTO stage_jobs (id, org_id, project_id, ticket_id, run_id, stage, attempt, queued_at, status, fencing_token)
+       VALUES ($1, $2, $3, $4, $5, 'build', 2, $6, 'queued', 4)`,
+      [
+        jobId,
+        alice.orgId,
+        projectId,
+        ticketId,
+        RunId.generate(systemIdGenerator),
+        new Date(clock.nowEpochMs()),
+      ],
+    );
+    return { alice, credential, projectId, ticketId, jobId };
+  }
+
+  function runnerWrite(orgId: OrgId, credential: string, path: string, payload?: object) {
+    return server.inject({
+      method: 'POST',
+      url: `/v1/orgs/${orgId}/stage-jobs/${path}`,
+      headers: {
+        authorization: `Bearer ${credential}`,
+        'idempotency-key': `"example-${crypto.randomUUID()}"`,
+      },
+      ...(payload === undefined ? {} : { payload }),
+    });
+  }
+
+  it('claims the job, shows the runner working on it, and completes it', async () => {
+    const { alice, credential, projectId, ticketId, jobId } = await aRunnerWithAJob();
+
+    const claimed = await runnerWrite(alice.orgId, credential, 'claim');
+    expect(claimed.json()).toMatchObject({
+      job: { id: jobId, ticket_id: ticketId, stage: 'build', attempt: 2 },
+      lease: { fencing_token: 5, lease_duration_ms: 30_000 },
+    });
+    const listed = await server.inject({
+      method: 'GET',
+      url: `/v1/orgs/${alice.orgId}/runners`,
+      headers: { cookie: `${sessionCookieName}=${alice.cookie}` },
+    });
+    expect(listed.json()).toMatchObject({
+      items: [
+        {
+          status: 'working',
+          current_job: {
+            id: jobId,
+            project_id: projectId,
+            ticket_id: ticketId,
+            ticket_title: 'Add a health endpoint',
+            stage: 'build',
+          },
+        },
+      ],
+    });
+
+    expect(
+      (await runnerWrite(alice.orgId, credential, `${jobId}/renew`, { fencing_token: 4 })).json(),
+    ).toMatchObject({ status: 409, code: 'StaleLease' });
+    const completed = await runnerWrite(alice.orgId, credential, `${jobId}/complete`, {
+      fencing_token: 5,
+      outcome: 'failed',
+    });
+    expect(completed.statusCode).toBe(204);
+    expect(await eventTypes(alice.orgId)).toEqual([
+      'runner.paired',
+      'stage_job.claimed',
+      'stage_job.completed',
+    ]);
+    expect((await runnerWrite(alice.orgId, credential, 'claim')).statusCode).toBe(204);
   });
 });

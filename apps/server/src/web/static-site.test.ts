@@ -9,6 +9,7 @@ import {
   unavailableProjectDeps,
   unavailableRunnerDeps,
   unavailableTicketDeps,
+  unavailableStageJobDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { buildPreviewServer } from './preview.ts';
@@ -48,6 +49,7 @@ async function aServer(webRoot: string | undefined): Promise<FastifyInstance> {
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
       runners: unavailableRunnerDeps(),
+      stageJobs: unavailableStageJobDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

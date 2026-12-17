@@ -17,6 +17,7 @@ import {
   frameworkErrorHandler,
   registerErrorHandling,
 } from './http/error-handler.ts';
+import { registerFencedWriteGuard } from './http/fenced-write.ts';
 import { registerWriteGuard } from './http/idempotency.ts';
 import { requestLogFields, responseLogFields } from './http/log-serializers.ts';
 import { registerRequestSignal } from './http/request-signal.ts';
@@ -24,6 +25,7 @@ import { openApiComponents, problemJsonSchema } from './http/problems.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
 import { registerRunnerRoutes, type RunnerDeps } from './routes/runners.ts';
+import { registerStageJobRoutes, type StageJobRouteConfig } from './routes/stage-jobs.ts';
 import { registerSeedRoutes } from './routes/seeds.ts';
 import { registerTicketBlockerRoutes } from './routes/ticket-blockers.ts';
 import { registerTicketHistoryRoutes } from './routes/ticket-history.ts';
@@ -46,6 +48,7 @@ export interface ServerDeps extends HealthDeps {
   readonly feed: FeedDeps;
   readonly projects: ProjectDeps;
   readonly runners: RunnerDeps;
+  readonly stageJobs: StageJobRouteConfig;
   readonly tickets: TicketDeps;
 }
 
@@ -95,6 +98,8 @@ export async function buildServer(
   registerErrorHandling(app);
   // Every write route must be registered with writeRoute, which makes it idempotent.
   registerWriteGuard(app);
+  // Every write on a stage job must check the runner's fencing token.
+  registerFencedWriteGuard(app);
 
   // Registered before the routes, so it sees every route as it is added.
   await app.register(fastifySwagger, {
@@ -130,6 +135,11 @@ export async function buildServer(
   registerTicketBlockerRoutes(app, { ...deps.tickets, ...routeDeps });
   registerTicketHistoryRoutes(app, { ...deps.tickets, ...routeDeps });
   registerRunnerRoutes(app, { ...deps.runners, ...routeDeps, random: deps.auth.random });
+  registerStageJobRoutes(app, {
+    ...deps.stageJobs,
+    ...routeDeps,
+    registry: deps.runners.registry,
+  });
   registerSeedRoutes(app, {
     sessions: { clock: deps.auth.clock, store: deps.auth.identityStore, tracer: deps.auth.tracer },
   });

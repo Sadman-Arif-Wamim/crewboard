@@ -22,6 +22,7 @@ import {
   unavailableProjectDeps,
   unavailableRunnerDeps,
   unavailableTicketDeps,
+  unavailableStageJobDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { createFeedHub } from './hub.ts';
@@ -79,6 +80,7 @@ beforeAll(async () => {
       },
       projects: unavailableProjectDeps(),
       runners: unavailableRunnerDeps(),
+      stageJobs: unavailableStageJobDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

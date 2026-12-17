@@ -13,6 +13,7 @@ import type {
   OrgId,
   ProjectId,
   Result,
+  RunnerId,
   TicketId,
   UserId,
 } from '@crewboard/kernel';
@@ -104,10 +105,11 @@ export interface TicketReader {
   ): Promise<Result<FoundTicket, ProjectNotFound | TicketNotFound>>;
 }
 
-/** Who caused an event: a person or a part of crewboard, by ID only (ADR 0009). */
+/** Who caused an event: a person, a part of crewboard or a runner, by ID only (ADR 0009). */
 export type HistoryActor =
   | { readonly kind: 'user'; readonly userId: UserId }
-  | { readonly kind: 'system'; readonly component: string };
+  | { readonly kind: 'system'; readonly component: string }
+  | { readonly kind: 'runner'; readonly runnerId: RunnerId };
 
 /** A stored event about a ticket, upcast to the latest version of its type (ADR 0010). */
 export interface HistoryEvent {

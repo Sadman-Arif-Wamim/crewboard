@@ -2,12 +2,13 @@ import {
   authenticateRunner,
   decideRevokeRunner,
   isAwaitingApproval,
-  runnerStatus,
+  runnerWorkStatus,
   type PendingPairing,
   type Runner,
+  type RunnerCurrentJob,
   type RunnerNotFound,
-  type RunnerStatus,
   type RunnerUnauthenticated,
+  type RunnerWorkStatus,
 } from '@crewboard/domain';
 import {
   ok,
@@ -31,7 +32,9 @@ export interface RunnerReadDeps {
 /** A runner as the Agents page shows it. */
 export interface ListedRunner {
   readonly runner: Runner;
-  readonly status: RunnerStatus;
+  readonly status: RunnerWorkStatus;
+  /** The job it holds an unexpired lease on; undefined unless it is working. */
+  readonly currentJob: RunnerCurrentJob | undefined;
 }
 
 export interface RunnerPage {
@@ -40,7 +43,7 @@ export interface RunnerPage {
   readonly nextAfterId?: RunnerId;
 }
 
-/** One page of the organization's runners, with each one's status now. */
+/** One page of the organization's runners, with each one's status and current job now. */
 export function listRunners(
   deps: RunnerReadDeps,
   input: { readonly orgId: OrgId; readonly afterId: RunnerId | undefined; readonly limit: number },
@@ -48,15 +51,23 @@ export function listRunners(
 ): Promise<RunnerPage> {
   return inUseCaseSpan(deps.tracer, 'listRunners', async () => {
     checkPageSize(input.limit);
+    const now = deps.clock.nowEpochMs();
     const rows = await deps.registry.listRunners(
       input.orgId,
+      now,
       { afterId: input.afterId, limit: input.limit + 1 },
       signal,
     );
-    const { items, ...next } = pageOf(rows, input.limit);
-    const now = deps.clock.nowEpochMs();
+    const { items, ...next } = pageOf(
+      rows.map((row) => ({ ...row, id: row.runner.id })),
+      input.limit,
+    );
     return {
-      runners: items.map((runner) => ({ runner, status: runnerStatus(runner, now) })),
+      runners: items.map(({ runner, currentJob }) => ({
+        runner,
+        status: runnerWorkStatus(runner, now, currentJob),
+        currentJob,
+      })),
       ...next,
     };
   });

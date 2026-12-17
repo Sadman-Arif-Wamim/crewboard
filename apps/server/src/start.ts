@@ -13,6 +13,7 @@ import {
   createRunnerRegistry,
   pairingCodes,
   runnerStoreIn,
+  stageJobStoreIn,
   createTicketHistoryReader,
   createTicketReader,
   projectStoreIn,
@@ -85,6 +86,10 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         runnerStoreIn: (transaction) => runnerStoreIn(transaction, eventStore),
         codes: pairingCodes,
         pairingLimiter: createRateLimiter({ clock: systemClock, ...pairingRequestLimit }),
+      },
+      stageJobs: {
+        stageJobStoreIn: (transaction) => stageJobStoreIn(transaction, eventStore),
+        leaseDurationMs: config.leaseDurationMs,
       },
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),

@@ -6,6 +6,7 @@ import {
   normalizePairingCode,
   type ApprovedPairing,
   type Runner,
+  type RunnerCurrentJob,
   type RunnerPairing,
 } from '@crewboard/domain';
 import type { OrgId, RunnerId, RunnerPairingId } from '@crewboard/kernel';
@@ -36,6 +37,10 @@ export interface InMemoryRunners {
   pairing(id: RunnerPairingId): RunnerPairing | undefined;
   failedAttempts(id: RunnerPairingId): number;
   runner(id: RunnerId): Runner | undefined;
+  /** Adds a paired runner with its credential, as if it had claimed one. */
+  addRunner(runner: Runner, credential: Uint8Array): void;
+  /** Gives the runner a job it holds a lease on, or takes it away. */
+  setCurrentJob(id: RunnerId, job: RunnerCurrentJob | undefined): void;
   /** Types of the events appended, in order. */
   readonly events: readonly string[];
 }
@@ -45,6 +50,7 @@ export function createInMemoryRunners(): InMemoryRunners {
   const requests = new Map<RunnerPairingId, StoredRequest>();
   const runners = new Map<RunnerId, { readonly runner: Runner; readonly credential: string }>();
   const revoked = new Set<RunnerId>();
+  const currentJobs = new Map<RunnerId, RunnerCurrentJob>();
   const events: string[] = [];
 
   const ofOrg = (orgId: OrgId, id: RunnerPairingId) => {
@@ -113,14 +119,22 @@ export function createInMemoryRunners(): InMemoryRunners {
               nowEpochMs < pairing.expiresAtEpochMs,
           ),
       ),
-    listRunners: (orgId, { afterId, limit }) =>
+    listRunners: (orgId, nowEpochMs, { afterId, limit }) =>
       Promise.resolve(
         [...runners.values()]
           .map(({ runner }) => runner)
           .filter((runner) => activeRunner(orgId, runner.id) !== undefined)
           .sort((a, b) => a.id.localeCompare(b.id))
           .filter((runner) => afterId === undefined || runner.id > afterId)
-          .slice(0, limit),
+          .slice(0, limit)
+          .map((runner) => {
+            const job = currentJobs.get(runner.id);
+            return {
+              runner,
+              currentJob:
+                job !== undefined && nowEpochMs < job.leaseExpiresAtEpochMs ? job : undefined,
+            };
+          }),
       ),
     findByCredential: (orgId, credential) => {
       const found = [...runners.values()].find(({ credential: held }) => held === key(credential));
@@ -180,6 +194,16 @@ export function createInMemoryRunners(): InMemoryRunners {
     pairing: (id) => requests.get(id)?.pairing,
     failedAttempts: (id) => failed.get(id) ?? 0,
     runner: (id) => (revoked.has(id) ? undefined : runners.get(id)?.runner),
+    addRunner: (runner, credential) => {
+      runners.set(runner.id, { runner, credential: key(credential) });
+    },
+    setCurrentJob: (id, job) => {
+      if (job === undefined) {
+        currentJobs.delete(id);
+      } else {
+        currentJobs.set(id, job);
+      }
+    },
     events,
   };
 }
