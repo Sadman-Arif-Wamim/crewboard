@@ -49,8 +49,11 @@ The stack's server and worker run the code as it was when they were built: `dock
 ```bash
 docker compose -f deploy/compose/compose.yaml stop server worker
 cp apps/server/.env.example apps/server/.env
+node apps/server/src/capability-key-cli.ts   # prints a new signing key
 pnpm dev
 ```
+
+Before `pnpm dev`, put the printed key in `apps/server/.env` as `CREWBOARD_CAPABILITY_PRIVATE_KEY`: the server refuses to start with the example file's placeholder.
 
 ## Next steps
 

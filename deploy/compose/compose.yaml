@@ -182,12 +182,25 @@ services:
     command: ['node', 'packages/db/src/migrations/cli.ts']
     restart: 'no'
 
+  # Runs once and exits: makes the key the server signs runs' capability tokens with (ADR 0011) the
+  # first time, in a volume only the server's user can read, and keeps it after that. No key is in
+  # the repository or the image.
+  capability-key:
+    build: *server-build
+    volumes:
+      - capability-key:/var/lib/crewboard/keys
+    command:
+      ['node', 'apps/server/src/capability-key-cli.ts', '/var/lib/crewboard/keys/capability-key']
+    restart: 'no'
+
   # The crewboard API server, serving the board on http://localhost:8080. It connects as
   # crewboard_app, which row-level security applies to, and starts once migrations are applied.
   server:
     build: *server-build
     depends_on:
       migrate:
+        condition: service_completed_successfully
+      capability-key:
         condition: service_completed_successfully
       jaeger:
         condition: service_healthy
@@ -196,9 +209,22 @@ services:
       # Passkeys are scoped to localhost (ADR 0020): open the board on localhost, not 127.0.0.1.
       CREWBOARD_WEBAUTHN_RP_ID: localhost
       CREWBOARD_ALLOWED_ORIGINS: http://localhost:${CREWBOARD_SERVER_PORT:-8080}
+      # Empty unless set: the command below then reads the key the capability-key job made.
+      CREWBOARD_CAPABILITY_PRIVATE_KEY: ${CREWBOARD_CAPABILITY_PRIVATE_KEY:-}
       CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
       CREWBOARD_ENVIRONMENT: development
+    # exec replaces the shell, so node is still PID 1 and gets SIGTERM itself.
+    command:
+      - sh
+      - -c
+      - |
+        if [ -z "$$CREWBOARD_CAPABILITY_PRIVATE_KEY" ]; then
+          CREWBOARD_CAPABILITY_PRIVATE_KEY=$$(cat /var/lib/crewboard/keys/capability-key)
+          export CREWBOARD_CAPABILITY_PRIVATE_KEY
+        fi
+        exec node apps/server/src/main.ts
     volumes:
+      - capability-key:/var/lib/crewboard/keys:ro
       # The worker's repositories: the server hands runners a job's repository as a git bundle
       # (ADR 0028), and writes each run's pushed branch, only under refs/heads/crewboard/ (ADR
       # 0029). It refuses to start if it cannot read and write them or git does not run.
@@ -291,6 +317,7 @@ services:
 
 volumes:
   postgres-data:
+  capability-key:
   object-storage-data:
   repositories:
   runner-data:

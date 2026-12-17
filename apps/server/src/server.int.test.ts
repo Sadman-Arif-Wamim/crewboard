@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPool, pingDatabase } from '@crewboard/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { newCapabilityKey } from './capability-key-cli.ts';
 import { buildServer } from './server.ts';
 import {
   unavailableAuthDeps,
@@ -37,12 +38,16 @@ afterAll(async () => {
   await rm(reposDir, { recursive: true, force: true });
 });
 
+/** Made anew on every run: no key is ever committed, not even a fake one. */
+const capabilityKey = newCapabilityKey();
+
 /**
- * What every spawned server needs to start: where passkeys are used, as local placeholders, and
- * a repositories folder it can read (ADR 0028).
+ * What every spawned server needs to start: where passkeys are used, as local placeholders, a key
+ * to sign capability tokens with (ADR 0011), and a repositories folder it can read (ADR 0028).
  */
 function requiredEnvironment(): Record<string, string> {
   return {
+    CREWBOARD_CAPABILITY_PRIVATE_KEY: capabilityKey,
     CREWBOARD_WEBAUTHN_RP_ID: 'localhost',
     CREWBOARD_ALLOWED_ORIGINS: 'http://localhost:5173',
     CREWBOARD_REPOS_DIR: reposDir,
@@ -173,6 +178,33 @@ describe('server against real Postgres', () => {
     expect(code).toBe(1);
     expect(output).toContain('is a superuser');
     expect(output).toContain('Connect as the crewboard_app role instead.');
+    expect(output).not.toContain('Server listening');
+  }, 30_000);
+
+  it('refuses to start without a key to sign capability tokens with', async () => {
+    const environment = requiredEnvironment();
+    delete environment['CREWBOARD_CAPABILITY_PRIVATE_KEY'];
+    const child = spawn(process.execPath, [mainPath], {
+      env: {
+        PATH: process.env['PATH'],
+        ...environment,
+        CREWBOARD_DATABASE_URL: databaseUrl,
+        CREWBOARD_PORT: anyFreePort,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let output = '';
+    const collect = (chunk: Buffer) => {
+      output += chunk.toString('utf8');
+    };
+    child.stdout.on('data', collect);
+    child.stderr.on('data', collect);
+    const code = await new Promise<number | null>((resolve) => {
+      child.once('close', resolve);
+    });
+
+    expect(code).toBe(1);
+    expect(output).toContain('CREWBOARD_CAPABILITY_PRIVATE_KEY: Expected an Ed25519 private key');
     expect(output).not.toContain('Server listening');
   }, 30_000);
 

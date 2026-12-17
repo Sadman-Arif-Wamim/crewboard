@@ -56,6 +56,8 @@ mkdir -p /tmp/crewboard-example/repos
 pnpm --filter @crewboard/server dev
 ```
 
+Before the last command, put a signing key of your own in `apps/server/.env` as `CREWBOARD_CAPABILITY_PRIVATE_KEY`: `node apps/server/src/capability-key-cli.ts` prints a new one. The server signs runs' capability tokens with it ([ADR 0011](docs/adr/0011-capability-tokens-for-agents.md)) and refuses to start with the example file's placeholder. Never commit a key, not even a fake one; tests make their own when they run.
+
 The server refuses to start unless it can read the repositories folder, `CREWBOARD_REPOS_DIR` ([ADR 0028](docs/adr/0028-runners-fetch-repositories-as-bundles.md)). The worker creates that folder too, but `pnpm dev` starts both at once, so create it first.
 
 After adding a migration, apply it with `CREWBOARD_MIGRATION_DATABASE_URL=postgres://postgres:dev-only-postgres-password@127.0.0.1:5432/crewboard pnpm --filter @crewboard/db migrate`, or by restarting the stack's `migrate` job. Migrations run as the Postgres superuser; the server connects as `crewboard_app`, which row-level security applies to, and refuses to start as a superuser. The rules for writing migrations are in [`packages/db/migrations/README.md`](packages/db/migrations/README.md).

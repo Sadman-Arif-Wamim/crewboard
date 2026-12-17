@@ -49,12 +49,15 @@ ENV NODE_ENV=production
 # with its own command. It hands runners a job's repository as a git bundle (ADR 0028), so it
 # needs git, unpinned for the worker's reason below. It reads the repositories folder, created
 # owned by node like the worker's, so an empty volume mounted there by either gets that ownership.
+# The keys folder is closed to everyone else: the stack keeps the key capability tokens are signed
+# with there (ADR 0011). It is empty in the image.
 FROM runtime AS server
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /var/lib/crewboard/repos \
-    && chown node:node /var/lib/crewboard/repos
+    && mkdir -p /var/lib/crewboard/repos /var/lib/crewboard/keys \
+    && chown node:node /var/lib/crewboard/repos /var/lib/crewboard/keys \
+    && chmod 0700 /var/lib/crewboard/keys
 COPY --from=server-deps /app/package.json /app/package.json
 COPY --from=server-deps /app/node_modules /app/node_modules
 COPY --from=server-deps /app/packages/kernel /app/packages/kernel
