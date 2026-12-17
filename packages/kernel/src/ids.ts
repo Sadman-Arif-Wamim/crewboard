@@ -101,6 +101,10 @@ export const SessionId: IdKind<SessionId> = defineId('SessionId');
 export type ChallengeId = Brand<string, 'ChallengeId'>;
 export const ChallengeId: IdKind<ChallengeId> = defineId('ChallengeId');
 
+/** Identifies one document an agent attached to its run. */
+export type ArtifactId = Brand<string, 'ArtifactId'>;
+export const ArtifactId: IdKind<ArtifactId> = defineId('ArtifactId');
+
 /** Identifies one event in an organization's event log. */
 export type EventId = Brand<string, 'EventId'>;
 export const EventId: IdKind<EventId> = defineId('EventId');

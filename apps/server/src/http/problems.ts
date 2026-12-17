@@ -153,6 +153,11 @@ const statusByCode = {
   ToolNotAllowed: 403,
   WrongTicket: 403,
   StaleCapability: 409,
+  // What an agent hands in through the board's tools.
+  InvalidArtifact: 422,
+  ArtifactLimitReached: 409,
+  InvalidReviewSummary: 422,
+  ReviewAlreadyRequested: 409,
   // Like lease durations, capability lifetimes come from configuration, never from a request.
   InvalidCapabilityLifetime: 500,
 } as const satisfies Record<LiteralCodes<KnownDomainError['code']>, number>;
@@ -217,6 +222,9 @@ const serverStatusByCode = {
   RunBranchTooLarge: 413,
   RunBranchImportBusy: 503,
   RunBranchImportTimedOut: 503,
+  // An agent's MCP request (ADR 0031), refused before any tool runs.
+  InvalidCapability: 401,
+  TooManyToolCalls: 429,
 } as const;
 
 export type ServerProblemCode = keyof typeof serverStatusByCode;

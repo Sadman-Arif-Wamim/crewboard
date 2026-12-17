@@ -21,10 +21,22 @@ const stageJob = {
   fencing_token: 3,
 };
 
+const agent = {
+  org_id: orgId,
+  project_id: projectId,
+  ticket_id: ticketId,
+  run_id: stageJob.run_id,
+  job_id: stageJob.job_id,
+  fencing_token: 3,
+};
+const decided = { ...agent, tool: 'get_ticket', decision: 'refused', reason: 'wrong_ticket' };
+const attached = { ...agent, artifact_id: '01936d8a-0000-7000-8000-000000000009' };
+
 // The payloads the identity store writes at sign-up, the project store at creation, the
 // repository store when a project's repository is ready, and the ticket store at creation and
 // when a ticket's blockers change, the runner store when a runner is paired or revoked, and the
-// stage job store when a runner claims, releases or completes a job.
+// stage job store when a runner claims, releases or completes a job, and what an agent's tool
+// calls record.
 const valid = [
   ['organization.created', { org_id: orgId, created_by: userId }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'owner' }],
@@ -56,6 +68,10 @@ const valid = [
   ['stage_job.released', { ...stageJob, reason: 'runner_error' }],
   ['stage_job.completed', { ...stageJob, outcome: 'succeeded' }],
   ['stage_job.completed', { ...stageJob, outcome: 'failed' }],
+  ['tool_call.decided', decided],
+  ['tool_call.decided', { ...decided, decision: 'allowed', reason: null }],
+  ['artifact.attached', attached],
+  ['review.requested', agent],
 ] as const;
 
 describe('the catalogue event types', () => {
@@ -156,6 +172,13 @@ describe('the catalogue event types', () => {
     ['stage_job.released', { ...stageJob, reason: 'tired' }, 'payload.reason'],
     ['stage_job.completed', { ...stageJob, outcome: 'passed' }, 'payload.outcome'],
     ['stage_job.completed', { ...stageJob, outcome: 'failed', title: 'x' }, 'payload'],
+    ['tool_call.decided', { ...decided, tool: 'delete_everything' }, 'payload.tool'],
+    ['tool_call.decided', { ...decided, reason: 'because' }, 'payload.reason'],
+    ['tool_call.decided', { ...decided, arguments: {} }, 'payload'],
+    ['artifact.attached', agent, 'payload.artifact_id'],
+    ['artifact.attached', { ...attached, name: 'Test report' }, 'payload'],
+    ['review.requested', { ...agent, summary: 'Done.' }, 'payload'],
+    ['review.requested', { ...agent, fencing_token: 0 }, 'payload.fencing_token'],
   ])('refuse an invalid %s payload at %j', (type, payload, path) => {
     expect(checkNewEvent(eventCatalogue, { type, version: 1, payload })).toMatchObject({
       ok: false,
@@ -165,7 +188,7 @@ describe('the catalogue event types', () => {
 
   it('have no version past 1 yet', () => {
     expect(Object.values(eventCatalogue).map((versions) => versions.latestVersion)).toEqual([
-      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     ]);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  ArtifactId,
   OrgId,
   ProjectId,
   RunId,
@@ -9,6 +10,8 @@ import {
   type IdKind,
 } from '@crewboard/kernel';
 import { z } from 'zod';
+import { agentTools } from '../capability/capability.ts';
+import { toolCallDecisions, toolCallRefusalReasons } from '../capability/decision.ts';
 import type { MembershipRole } from '../identity/sign-up.ts';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
 import { stageJobOutcomes, stageJobReleaseReasons } from '../stage-job/stage-job.ts';
@@ -40,6 +43,16 @@ const stageJobFields = {
   stage: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
   attempt: z.number().int().min(1),
   runner_id: id(RunnerId),
+  fencing_token: z.number().int().min(1),
+};
+
+/** Which run did something through the board's tools, with the fencing token it presented. */
+const agentFields = {
+  org_id: id(OrgId),
+  project_id: id(ProjectId),
+  ticket_id: id(TicketId),
+  run_id: id(RunId),
+  job_id: id(StageJobId),
   fencing_token: z.number().int().min(1),
 };
 
@@ -91,4 +104,15 @@ export const eventCatalogue = {
   'stage_job.completed': eventType(
     z.strictObject({ ...stageJobFields, outcome: z.enum(stageJobOutcomes) }),
   ),
+  // `reason` says why a refused call was refused, and is null for an allowed one.
+  'tool_call.decided': eventType(
+    z.strictObject({
+      ...agentFields,
+      tool: z.enum(agentTools),
+      decision: z.enum(toolCallDecisions),
+      reason: z.enum(toolCallRefusalReasons).nullable(),
+    }),
+  ),
+  'artifact.attached': eventType(z.strictObject({ ...agentFields, artifact_id: id(ArtifactId) })),
+  'review.requested': eventType(z.strictObject(agentFields)),
 } as const satisfies EventCatalogue;
