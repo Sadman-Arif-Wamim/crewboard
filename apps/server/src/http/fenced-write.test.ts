@@ -2,7 +2,12 @@ import fastify from 'fastify';
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { fencedRunnerRoute, fencingTokenField, registerFencedWriteGuard } from './fenced-write.ts';
+import {
+  fencedRunnerRead,
+  fencedRunnerRoute,
+  fencingTokenField,
+  registerFencedWriteGuard,
+} from './fenced-write.ts';
 import { registerWriteGuard, writeRoute, type WriteDeps } from './idempotency.ts';
 
 const unavailable = () => Promise.reject(new Error('Not used before a request.'));
@@ -74,5 +79,32 @@ describe('the fenced write guard', () => {
         },
       );
     }).toThrow(/not under a stage job's path/);
+  });
+
+  it('refuses a read on a stage job registered without fencedRunnerRead', () => {
+    const app = anApp();
+    expect(() => {
+      app.get('/v1/orgs/:org_id/stage-jobs/:job_id/repository', () => 'unfenced');
+    }).toThrow(/without fencedRunnerRead/);
+  });
+
+  it('accepts a read registered with fencedRunnerRead, without a HEAD route beside it', async () => {
+    const app = anApp();
+    fencedRunnerRead(
+      app,
+      { contextOf: unavailable },
+      {
+        url: '/v1/orgs/:org_id/stage-jobs/:job_id/repository',
+        summary: 'A fenced read',
+        description: 'Reads the job.',
+        tags: [],
+        response: {},
+        handler: async ({ reply }) => reply.code(204).send(),
+      },
+    );
+    await app.ready();
+    expect(
+      app.hasRoute({ method: 'HEAD', url: '/v1/orgs/:org_id/stage-jobs/:job_id/repository' }),
+    ).toBe(false);
   });
 });

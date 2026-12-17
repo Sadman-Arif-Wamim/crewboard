@@ -15,6 +15,9 @@ import {
 } from '@crewboard/kernel';
 import type { DatabasePool } from '../pool.ts';
 
+/** A commit ID for seeded jobs to start from; no repository holds it. */
+export const exampleBaseCommit = 'c0ffee'.padEnd(40, '0');
+
 export async function anOrganization(owner: DatabasePool, ids: IdGenerator): Promise<OrgId> {
   const id = OrgId.generate(ids);
   await owner.query('INSERT INTO organizations (id, name) VALUES ($1, $2)', [id, 'Example Org']);
@@ -89,10 +92,12 @@ export async function aPopulatedOrganization(
   );
   await owner.query(
     `INSERT INTO stage_jobs (
-       id, org_id, project_id, ticket_id, run_id, stage, attempt, queued_at, status,
+       id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status,
        fencing_token, lease_id, holder_runner_id, lease_expires_at
      )
-     VALUES ($1, $2, $3, $4, $5, 'build', 1, now(), 'leased', 1, $6, $7, now() + interval '30 seconds')`,
+     VALUES (
+       $1, $2, $3, $4, $5, 'build', 1, $8, now(), 'leased', 1, $6, $7, now() + interval '30 seconds'
+     )`,
     [
       StageJobId.generate(ids),
       orgId,
@@ -101,6 +106,7 @@ export async function aPopulatedOrganization(
       RunId.generate(ids),
       LeaseId.generate(ids),
       runnerId,
+      exampleBaseCommit,
     ],
   );
   return { orgId, userId, projectId };
@@ -108,7 +114,8 @@ export async function aPopulatedOrganization(
 
 /**
  * A queued stage job of the ticket, as the pipeline workflow will create them, starting from
- * `fencingToken` (0 unless given), queued at `queuedAtEpochMs`.
+ * `fencingToken` (0 unless given) and `baseCommit` (`exampleBaseCommit` unless given), queued at
+ * `queuedAtEpochMs`.
  */
 export async function aQueuedStageJob(
   owner: DatabasePool,
@@ -120,14 +127,16 @@ export async function aQueuedStageJob(
     readonly queuedAtEpochMs: number;
     readonly stage?: string;
     readonly fencingToken?: number;
+    readonly baseCommit?: string;
   },
 ): Promise<StageJobId> {
   const id = StageJobId.generate(ids);
   await owner.query(
     `INSERT INTO stage_jobs (
-       id, org_id, project_id, ticket_id, run_id, stage, attempt, queued_at, status, fencing_token
+       id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status,
+       fencing_token
      )
-     VALUES ($1, $2, $3, $4, $5, $6, 1, $7, 'queued', $8)`,
+     VALUES ($1, $2, $3, $4, $5, $6, 1, $9, $7, 'queued', $8)`,
     [
       id,
       job.orgId,
@@ -137,6 +146,7 @@ export async function aQueuedStageJob(
       job.stage ?? 'build',
       new Date(job.queuedAtEpochMs),
       job.fencingToken ?? 0,
+      job.baseCommit ?? exampleBaseCommit,
     ],
   );
   return id;

@@ -244,6 +244,7 @@ describe('server', () => {
         '/v1/orgs/{org_id}/stage-jobs/{job_id}/complete',
         '/v1/orgs/{org_id}/stage-jobs/{job_id}/release',
         '/v1/orgs/{org_id}/stage-jobs/{job_id}/renew',
+        '/v1/orgs/{org_id}/stage-jobs/{job_id}/repository',
         '/v1/seeds',
       ]);
       expect(document.paths['/healthz']).toMatchObject({

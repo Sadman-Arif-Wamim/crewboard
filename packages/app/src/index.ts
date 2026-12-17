@@ -90,8 +90,9 @@ export {
   type RunnerPage,
   type RunnerReadDeps,
 } from './runners/runners.ts';
-export type { StageJobStore } from './stage-jobs/ports.ts';
+export type { StageJobReader, StageJobStore } from './stage-jobs/ports.ts';
 export {
+  checkRepositoryFetch,
   claimNextJob,
   completeJob,
   releaseJob,

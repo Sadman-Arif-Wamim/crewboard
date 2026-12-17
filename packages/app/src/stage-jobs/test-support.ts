@@ -3,11 +3,13 @@
 // job first, and every save is a conditional update that throws when nothing matches.
 import type { LeaseClaim, StageJob } from '@crewboard/domain';
 import type { OrgId, StageJobId } from '@crewboard/kernel';
-import type { StageJobStore } from './ports.ts';
+import type { StageJobReader, StageJobStore } from './ports.ts';
 
 export interface InMemoryStageJobs {
   /** The store a runner's write uses, acting for `orgId`. */
   storeFor(orgId: OrgId): StageJobStore;
+  /** Reads jobs as each organization sees them. */
+  readonly reader: StageJobReader;
   /** Adds a job, as the pipeline will once it creates them. */
   add(job: StageJob): void;
   job(id: StageJobId): StageJob | undefined;
@@ -75,6 +77,12 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
         saveCompletion: (job, claim, nowEpochMs, event) =>
           Promise.resolve(save(job, holds(ofOrg(job.id), claim, nowEpochMs), event.type)),
       };
+    },
+    reader: {
+      findJob: (orgId, id) => {
+        const job = jobs.get(id);
+        return Promise.resolve(job?.orgId === orgId ? job : undefined);
+      },
     },
     add: (job) => {
       jobs.set(job.id, job);

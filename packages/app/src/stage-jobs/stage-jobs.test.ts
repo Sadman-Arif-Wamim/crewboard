@@ -1,4 +1,5 @@
 import {
+  parseCommitId,
   parseFencingToken,
   parseLeaseDuration,
   type FencingToken,
@@ -6,6 +7,7 @@ import {
 } from '@crewboard/domain';
 import { OrgId, ProjectId, RunId, RunnerId, StageJobId, TicketId } from '@crewboard/kernel';
 import {
+  createManualCancellation,
   createManualClock,
   createSeededIdGenerator,
   createSeededRandom,
@@ -13,6 +15,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { createRecordingTracer } from '../testing.ts';
 import {
+  checkRepositoryFetch,
   claimNextJob,
   completeJob,
   releaseJob,
@@ -31,6 +34,8 @@ function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly
   }
   return result.value;
 }
+
+const baseCommit = parsed(parseCommitId('c0ffee'.padEnd(40, '0')));
 
 const token = (value: number): FencingToken => parsed(parseFencingToken(value));
 
@@ -59,6 +64,7 @@ function aSetup() {
       runId: RunId.generate(ids),
       stage: 'build',
       attempt: 1,
+      baseCommit,
       queuedAtEpochMs: startEpochMs - ageMs,
       status: 'queued',
       lease: { status: 'available', fencingToken: token(startingToken) },
@@ -240,6 +246,60 @@ describe('the fenced writes', () => {
         code: 'StageJobNotFound',
         message: 'The organization has no stage job with this ID.',
       },
+    });
+  });
+});
+
+describe('checkRepositoryFetch', () => {
+  const signal = createManualCancellation().signal;
+
+  it('answers the job to the runner holding its lease, writing nothing', async () => {
+    const setup = aSetup();
+    setup.aJob();
+    const { job } = await claimedBy(setup, setup.alice);
+    const before = setup.jobs.job(job.id);
+
+    const checked = await checkRepositoryFetch(
+      { clock: setup.clock, reader: setup.jobs.reader, tracer: setup.tracer },
+      { orgId: setup.orgId, jobId: job.id, claim: { holder: setup.alice, fencingToken: token(1) } },
+      signal,
+    );
+
+    expect(checked).toEqual({ ok: true, value: job });
+    expect(setup.jobs.job(job.id)).toEqual(before);
+    expect(setup.jobs.events).toEqual(['StageJobClaimed']);
+    expect(setup.tracer.spans.map((span) => span.name)).toEqual([
+      'app.claimNextJob',
+      'app.checkRepositoryFetch',
+    ]);
+  });
+
+  it('refuses a stale token, an expired lease, and another organization’s job', async () => {
+    const setup = aSetup();
+    setup.aJob();
+    const first = await claimedBy(setup, setup.alice);
+    setup.clock.advanceMs(30_000);
+    await claimedBy(setup, setup.bob);
+    const deps = { clock: setup.clock, reader: setup.jobs.reader, tracer: setup.tracer };
+    const check = (orgId: OrgId, holder: RunnerId, fencingToken: number) =>
+      checkRepositoryFetch(
+        deps,
+        { orgId, jobId: first.job.id, claim: { holder, fencingToken: token(fencingToken) } },
+        signal,
+      );
+
+    expect(await check(setup.orgId, setup.alice, 1)).toMatchObject({
+      ok: false,
+      error: { code: 'StaleLease' },
+    });
+    expect(await check(OrgId.generate(setup.ids), setup.bob, 2)).toMatchObject({
+      ok: false,
+      error: { code: 'StageJobNotFound' },
+    });
+    setup.clock.advanceMs(30_000);
+    expect(await check(setup.orgId, setup.bob, 2)).toMatchObject({
+      ok: false,
+      error: { code: 'LeaseExpired' },
     });
   });
 });

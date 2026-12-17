@@ -153,5 +153,7 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
       saveCompletion: unavailable,
     }),
     leaseDurationMs: leaseDurationMs.value,
+    stageJobReader: { findJob: unavailable },
+    bundler: { build: unavailable },
   };
 }

@@ -1,5 +1,6 @@
 // The server's composition root: wires real adapters to the server, starts it, and shuts it down
 // gracefully on SIGTERM or SIGINT. main.ts loads it once telemetry is running.
+import { rm } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   checkDatabaseRole,
@@ -11,6 +12,7 @@ import {
   pingDatabase,
   createProjectReader,
   createRunnerRegistry,
+  createStageJobReader,
   pairingCodes,
   runnerStoreIn,
   stageJobStoreIn,
@@ -24,6 +26,7 @@ import {
   type TransactionPool,
 } from '@crewboard/db';
 import { eventCatalogue } from '@crewboard/domain';
+import { createGit } from '@crewboard/git';
 import { assertNever } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createUseCaseTracer, type Telemetry } from '@crewboard/telemetry';
@@ -34,6 +37,11 @@ import { createFeedEvents, startFeedNotifications } from './feed/wiring.ts';
 import { startIdempotencyCleanup } from './idempotency-cleanup.ts';
 import { createRateLimiter, pairingRequestLimit } from './http/rate-limit.ts';
 import { currentTraceId } from './http/trace-id.ts';
+import {
+  checkRepositoriesReadable,
+  createBundleTempDir,
+  createRepositoryBundler,
+} from './repositories/bundles.ts';
 import { buildServer } from './server.ts';
 import { shutDown } from './shutdown.ts';
 
@@ -48,6 +56,10 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
     catalogue: eventCatalogue,
   });
   const feedHub = createFeedHub();
+  const { reposDir, bundles } = config.repositories;
+  // git never runs longer than a whole bundle build may.
+  const git = createGit({ timeoutMs: bundles.buildTimeoutMs, host: process.env });
+  const bundleTempDir = await createBundleTempDir();
   const app = await buildServer(
     {
       logLevel,
@@ -90,6 +102,18 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
       stageJobs: {
         stageJobStoreIn: (transaction) => stageJobStoreIn(transaction, eventStore),
         leaseDurationMs: config.leaseDurationMs,
+        stageJobReader: createStageJobReader({ pool: lazyPool }),
+        bundler: createRepositoryBundler({
+          git,
+          reposDir,
+          tempDir: bundleTempDir,
+          limits: bundles,
+          log: {
+            warn: (fields, message) => {
+              app.log.warn(fields, message);
+            },
+          },
+        }),
       },
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
@@ -111,6 +135,12 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
       app.log.error({ err: error }, 'an idle database connection failed');
     },
   });
+
+  /** Before startup gives up: closes the pool and removes the bundles' temporary folder. */
+  const stopEarly = async () => {
+    await pool.end();
+    await rm(bundleTempDir, { recursive: true, force: true });
+  };
 
   // Tenancy depends on row-level security, which superusers and BYPASSRLS roles escape, so the
   // server never runs as one (architecture rule 4). An unreachable database is retried for a while;
@@ -134,7 +164,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         { role: roleCheck.error.role, bypasses: roleCheck.error.bypasses },
         roleCheck.error.message,
       );
-      await pool.end();
+      await stopEarly();
       process.exit(1);
       break;
     case 'unreachable':
@@ -142,12 +172,30 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         { err: roleCheck.lastError, attempts: roleCheck.attempts, databaseStartupTimeoutMs },
         'could not reach the database to check its role; refusing to start',
       );
-      await pool.end();
+      await stopEarly();
       process.exit(1);
       break;
     default:
       assertNever(roleCheck);
   }
+
+  // Runners fetch their jobs' repositories through the server (ADR 0028). A server that cannot
+  // read them refuses to start, so its health shows the problem rather than every fetch failing.
+  const repositories = await checkRepositoriesReadable(
+    { git, dir: reposDir },
+    AbortSignal.timeout(databaseStartupTimeoutMs),
+  );
+  if (!repositories.ok) {
+    app.log.fatal(
+      { err: repositories.error.cause },
+      repositories.error.kind === 'git-missing'
+        ? 'git does not run'
+        : 'cannot read the repositories folder, CREWBOARD_REPOS_DIR',
+    );
+    await stopEarly();
+    process.exit(1);
+  }
+  app.log.info({ git: repositories.value }, 'the repositories folder is readable');
 
   const cleanup = startIdempotencyCleanup({
     deleteExpired: (options) => deleteExpiredIdempotencyRecords(pool, options),
@@ -174,7 +222,13 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
     void shutDown(
       {
         stopServer: () => app.close(),
-        stopBackgroundWork: () => Promise.all([cleanup.stop(), feedNotifications.stop()]),
+        // After the server has stopped, so no download is still reading a bundle.
+        stopBackgroundWork: () =>
+          Promise.all([
+            cleanup.stop(),
+            feedNotifications.stop(),
+            rm(bundleTempDir, { recursive: true, force: true }),
+          ]),
         closePool: () => pool.end(),
         flushTelemetry: () => telemetry.shutdown(),
       },

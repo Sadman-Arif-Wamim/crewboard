@@ -1,4 +1,5 @@
 import {
+  parseCommitId,
   parseFencingToken,
   stageJobOutcomes,
   type StageJob,
@@ -25,7 +26,7 @@ import {
 } from '../rows.ts';
 
 export const stageJobColumns =
-  'id, org_id, project_id, ticket_id, run_id, stage, attempt, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at';
+  'id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at';
 
 function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly ok: false }): T {
   if (!result.ok) {
@@ -55,6 +56,7 @@ export function stageJobFrom(row: unknown): StageJob {
     runId: parsed(RunId.parse(stringField(row, 'run_id'))),
     stage: stringField(row, 'stage'),
     attempt: integerField(row, 'attempt'),
+    baseCommit: parsed(parseCommitId(stringField(row, 'base_commit'))),
     queuedAtEpochMs: dateField(row, 'queued_at').getTime(),
   };
   const fencingToken = parsed(parseFencingToken(integerField(row, 'fencing_token')));

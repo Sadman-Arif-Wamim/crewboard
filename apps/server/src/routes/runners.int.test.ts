@@ -4,6 +4,7 @@ import {
   createIdentityStore,
   createPool,
   createRunnerRegistry,
+  createStageJobReader,
   pairingCodes,
   runnerStoreIn,
   stageJobStoreIn,
@@ -95,6 +96,9 @@ beforeAll(async () => {
       stageJobs: {
         stageJobStoreIn: (transaction) => stageJobStoreIn(transaction, eventStore),
         leaseDurationMs: leaseDurationMs(),
+        stageJobReader: createStageJobReader({ pool: app }),
+        // Building bundles is tested with real git in repositories/bundles.int.test.ts.
+        bundler: { build: () => Promise.reject(new Error('No bundles in this test.')) },
       },
       tickets: unavailableTicketDeps(),
     },
