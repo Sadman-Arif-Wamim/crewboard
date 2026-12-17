@@ -52,8 +52,11 @@ The server needs the services in the [Compose stack](deploy/compose/README.md), 
 docker compose -f deploy/compose/compose.yaml up -d
 docker compose -f deploy/compose/compose.yaml stop server worker
 cp apps/server/.env.example apps/server/.env
+mkdir -p /tmp/crewboard-example/repos
 pnpm --filter @crewboard/server dev
 ```
+
+The server refuses to start unless it can read the repositories folder, `CREWBOARD_REPOS_DIR` ([ADR 0028](docs/adr/0028-runners-fetch-repositories-as-bundles.md)). The worker creates that folder too, but `pnpm dev` starts both at once, so create it first.
 
 After adding a migration, apply it with `CREWBOARD_MIGRATION_DATABASE_URL=postgres://postgres:dev-only-postgres-password@127.0.0.1:5432/crewboard pnpm --filter @crewboard/db migrate`, or by restarting the stack's `migrate` job. Migrations run as the Postgres superuser; the server connects as `crewboard_app`, which row-level security applies to, and refuses to start as a superuser. The rules for writing migrations are in [`packages/db/migrations/README.md`](packages/db/migrations/README.md).
 

@@ -1,8 +1,11 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPool, pingDatabase } from '@crewboard/db';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildServer } from './server.ts';
 import {
   unavailableAuthDeps,
@@ -23,11 +26,28 @@ if (databaseUrl === undefined || superuserUrl === undefined) {
   );
 }
 
-/** Where passkeys are used, which the server needs to start; local placeholders. */
-const webAuthnEnvironment = {
-  CREWBOARD_WEBAUTHN_RP_ID: 'localhost',
-  CREWBOARD_ALLOWED_ORIGINS: 'http://localhost:5173',
-};
+/** A repositories folder of the tests' own, empty and removed afterwards. */
+let reposDir: string;
+
+beforeAll(async () => {
+  reposDir = await mkdtemp(join(tmpdir(), 'crewboard-server-repos-'));
+});
+
+afterAll(async () => {
+  await rm(reposDir, { recursive: true, force: true });
+});
+
+/**
+ * What every spawned server needs to start: where passkeys are used, as local placeholders, and
+ * a repositories folder it can read (ADR 0028).
+ */
+function requiredEnvironment(): Record<string, string> {
+  return {
+    CREWBOARD_WEBAUTHN_RP_ID: 'localhost',
+    CREWBOARD_ALLOWED_ORIGINS: 'http://localhost:5173',
+    CREWBOARD_REPOS_DIR: reposDir,
+  };
+}
 
 const mainPath = fileURLToPath(new URL('./main.ts', import.meta.url));
 // Every spawned server listens on port 0, a free port the operating system picks, and the test
@@ -85,7 +105,7 @@ describe('server against real Postgres', () => {
     const child = spawn(process.execPath, [mainPath], {
       env: {
         PATH: process.env['PATH'],
-        ...webAuthnEnvironment,
+        ...requiredEnvironment(),
         CREWBOARD_DATABASE_URL: databaseUrl,
         CREWBOARD_PORT: anyFreePort,
       },
@@ -133,7 +153,7 @@ describe('server against real Postgres', () => {
     const child = spawn(process.execPath, [mainPath], {
       env: {
         PATH: process.env['PATH'],
-        ...webAuthnEnvironment,
+        ...requiredEnvironment(),
         CREWBOARD_DATABASE_URL: superuserUrl,
         CREWBOARD_PORT: anyFreePort,
       },
@@ -164,7 +184,7 @@ describe('server against real Postgres', () => {
     const child = spawn(process.execPath, [mainPath], {
       env: {
         PATH: process.env['PATH'],
-        ...webAuthnEnvironment,
+        ...requiredEnvironment(),
         CREWBOARD_DATABASE_URL: unreachableUrl.href,
         CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '2000',
         CREWBOARD_PORT: anyFreePort,
@@ -199,7 +219,7 @@ describe('server against real Postgres', () => {
     const child = spawn(process.execPath, [mainPath], {
       env: {
         PATH: process.env['PATH'],
-        ...webAuthnEnvironment,
+        ...requiredEnvironment(),
         CREWBOARD_DATABASE_URL: databaseUrl,
         CREWBOARD_PORT: anyFreePort,
         CREWBOARD_OTLP_ENDPOINT: `http://127.0.0.1:${otlpHttpPort}`,
