@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, ok, type Result } from '@crewboard/kernel';
-import type { Git } from './git.ts';
+import type { Git } from '@crewboard/git';
 
 /** Why the worker cannot host repositories; it refuses to start rather than fail each project. */
 export type RepositoriesUnusable =

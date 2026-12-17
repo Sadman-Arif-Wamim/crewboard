@@ -42,6 +42,7 @@ const packageRanks: ReadonlyMap<string, number> = new Map([
   [`${scope}app`, 2],
   [`${scope}db`, 3],
   [`${scope}telemetry`, 3],
+  [`${scope}git`, 3],
   [`${scope}sim`, 3],
   [`${scope}sdk`, 3],
 ]);

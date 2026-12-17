@@ -50,8 +50,8 @@ import {
   uniqueTaskQueue,
   workflowsPath,
 } from '../test-support/temporal.ts';
-import { createRepository, repositoryPath, seedsDir } from './create-repository.ts';
-import { createGit, type Git } from './git.ts';
+import { createGit, repositoryPath, type Git } from '@crewboard/git';
+import { createRepository, seedsDir } from './create-repository.ts';
 import { repositoryProvisioner, repositoryWorkflowId } from './repository-provisioner.ts';
 
 // The Compose stack's Temporal server, which CI starts; set CREWBOARD_TEMPORAL_ADDRESS to use

@@ -1,6 +1,6 @@
 import { access, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseCommitId, type CommitId, type SeedName, type StartingPoint } from '@crewboard/domain';
 import {
@@ -12,7 +12,7 @@ import {
   type ProjectId,
   type Result,
 } from '@crewboard/kernel';
-import { GitFailed, type Git } from './git.ts';
+import { GitFailed, pathInside, repositoryPath, type Git } from '@crewboard/git';
 
 /** The seeds shipped with the worker, one folder per name in the domain's `seedNames`. */
 export const seedsDir = fileURLToPath(new URL('../../seeds/', import.meta.url));
@@ -42,26 +42,8 @@ export interface RepositoryRequest {
 /** Git's object ID of nothing: as `update-ref`'s old value, it creates the ref only if absent. */
 const absentRef = '0'.repeat(40);
 
-/** `child` resolved inside `root`, refusing anything that would land elsewhere. */
-function inside(root: string, ...parts: readonly string[]): string {
-  const base = resolve(root);
-  const path = resolve(base, ...parts);
-  if (relative(base, path) !== join(...parts)) {
-    throw new Error('A repository or seed path would leave its folder.');
-  }
-  return path;
-}
-
-/**
- * Where a project's bare repository lives: `<reposDir>/<org_id>/<project_id>.git`. Built only
- * from parsed IDs, which are UUIDs, and checked to stay inside `reposDir` all the same.
- */
-export function repositoryPath(reposDir: string, orgId: OrgId, projectId: ProjectId): string {
-  return inside(reposDir, orgId, `${projectId}.git`);
-}
-
 function seedPath(dir: string, seed: SeedName): string {
-  return inside(dir, seed);
+  return pathInside(dir, seed);
 }
 
 function commitMessage(startingPoint: StartingPoint): string {
@@ -129,7 +111,7 @@ async function initBare(
   if (await exists(join(gitDir, 'HEAD'))) {
     return;
   }
-  const scratchRoot = inside(deps.reposDir, '.tmp');
+  const scratchRoot = pathInside(deps.reposDir, '.tmp');
   await mkdir(scratchRoot, { recursive: true });
   const scratch = await mkdtemp(join(scratchRoot, 'init-'));
   try {

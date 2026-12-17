@@ -51,7 +51,7 @@ export default defineConfig(
   // the workflow block, whose stricter no-restricted-imports replaces this one for workflows.
   {
     files: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.ts', 'apps/worker/src/repositories/git.ts'],
+    ignores: ['**/*.test.ts', 'packages/git/src/git.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -59,13 +59,11 @@ export default defineConfig(
           paths: [
             {
               name: 'node:child_process',
-              message:
-                'Run git through apps/worker/src/repositories/git.ts; nothing else starts programs.',
+              message: 'Run git through @crewboard/git; nothing else starts programs.',
             },
             {
               name: 'child_process',
-              message:
-                'Run git through apps/worker/src/repositories/git.ts; nothing else starts programs.',
+              message: 'Run git through @crewboard/git; nothing else starts programs.',
             },
           ],
         },

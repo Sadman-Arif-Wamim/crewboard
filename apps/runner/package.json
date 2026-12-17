@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@crewboard/domain": "workspace:*",
+    "@crewboard/git": "workspace:*",
     "@crewboard/kernel": "workspace:*",
     "@crewboard/sdk": "workspace:*",
     "@crewboard/telemetry": "workspace:*",
