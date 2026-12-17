@@ -36,6 +36,7 @@ describe('parseConfig', () => {
           drainTimeoutMs: 10_000,
           maxConcurrentReads: 4,
         },
+        leaseDurationMs: 30_000,
       },
     });
   });
@@ -57,6 +58,7 @@ describe('parseConfig', () => {
       CREWBOARD_FEED_MAX_BUFFERED_BYTES: '65536',
       CREWBOARD_FEED_DRAIN_TIMEOUT_MS: '5000',
       CREWBOARD_FEED_MAX_CONCURRENT_READS: '2',
+      CREWBOARD_LEASE_DURATION_MS: '45000',
       UNRELATED: 'ignored',
     });
     expect(config).toEqual({
@@ -84,6 +86,7 @@ describe('parseConfig', () => {
           drainTimeoutMs: 5_000,
           maxConcurrentReads: 2,
         },
+        leaseDurationMs: 45_000,
       },
     });
   });
@@ -126,6 +129,17 @@ describe('parseConfig', () => {
     });
     expect(config.ok ? '' : config.error.message).not.toContain('example-password');
     expect(config.ok ? '' : config.error.message).toContain('CREWBOARD_DATABASE_URL');
+  });
+
+  it('keeps the lease duration between 1 second and 1 hour', () => {
+    const issuesFor = (value: string) => {
+      const config = parseConfig({ ...required, CREWBOARD_LEASE_DURATION_MS: value });
+      return config.ok ? [] : config.error.issues.map((issue) => issue.variable);
+    };
+    expect(issuesFor('1000')).toEqual([]);
+    expect(issuesFor('3600000')).toEqual([]);
+    expect(issuesFor('999')).toEqual(['CREWBOARD_LEASE_DURATION_MS']);
+    expect(issuesFor('3600001')).toEqual(['CREWBOARD_LEASE_DURATION_MS']);
   });
 
   it('accepts port 0, which lets the operating system pick a free port', () => {
