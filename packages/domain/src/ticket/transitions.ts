@@ -332,6 +332,12 @@ export function approve(
         occurredAtEpochMs: now,
         payload: { ticketId: ticket.id, reviewerId: input.reviewerId },
       },
+      {
+        type: 'TicketDone',
+        version: 1,
+        occurredAtEpochMs: now,
+        payload: { ticketId: ticket.id },
+      },
     ],
   });
 }
@@ -356,6 +362,37 @@ export function requestChanges(
     events: [
       {
         type: 'TicketChangesRequested',
+        version: 1,
+        occurredAtEpochMs: now,
+        payload: { ticketId: ticket.id, runId },
+      },
+    ],
+  });
+}
+
+/**
+ * Sends approved work that conflicts with `main` back to a new build run. Nobody asked for changes:
+ * `main` moved on, so the work has to be done again on top of it.
+ */
+export function returnForConflict(
+  deps: TicketDeps,
+  ticket: Ticket,
+): Result<TicketDecision<InProgressTicket>, InvalidTransition> {
+  if (ticket.status !== TicketStatus.InReview) {
+    return err(invalidTransition(ticket, 'returnForConflict'));
+  }
+  const now = deps.clock.nowEpochMs();
+  const runId = RunId.generate(deps.ids);
+  return ok({
+    ticket: {
+      ...baseOf(ticket),
+      status: TicketStatus.InProgress,
+      runId,
+      startedAtEpochMs: now,
+    },
+    events: [
+      {
+        type: 'TicketMergeConflicted',
         version: 1,
         occurredAtEpochMs: now,
         payload: { ticketId: ticket.id, runId },

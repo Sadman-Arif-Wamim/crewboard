@@ -43,6 +43,12 @@ export type TicketApproved = EventOf<
   'TicketApproved',
   { readonly ticketId: TicketId; readonly reviewerId: UserId }
 >;
+/** The ticket reached Done, whatever its pipeline: what its dependents wait for. */
+export type TicketDone = EventOf<'TicketDone', { readonly ticketId: TicketId }>;
+export type TicketMergeConflicted = EventOf<
+  'TicketMergeConflicted',
+  { readonly ticketId: TicketId; readonly runId: RunId }
+>;
 export type TicketChangesRequested = EventOf<
   'TicketChangesRequested',
   { readonly ticketId: TicketId; readonly runId: RunId }
@@ -64,6 +70,8 @@ export type TicketEvent =
   | TicketSubmittedForReview
   | TicketWorkResumed
   | TicketApproved
+  | TicketDone
+  | TicketMergeConflicted
   | TicketChangesRequested
   | TicketBlocked
   | TicketUnblocked;

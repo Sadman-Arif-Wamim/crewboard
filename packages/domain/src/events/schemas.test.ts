@@ -31,6 +31,8 @@ const stageAttempt = {
 };
 const abandoned = { ...stageAttempt, fencing_token: 0, reason: 'lease_expired' };
 
+const merged = { ...ticketRun, approved_commit: commit, merge_commit: 'c0ffee'.padEnd(40, '0') };
+
 const agent = {
   org_id: orgId,
   project_id: projectId,
@@ -79,6 +81,7 @@ const valid = [
       'ticket.passed_qa',
       'ticket.submitted_for_review',
       'ticket.unblocked',
+      'ticket.done',
     ] as const
   ).map((type) => [type, ticket] as const),
   ...(
@@ -88,10 +91,12 @@ const valid = [
       'ticket.failed_qa',
       'ticket.work_resumed',
       'ticket.changes_requested',
+      'ticket.merge_conflicted',
     ] as const
   ).map((type) => [type, ticketRun] as const),
   ['ticket.approved', { ...ticket, approved_by: userId }],
   ['ticket.blocked', { ...ticket, from: 'InQa' }],
+  ['ticket.merged', merged],
   ['stage_job.queued', stageAttempt],
   ['stage_job.abandoned', abandoned],
   ['stage_job.abandoned', { ...abandoned, reason: 'superseded' }],
@@ -198,6 +203,10 @@ describe('the catalogue event types', () => {
     ['ticket.started', ticket, 'payload.run_id'],
     ['ticket.passed_qa', ticketRun, 'payload'],
     ['ticket.approved', ticket, 'payload.approved_by'],
+    ['ticket.done', ticketRun, 'payload'],
+    ['ticket.merged', ticketRun, 'payload.approved_commit'],
+    ['ticket.merged', { ...merged, merge_commit: 'main' }, 'payload.merge_commit'],
+    ['ticket.merge_conflicted', { ...ticketRun, summary: 'a.txt' }, 'payload'],
     ['ticket.blocked', { ...ticket, from: 'in_qa' }, 'payload.from'],
     ['ticket.blocked', { ...ticket, from: 'InQa', reason: 'Tests fail' }, 'payload'],
     ['stage_job.queued', stageJob, 'payload'],

@@ -76,6 +76,10 @@ function storedEvent(event: TicketEvent): {
         extra: { approved_by: event.payload.reviewerId },
         actor: { kind: 'user', userId: event.payload.reviewerId },
       };
+    case 'TicketDone':
+      return { type: 'ticket.done' };
+    case 'TicketMergeConflicted':
+      return { type: 'ticket.merge_conflicted', extra: { run_id: event.payload.runId } };
     case 'TicketChangesRequested':
       return { type: 'ticket.changes_requested', extra: { run_id: event.payload.runId } };
     case 'TicketBlocked':

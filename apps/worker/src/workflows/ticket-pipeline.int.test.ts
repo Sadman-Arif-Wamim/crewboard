@@ -139,6 +139,7 @@ describe('ticketPipeline', { timeout: 30_000 }, () => {
       'StageJobQueued',
       'TicketPassedQa',
       'TicketApproved',
+      'TicketDone',
     ]);
     const [build, qa] = pipeline.attempts;
     expect(build).toMatchObject({ base: { commit: commitOf(0xba5e), runId: null } });
@@ -291,20 +292,11 @@ describe('ticketPipeline', { timeout: 30_000 }, () => {
       [approve(0xba5e)],
     );
     expect(outcome).toEqual({ kind: 'done' });
-    expect(pipeline.events.slice(-2)).toEqual(['TicketSubmittedForReview', 'TicketApproved']);
-  });
-
-  it('blocks an approved ticket at its merge stage, for now', async () => {
-    const { pipeline, outcome } = await run(
-      {
-        stages: [buildStage, reviewStage, { name: 'merge', role: 'merge' }],
-        results: [built(commitOf(1))],
-      },
-      [approve(1)],
-    );
-    const reason = 'The ticket is approved, but crewboard can’t merge yet.';
-    expect(outcome).toEqual({ kind: 'blocked', reason });
-    expect(pipeline.ticket()).toMatchObject({ status: 'Blocked', reason });
+    expect(pipeline.events.slice(-3)).toEqual([
+      'TicketSubmittedForReview',
+      'TicketApproved',
+      'TicketDone',
+    ]);
   });
 
   it('blocks a ticket whose pipeline file is invalid, before any work', async () => {

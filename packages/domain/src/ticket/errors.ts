@@ -12,6 +12,7 @@ export type TransitionName =
   | 'resumeWork'
   | 'approve'
   | 'requestChanges'
+  | 'returnForConflict'
   | 'block'
   | 'unblock';
 
