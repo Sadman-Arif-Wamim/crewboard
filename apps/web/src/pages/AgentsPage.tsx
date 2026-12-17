@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { getRouteApi, useRouteContext } from '@tanstack/react-router';
+import { getRouteApi, Link, useRouteContext } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PendingPairing, Runner } from '../api.ts';
 import { ApproveRunnerDialog } from '../components/ApproveRunnerDialog.tsx';
@@ -136,6 +136,7 @@ export function AgentsPage() {
                 <tr>
                   <th scope="col">Name</th>
                   <th scope="col">Status</th>
+                  <th scope="col">Working on</th>
                   <th scope="col">Last seen</th>
                   <th scope="col">
                     <span className="visually-hidden">Actions</span>
@@ -152,6 +153,24 @@ export function AgentsPage() {
                       <span className={`agents-status agents-status-${runner.status}`}>
                         {statusLabel(runner.status)}
                       </span>
+                    </td>
+                    <td>
+                      {runner.current_job === null ? (
+                        <span className="agents-none">Nothing</span>
+                      ) : (
+                        <>
+                          <Link
+                            to="/projects/$projectId/tickets/$ticketId"
+                            params={{
+                              projectId: runner.current_job.project_id,
+                              ticketId: runner.current_job.ticket_id,
+                            }}
+                          >
+                            {runner.current_job.ticket_title}
+                          </Link>
+                          <span className="agents-stage"> · {runner.current_job.stage}</span>
+                        </>
+                      )}
                     </td>
                     <td>
                       <time dateTime={runner.last_seen_at}>

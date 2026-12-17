@@ -109,6 +109,11 @@
   font-weight: 500;
 }
 
+.agents-status-working {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
 .agents-status-idle {
   background: var(--ok-bg);
   color: var(--ok);
@@ -116,6 +121,11 @@
 
 .agents-status-offline {
   background: var(--sunken);
+  color: var(--fg2);
+}
+
+.agents-none,
+.agents-stage {
   color: var(--fg2);
 }
 
