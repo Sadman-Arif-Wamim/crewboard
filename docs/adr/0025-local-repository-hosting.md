@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-14
 - Amended by: [ADR 0028](0028-runners-fetch-repositories-as-bundles.md), runners fetch repositories as bundles through the API and never mount the volume
+- Amended by: [ADR 0029](0029-runs-push-their-branch-as-a-bundle.md), the server also writes the volume, but only runs' branches
 
 ## Context
 
@@ -41,7 +42,7 @@ Repository files and seeds are untrusted input (engineering standards, Security)
 
 ## Replacing the shared volume
 
-ADR 0028 replaces this plan: runners fetch a job's repository as a git bundle through the API, and only the worker and the server mount the volume, the server read-only.
+ADR 0028 replaces this plan: runners fetch a job's repository as a git bundle through the API, and only the worker and the server mount the volume. Since ADR 0029 the server mounts it read and write, and pushes each run's branch into it through one function that writes only `refs/heads/crewboard/`; the worker stays the only writer of `main`.
 
 A later phase serves the repositories over git's smart HTTP protocol, through `git http-backend` behind the crewboard server, at a path that names the organization and project. Each request is authorized by the run's capability token (ADR 0011), which names one project, so a runner can clone and push only the repository of the ticket it works on, and only while its lease holds (ADR 0008). Runners then clone over the API like any other client, stop mounting the volume, and only the server and the worker keep it. The layout on disk and the way repositories are created stay as they are.
 
