@@ -4,6 +4,7 @@
 - Date: 2026-12-14
 - Amended by: [ADR 0028](0028-runners-fetch-repositories-as-bundles.md), runners fetch repositories as bundles through the API and never mount the volume
 - Amended by: [ADR 0029](0029-runs-push-their-branch-as-a-bundle.md), the server also writes the volume, but only runs' branches
+- Amended by: [ADR 0035](0035-merging-approved-work.md), the worker merges approved work into `main`
 
 ## Context
 
