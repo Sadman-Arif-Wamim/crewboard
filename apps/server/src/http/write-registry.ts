@@ -5,6 +5,7 @@
 const idempotentHandlers = new WeakSet<object>();
 const preAuthHandlers = new WeakSet<object>();
 const runnerPairingHandlers = new WeakSet<object>();
+const fencedHandlers = new WeakSet<object>();
 
 /** Records a handler created by `writeRoute`, which makes it idempotent. */
 export function registerIdempotentHandler(handler: object): void {
@@ -28,4 +29,14 @@ export function isRegisteredWriteHandler(handler: object): boolean {
     preAuthHandlers.has(handler) ||
     runnerPairingHandlers.has(handler)
   );
+}
+
+/** Records a handler created by `fencedRunnerRoute`, which checks the runner's fencing token. */
+export function registerFencedHandler(handler: object): void {
+  fencedHandlers.add(handler);
+}
+
+/** Whether a handler was created by `fencedRunnerRoute`. */
+export function isFencedHandler(handler: object): boolean {
+  return fencedHandlers.has(handler);
 }

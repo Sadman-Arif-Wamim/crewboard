@@ -1,7 +1,8 @@
 import { authenticateRunnerRequest, type RunnerReadDeps } from '@crewboard/app';
 import type { Runner, RunnerUnauthenticated } from '@crewboard/domain';
-import { err, OrgId, type Result } from '@crewboard/kernel';
+import { err, ok, OrgId, type Result } from '@crewboard/kernel';
 import type { FastifyRequest } from 'fastify';
+import type { RequestContext } from '../http/request-context.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
 
 // Runner authentication (ADR 0026). It reads only the Authorization header, never the session
@@ -67,4 +68,27 @@ export function runnerOf(
     { orgId: orgId.value, credential },
     requestSignalOf(request),
   );
+}
+
+/** The `org_id` path parameter, before the route's schema has parsed it: onRequest runs first. */
+function orgIdParamOf(request: FastifyRequest): string {
+  const params: unknown = request.params;
+  return typeof params === 'object' &&
+    params !== null &&
+    'org_id' in params &&
+    typeof params.org_id === 'string'
+    ? params.org_id
+    : '';
+}
+
+/** Who a runner's write acts as: the runner whose credential it sends, for its organization. */
+export function runnerContextOf(deps: RunnerReadDeps) {
+  return async (
+    request: FastifyRequest,
+  ): Promise<Result<RequestContext, RunnerUnauthenticated>> => {
+    const runner = await runnerOf(deps, request, orgIdParamOf(request));
+    return runner.ok
+      ? ok({ orgId: runner.value.orgId, principal: { kind: 'runner', runnerId: runner.value.id } })
+      : runner;
+  };
 }

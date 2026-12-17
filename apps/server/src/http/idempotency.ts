@@ -26,6 +26,7 @@ import {
   serverProblem,
   type KnownDomainError,
 } from './problems.ts';
+import type { RunnerUnauthenticated } from '@crewboard/domain';
 import type { OrganizationSource, RequestContext, RequestContextOf } from './request-context.ts';
 import { requestSignalOf } from './request-signal.ts';
 import { isRegisteredWriteHandler, registerIdempotentHandler } from './write-registry.ts';
@@ -61,6 +62,17 @@ export interface WriteInput<Body, Params = undefined> {
   readonly transaction: OrgTransaction;
 }
 
+/**
+ * A write only paired runners make, authenticated by their credential instead of a session. Its
+ * route is under `/v1/orgs/:org_id/`, and the credential must belong to that organization.
+ */
+export interface RunnerCaller {
+  readonly kind: 'runner';
+  readonly contextOf: (
+    request: FastifyRequest,
+  ) => Promise<Result<RequestContext, RunnerUnauthenticated>>;
+}
+
 export interface WriteRouteOptions<
   BodySchema extends z.ZodType,
   ParamsSchema extends z.ZodType = z.ZodUndefined,
@@ -72,6 +84,13 @@ export interface WriteRouteOptions<
    * new organization-scoped route is (ADR 0020). Defaults to the `Crewboard-Org-Id` header.
    */
   readonly organization?: OrganizationSource;
+  /** Set for a runner's write; without it, the caller is a signed-in person. */
+  readonly caller?: RunnerCaller;
+  /**
+   * Records the handler in one more registry before the route is added, so a guard watching
+   * routes being added can see it: fencedRunnerRoute's (fenced-write.ts).
+   */
+  readonly registerHandler?: (handler: object) => void;
   readonly summary: string;
   /**
    * What the operation does beyond its summary, for OpenAPI. Use it rather than `.describe()` on
@@ -233,7 +252,17 @@ export function writeRoute<
   deps: WriteDeps,
   options: WriteRouteOptions<BodySchema, ParamsSchema>,
 ): void {
-  const organization = options.organization ?? 'header';
+  const organization = options.caller === undefined ? (options.organization ?? 'header') : 'path';
+  const contextOf = async (request: FastifyRequest) => {
+    if (options.caller !== undefined) {
+      const context = await options.caller.contextOf(request);
+      return context.ok ? context : err(domainProblem(request, context.error));
+    }
+    const context = await deps.requestContextOf(request, requestSignalOf(request), organization);
+    return context.ok
+      ? context
+      : err(serverProblem(request, context.error.code, context.error.message));
+  };
   const admitted = new WeakMap<
     FastifyRequest,
     { readonly context: RequestContext; readonly key: string }
@@ -296,6 +325,7 @@ export function writeRoute<
     }
   };
   registerIdempotentHandler(handler);
+  options.registerHandler?.(handler);
 
   app.route({
     method: options.method,
@@ -314,10 +344,17 @@ export function writeRoute<
             ? 'The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization'
             : 'The request, its Idempotency-Key or its Crewboard-Org-Id is invalid',
         ),
-        401: problemResponse('The request does not say who sent it'),
-        403: problemResponse(
-          'The caller is not a member of the selected organization, or the Origin is not allowed',
-        ),
+        ...(options.caller === undefined
+          ? {
+              401: problemResponse('The request does not say who sent it'),
+              403: problemResponse(
+                'The caller is not a member of the selected organization, or the Origin is not allowed',
+              ),
+            }
+          : {
+              401: problemResponse('No valid runner credential for this organization'),
+              403: problemResponse('The Origin is not allowed'),
+            }),
         409: problemResponse('A request with the same Idempotency-Key is still being processed'),
         422: problemResponse('The Idempotency-Key was already used for a different request'),
         ...Object.fromEntries(
@@ -331,12 +368,9 @@ export function writeRoute<
     },
     // Before the body is read: a request that cannot be run is refused without parsing it.
     onRequest: async (request, reply) => {
-      const context = await deps.requestContextOf(request, requestSignalOf(request), organization);
+      const context = await contextOf(request);
       if (!context.ok) {
-        return sendProblem(
-          reply,
-          serverProblem(request, context.error.code, context.error.message),
-        );
+        return sendProblem(reply, context.error);
       }
       const key = parseIdempotencyKey(request.headers['idempotency-key']);
       if (!key.ok) {

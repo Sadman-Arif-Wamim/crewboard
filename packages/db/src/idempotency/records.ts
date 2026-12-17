@@ -108,6 +108,8 @@ export function principalColumns(principal: Principal): {
       return { kind: 'user', id: principal.userId };
     case 'agent':
       return { kind: 'agent', id: principal.runId };
+    case 'runner':
+      return { kind: 'runner', id: principal.runnerId };
     default:
       return assertNever(principal);
   }

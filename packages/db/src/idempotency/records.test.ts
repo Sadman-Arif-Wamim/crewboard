@@ -1,4 +1,4 @@
-import { OrgId, RunId, UserId } from '@crewboard/kernel';
+import { OrgId, RunId, RunnerId, UserId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -25,6 +25,7 @@ const ids = createSeededIdGenerator(
 const orgId = OrgId.generate(ids);
 const userId = UserId.generate(ids);
 const runId = RunId.generate(ids);
+const runnerId = RunnerId.generate(ids);
 
 function fingerprintOf(method: string, path: string, body: unknown): Uint8Array {
   const fingerprint = requestFingerprint({ method, path, body });
@@ -102,6 +103,13 @@ describe('principalColumns', () => {
 
   it('stores an agent by its run ID', () => {
     expect(principalColumns({ kind: 'agent', runId })).toEqual({ kind: 'agent', id: runId });
+  });
+
+  it('stores a runner by its runner ID', () => {
+    expect(principalColumns({ kind: 'runner', runnerId })).toEqual({
+      kind: 'runner',
+      id: runnerId,
+    });
   });
 });
 
