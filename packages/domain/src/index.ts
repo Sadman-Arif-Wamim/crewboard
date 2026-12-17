@@ -1,4 +1,27 @@
 export {
+  agentTools,
+  capabilityFor,
+  maxCapabilityLifetimeMs,
+  minCapabilityLifetimeMs,
+  parseCapabilityLifetime,
+  type AgentTool,
+  type CapabilityLifetimeMs,
+  type RunCapability,
+} from './capability/capability.ts';
+export type {
+  CapabilityExpired,
+  InvalidCapabilityLifetime,
+  StaleCapability,
+  ToolNotAllowed,
+  WrongTicket,
+} from './capability/errors.ts';
+export {
+  decideToolCall,
+  type ToolCall,
+  type ToolCallRefusal,
+  type ToolCallResource,
+} from './capability/policy.ts';
+export {
   checkNewEvent,
   eventType,
   upcastEvent,

@@ -148,6 +148,13 @@ const statusByCode = {
   ProgressLimitReached: 409,
   InvalidRunResult: 422,
   RunBranchMissing: 409,
+  // An agent's tool call its capability does not cover (ADR 0011).
+  CapabilityExpired: 401,
+  ToolNotAllowed: 403,
+  WrongTicket: 403,
+  StaleCapability: 409,
+  // Like lease durations, capability lifetimes come from configuration, never from a request.
+  InvalidCapabilityLifetime: 500,
 } as const satisfies Record<LiteralCodes<KnownDomainError['code']>, number>;
 
 function pathOf(request: FastifyRequest): string {
