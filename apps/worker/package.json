@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node src/main.ts",
+    "bundle:workflows": "node src/bundle-workflows.ts",
     "dev": "node --watch --env-file-if-exists=.env src/main.ts",
     "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json"
   },
@@ -15,6 +16,7 @@
     "@crewboard/domain": "workspace:*",
     "@crewboard/git": "workspace:*",
     "@crewboard/kernel": "workspace:*",
+    "@crewboard/pipeline-spec": "workspace:*",
     "@crewboard/telemetry": "workspace:*",
     "@temporalio/activity": "1.27.0",
     "@temporalio/client": "1.27.0",

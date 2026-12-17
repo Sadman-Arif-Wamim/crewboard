@@ -36,6 +36,8 @@ RUN pnpm install --frozen-lockfile --prod --filter "@crewboard/server..."
 
 FROM build-base AS worker-deps
 RUN pnpm install --frozen-lockfile --prod --filter "@crewboard/worker..."
+# The workflows are bundled here, once, not by every worker as it starts (ADR 0033).
+RUN node apps/worker/src/bundle-workflows.ts /app/workflow-bundle.js
 
 FROM build-base AS runner-deps
 RUN pnpm install --frozen-lockfile --prod --filter "@crewboard/runner..."
@@ -91,13 +93,16 @@ COPY --from=worker-deps /app/package.json /app/package.json
 COPY --from=worker-deps /app/node_modules /app/node_modules
 COPY --from=worker-deps /app/packages/kernel /app/packages/kernel
 COPY --from=worker-deps /app/packages/domain /app/packages/domain
+COPY --from=worker-deps /app/packages/pipeline-spec /app/packages/pipeline-spec
 COPY --from=worker-deps /app/packages/app /app/packages/app
 COPY --from=worker-deps /app/packages/db /app/packages/db
 COPY --from=worker-deps /app/packages/telemetry /app/packages/telemetry
 COPY --from=worker-deps /app/packages/git /app/packages/git
 COPY --from=worker-deps /app/apps/worker /app/apps/worker
+COPY --from=worker-deps /app/workflow-bundle.js /app/workflow-bundle.js
 ENV CREWBOARD_WORKER_HEALTH_HOST=0.0.0.0 \
     CREWBOARD_WORKER_HEALTH_PORT=8081 \
+    CREWBOARD_WORKFLOW_BUNDLE_PATH=/app/workflow-bundle.js \
     CREWBOARD_REPOS_DIR=/var/lib/crewboard/repos
 EXPOSE 8081
 USER node

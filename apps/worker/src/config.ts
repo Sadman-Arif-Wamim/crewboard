@@ -8,6 +8,11 @@ export interface WorkerConfig {
   readonly temporalAddress: string;
   readonly temporalNamespace: string;
   readonly taskQueue: string;
+  /**
+   * The workflows' bundle, which the image is built with. Undefined when running from source: the
+   * worker then bundles them itself as it starts.
+   */
+  readonly workflowBundlePath: string | undefined;
   readonly logLevel: LogLevel;
   /**
    * How long draining may take once shutdown starts: the outbox dispatcher's batch in flight
@@ -61,6 +66,10 @@ const environmentSchema = z.object({
     .default('127.0.0.1:7233'),
   CREWBOARD_TEMPORAL_NAMESPACE: z.string().min(1).default('default'),
   CREWBOARD_TEMPORAL_TASK_QUEUE: z.string().min(1).default('crewboard-pipelines'),
+  CREWBOARD_WORKFLOW_BUNDLE_PATH: z
+    .string()
+    .refine(isAbsolute, 'Expected an absolute path, such as /app/workflow-bundle.js.')
+    .optional(),
   CREWBOARD_LOG_LEVEL: z.enum(logLevels).default('info'),
   CREWBOARD_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   CREWBOARD_WORKER_HEALTH_HOST: z.string().min(1).default('127.0.0.1'),
@@ -110,6 +119,7 @@ export function parseConfig(
     temporalAddress: values.CREWBOARD_TEMPORAL_ADDRESS,
     temporalNamespace: values.CREWBOARD_TEMPORAL_NAMESPACE,
     taskQueue: values.CREWBOARD_TEMPORAL_TASK_QUEUE,
+    workflowBundlePath: values.CREWBOARD_WORKFLOW_BUNDLE_PATH,
     logLevel: values.CREWBOARD_LOG_LEVEL,
     shutdownTimeoutMs: values.CREWBOARD_SHUTDOWN_TIMEOUT_MS,
     health: {
