@@ -36,6 +36,8 @@ export interface ClaimedJob {
   readonly runId: string;
   readonly stage: string;
   readonly attempt: number;
+  /** The commit on the project's main the job starts from. */
+  readonly baseCommit: string;
   readonly fencingToken: number;
   /** How long each claim or renewal lasts; the runner renews every third of it. */
   readonly leaseDurationMs: number;
@@ -62,6 +64,28 @@ export interface StageJobApi {
     signal: AbortSignal,
   ): Promise<FencedAnswer>;
   complete(job: ClaimedJob, outcome: StageJobOutcome, signal: AbortSignal): Promise<FencedAnswer>;
+}
+
+/** What fetching a held job's repository got. */
+export type RepositoryAnswer =
+  | {
+      readonly kind: 'bundle';
+      /** The git bundle; the caller must read it to the end or cancel it. */
+      readonly body: ReadableStream<Uint8Array>;
+      /** From Content-Length, if the server sent one. */
+      readonly sizeBytes: number | undefined;
+    }
+  /** The job's base commit is not on its project's main: the job can never start. */
+  | { readonly kind: 'unavailable' }
+  | { readonly kind: 'lost'; readonly code: string }
+  | { readonly kind: 'revoked' };
+
+/**
+ * Fetches a held job's repository (ADR 0028). Its own client, whose timeout bounds a whole
+ * download; the SDK retries a 503, waiting as its Retry-After says.
+ */
+export interface RepositoryApi {
+  fetchRepository(job: ClaimedJob, signal: AbortSignal): Promise<RepositoryAnswer>;
 }
 
 export interface PairingApi {
@@ -200,6 +224,7 @@ export function stageJobApi(
             runId: data.job.run_id,
             stage: data.job.stage,
             attempt: data.job.attempt,
+            baseCommit: data.job.base_commit,
             fencingToken: data.lease.fencing_token,
             leaseDurationMs: data.lease.lease_duration_ms,
           },
@@ -240,5 +265,49 @@ export function stageJobApi(
           signal,
         }),
       ),
+  };
+}
+
+/** The repository fetch, as the runner whose credential this is. */
+export function repositoryApi(
+  client: CrewboardClient,
+  orgId: OrgId,
+  credential: string,
+): RepositoryApi {
+  const headers = bearer(credential);
+  return {
+    fetchRepository: async (job, signal) => {
+      const { data, error, response } = await client.GET(
+        '/v1/orgs/{org_id}/stage-jobs/{job_id}/repository',
+        {
+          params: {
+            path: { org_id: orgId, job_id: job.id },
+            header: { 'crewboard-fencing-token': job.fencingToken },
+          },
+          headers,
+          parseAs: 'stream',
+          signal,
+        },
+      );
+      if (response.ok && data !== undefined && data !== null) {
+        const length = response.headers.get('content-length');
+        return {
+          kind: 'bundle',
+          body: data,
+          sizeBytes: length === null ? undefined : Number(length),
+        };
+      }
+      const code = problemCode(error);
+      if (response.status === 401) {
+        return { kind: 'revoked' };
+      }
+      if (response.status === 409 && code === 'BaseCommitUnavailable') {
+        return { kind: 'unavailable' };
+      }
+      if (response.status === 404 || response.status === 409) {
+        return { kind: 'lost', code: code ?? String(response.status) };
+      }
+      throw new UnexpectedAnswer('Fetching the job’s repository', response.status, code);
+    },
   };
 }

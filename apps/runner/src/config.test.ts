@@ -22,6 +22,7 @@ describe('parseConfig', () => {
         orgId,
         name: 'runner-1',
         dataDir: '/data',
+        maxBundleBytes: 1_073_741_824,
         logLevel: 'info',
         shutdownTimeoutMs: 10_000,
         claims: { idlePollMs: 5_000, maxBackoffMs: 60_000 },
@@ -40,6 +41,7 @@ describe('parseConfig', () => {
         CREWBOARD_SHUTDOWN_TIMEOUT_MS: '2500',
         CREWBOARD_RUNNER_IDLE_POLL_MS: '1000',
         CREWBOARD_RUNNER_MAX_BACKOFF_MS: '30000',
+        CREWBOARD_RUNNER_MAX_BUNDLE_BYTES: '2097152',
         HOSTNAME: 'ignored',
       }),
     ).toEqual({
@@ -49,6 +51,7 @@ describe('parseConfig', () => {
         orgId,
         name: 'build-box',
         dataDir: '/var/lib/runner',
+        maxBundleBytes: 2_097_152,
         logLevel: 'debug',
         shutdownTimeoutMs: 2_500,
         claims: { idlePollMs: 1_000, maxBackoffMs: 30_000 },
@@ -76,6 +79,12 @@ describe('parseConfig', () => {
     ]);
     expect(issuesOf({ ...required, CREWBOARD_RUNNER_DATA_DIR: 'data' })).toEqual([
       'CREWBOARD_RUNNER_DATA_DIR',
+    ]);
+  });
+
+  it('refuses a bundle cap under 1 MiB', () => {
+    expect(issuesOf({ ...required, CREWBOARD_RUNNER_MAX_BUNDLE_BYTES: '1048575' })).toEqual([
+      'CREWBOARD_RUNNER_MAX_BUNDLE_BYTES',
     ]);
   });
 

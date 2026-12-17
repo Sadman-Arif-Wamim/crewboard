@@ -2,11 +2,12 @@
 // until SIGTERM or SIGINT, when it settles the job in flight and stops. main.ts loads it once
 // telemetry is running.
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createGit } from '@crewboard/git';
 import { RunnerId } from '@crewboard/kernel';
 import { systemClock, systemRandom } from '@crewboard/kernel/system';
 import { createCrewboardClient } from '@crewboard/sdk';
 import type { Telemetry } from '@crewboard/telemetry';
-import { pairingApi, stageJobApi } from './api.ts';
+import { pairingApi, repositoryApi, stageJobApi } from './api.ts';
 import { startClaimLoop } from './claim-loop.ts';
 import type { RunnerConfig } from './config.ts';
 import {
@@ -20,6 +21,14 @@ import { cannotRunAgentsYet } from './job-handler.ts';
 import { createLogger, type Logger } from './logger.ts';
 import { pairRunner } from './pairing.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
+import { inWorkspaces } from './workspace-handler.ts';
+import { createWorkspaces } from './workspace.ts';
+
+/**
+ * Bounds a whole repository download, which can be large, where other calls get the SDK's
+ * 30 seconds; and each git command, such as fetching a large bundle into the cache.
+ */
+const repositoryTimeoutMs = 10 * 60_000;
 
 const abortableSleep = (durationMs: number, signal: AbortSignal) =>
   sleep(durationMs, undefined, { signal });
@@ -131,11 +140,32 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
   if (stored === undefined) {
     return;
   }
+  // Workspaces a previous run left, such as after a crash, belong to jobs whose leases have run
+  // out: nothing will finish them.
+  const workspaces = createWorkspaces({
+    git: createGit({ timeoutMs: repositoryTimeoutMs, host: process.env }),
+    dataDir: config.dataDir,
+  });
+  logger.info(await workspaces.sweep(stopping.signal), 'removed what earlier runs left');
   const client = createCrewboardClient({ baseUrl: config.serverUrl });
+  const downloads = createCrewboardClient({
+    baseUrl: config.serverUrl,
+    timeoutMs: repositoryTimeoutMs,
+  });
+  const placeholder = cannotRunAgentsYet(logger);
   const loop = startClaimLoop(
     {
       api: stageJobApi(client, config.orgId, stored.credential),
-      handler: cannotRunAgentsYet(logger),
+      handler: inWorkspaces(
+        {
+          orgId: config.orgId,
+          repositories: repositoryApi(downloads, config.orgId, stored.credential),
+          workspaces,
+          maxBundleBytes: config.maxBundleBytes,
+          log: logger,
+        },
+        { run: (job, _workspace, signal) => placeholder.run(job, signal) },
+      ),
       clock: systemClock,
       random: systemRandom,
       sleep: abortableSleep,

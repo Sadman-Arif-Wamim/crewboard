@@ -1,7 +1,13 @@
 import { OrgId } from '@crewboard/kernel';
 import { createCrewboardClient } from '@crewboard/sdk';
 import { describe, expect, it } from 'vitest';
-import { pairingApi, stageJobApi, UnexpectedAnswer, type ClaimedJob } from './api.ts';
+import {
+  pairingApi,
+  repositoryApi,
+  stageJobApi,
+  UnexpectedAnswer,
+  type ClaimedJob,
+} from './api.ts';
 
 const orgIdResult = OrgId.parse('01936d8a-0000-7000-8000-000000000001');
 if (!orgIdResult.ok) {
@@ -55,6 +61,7 @@ const job: ClaimedJob = {
   runId: '01936d8a-0000-7000-8000-000000000013',
   stage: 'build',
   attempt: 1,
+  baseCommit: 'c0ffee'.padEnd(40, '0'),
   fencingToken: 3,
   leaseDurationMs: 30_000,
 };
@@ -73,6 +80,7 @@ describe('stageJobApi', () => {
           run_id: job.runId,
           stage: 'build',
           attempt: 1,
+          base_commit: job.baseCommit,
         },
         lease: {
           fencing_token: 3,
@@ -136,6 +144,58 @@ describe('stageJobApi', () => {
       );
       expect(await api.renew(job, signal)).toEqual({ kind: 'lost', code });
     }
+  });
+});
+
+describe('repositoryApi', () => {
+  it('fetches the bundle with the credential and the fencing token, as a stream', async () => {
+    const requests: Request[] = [];
+    const client = createCrewboardClient({
+      baseUrl: 'http://crewboard.example',
+      maxAttempts: 1,
+      fetch: (request) => {
+        requests.push(request);
+        return Promise.resolve(
+          new Response('example bundle', {
+            status: 200,
+            headers: { 'content-type': 'application/x-git-bundle', 'content-length': '14' },
+          }),
+        );
+      },
+    });
+
+    const answer = await repositoryApi(client, orgId, credential).fetchRepository(job, signal);
+
+    if (answer.kind !== 'bundle') {
+      throw new Error(`Expected a bundle, got ${answer.kind}.`);
+    }
+    expect(answer.sizeBytes).toBe(14);
+    expect(await new Response(answer.body).text()).toBe('example bundle');
+    expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
+      `/v1/orgs/${orgId}/stage-jobs/${job.id}/repository`,
+    ]);
+    expect(requests[0]?.headers.get('authorization')).toBe(`Bearer ${credential}`);
+    expect(requests[0]?.headers.get('crewboard-fencing-token')).toBe('3');
+  });
+
+  it('tells an unavailable base commit from a lost lease and a revoked credential', async () => {
+    const fetchWith = (response: Response) =>
+      repositoryApi(aClient(() => response).client, orgId, credential).fetchRepository(job, signal);
+    expect(await fetchWith(problem(409, 'BaseCommitUnavailable'))).toEqual({
+      kind: 'unavailable',
+    });
+    expect(await fetchWith(problem(409, 'StaleLease'))).toEqual({
+      kind: 'lost',
+      code: 'StaleLease',
+    });
+    expect(await fetchWith(problem(404, 'StageJobNotFound'))).toEqual({
+      kind: 'lost',
+      code: 'StageJobNotFound',
+    });
+    expect(await fetchWith(problem(401, 'RunnerUnauthenticated'))).toEqual({ kind: 'revoked' });
+    await expect(fetchWith(problem(503, 'BundleBuildsBusy'))).rejects.toBeInstanceOf(
+      UnexpectedAnswer,
+    );
   });
 });
 
