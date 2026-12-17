@@ -8,12 +8,12 @@ crewboard is one codebase built from hexagonal modules ([ADR 0007](adr/0007-modu
 
 ## Apps
 
-| App           | What it does today                                                                                                                                                                                                                                                                                                              |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/server` | The HTTP API (Fastify). It signs people in with passkeys, scopes each request to the organization it names, makes writes idempotent, publishes its OpenAPI description and, in production, serves the built board.                                                                                                              |
-| `apps/web`    | The board (React and Vite): sign-up, sign-in, choosing an organization, and an empty board.                                                                                                                                                                                                                                     |
-| `apps/worker` | A Temporal worker. It runs an example pipeline workflow, with a stand-in stage and a human gate, to prove the wiring.                                                                                                                                                                                                           |
-| `apps/runner` | Pairs with an organization, then claims stage jobs and keeps their leases ([ADR 0027](adr/0027-stage-jobs-and-the-runner-claim-protocol)). Launching agents over ACP in isolated workspaces <Badge type="info" text="Planned" /> replaces its placeholder, which fails every job ([ADR 0005](adr/0005-acp-and-mcp-for-agents)). |
+| App           | What it does today                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server` | The HTTP API (Fastify). It signs people in with passkeys, scopes each request to the organization it names, makes writes idempotent, publishes its OpenAPI description and, in production, serves the built board.                                                                                                                                                                                                                                                                                          |
+| `apps/web`    | The board (React and Vite): sign-up, sign-in, choosing an organization, and an empty board.                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `apps/worker` | A Temporal worker. It runs an example pipeline workflow, with a stand-in stage and a human gate, to prove the wiring.                                                                                                                                                                                                                                                                                                                                                                                       |
+| `apps/runner` | Pairs with an organization, then claims stage jobs and keeps their leases ([ADR 0027](adr/0027-stage-jobs-and-the-runner-claim-protocol)). It fetches each job's repository through the API and checks out the job's base commit in a git worktree of its own ([ADR 0028](adr/0028-runners-fetch-repositories-as-bundles)). Launching agents over ACP in that workspace <Badge type="info" text="Planned" /> replaces its placeholder, which fails every job ([ADR 0005](adr/0005-acp-and-mcp-for-agents)). |
 
 - `apps/cli` <Badge type="info" text="Planned" />: a command-line client built on the generated SDK.
 
@@ -22,7 +22,7 @@ crewboard is one codebase built from hexagonal modules ([ADR 0007](adr/0007-modu
 Dependencies point inward only, and `pnpm check:boundaries` fails the build on any edge that breaks the rule:
 
 ```text
-kernel  <-  domain  <-  app  <-  db, telemetry  <-  apps/*
+kernel  <-  domain  <-  app  <-  db, telemetry, git, sim  <-  apps/*
 ```
 
 | Package              | What it holds today                                                                                                                  |
@@ -33,10 +33,12 @@ kernel  <-  domain  <-  app  <-  db, telemetry  <-  apps/*
 | `packages/db`        | Postgres adapters: migrations, the event store, idempotency records and identity storage.                                            |
 | `packages/telemetry` | OpenTelemetry setup for the server, the worker and the runner, exporting OTLP.                                                       |
 | `packages/sdk`       | The TypeScript client generated from the server's OpenAPI description, with idempotent retries ([ADR 0019](adr/0019-generated-sdk)). |
+| `packages/git`       | Runs git with an argument array and a minimal environment, for the worker, the server and the runner; nothing else starts programs.  |
+| `packages/sim`       | A simulated ACP agent that plays scripted sessions, the same for the same script and seed, for testing runners without a model.      |
 
 Workspace packages export their TypeScript source, with no build step ([ADR 0015](adr/0015-workspace-packages-export-typescript-source)).
 
-- `packages/sim` <Badge type="info" text="Planned" />: deterministic simulation of the scheduler and pipelines under a seeded clock and injected faults ([ADR 0012](adr/0012-deterministic-simulation-testing)).
+- Deterministic simulation of the scheduler and pipelines in `packages/sim` <Badge type="info" text="Planned" />, under a seeded clock and injected faults ([ADR 0012](adr/0012-deterministic-simulation-testing)).
 - `packages/pipeline-spec` <Badge type="info" text="Planned" />: the pipeline file schema and validator.
 
 ## Data

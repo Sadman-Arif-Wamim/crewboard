@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-14
+- Amended by: [ADR 0028](0028-runners-fetch-repositories-as-bundles.md), runners fetch repositories as bundles through the API and never mount the volume
 
 ## Context
 
@@ -39,6 +40,8 @@ Repository files and seeds are untrusted input (engineering standards, Security)
 - git becomes part of the worker image. Its Debian version is not pinned, because Debian replaces old versions in its archive with security fixes; the base image is pinned by digest.
 
 ## Replacing the shared volume
+
+ADR 0028 replaces this plan: runners fetch a job's repository as a git bundle through the API, and only the worker and the server mount the volume, the server read-only.
 
 A later phase serves the repositories over git's smart HTTP protocol, through `git http-backend` behind the crewboard server, at a path that names the organization and project. Each request is authorized by the run's capability token (ADR 0011), which names one project, so a runner can clone and push only the repository of the ticket it works on, and only while its lease holds (ADR 0008). Runners then clone over the API like any other client, stop mounting the volume, and only the server and the worker keep it. The layout on disk and the way repositories are created stay as they are.
 
