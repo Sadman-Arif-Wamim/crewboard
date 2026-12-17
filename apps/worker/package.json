@@ -13,6 +13,7 @@
     "@crewboard/app": "workspace:*",
     "@crewboard/db": "workspace:*",
     "@crewboard/domain": "workspace:*",
+    "@crewboard/git": "workspace:*",
     "@crewboard/kernel": "workspace:*",
     "@crewboard/telemetry": "workspace:*",
     "@temporalio/activity": "1.27.0",

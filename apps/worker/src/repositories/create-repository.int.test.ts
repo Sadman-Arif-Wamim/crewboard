@@ -10,14 +10,13 @@ import {
   createSeededRandom,
 } from '@crewboard/kernel/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createGit, repositoryPath, type Git } from '@crewboard/git';
 import {
   createRepository,
-  repositoryPath,
   seedsDir,
   type CreateRepositoryDeps,
   type RepositoryRequest,
 } from './create-repository.ts';
-import { createGit, type Git } from './git.ts';
 
 const ids = createSeededIdGenerator(
   createManualClock({ startEpochMs: 1_800_000_000_000 }),

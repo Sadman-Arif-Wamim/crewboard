@@ -15,6 +15,7 @@
     "@crewboard/app": "workspace:*",
     "@crewboard/db": "workspace:*",
     "@crewboard/domain": "workspace:*",
+    "@crewboard/git": "workspace:*",
     "@crewboard/kernel": "workspace:*",
     "@crewboard/telemetry": "workspace:*",
     "@fastify/cookie": "11.1.5",

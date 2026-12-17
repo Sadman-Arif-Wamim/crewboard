@@ -46,8 +46,15 @@ FROM base AS runtime
 ENV NODE_ENV=production
 
 # The API server, serving the board's build. The migrate job in compose.yaml uses this image too,
-# with its own command.
+# with its own command. It hands runners a job's repository as a git bundle (ADR 0028), so it
+# needs git, unpinned for the worker's reason below. It reads the repositories folder, created
+# owned by node like the worker's, so an empty volume mounted there by either gets that ownership.
 FROM runtime AS server
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/lib/crewboard/repos \
+    && chown node:node /var/lib/crewboard/repos
 COPY --from=server-deps /app/package.json /app/package.json
 COPY --from=server-deps /app/node_modules /app/node_modules
 COPY --from=server-deps /app/packages/kernel /app/packages/kernel
@@ -55,11 +62,13 @@ COPY --from=server-deps /app/packages/domain /app/packages/domain
 COPY --from=server-deps /app/packages/app /app/packages/app
 COPY --from=server-deps /app/packages/db /app/packages/db
 COPY --from=server-deps /app/packages/telemetry /app/packages/telemetry
+COPY --from=server-deps /app/packages/git /app/packages/git
 COPY --from=server-deps /app/apps/server /app/apps/server
 COPY --from=web-build /app/apps/web/dist /app/apps/web/dist
 ENV CREWBOARD_WEB_ROOT=/app/apps/web/dist \
     CREWBOARD_HOST=0.0.0.0 \
-    CREWBOARD_PORT=8080
+    CREWBOARD_PORT=8080 \
+    CREWBOARD_REPOS_DIR=/var/lib/crewboard/repos
 EXPOSE 8080
 USER node
 # Node runs as PID 1 in exec form, so SIGTERM reaches the server's own shutdown handler.
@@ -82,6 +91,7 @@ COPY --from=worker-deps /app/packages/domain /app/packages/domain
 COPY --from=worker-deps /app/packages/app /app/packages/app
 COPY --from=worker-deps /app/packages/db /app/packages/db
 COPY --from=worker-deps /app/packages/telemetry /app/packages/telemetry
+COPY --from=worker-deps /app/packages/git /app/packages/git
 COPY --from=worker-deps /app/apps/worker /app/apps/worker
 ENV CREWBOARD_WORKER_HEALTH_HOST=0.0.0.0 \
     CREWBOARD_WORKER_HEALTH_PORT=8081 \
@@ -108,6 +118,7 @@ COPY --from=runner-deps /app/packages/kernel /app/packages/kernel
 COPY --from=runner-deps /app/packages/domain /app/packages/domain
 COPY --from=runner-deps /app/packages/sdk /app/packages/sdk
 COPY --from=runner-deps /app/packages/telemetry /app/packages/telemetry
+COPY --from=runner-deps /app/packages/git /app/packages/git
 COPY --from=runner-deps /app/apps/runner /app/apps/runner
 ENV CREWBOARD_RUNNER_DATA_DIR=/var/lib/crewboard-runner
 USER node

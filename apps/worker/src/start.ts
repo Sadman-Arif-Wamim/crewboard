@@ -34,7 +34,7 @@ import { startOutboxDispatcher, type RunningDispatcher } from './outbox-dispatch
 import { outboxLagReader } from './outbox-lag.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
 import { createRepository, seedsDir } from './repositories/create-repository.ts';
-import { createGit } from './repositories/git.ts';
+import { createGit } from '@crewboard/git';
 import { checkRepositoriesDir } from './repositories/repos-dir.ts';
 import { repositoryProvisioner } from './repositories/repository-provisioner.ts';
 import { performStandInStage } from './stand-in-stage.ts';

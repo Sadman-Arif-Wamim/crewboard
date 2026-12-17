@@ -1,6 +1,7 @@
-// The one place the worker runs a program: git, always through execFile with an argument array,
-// never a shell, so no project, seed or path value is ever parsed by one (ADR 0025). ESLint
-// refuses node:child_process anywhere else in the apps' and packages' source.
+// The one place crewboard runs a program: git, always through execFile with an argument array,
+// never a shell, so no project, seed or path value is ever parsed by one (ADR 0025). The worker,
+// the server and the runner all use it. ESLint refuses node:child_process anywhere else in the
+// apps' and packages' source.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -37,21 +38,21 @@ export class GitFailed extends Error {
 }
 
 export interface GitRunOptions {
-  /** Defaults to the worker's own working folder. */
+  /** Defaults to the process's own working folder. */
   readonly cwd?: string;
   /** Added to the minimal environment, such as `GIT_INDEX_FILE` or a commit's dates. */
   readonly env?: Readonly<Record<string, string>>;
   readonly signal: AbortSignal;
 }
 
-/** Runs git commands for crewboard's repositories. */
+/** Runs git commands on crewboard's repositories. */
 export interface Git {
   /** Runs `git <args>` and returns what it printed. Throws `GitFailed` if it exits non-zero. */
   run(args: readonly string[], options: GitRunOptions): Promise<string>;
 }
 
 /**
- * The whole environment git runs with. Nothing else of the worker's environment reaches it, so
+ * The whole environment git runs with. Nothing else of the process's environment reaches it, so
  * no configuration, credential helper, pager or identity of the host can change what it writes.
  * `PATH` finds git; Windows also needs `SystemRoot` to start it.
  */
@@ -85,12 +86,12 @@ function hasExitCode(error: unknown): error is { code: unknown; stderr: unknown 
 }
 
 /**
- * Creates the worker's git runner. Each command stops when its caller's signal aborts or after
+ * Creates a git runner. Each command stops when its caller's signal aborts or after
  * `timeoutMs`, whichever comes first. Hooks never run: `core.hooksPath` points at nothing.
  */
 export function createGit(options: {
   readonly timeoutMs: number;
-  /** The worker's environment, of which only `PATH` and `SystemRoot` are passed on. */
+  /** The process's environment, of which only `PATH` and `SystemRoot` are passed on. */
   readonly host: Readonly<Record<string, string | undefined>>;
 }): Git {
   return {
