@@ -18,6 +18,7 @@ export {
   type StageName,
   type TestCommand,
 } from './spec.ts';
+export { qaStageName, stageRole, type StageRole } from './stage-roles.ts';
 export {
   parsePipelineFile,
   validatePipelineSpec,
