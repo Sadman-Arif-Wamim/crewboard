@@ -97,6 +97,7 @@ describe('migrate against Postgres', () => {
       'runners',
       'schema_migrations',
       'sessions',
+      'stage_job_progress',
       'stage_jobs',
       'ticket_blockers',
       'tickets',
