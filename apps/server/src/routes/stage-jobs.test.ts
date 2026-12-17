@@ -1,6 +1,8 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 import {
   createInMemoryRunBranches,
   createInMemoryRunners,
@@ -11,7 +13,9 @@ import {
   type InMemoryRunners,
   type InMemoryStageJobs,
 } from '@crewboard/app/testing';
+import type { RecordedResponse } from '@crewboard/db';
 import {
+  parseCapabilityLifetime,
   parseCommitId,
   parseFencingToken,
   parseLeaseDuration,
@@ -26,6 +30,7 @@ import {
 } from '@crewboard/kernel/testing';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createCapabilityTokens } from '../auth/capability-tokens.ts';
 import { formatRunnerCredential } from '../auth/runner-credentials.ts';
 import {
   unavailableAuthDeps,
@@ -37,6 +42,9 @@ import { createRateLimiter } from '../http/rate-limit.ts';
 import type { BundleBuild, BundleRequest, RepositoryBundler } from '../repositories/bundles.ts';
 import { buildServer } from '../server.ts';
 import { inMemoryIdempotentWrites } from '../test-support/writes.ts';
+
+/** Made anew on every run: no key is ever committed, not even a fake one. */
+const capabilityKey = generateKeyPairSync('ed25519').privateKey;
 
 const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
 const random = createSeededRandom(43);
@@ -135,11 +143,16 @@ interface StageJobServer {
     body: string,
     key?: string,
   ): Promise<LightMyRequestResponse>;
-  /** A runner's GET of a job's ticket. */
+  /** Every line the server has logged, at `trace`. */
+  readonly logs: () => string;
+  /** Every write's answer, as its idempotency record stores it. */
+  readonly storedResponses: readonly RecordedResponse[];
+  /** A runner's GET of a job's ticket, or of its run's capability token. */
   ticketOf(
     authorization: string,
     jobId: string,
     fencingToken: number,
+    what?: 'ticket' | 'capability-token',
   ): Promise<LightMyRequestResponse>;
   /** A runner's GET of a job's repository, sending `fencingToken` unless it is undefined. */
   repositoryOf(
@@ -158,8 +171,17 @@ async function aStageJobServer(): Promise<StageJobServer> {
   const tempDir = await mkdtemp(join(tmpdir(), 'crewboard-stage-jobs-uploads-'));
   const orgId = OrgId.generate(ids);
   runners.addOrganization(orgId);
+  let logged = '';
+  const logStream = new Writable({
+    write: (chunk: Buffer, _encoding, done) => {
+      logged += chunk.toString('utf8');
+      done();
+    },
+  });
+  const storedResponses: RecordedResponse[] = [];
+  const writes = inMemoryIdempotentWrites();
   const server = await buildServer(
-    { logLevel: 'silent', requestTimeoutMs: 10_000 },
+    { logLevel: 'trace', requestTimeoutMs: 10_000, logStream },
     {
       checkDatabase: () => Promise.resolve(),
       auth: {
@@ -167,7 +189,18 @@ async function aStageJobServer(): Promise<StageJobServer> {
         clock,
         ids,
         random,
-        idempotentWrites: inMemoryIdempotentWrites(),
+        idempotentWrites: {
+          run: (request, work, options) =>
+            writes.run(
+              request,
+              async (transaction) => {
+                const response = await work(transaction);
+                storedResponses.push(response);
+                return response;
+              },
+              options,
+            ),
+        },
         traceId: () => traceId,
         tracer: createRecordingTracer(),
       },
@@ -192,6 +225,8 @@ async function aStageJobServer(): Promise<StageJobServer> {
             return branches.branches.importBundle(job, path, signal);
           },
         },
+        capabilityTokens: createCapabilityTokens({ privateKey: capabilityKey, clock }),
+        capabilityLifetimeMs: parsed(parseCapabilityLifetime(3_600_000)),
         maxBranchBytes: 1024 * 1024,
         tempDir,
       },
@@ -260,10 +295,12 @@ async function aStageJobServer(): Promise<StageJobServer> {
         },
         payload: body,
       }),
-    ticketOf: (authorization, jobId, fencingToken) =>
+    logs: () => logged,
+    storedResponses,
+    ticketOf: (authorization, jobId, fencingToken, what = 'ticket') =>
       server.inject({
         method: 'GET',
-        url: `/v1/orgs/${orgId}/stage-jobs/${jobId}/ticket`,
+        url: `/v1/orgs/${orgId}/stage-jobs/${jobId}/${what}`,
         headers: { authorization, 'crewboard-fencing-token': String(fencingToken) },
       }),
     repositoryOf: (authorization, jobId, fencingToken) =>
@@ -512,6 +549,55 @@ describe('GET /v1/orgs/{org_id}/stage-jobs/{job_id}/repository', () => {
   });
 });
 
+describe('GET /v1/orgs/{org_id}/stage-jobs/{job_id}/capability-token', () => {
+  const tokens = createCapabilityTokens({ privateKey: capabilityKey, clock });
+  const tokenOf = (jobId: string) => setup.ticketOf(alice, jobId, 1, 'capability-token');
+
+  it('answers the holder a token for the run, which nothing may cache', async () => {
+    const job = aJob();
+    await runnerWrite(alice, 'claim');
+
+    const response = await tokenOf(job.id);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const { token, expires_at: expiresAt } = response.json<{ token: string; expires_at: string }>();
+    expect(Date.parse(expiresAt)).toBe(clock.nowEpochMs() + 3_600_000);
+    expect(await tokens.verify(token)).toMatchObject({
+      ok: true,
+      value: { ticketId: job.ticketId, runId: job.runId, jobId: job.id, fencingToken: 1 },
+    });
+  });
+
+  it('keeps the token out of every stored response and every log line', async () => {
+    const job = aJob();
+    await runnerWrite(alice, 'claim', undefined, 'claim-key');
+    const { token } = (await tokenOf(job.id)).json<{ token: string }>();
+    const replayed = await runnerWrite(alice, 'claim', undefined, 'claim-key');
+    expect(replayed.headers['idempotent-replayed']).toBe('true');
+    await runnerWrite(alice, `${job.id}/renew`, { fencing_token: 1 });
+
+    // Any part of it would be a leak, so each is looked for on its own.
+    for (const part of token.split('.')) {
+      expect(part.length).toBeGreaterThan(20);
+      expect(JSON.stringify(setup.storedResponses)).not.toContain(part);
+      expect(replayed.body).not.toContain(part);
+      expect(setup.logs()).not.toContain(part);
+    }
+    expect(setup.storedResponses).toHaveLength(2);
+    expect(setup.logs()).toContain('/capability-token');
+  });
+
+  it('gives another token for the same lease after a lost answer', async () => {
+    const job = aJob();
+    await runnerWrite(alice, 'claim');
+    await tokenOf(job.id);
+    const { token } = (await tokenOf(job.id)).json<{ token: string }>();
+    expect((await tokens.verify(token)).ok).toBe(true);
+    expect(setup.jobs.events).toEqual(['StageJobClaimed']);
+  });
+});
+
 describe('a run on a claimed job', () => {
   /** A job alice has claimed, with fencing token 1. */
   async function aClaimedJob() {
@@ -738,8 +824,24 @@ describe('every runner read on a stage job', () => {
   }
 
   it('is one this contract knows how to call', async () => {
-    expect([...(await fencedReads())].sort()).toEqual(['repository', 'ticket']);
+    expect([...(await fencedReads())].sort()).toEqual(['capability-token', 'repository', 'ticket']);
   });
+
+  it.each(['ticket', 'capability-token'] as const)(
+    'refuses a stale token with 409 for the %s',
+    async (what) => {
+      const job = setup.aJob();
+      expect((await setup.runnerWrite(alice, 'claim')).statusCode).toBe(200);
+      clock.advanceMs(30_000);
+      expect((await setup.runnerWrite(bob, 'claim')).statusCode).toBe(200);
+
+      const response = await setup.ticketOf(alice, job.id, 1, what);
+
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({ code: 'StaleLease' });
+      expect((await setup.ticketOf(bob, job.id, 2, what)).statusCode).toBe(200);
+    },
+  );
 
   it('refuses a stale token with 409, building nothing', async () => {
     const job = setup.aJob();

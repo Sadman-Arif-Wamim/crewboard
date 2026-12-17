@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import {
   createEventStore,
   createIdempotentWrites,
@@ -12,13 +13,14 @@ import {
   type DatabasePool,
 } from '@crewboard/db';
 import { aQueuedStageJob } from '@crewboard/db/testing';
-import { eventCatalogue, parseLeaseDuration } from '@crewboard/domain';
+import { eventCatalogue, parseCapabilityLifetime, parseLeaseDuration } from '@crewboard/domain';
 import { ProjectId, TicketId, type OrgId } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createManualClock } from '@crewboard/kernel/testing';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tmpdir } from 'node:os';
+import { createCapabilityTokens } from '../auth/capability-tokens.ts';
 import { sessionCookieName } from '../auth/cookies.ts';
 import {
   unavailableAuthDeps,
@@ -59,6 +61,14 @@ function leaseDurationMs() {
     throw new Error(duration.error.message);
   }
   return duration.value;
+}
+
+function capabilityLifetimeMs() {
+  const lifetime = parseCapabilityLifetime(3_600_000);
+  if (!lifetime.ok) {
+    throw new Error(lifetime.error.message);
+  }
+  return lifetime.value;
 }
 
 const identityStore = () => createIdentityStore({ pool: app, eventStore, clock: systemClock });
@@ -107,6 +117,12 @@ beforeAll(async () => {
           tipOf: () => Promise.reject(new Error('No run branches in this test.')),
           importBundle: () => Promise.reject(new Error('No run branches in this test.')),
         },
+        // Made anew on every run: no key is ever committed, not even a fake one.
+        capabilityTokens: createCapabilityTokens({
+          privateKey: generateKeyPairSync('ed25519').privateKey,
+          clock,
+        }),
+        capabilityLifetimeMs: capabilityLifetimeMs(),
         maxBranchBytes: 1024 * 1024,
         tempDir: tmpdir(),
       },
@@ -359,5 +375,45 @@ describe('a runner working on a stage job against real Postgres', { timeout: 60_
       'stage_job.completed',
     ]);
     expect((await runnerWrite(alice.orgId, credential, 'claim')).statusCode).toBe(204);
+  });
+
+  it('hands out the run’s capability token without storing it in any table', async () => {
+    const { alice, credential, jobId } = await aRunnerWithAJob();
+    expect((await runnerWrite(alice.orgId, credential, 'claim')).statusCode).toBe(200);
+    const response = await server.inject({
+      method: 'GET',
+      url: `/v1/orgs/${alice.orgId}/stage-jobs/${jobId}/capability-token`,
+      headers: { authorization: `Bearer ${credential}`, 'crewboard-fencing-token': '5' },
+    });
+    expect(response.statusCode).toBe(200);
+    const { token } = response.json<{ token: string }>();
+    const released = await runnerWrite(alice.orgId, credential, `${jobId}/release`, {
+      fencing_token: 5,
+      reason: 'shutdown',
+    });
+    expect(released.statusCode).toBe(204);
+
+    // Every table with an organization, so one added later is searched too.
+    const tables = await superuser.query<{ name: string }>(
+      `SELECT format('%I.%I', table_schema, table_name) AS name
+       FROM information_schema.columns
+       JOIN information_schema.tables USING (table_schema, table_name)
+       WHERE column_name = 'org_id' AND table_schema = 'public' AND table_type = 'BASE TABLE'`,
+    );
+    const names = tables.rows.map((row) => row.name);
+    expect(names).toEqual(
+      expect.arrayContaining(['public.idempotency_records', 'public.stage_jobs', 'public.events']),
+    );
+    const [, claims = '', signature = ''] = token.split('.');
+    expect(signature).not.toBe('');
+    for (const name of names) {
+      const rows = await superuser.query<{ row: string }>(
+        `SELECT t::text AS row FROM ${name} AS t WHERE org_id = $1`,
+        [alice.orgId],
+      );
+      const stored = rows.rows.map((row) => row.row).join('\n');
+      expect(stored).not.toContain(claims);
+      expect(stored).not.toContain(signature);
+    }
   });
 });

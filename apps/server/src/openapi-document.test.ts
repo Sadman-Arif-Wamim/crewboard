@@ -36,6 +36,7 @@ describe('buildOpenApiDocument', () => {
       '/v1/orgs/{org_id}/runners/{runner_id}',
       '/v1/orgs/{org_id}/stage-jobs/claim',
       '/v1/orgs/{org_id}/stage-jobs/{job_id}/branch',
+      '/v1/orgs/{org_id}/stage-jobs/{job_id}/capability-token',
       '/v1/orgs/{org_id}/stage-jobs/{job_id}/complete',
       '/v1/orgs/{org_id}/stage-jobs/{job_id}/progress',
       '/v1/orgs/{org_id}/stage-jobs/{job_id}/release',
