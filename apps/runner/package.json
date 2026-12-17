@@ -1,0 +1,20 @@
+{
+  "name": "@crewboard/runner",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "dev": "node --watch --env-file-if-exists=.env src/main.ts",
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@crewboard/domain": "workspace:*",
+    "@crewboard/kernel": "workspace:*",
+    "@crewboard/sdk": "workspace:*",
+    "@crewboard/telemetry": "workspace:*",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  }
+}

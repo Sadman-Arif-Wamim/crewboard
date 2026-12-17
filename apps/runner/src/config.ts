@@ -1,0 +1,114 @@
+import { isAbsolute } from 'node:path';
+import { parseRunnerName, type RunnerName } from '@crewboard/domain';
+import { err, ok, OrgId, type DomainError, type Result } from '@crewboard/kernel';
+import { z } from 'zod';
+
+/** The runner's configuration, parsed once from the environment at startup. */
+export interface RunnerConfig {
+  /** Where the crewboard API is served, such as `https://crewboard.example`. */
+  readonly serverUrl: string;
+  /** The organization the runner pairs with and works for. */
+  readonly orgId: OrgId;
+  /**
+   * What the runner calls itself when it asks to pair: a name from configuration, never the
+   * machine's host name, which would tell the organization more than it needs.
+   */
+  readonly name: RunnerName;
+  /** The runner's own folder, an absolute path, where it keeps its credential. */
+  readonly dataDir: string;
+  readonly logLevel: LogLevel;
+  /** How long shutdown may take: the job in flight finishes or is released within it. */
+  readonly shutdownTimeoutMs: number;
+  readonly claims: {
+    /** The wait between claims when no job is waiting, before jitter. */
+    readonly idlePollMs: number;
+    /** The longest wait between claims after failures, before jitter. */
+    readonly maxBackoffMs: number;
+  };
+}
+
+const logLevels = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
+export type LogLevel = (typeof logLevels)[number];
+
+/** One environment variable that is missing or invalid. The value itself is never included. */
+export interface ConfigIssue {
+  readonly variable: string;
+  readonly message: string;
+}
+
+export interface InvalidConfig extends DomainError<'InvalidConfig'> {
+  readonly issues: readonly ConfigIssue[];
+}
+
+const environmentSchema = z.object({
+  CREWBOARD_RUNNER_SERVER_URL: z.url({
+    protocol: /^https?$/,
+    error: 'Expected the http:// or https:// address of the crewboard server.',
+  }),
+  CREWBOARD_RUNNER_ORG_ID: z
+    .string({ error: 'Expected the ID of the organization to pair with, from the Agents page.' })
+    .transform((value, context) => {
+      const orgId = OrgId.parse(value);
+      if (!orgId.ok) {
+        context.addIssue({ code: 'custom', message: 'Expected an organization ID, a UUIDv7.' });
+        return z.NEVER;
+      }
+      return orgId.value;
+    }),
+  CREWBOARD_RUNNER_NAME: z
+    .string()
+    .default('runner-1')
+    .transform((value, context) => {
+      const name = parseRunnerName(value);
+      if (!name.ok) {
+        context.addIssue({ code: 'custom', message: name.error.message });
+        return z.NEVER;
+      }
+      return name.value;
+    }),
+  CREWBOARD_RUNNER_DATA_DIR: z
+    .string({ error: 'Expected the absolute path of the runner’s own data folder.' })
+    .refine(isAbsolute, 'Expected an absolute path.'),
+  CREWBOARD_LOG_LEVEL: z.enum(logLevels).default('info'),
+  CREWBOARD_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
+  CREWBOARD_RUNNER_IDLE_POLL_MS: z.coerce.number().int().min(100).default(5_000),
+  CREWBOARD_RUNNER_MAX_BACKOFF_MS: z.coerce.number().int().min(1_000).default(60_000),
+});
+
+function invalidConfig(issues: readonly ConfigIssue[]): InvalidConfig {
+  return {
+    code: 'InvalidConfig',
+    message: `Invalid configuration: ${issues.map((issue) => `${issue.variable}: ${issue.message}`).join('; ')}`,
+    issues,
+  };
+}
+
+/** Parses the runner's `CREWBOARD_*` variables; other variables are ignored. */
+export function parseConfig(
+  environment: Readonly<Record<string, string | undefined>>,
+): Result<RunnerConfig, InvalidConfig> {
+  const parsed = environmentSchema.safeParse(environment);
+  if (!parsed.success) {
+    return err(
+      invalidConfig(
+        parsed.error.issues.map((issue) => ({
+          variable: String(issue.path[0] ?? '(environment)'),
+          message: issue.message,
+        })),
+      ),
+    );
+  }
+  const values = parsed.data;
+  return ok({
+    serverUrl: values.CREWBOARD_RUNNER_SERVER_URL.replace(/\/+$/, ''),
+    orgId: values.CREWBOARD_RUNNER_ORG_ID,
+    name: values.CREWBOARD_RUNNER_NAME,
+    dataDir: values.CREWBOARD_RUNNER_DATA_DIR,
+    logLevel: values.CREWBOARD_LOG_LEVEL,
+    shutdownTimeoutMs: values.CREWBOARD_SHUTDOWN_TIMEOUT_MS,
+    claims: {
+      idlePollMs: values.CREWBOARD_RUNNER_IDLE_POLL_MS,
+      maxBackoffMs: values.CREWBOARD_RUNNER_MAX_BACKOFF_MS,
+    },
+  });
+}
