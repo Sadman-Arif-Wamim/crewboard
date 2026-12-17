@@ -8,13 +8,13 @@ crewboard is one codebase built from hexagonal modules ([ADR 0007](adr/0007-modu
 
 ## Apps
 
-| App           | What it does today                                                                                                                                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/server` | The HTTP API (Fastify). It signs people in with passkeys, scopes each request to the organization it names, makes writes idempotent, publishes its OpenAPI description and, in production, serves the built board. |
-| `apps/web`    | The board (React and Vite): sign-up, sign-in, choosing an organization, and an empty board.                                                                                                                        |
-| `apps/worker` | A Temporal worker. It runs an example pipeline workflow, with a stand-in stage and a human gate, to prove the wiring.                                                                                              |
+| App           | What it does today                                                                                                                                                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/server` | The HTTP API (Fastify). It signs people in with passkeys, scopes each request to the organization it names, makes writes idempotent, publishes its OpenAPI description and, in production, serves the built board.                                                                                                              |
+| `apps/web`    | The board (React and Vite): sign-up, sign-in, choosing an organization, and an empty board.                                                                                                                                                                                                                                     |
+| `apps/worker` | A Temporal worker. It runs an example pipeline workflow, with a stand-in stage and a human gate, to prove the wiring.                                                                                                                                                                                                           |
+| `apps/runner` | Pairs with an organization, then claims stage jobs and keeps their leases ([ADR 0027](adr/0027-stage-jobs-and-the-runner-claim-protocol)). Launching agents over ACP in isolated workspaces <Badge type="info" text="Planned" /> replaces its placeholder, which fails every job ([ADR 0005](adr/0005-acp-and-mcp-for-agents)). |
 
-- `apps/runner` <Badge type="info" text="Planned" />: launches agents over ACP in isolated workspaces ([ADR 0005](adr/0005-acp-and-mcp-for-agents)).
 - `apps/cli` <Badge type="info" text="Planned" />: a command-line client built on the generated SDK.
 
 ## Packages and the dependency rule
@@ -31,7 +31,7 @@ kernel  <-  domain  <-  app  <-  db, telemetry  <-  apps/*
 | `packages/domain`    | Pure rules: identity (sign-up, passkeys, sessions), ticket states and transitions, and the ticket graph.                             |
 | `packages/app`       | Identity use cases, written against ports the package defines.                                                                       |
 | `packages/db`        | Postgres adapters: migrations, the event store, idempotency records and identity storage.                                            |
-| `packages/telemetry` | OpenTelemetry setup for the server and the worker, exporting OTLP.                                                                   |
+| `packages/telemetry` | OpenTelemetry setup for the server, the worker and the runner, exporting OTLP.                                                       |
 | `packages/sdk`       | The TypeScript client generated from the server's OpenAPI description, with idempotent retries ([ADR 0019](adr/0019-generated-sdk)). |
 
 Workspace packages export their TypeScript source, with no build step ([ADR 0015](adr/0015-workspace-packages-export-typescript-source)).
@@ -61,7 +61,7 @@ Temporal runs in the Compose stack, and the worker connects to it. Everything el
 
 - Ticket pipelines as Temporal workflows <Badge type="info" text="Planned" />, one per ticket, with stages as activities and human gates as signals ([ADR 0004](adr/0004-temporal-for-pipelines)).
 - Runners pair with an organization ([ADR 0026](adr/0026-runner-pairing)): a runner asks, a signed-in person types the code from its log to approve it, and the runner then receives a credential of its own, which can be revoked.
-- Leases with fencing tokens <Badge type="info" text="Planned" />, so a runner that wakes up late can never overwrite newer work ([ADR 0008](adr/0008-leases-with-fencing-tokens)).
+- Runners claim stage jobs through leases with fencing tokens, so a runner that wakes up late can never overwrite newer work ([ADR 0008](adr/0008-leases-with-fencing-tokens), [ADR 0027](adr/0027-stage-jobs-and-the-runner-claim-protocol)). Every write after a claim sends the lease's token, and a stale one is refused with nothing changed.
 - Runners as ACP clients, and an MCP server per run <Badge type="info" text="Planned" /> offering the board's tools to agents ([ADR 0005](adr/0005-acp-and-mcp-for-agents)).
 - Capability tokens for agents <Badge type="info" text="Planned" />, narrowed for sub-agents but never widened ([ADR 0011](adr/0011-capability-tokens-for-agents)).
 - A merge queue for agent pull requests <Badge type="info" text="Planned" /> ([ADR 0013](adr/0013-merge-queue-for-agent-pull-requests)).
