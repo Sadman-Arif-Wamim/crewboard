@@ -115,7 +115,7 @@ export async function aPopulatedOrganization(
 /**
  * A queued stage job of the ticket, as the pipeline workflow will create them, starting from
  * `fencingToken` (0 unless given) and `baseCommit` (`exampleBaseCommit` unless given), queued at
- * `queuedAtEpochMs`.
+ * `queuedAtEpochMs`, as attempt `attempt` (1 unless given).
  */
 export async function aQueuedStageJob(
   owner: DatabasePool,
@@ -126,6 +126,7 @@ export async function aQueuedStageJob(
     readonly ticketId: TicketId;
     readonly queuedAtEpochMs: number;
     readonly stage?: string;
+    readonly attempt?: number;
     readonly fencingToken?: number;
     readonly baseCommit?: string;
   },
@@ -136,7 +137,7 @@ export async function aQueuedStageJob(
        id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status,
        fencing_token
      )
-     VALUES ($1, $2, $3, $4, $5, $6, 1, $9, $7, 'queued', $8)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $10, $9, $7, 'queued', $8)`,
     [
       id,
       job.orgId,
@@ -147,6 +148,7 @@ export async function aQueuedStageJob(
       new Date(job.queuedAtEpochMs),
       job.fencingToken ?? 0,
       job.baseCommit ?? exampleBaseCommit,
+      job.attempt ?? 1,
     ],
   );
   return id;

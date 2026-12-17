@@ -10,8 +10,9 @@ import {
   stageJobStoreIn,
   type DatabasePool,
 } from '@crewboard/db';
+import { aQueuedStageJob } from '@crewboard/db/testing';
 import { eventCatalogue, parseLeaseDuration } from '@crewboard/domain';
-import { ProjectId, RunId, StageJobId, TicketId, type OrgId } from '@crewboard/kernel';
+import { ProjectId, TicketId, type OrgId } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createManualClock } from '@crewboard/kernel/testing';
 import type { FastifyInstance } from 'fastify';
@@ -263,10 +264,9 @@ describe('a runner working on a stage job against real Postgres', { timeout: 60_
     const pairing = await askToPair(alice.orgId);
     expect((await approve(alice.orgId, alice.cookie, pairing)).statusCode).toBe(200);
     const { credential } = (await claim(alice.orgId, pairing)).json<{ credential: string }>();
-    const [projectId, ticketId, jobId] = [
+    const [projectId, ticketId] = [
       ProjectId.generate(systemIdGenerator),
       TicketId.generate(systemIdGenerator),
-      StageJobId.generate(systemIdGenerator),
     ];
     await superuser.query('INSERT INTO projects (id, org_id, key, name) VALUES ($1, $2, $3, $4)', [
       projectId,
@@ -280,18 +280,14 @@ describe('a runner working on a stage job against real Postgres', { timeout: 60_
       [ticketId, alice.orgId, projectId],
     );
     // A second attempt starts above the first attempt's last token.
-    await superuser.query(
-      `INSERT INTO stage_jobs (id, org_id, project_id, ticket_id, run_id, stage, attempt, queued_at, status, fencing_token)
-       VALUES ($1, $2, $3, $4, $5, 'build', 2, $6, 'queued', 4)`,
-      [
-        jobId,
-        alice.orgId,
-        projectId,
-        ticketId,
-        RunId.generate(systemIdGenerator),
-        new Date(clock.nowEpochMs()),
-      ],
-    );
+    const jobId = await aQueuedStageJob(superuser, systemIdGenerator, {
+      orgId: alice.orgId,
+      projectId,
+      ticketId,
+      queuedAtEpochMs: clock.nowEpochMs(),
+      attempt: 2,
+      fencingToken: 4,
+    });
     return { alice, credential, projectId, ticketId, jobId };
   }
 
