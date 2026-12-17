@@ -87,6 +87,13 @@ export function gitEnvironment(
  * own included: no hook runs, no commit or tag is signed, and no file system monitor program
  * starts, whatever a repository's configuration says. Runners work on people's own computers, so
  * nothing of theirs may shape what crewboard runs or commits.
+ *
+ * No automatic maintenance runs either. By default `git fetch`, `git commit` and others end by
+ * starting `git maintenance run --auto` or `git gc --auto`, which detaches where the system
+ * allows it and keeps writing into the repository after the command has returned: past the
+ * caller's timeout, and racing the next write or the folder's removal. So automatic maintenance
+ * is off, and would stay in the foreground if anything started it. No git process outlives its
+ * call.
  */
 export const gitCommandLineSettings: readonly string[] = [
   '-c',
@@ -97,6 +104,14 @@ export const gitCommandLineSettings: readonly string[] = [
   'tag.gpgSign=false',
   '-c',
   'core.fsmonitor=false',
+  '-c',
+  'maintenance.auto=false',
+  '-c',
+  'gc.auto=0',
+  '-c',
+  'maintenance.autoDetach=false',
+  '-c',
+  'gc.autoDetach=false',
 ];
 
 function hasExitCode(error: unknown): error is { code: unknown; stderr: unknown } {
@@ -105,7 +120,8 @@ function hasExitCode(error: unknown): error is { code: unknown; stderr: unknown 
 
 /**
  * Creates a git runner. Each command stops when its caller's signal aborts or after
- * `timeoutMs`, whichever comes first. Hooks, signing and file system monitors never run: see
+ * `timeoutMs`, whichever comes first. Hooks, signing, file system monitors and automatic
+ * maintenance never run, so nothing is left running when it returns: see
  * `gitCommandLineSettings`.
  */
 export function createGit(options: {

@@ -3,9 +3,10 @@
 // settings. Each test plants configuration that would change the commit or run a program, then
 // checks that crewboard's commit is untouched and nothing ran.
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createGit, gitIdentity, type Git } from './git.ts';
 
@@ -137,5 +138,57 @@ describe('git on a host with its own configuration', () => {
     expect(commit).toMatch(/^author crewboard <crewboard@crewboard\.invalid> /m);
     expect(commit).not.toContain('gpgsig');
     expect(existsSync(join(host.markerDir, 'ran'))).toBe(false);
+  });
+});
+
+/** The packs in a bare repository. */
+async function packsIn(gitDir: string): Promise<readonly string[]> {
+  return (await readdir(join(gitDir, 'objects', 'pack'))).filter((name) => name.endsWith('.pack'));
+}
+
+describe('git leaves nothing running', () => {
+  it('turns off automatic maintenance and its detaching on every command', async () => {
+    const git = createGit({ timeoutMs: 30_000, host: process.env });
+    const settings = await Promise.all(
+      ['maintenance.auto', 'gc.auto', 'maintenance.autoDetach', 'gc.autoDetach'].map(async (name) =>
+        (await git.run(['config', '--get', name], { signal })).trim(),
+      ),
+    );
+    expect(settings).toEqual(['false', '0', 'false', 'false']);
+  });
+
+  it('starts no maintenance after a fetch, even where the repository asks for it in the background', async () => {
+    const git = createGit({ timeoutMs: 30_000, host: process.env });
+    const source = await aRepository(git);
+    await commitAndRead(git, source);
+    const target = join(root, 'target.git');
+    await git.run(['init', '--quiet', '--bare', target], { signal });
+    // Fetched objects stay packed, and two packs are one too many: an automatic gc, which this
+    // repository asks to run in the background, would merge them into one.
+    for (const [name, value] of [
+      ['fetch.unpackLimit', '1'],
+      ['gc.auto', '1'],
+      ['gc.autoPackLimit', '1'],
+      ['gc.autoDetach', 'true'],
+      ['maintenance.auto', 'true'],
+      ['maintenance.autoDetach', 'true'],
+    ] as const) {
+      await git.run([`--git-dir=${target}`, 'config', name, value], { signal });
+    }
+    const fetch = (ref: string) =>
+      git.run([`--git-dir=${target}`, 'fetch', '--quiet', forGit(source), `+HEAD:${ref}`], {
+        signal,
+      });
+
+    await fetch('refs/heads/first');
+    await writeFile(join(source, 'second.txt'), 'second\n');
+    await commitAndRead(git, source);
+    await fetch('refs/heads/second');
+    // Long enough for a detached gc of a repository this small to have merged the packs.
+    await sleep(2_000);
+
+    expect(await packsIn(target)).toHaveLength(2);
+    expect(existsSync(join(target, 'gc.pid'))).toBe(false);
+    expect(existsSync(join(target, 'gc.log'))).toBe(false);
   });
 });
