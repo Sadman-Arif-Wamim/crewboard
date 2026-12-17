@@ -1,8 +1,26 @@
+import { parseCommitId, type StageJobResult } from '@crewboard/domain';
 import { createManualClock, createSeededRandom } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
 import type { ClaimAnswer, ClaimedJob, FencedAnswer, StageJobApi } from './api.ts';
 import { backoffMs, jittered, startClaimLoop, type ClaimLoopOptions } from './claim-loop.ts';
-import { cannotRunAgentsYet, type JobHandler, type JobResult } from './job-handler.ts';
+import type { JobHandler, JobResult } from './job-handler.ts';
+import { failedRun } from './run-work.ts';
+
+const exampleCommit = parseCommitId('c0ffee'.padEnd(40, '0'));
+if (!exampleCommit.ok) {
+  throw new Error('Expected a valid commit ID.');
+}
+/** A run that committed one file and has no test command. */
+const succeededRun: StageJobResult = {
+  outcome: 'succeeded',
+  change: { commit: exampleCommit.value, diff: { filesChanged: 1, insertions: 1, deletions: 0 } },
+  test: { status: 'not_configured' },
+};
+/** A handler that fails each job at once. */
+const failsEveryJob: JobHandler = {
+  run: () =>
+    Promise.resolve({ kind: 'finished', result: failedRun('agent_failed', 'Example failure.') }),
+};
 
 const options: ClaimLoopOptions = { idlePollMs: 5_000, maxBackoffMs: 8_000 };
 
@@ -68,8 +86,8 @@ function aLoop(script: {
       calls.push(`release ${reason}`);
       return Promise.resolve({ kind: 'done' });
     },
-    complete: (_job, outcome) => {
-      calls.push(`complete ${outcome}`);
+    complete: (_job, result) => {
+      calls.push(`complete ${result.outcome}`);
       return Promise.resolve({ kind: 'done' });
     },
   };
@@ -79,7 +97,7 @@ function aLoop(script: {
   const loop = startClaimLoop(
     {
       api,
-      handler: script.handler ?? cannotRunAgentsYet({ warn: log('warn') }),
+      handler: script.handler ?? failsEveryJob,
       clock,
       random: createSeededRandom(7),
       sleep: (durationMs, signal) =>
@@ -197,13 +215,10 @@ describe('startClaimLoop', () => {
     await loop.stop();
   });
 
-  it('runs a job with the placeholder handler, which fails it at once', async () => {
+  it('completes a job its handler fails, with the handler’s result', async () => {
     const { loop, calls, logs } = aLoop({ claims: [{ kind: 'claimed', job: aJob }] });
     await expect.poll(() => calls).toEqual(['claim', 'complete failed', 'claim']);
-    expect(logs).toContainEqual({
-      level: 'warn',
-      message: 'this runner cannot run agents yet, so the job fails',
-    });
+    expect(logs).toContainEqual({ level: 'info', message: 'completed the job' });
     await loop.stop();
   });
 
@@ -222,7 +237,7 @@ describe('startClaimLoop', () => {
     await nextSleep().then((sleep) => {
       expect(sleep.durationMs).toBe(10_000);
     });
-    result.resolve({ kind: 'finished', outcome: 'succeeded' });
+    result.resolve({ kind: 'finished', result: succeededRun });
     await nextSleep();
     expect(clock.nowEpochMs() - started).toBe(30_000);
     expect(calls).toEqual([
@@ -246,7 +261,7 @@ describe('startClaimLoop', () => {
     (await nextSleep()).wake();
     (await nextSleep()).wake();
     await nextSleep();
-    result.resolve({ kind: 'finished', outcome: 'succeeded' });
+    result.resolve({ kind: 'finished', result: succeededRun });
     await nextSleep();
     expect(calls).toEqual(['claim', 'renew 3', 'renew 3', 'complete succeeded', 'claim']);
     await loop.stop();
@@ -285,7 +300,7 @@ describe('startClaimLoop', () => {
     const stopped = loop.stop();
     renewal.wake();
     await nextSleep();
-    result.resolve({ kind: 'finished', outcome: 'succeeded' });
+    result.resolve({ kind: 'finished', result: succeededRun });
     expect(await stopped).toBe('stopped');
     expect(calls).toEqual(['claim', 'renew 3', 'complete succeeded']);
   });

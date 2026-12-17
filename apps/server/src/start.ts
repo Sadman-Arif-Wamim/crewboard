@@ -14,6 +14,7 @@ import {
   createRunnerRegistry,
   createStageJobReader,
   pairingCodes,
+  progressStoreIn,
   runnerStoreIn,
   stageJobStoreIn,
   createTicketHistoryReader,
@@ -42,6 +43,8 @@ import {
   createBundleTempDir,
   createRepositoryBundler,
 } from './repositories/bundles.ts';
+import { createGitSlots } from './repositories/git-slots.ts';
+import { createRunBranches, maxRunBranchCommits } from './repositories/run-branches.ts';
 import { buildServer } from './server.ts';
 import { shutDown } from './shutdown.ts';
 
@@ -56,10 +59,17 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
     catalogue: eventCatalogue,
   });
   const feedHub = createFeedHub();
-  const { reposDir, bundles } = config.repositories;
+  const { reposDir, bundles, maxBranchBytes } = config.repositories;
   // git never runs longer than a whole bundle build may.
   const git = createGit({ timeoutMs: bundles.buildTimeoutMs, host: process.env });
   const bundleTempDir = await createBundleTempDir();
+  // Building bundles and importing runs' branches share one cap on the git work the server runs.
+  const gitSlots = createGitSlots(bundles.maxConcurrentBuilds);
+  const gitLog = {
+    warn: (fields: object, message: string) => {
+      app.log.warn(fields, message);
+    },
+  };
   const app = await buildServer(
     {
       logLevel,
@@ -108,12 +118,20 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
           reposDir,
           tempDir: bundleTempDir,
           limits: bundles,
-          log: {
-            warn: (fields, message) => {
-              app.log.warn(fields, message);
-            },
-          },
+          slots: gitSlots,
+          log: gitLog,
         }),
+        progressStoreIn,
+        branches: createRunBranches({
+          git,
+          reposDir,
+          tempDir: bundleTempDir,
+          slots: gitSlots,
+          limits: { timeoutMs: bundles.buildTimeoutMs, maxCommits: maxRunBranchCommits },
+          log: gitLog,
+        }),
+        maxBranchBytes,
+        tempDir: bundleTempDir,
       },
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
@@ -190,12 +208,12 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
       { err: repositories.error.cause },
       repositories.error.kind === 'git-missing'
         ? 'git does not run'
-        : 'cannot read the repositories folder, CREWBOARD_REPOS_DIR',
+        : 'cannot read and write the repositories folder, CREWBOARD_REPOS_DIR',
     );
     await stopEarly();
     process.exit(1);
   }
-  app.log.info({ git: repositories.value }, 'the repositories folder is readable');
+  app.log.info({ git: repositories.value }, 'the repositories folder is readable and writable');
 
   const cleanup = startIdempotencyCleanup({
     deleteExpired: (options) => deleteExpiredIdempotencyRecords(pool, options),

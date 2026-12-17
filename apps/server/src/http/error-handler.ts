@@ -13,7 +13,9 @@ import {
   errorResponses,
   httpProblem,
   problemContentType,
+  RetryLater,
   sendProblem,
+  serverProblem,
   type Problem,
 } from './problems.ts';
 import { ClientDisconnected, RequestTimedOut } from './request-signal.ts';
@@ -60,6 +62,12 @@ export function registerErrorHandling(app: FastifyInstance): void {
       request.log.info('the client disconnected before the response');
       reply.hijack();
       return reply;
+    }
+    if (error instanceof RetryLater) {
+      return sendProblem(
+        reply.header('retry-after', error.retryAfterSeconds),
+        serverProblem(request, error.code, error.message),
+      );
     }
     if (error instanceof RequestTimedOut) {
       request.log.warn('the request timed out');

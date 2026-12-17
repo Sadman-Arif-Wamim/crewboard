@@ -166,9 +166,14 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
     const durationMs = clock.nowEpochMs() - startedAtMs;
     try {
       if (result.kind === 'finished') {
-        const end = settled(job, 'complete', await api.complete(job, result.outcome, unstoppable));
+        const end = settled(job, 'complete', await api.complete(job, result.result, unstoppable));
         log.info(
-          { job_id: job.id, outcome: result.outcome, duration_ms: durationMs },
+          {
+            job_id: job.id,
+            outcome: result.result.outcome,
+            ...(result.result.outcome === 'failed' ? { reason: result.result.reason } : {}),
+            duration_ms: durationMs,
+          },
           'completed the job',
         );
         return end;

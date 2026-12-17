@@ -1,7 +1,16 @@
 // Workspaces against real git: a bundle like the server's is fetched into the cache, each job
 // gets a checkout of its base commit on its run's branch, and ending a job or restarting the
 // runner leaves nothing behind.
-import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseCommitId, type CommitId } from '@crewboard/domain';
@@ -104,6 +113,13 @@ describe('workspaces with real git', () => {
     expect((await git.run(['-C', workspace.path, 'rev-parse', 'HEAD'], { signal })).trim()).toBe(
       first,
     );
+    expect(workspace.gitDir).toBe(
+      (await git.run(['-C', workspace.path, 'rev-parse', '--absolute-git-dir'], { signal })).trim(),
+    );
+    // Compared as real paths: git writes Windows paths with forward slashes.
+    expect(
+      (await realpath(workspace.gitDir)).startsWith(await realpath(join(dataDir, 'repositories'))),
+    ).toBe(true);
 
     await workspaces.remove(job, signal);
 

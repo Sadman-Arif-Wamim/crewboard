@@ -90,10 +90,20 @@ export {
   type RunnerPage,
   type RunnerReadDeps,
 } from './runners/runners.ts';
-export type { StageJobReader, StageJobStore } from './stage-jobs/ports.ts';
+export type {
+  JobTicket,
+  ProgressStore,
+  RunBranches,
+  RunBranchImport,
+  StageJobReader,
+  StageJobStore,
+} from './stage-jobs/ports.ts';
 export {
   checkRepositoryFetch,
   claimNextJob,
+  pushRunBranch,
+  readJobTicket,
+  recordProgress,
   completeJob,
   releaseJob,
   renewJobLease,

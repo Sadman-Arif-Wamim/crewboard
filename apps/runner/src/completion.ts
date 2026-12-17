@@ -1,0 +1,65 @@
+// What the runner reports when it completes a job (P1-26): the domain's result of the run, as
+// the API's snake-case body.
+import type { RunChange, StageJobResult, TestRun } from '@crewboard/domain';
+import type { paths } from '@crewboard/sdk';
+
+/** The request body of POST …/complete without its fencing token, as the SDK types it. */
+type CompletionBody = DistributiveOmit<
+  paths['/v1/orgs/{org_id}/stage-jobs/{job_id}/complete']['post']['requestBody']['content']['application/json'],
+  'fencing_token'
+>;
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+function changeJson(change: RunChange) {
+  return {
+    commit: change.commit,
+    diff: {
+      files_changed: change.diff.filesChanged,
+      insertions: change.diff.insertions,
+      deletions: change.diff.deletions,
+    },
+  };
+}
+
+function testJson(test: TestRun) {
+  switch (test.status) {
+    case 'not_configured':
+      return { status: test.status };
+    case 'failed':
+      return {
+        status: test.status,
+        exit_code: test.exitCode,
+        duration_ms: test.durationMs,
+        output_tail: test.outputTail,
+      };
+    case 'passed':
+    case 'timed_out':
+      return { status: test.status, duration_ms: test.durationMs, output_tail: test.outputTail };
+  }
+}
+
+/** The completion body for a run's result, without the fencing token. */
+export function completionBodyOf(result: StageJobResult): CompletionBody {
+  if (result.outcome === 'succeeded') {
+    return {
+      outcome: 'succeeded',
+      change: changeJson(result.change),
+      test:
+        result.test.status === 'passed'
+          ? {
+              status: 'passed',
+              duration_ms: result.test.durationMs,
+              output_tail: result.test.outputTail,
+            }
+          : { status: 'not_configured' },
+    };
+  }
+  return {
+    outcome: 'failed',
+    reason: result.reason,
+    message: result.message,
+    change: result.change === null ? null : changeJson(result.change),
+    test: result.test === null ? null : testJson(result.test),
+  };
+}

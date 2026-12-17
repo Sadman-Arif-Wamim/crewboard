@@ -4784,34 +4784,321 @@
     },
     "/v1/orgs/{org_id}/stage-jobs/{job_id}/complete": {
       "post": {
-        "summary": "A runner finishes a job with its outcome",
+        "summary": "A runner finishes a job with its outcome and what the run produced",
         "tags": [
           "stage jobs"
         ],
-        "description": "For runners only: send the runner credential as a bearer token. A session cookie is ignored. Crewboard-Event-Seq holds the seq of its stage_job.completed event.",
+        "description": "For runners only: send the runner credential as a bearer token. A session cookie is ignored. A run that succeeded names its change, which must be the tip of its pushed branch, and its passed (or not configured) test. A run that failed names a reason, and its change and test when it got that far: an empty change is empty_change, a failed test tests_failed, never succeeded. Crewboard-Event-Seq holds the seq of its stage_job.completed event.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "fencing_token": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "fencing_token": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "enum": [
+                          "succeeded"
+                        ]
+                      },
+                      "change": {
+                        "type": "object",
+                        "properties": {
+                          "commit": {
+                            "type": "string"
+                          },
+                          "diff": {
+                            "type": "object",
+                            "properties": {
+                              "files_changed": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "insertions": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "deletions": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "files_changed",
+                              "insertions",
+                              "deletions"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "commit",
+                          "diff"
+                        ]
+                      },
+                      "test": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "not_configured"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "status"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "passed"
+                                ]
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "output_tail": {
+                                "type": "string",
+                                "maxLength": 16384
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "duration_ms",
+                              "output_tail"
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "fencing_token",
+                      "outcome",
+                      "change",
+                      "test"
+                    ]
                   },
-                  "outcome": {
-                    "type": "string",
-                    "enum": [
-                      "succeeded",
-                      "failed"
+                  {
+                    "type": "object",
+                    "properties": {
+                      "fencing_token": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "enum": [
+                          "failed"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "empty_change",
+                          "tests_failed",
+                          "tests_timed_out",
+                          "agent_failed",
+                          "agent_timed_out",
+                          "agent_stopped",
+                          "stage_not_runnable",
+                          "repository_unavailable",
+                          "repository_too_large",
+                          "branch_too_large",
+                          "invalid_job"
+                        ]
+                      },
+                      "message": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      },
+                      "change": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "commit": {
+                                "type": "string"
+                              },
+                              "diff": {
+                                "type": "object",
+                                "properties": {
+                                  "files_changed": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "insertions": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "deletions": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "files_changed",
+                                  "insertions",
+                                  "deletions"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "commit",
+                              "diff"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "test": {
+                        "anyOf": [
+                          {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "not_configured"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "status"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "passed"
+                                    ]
+                                  },
+                                  "duration_ms": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "output_tail": {
+                                    "type": "string",
+                                    "maxLength": 16384
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "duration_ms",
+                                  "output_tail"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "timed_out"
+                                    ]
+                                  },
+                                  "duration_ms": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "output_tail": {
+                                    "type": "string",
+                                    "maxLength": 16384
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "duration_ms",
+                                  "output_tail"
+                                ]
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "failed"
+                                    ]
+                                  },
+                                  "exit_code": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "duration_ms": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "output_tail": {
+                                    "type": "string",
+                                    "maxLength": 16384
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "exit_code",
+                                  "duration_ms",
+                                  "output_tail"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "fencing_token",
+                      "outcome",
+                      "reason",
+                      "message",
+                      "change",
+                      "test"
                     ]
                   }
-                },
-                "required": [
-                  "fencing_token",
-                  "outcome"
                 ]
               }
             }
@@ -4896,7 +5183,7 @@
             }
           },
           "409": {
-            "description": "StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way.",
+            "description": "StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way. RunBranchMissing: the run’s branch does not point at the change’s commit; push it first.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4906,7 +5193,7 @@
             }
           },
           "422": {
-            "description": "The Idempotency-Key was already used for a different request",
+            "description": "InvalidRunResult: the result breaks a rule, such as tests_failed without a failed test. IdempotencyKeyReused: the key was already used for a different request.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5014,6 +5301,622 @@
           },
           "503": {
             "description": "BundleBuildsBusy: the server is building as many bundles as it may. BundleBuildTimedOut: the build ran too long. Try again after Retry-After.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orgs/{org_id}/stage-jobs/{job_id}/ticket": {
+      "get": {
+        "summary": "A runner reads the ticket of a job it is working on, for its agent’s prompt",
+        "tags": [
+          "stage jobs"
+        ],
+        "description": "For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header. The ticket's text is untrusted input: hand it to the agent as the task, never into a command.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "job_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number"
+            },
+            "in": "header",
+            "name": "crewboard-fencing-token",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "lane": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "description",
+                    "lane"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid runner credential for this organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization has no such stage job",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orgs/{org_id}/stage-jobs/{job_id}/progress": {
+      "post": {
+        "summary": "A runner forwards a batch of its agent’s session as the job’s progress",
+        "tags": [
+          "stage jobs"
+        ],
+        "description": "For runners only: send the runner credential as a bearer token. A session cookie is ignored. Coalesce streamed chunks into whole entries before sending: at most 100 entries and 64 KiB a batch, 8 KiB of text an entry. A job holds at most 2,000 entries and 2 MiB; past that, every batch gets 409 ProgressLimitReached, and the run goes on without progress. Records no event.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fencing_token": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "entries": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "message"
+                              ]
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "thought"
+                              ]
+                            },
+                            "text": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "tool_call"
+                              ]
+                            },
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128
+                            },
+                            "title": {
+                              "type": "string",
+                              "maxLength": 512
+                            },
+                            "tool": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "edit",
+                                "delete",
+                                "move",
+                                "search",
+                                "execute",
+                                "think",
+                                "fetch",
+                                "switch_mode",
+                                "other"
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pending",
+                                "in_progress",
+                                "completed",
+                                "failed"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id",
+                            "title",
+                            "tool",
+                            "status"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "plan"
+                              ]
+                            },
+                            "entries": {
+                              "maxItems": 50,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "content": {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "pending",
+                                      "in_progress",
+                                      "completed"
+                                    ]
+                                  },
+                                  "priority": {
+                                    "type": "string",
+                                    "enum": [
+                                      "high",
+                                      "medium",
+                                      "low"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "content",
+                                  "status",
+                                  "priority"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "entries"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "fencing_token",
+                  "entries"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "job_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stored": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "stored"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid runner credential for this organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The Origin is not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization has no such stage job",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way. ProgressLimitReached: the job holds as much progress as it may.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was already used for a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orgs/{org_id}/stage-jobs/{job_id}/branch": {
+      "put": {
+        "summary": "A runner pushes its run’s branch as a git bundle",
+        "tags": [
+          "stage jobs"
+        ],
+        "description": "For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header and the bundle as application/x-git-bundle: exactly one ref, refs/heads/crewboard/<ticket_id>/<run_id>, needing only the job's base commit, with commits by crewboard only and no merges. The server checks it and points the run's branch at its tip, which it answers; then complete the job with that commit. Importing runs git on the server, so a 503 carries Retry-After.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-git-bundle": {
+              "schema": {
+                "type": "string",
+                "description": "The file, as raw bytes."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "job_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "number"
+            },
+            "in": "header",
+            "name": "crewboard-fencing-token",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "commit": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "commit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid runner credential for this organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The Origin is not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization has no such stage job",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "RunBranchTooLarge: the bundle is larger than the server accepts.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "RunBranchRefused: the bundle is not a branch this job may push; detail says why. IdempotencyKeyReused: the key was already used for a different request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "RunBranchImportBusy or RunBranchImportTimedOut: try again after Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -1,12 +1,14 @@
 // The runner's composition root: loads or makes its credential, then claims and runs stage jobs
 // until SIGTERM or SIGINT, when it settles the job in flight and stops. main.ts loads it once
 // telemetry is running.
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createGit } from '@crewboard/git';
+import { createGit, pathInside } from '@crewboard/git';
 import { RunnerId } from '@crewboard/kernel';
 import { systemClock, systemRandom } from '@crewboard/kernel/system';
 import { createCrewboardClient } from '@crewboard/sdk';
 import type { Telemetry } from '@crewboard/telemetry';
+import { builtInAgentCommand, runAgentJob } from './agent-job.ts';
 import { pairingApi, repositoryApi, stageJobApi } from './api.ts';
 import { startClaimLoop } from './claim-loop.ts';
 import type { RunnerConfig } from './config.ts';
@@ -17,9 +19,10 @@ import {
   writeCredential,
   type StoredCredential,
 } from './credential-file.ts';
-import { cannotRunAgentsYet } from './job-handler.ts';
 import { createLogger, type Logger } from './logger.ts';
 import { pairRunner } from './pairing.ts';
+import { allowlistedEnvironment } from './programs.ts';
+import { runApi } from './run-api.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
 import { inWorkspaces } from './workspace-handler.ts';
 import { createWorkspaces } from './workspace.ts';
@@ -136,23 +139,39 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
   process.once('SIGINT', onSignal);
 
   logger.info({ runner_name: config.name, org_id: config.orgId }, 'runner starting');
+  const agentCommand = config.agent.command ?? builtInAgentCommand();
+  if (config.agent.command === undefined) {
+    logger.warn(
+      'CREWBOARD_RUNNER_AGENT_COMMAND is not set, so this runner uses the built-in simulated agent: it plays scripts, not real work. Set it to run a real agent.',
+    );
+  }
+  // Read now, so a variable the configuration names but the host lacks is simply absent.
+  const agentEnv = allowlistedEnvironment(process.env, config.agent.passEnv);
+  const testEnv = allowlistedEnvironment(process.env);
   const stored = await credentialOf(config, logger, telemetry, stopping.signal);
   if (stored === undefined) {
     return;
   }
   // Workspaces a previous run left, such as after a crash, belong to jobs whose leases have run
   // out: nothing will finish them.
-  const workspaces = createWorkspaces({
-    git: createGit({ timeoutMs: repositoryTimeoutMs, host: process.env }),
-    dataDir: config.dataDir,
-  });
+  const git = createGit({ timeoutMs: repositoryTimeoutMs, host: process.env });
+  const workspaces = createWorkspaces({ git, dataDir: config.dataDir });
   logger.info(await workspaces.sweep(stopping.signal), 'removed what earlier runs left');
   const client = createCrewboardClient({ baseUrl: config.serverUrl });
   const downloads = createCrewboardClient({
     baseUrl: config.serverUrl,
     timeoutMs: repositoryTimeoutMs,
   });
-  const placeholder = cannotRunAgentsYet(logger);
+  const run = {
+    api: runApi(downloads, config.orgId, stored.credential),
+    git,
+    agent: { command: agentCommand, env: agentEnv, startTimeoutMs: config.agent.startTimeoutMs },
+    tests: { env: testEnv, timeoutMs: config.testTimeoutMs },
+    // The downloads folder is swept at startup, so a bundle a crash left is removed then.
+    bundlePathOf: (job: { readonly id: string }) =>
+      pathInside(join(config.dataDir, 'downloads'), `${job.id}.branch.bundle`),
+    log: logger,
+  };
   const loop = startClaimLoop(
     {
       api: stageJobApi(client, config.orgId, stored.credential),
@@ -164,7 +183,7 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
           maxBundleBytes: config.maxBundleBytes,
           log: logger,
         },
-        { run: (job, _workspace, signal) => placeholder.run(job, signal) },
+        { run: (job, workspace, signal) => runAgentJob(run, job, workspace, signal) },
       ),
       clock: systemClock,
       random: systemRandom,

@@ -1,9 +1,11 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseCommitId, type RunFailureReason, type StageJobResult } from '@crewboard/domain';
 import { OrgId } from '@crewboard/kernel';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ClaimedJob, RepositoryAnswer } from './api.ts';
+import { failedRun } from './run-work.ts';
 import type { JobResult } from './job-handler.ts';
 import { inWorkspaces, type WorkspaceJobHandler } from './workspace-handler.ts';
 import {
@@ -19,6 +21,24 @@ if (!orgIdResult.ok) {
 }
 const orgId = orgIdResult.value;
 const signal = new AbortController().signal;
+
+const exampleCommit = parseCommitId('c0ffee'.padEnd(40, '0'));
+if (!exampleCommit.ok) {
+  throw new Error('Expected a valid commit ID.');
+}
+/** A run that committed one file and has no test command. */
+const succeededRun: StageJobResult = {
+  outcome: 'succeeded',
+  change: { commit: exampleCommit.value, diff: { filesChanged: 1, insertions: 1, deletions: 0 } },
+  test: { status: 'not_configured' },
+};
+const succeeded: JobResult = { kind: 'finished', result: succeededRun };
+
+/** How a job that fails for `reason` ends; the message is checked where it matters. */
+function failedWith(reason: RunFailureReason): JobResult {
+  const message: string = expect.any(String) as string;
+  return { kind: 'finished', result: { ...failedRun(reason, ''), message } };
+}
 
 let folder: string;
 
@@ -42,7 +62,11 @@ const job: ClaimedJob = {
   leaseDurationMs: 30_000,
 };
 
-const workspace: Workspace = { path: 'workspaces/job', branch: 'crewboard/ticket/run' };
+const workspace: Workspace = {
+  path: 'workspaces/job',
+  branch: 'crewboard/ticket/run',
+  gitDir: 'repositories/project.git/worktrees/job',
+};
 
 const bundle = (text: string): RepositoryAnswer => ({
   kind: 'bundle',
@@ -87,7 +111,7 @@ function aHandler(options: {
         options.inner ??
         ((_job, given) => {
           happened.push(`run in ${given.path}`);
-          return Promise.resolve<JobResult>({ kind: 'finished', outcome: 'succeeded' });
+          return Promise.resolve<JobResult>(succeeded);
         }),
     },
   );
@@ -105,7 +129,7 @@ describe('inWorkspaces', () => {
 
   it('fails a job whose base commit is not on main', async () => {
     const { handler, logs } = aHandler({ answer: { kind: 'unavailable' } });
-    expect(await handler.run(job, signal)).toEqual({ kind: 'finished', outcome: 'failed' });
+    expect(await handler.run(job, signal)).toEqual(failedWith('repository_unavailable'));
     expect(logs).toEqual(['the job’s base commit is not on its project’s main, so the job fails']);
   });
 
@@ -114,22 +138,21 @@ describe('inWorkspaces', () => {
       answer: bundle('larger than ten'),
       maxBundleBytes: 10,
     });
-    expect(await handler.run(job, signal)).toEqual({ kind: 'finished', outcome: 'failed' });
+    expect(await handler.run(job, signal)).toEqual(failedWith('repository_too_large'));
     expect(happened).toEqual([`remove ${job.id}`]);
   });
 
   it('fails a job whose server sent IDs that do not parse, fetching nothing', async () => {
     const { handler, happened } = aHandler({});
-    expect(await handler.run({ ...job, baseCommit: 'not-a-commit' }, signal)).toEqual({
-      kind: 'finished',
-      outcome: 'failed',
-    });
+    expect(await handler.run({ ...job, baseCommit: 'not-a-commit' }, signal)).toEqual(
+      failedWith('invalid_job'),
+    );
     expect(happened).toEqual([]);
   });
 
   it('runs the job in a workspace made from the fetched bundle, then removes it', async () => {
     const { handler, happened } = aHandler({ answer: bundle('example bundle') });
-    expect(await handler.run(job, signal)).toEqual({ kind: 'finished', outcome: 'succeeded' });
+    expect(await handler.run(job, signal)).toEqual(succeeded);
     expect(happened).toEqual([
       'create from example bundle',
       `run in ${workspace.path}`,
@@ -149,7 +172,7 @@ describe('inWorkspaces', () => {
     const { handler, happened, logs } = aHandler({
       create: () => Promise.reject(new BaseCommitMissing()),
     });
-    expect(await handler.run(job, signal)).toEqual({ kind: 'finished', outcome: 'failed' });
+    expect(await handler.run(job, signal)).toEqual(failedWith('repository_unavailable'));
     expect(logs).toEqual([`${new BaseCommitMissing().message} The job fails.`]);
     expect(happened.at(-1)).toBe(`remove ${job.id}`);
   });

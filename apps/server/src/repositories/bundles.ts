@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import type { CommitId } from '@crewboard/domain';
 import { GitFailed, repositoryPath, type Git } from '@crewboard/git';
 import { err, ok, type OrgId, type ProjectId, type Result } from '@crewboard/kernel';
+import { createGitSlots, type GitSlots } from './git-slots.ts';
 
 /** How long a refused fetch should wait before trying again. */
 export const bundleRetryAfterSeconds = 5;
@@ -53,6 +54,11 @@ export interface BundlerDeps {
   /** The server's own temporary folder; each build makes and removes a folder inside it. */
   readonly tempDir: string;
   readonly limits: BundleLimits;
+  /**
+   * The git work the server may run at once, shared with importing runs' branches. Defaults to
+   * slots of the bundler's own, `limits.maxConcurrentBuilds` of them.
+   */
+  readonly slots?: GitSlots;
   /** Aborts after the given time. Tests pass one they abort themselves. */
   readonly timeoutSignal?: (timeoutMs: number) => AbortSignal;
   readonly log: { warn(fields: object, message: string): void };
@@ -96,14 +102,14 @@ function isTimeout(error: unknown): boolean {
 
 export function createRepositoryBundler(deps: BundlerDeps): RepositoryBundler {
   const timeoutSignal = deps.timeoutSignal ?? ((timeoutMs) => AbortSignal.timeout(timeoutMs));
-  let building = 0;
+  const slots = deps.slots ?? createGitSlots(deps.limits.maxConcurrentBuilds);
 
   return {
     build: async (request, signal) => {
-      if (building >= deps.limits.maxConcurrentBuilds) {
+      const release = slots.tryAcquire();
+      if (release === undefined) {
         return { kind: 'busy' };
       }
-      building += 1;
       const timeout = timeoutSignal(deps.limits.buildTimeoutMs);
       const stopped = AbortSignal.any([signal, timeout]);
       let folder: string | undefined;
@@ -133,7 +139,7 @@ export function createRepositoryBundler(deps: BundlerDeps): RepositoryBundler {
         }
         throw error;
       } finally {
-        building -= 1;
+        release();
         if (!handedOver && folder !== undefined) {
           await removeFolder(folder, deps.log);
         }
@@ -181,13 +187,17 @@ export async function createBundleTempDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'crewboard-server-'));
 }
 
-/** Why the server cannot build bundles; it refuses to start rather than fail every fetch. */
+/**
+ * Why the server cannot use the repositories folder; it refuses to start rather than fail every
+ * fetch and push.
+ */
 export type RepositoriesUnreadable =
+  /** The folder cannot be read and written: since ADR 0029 the server writes runs' branches. */
   | { readonly kind: 'not-readable'; readonly cause: unknown }
   | { readonly kind: 'git-missing'; readonly cause: unknown };
 
 /**
- * Checks, at startup, that the server can read the repositories folder and run git, and returns
+ * Checks, at startup, that the server can read and write the repositories folder and run git, and returns
  * git's version.
  */
 export async function checkRepositoriesReadable(
@@ -195,7 +205,7 @@ export async function checkRepositoriesReadable(
   signal: AbortSignal,
 ): Promise<Result<string, RepositoriesUnreadable>> {
   try {
-    await access(deps.dir, constants.R_OK | constants.X_OK);
+    await access(deps.dir, constants.R_OK | constants.W_OK | constants.X_OK);
   } catch (cause) {
     return err({ kind: 'not-readable', cause });
   }

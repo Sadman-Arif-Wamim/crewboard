@@ -1,10 +1,13 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  createInMemoryRunBranches,
   createInMemoryRunners,
   createInMemoryStageJobs,
   createRecordingTracer,
+  exampleJobTicket,
+  type InMemoryRunBranches,
   type InMemoryRunners,
   type InMemoryStageJobs,
 } from '@crewboard/app/testing';
@@ -51,6 +54,16 @@ let keys = 0;
 let runnerCount = 0;
 
 const baseCommit = parsed(parseCommitId('c0ffee'.padEnd(40, '0')));
+const pushedCommit = parsed(parseCommitId('beef'.padEnd(40, '1')));
+
+const failedCompletion = {
+  fencing_token: 1,
+  outcome: 'failed',
+  reason: 'agent_failed',
+  message: 'The agent stopped with an error.',
+  change: null,
+  test: null,
+};
 const bundleBytes = 'example bundle bytes';
 
 /** A bundler that answers what the test asks for, writing real files for built bundles. */
@@ -97,6 +110,11 @@ interface StageJobServer {
   readonly runners: InMemoryRunners;
   readonly jobs: InMemoryStageJobs;
   readonly bundles: FakeBundles;
+  readonly branches: InMemoryRunBranches;
+  /** The bodies of the bundles pushed, read while the import ran. */
+  readonly pushed: string[];
+  /** The server's temporary folder, where pushed bundles wait. */
+  readonly tempDir: string;
   readonly orgId: OrgId;
   /** Pairs a runner of `org`; answers the Authorization header its credential makes. */
   aRunner(org: OrgId, name: string): string;
@@ -108,6 +126,20 @@ interface StageJobServer {
     path: string,
     payload?: object,
     key?: string,
+  ): Promise<LightMyRequestResponse>;
+  /** A runner's PUT of a job's branch, with the bundle `body` and a new key unless given one. */
+  pushBranch(
+    authorization: string,
+    jobId: string,
+    fencingToken: number,
+    body: string,
+    key?: string,
+  ): Promise<LightMyRequestResponse>;
+  /** A runner's GET of a job's ticket. */
+  ticketOf(
+    authorization: string,
+    jobId: string,
+    fencingToken: number,
   ): Promise<LightMyRequestResponse>;
   /** A runner's GET of a job's repository, sending `fencingToken` unless it is undefined. */
   repositoryOf(
@@ -121,6 +153,9 @@ async function aStageJobServer(): Promise<StageJobServer> {
   const runners = createInMemoryRunners();
   const jobs = createInMemoryStageJobs();
   const bundles = await aFakeBundler();
+  const branches = createInMemoryRunBranches();
+  const pushed: string[] = [];
+  const tempDir = await mkdtemp(join(tmpdir(), 'crewboard-stage-jobs-uploads-'));
   const orgId = OrgId.generate(ids);
   runners.addOrganization(orgId);
   const server = await buildServer(
@@ -149,6 +184,16 @@ async function aStageJobServer(): Promise<StageJobServer> {
         leaseDurationMs: parsed(parseLeaseDuration(30_000)),
         stageJobReader: jobs.reader,
         bundler: bundles.bundler,
+        progressStoreIn: (transaction) => jobs.progressFor(transaction.orgId),
+        branches: {
+          tipOf: (job, signal) => branches.branches.tipOf(job, signal),
+          importBundle: async (job, path, signal) => {
+            pushed.push(await readFile(path, 'utf8'));
+            return branches.branches.importBundle(job, path, signal);
+          },
+        },
+        maxBranchBytes: 1024 * 1024,
+        tempDir,
       },
       tickets: unavailableTicketDeps(),
     },
@@ -158,6 +203,9 @@ async function aStageJobServer(): Promise<StageJobServer> {
     runners,
     jobs,
     bundles,
+    branches,
+    pushed,
+    tempDir,
     orgId,
     aRunner: (org, name) => {
       // Each runner's credential differs from every other's in its first four bytes.
@@ -190,7 +238,7 @@ async function aStageJobServer(): Promise<StageJobServer> {
         status: 'queued',
         lease: { status: 'available', fencingToken: parsed(parseFencingToken(0)) },
       };
-      jobs.add(job);
+      jobs.add(job, exampleJobTicket);
       return job;
     },
     runnerWrite: (authorization, path, payload, key = `key-${String((keys += 1))}`) =>
@@ -199,6 +247,24 @@ async function aStageJobServer(): Promise<StageJobServer> {
         url: `/v1/orgs/${orgId}/stage-jobs/${path}`,
         headers: { authorization, 'idempotency-key': key },
         ...(payload === undefined ? {} : { payload }),
+      }),
+    pushBranch: (authorization, jobId, fencingToken, body, key = `key-${String((keys += 1))}`) =>
+      server.inject({
+        method: 'PUT',
+        url: `/v1/orgs/${orgId}/stage-jobs/${jobId}/branch`,
+        headers: {
+          authorization,
+          'idempotency-key': key,
+          'crewboard-fencing-token': String(fencingToken),
+          'content-type': 'application/x-git-bundle',
+        },
+        payload: body,
+      }),
+    ticketOf: (authorization, jobId, fencingToken) =>
+      server.inject({
+        method: 'GET',
+        url: `/v1/orgs/${orgId}/stage-jobs/${jobId}/ticket`,
+        headers: { authorization, 'crewboard-fencing-token': String(fencingToken) },
       }),
     repositoryOf: (authorization, jobId, fencingToken) =>
       server.inject({
@@ -227,6 +293,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await setup.server.close();
   await rm(setup.bundles.folder, { recursive: true, force: true });
+  await rm(setup.tempDir, { recursive: true, force: true });
 });
 
 const runnerWrite = (...args: Parameters<StageJobServer['runnerWrite']>) =>
@@ -327,12 +394,13 @@ describe('the writes on a claimed job', () => {
 
   it('complete the job with its outcome', async () => {
     const job = await aClaimedJob();
-    const response = await runnerWrite(alice, `${job.id}/complete`, {
-      fencing_token: 1,
-      outcome: 'failed',
-    });
+    const response = await runnerWrite(alice, `${job.id}/complete`, failedCompletion);
     expect(response.statusCode).toBe(204);
-    expect(setup.jobs.job(job.id)).toMatchObject({ status: 'completed', outcome: 'failed' });
+    expect(setup.jobs.job(job.id)).toMatchObject({
+      status: 'completed',
+      outcome: 'failed',
+      result: { outcome: 'failed', reason: 'agent_failed', change: null, test: null },
+    });
   });
 
   it('answer an expired lease with 409 LeaseExpired', async () => {
@@ -360,11 +428,10 @@ describe('the writes on a claimed job', () => {
 
   it('take the token another runner claimed with as stale', async () => {
     const job = await aClaimedJob();
-    expect(
-      (
-        await runnerWrite(bob, `${job.id}/complete`, { fencing_token: 1, outcome: 'failed' })
-      ).json(),
-    ).toMatchObject({ status: 409, code: 'StaleLease' });
+    expect((await runnerWrite(bob, `${job.id}/complete`, failedCompletion)).json()).toMatchObject({
+      status: 409,
+      code: 'StaleLease',
+    });
   });
 });
 
@@ -445,15 +512,166 @@ describe('GET /v1/orgs/{org_id}/stage-jobs/{job_id}/repository', () => {
   });
 });
 
+describe('a run on a claimed job', () => {
+  /** A job alice has claimed, with fencing token 1. */
+  async function aClaimedJob() {
+    const job = aJob();
+    expect((await runnerWrite(alice, 'claim')).statusCode).toBe(200);
+    return job;
+  }
+
+  const succeeded = {
+    fencing_token: 1,
+    outcome: 'succeeded',
+    change: { commit: pushedCommit, diff: { files_changed: 1, insertions: 3, deletions: 0 } },
+    test: { status: 'passed', duration_ms: 1200, output_tail: 'ok\n' },
+  };
+
+  it('reads the job’s ticket for the agent’s prompt', async () => {
+    const job = await aClaimedJob();
+    const response = await setup.ticketOf(alice, job.id, 1);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      title: exampleJobTicket.title,
+      description: exampleJobTicket.description,
+      lane: exampleJobTicket.lane,
+    });
+    expect((await setup.ticketOf(bob, job.id, 1)).json()).toMatchObject({ code: 'StaleLease' });
+  });
+
+  it('stores progress batches, and refuses an invalid one', async () => {
+    const job = await aClaimedJob();
+    const entries = [
+      { kind: 'message', text: 'Adding the greeting.' },
+      { kind: 'tool_call', id: 'call-1', title: 'Write file', tool: 'edit', status: 'completed' },
+    ];
+    const response = await runnerWrite(alice, `${job.id}/progress`, { fencing_token: 1, entries });
+    expect(response.json()).toEqual({ stored: 2 });
+    expect(setup.jobs.progressOf(job.id)).toEqual(entries);
+
+    const tooLong = { kind: 'message', text: 'x'.repeat(8 * 1024 + 1) };
+    const refused = await runnerWrite(alice, `${job.id}/progress`, {
+      fencing_token: 1,
+      entries: [tooLong],
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(setup.jobs.progressOf(job.id)).toHaveLength(2);
+    expect(setup.jobs.events).toEqual(['StageJobClaimed']);
+  });
+
+  it('answers 409 ProgressLimitReached once the job holds as much as it may', async () => {
+    const job = await aClaimedJob();
+    const text = 'x'.repeat(8 * 1024 - 64);
+    const batch = Array.from({ length: 7 }, () => ({ kind: 'thought', text }));
+    let response: LightMyRequestResponse | undefined;
+    for (let sent = 0; sent < 40 && response?.statusCode !== 409; sent += 1) {
+      response = await runnerWrite(alice, `${job.id}/progress`, {
+        fencing_token: 1,
+        entries: batch,
+      });
+    }
+    expect(response?.json()).toMatchObject({ status: 409, code: 'ProgressLimitReached' });
+  });
+
+  it('pushes the run’s branch, removing the uploaded bundle afterwards', async () => {
+    const job = await aClaimedJob();
+    setup.branches.next = { kind: 'imported', commit: pushedCommit };
+
+    const response = await setup.pushBranch(alice, job.id, 1, 'example bundle bytes', 'push-key');
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ commit: pushedCommit });
+    expect(setup.pushed).toEqual(['example bundle bytes']);
+    await expect.poll(() => readdir(setup.tempDir)).toEqual([]);
+
+    const replayed = await setup.pushBranch(alice, job.id, 1, 'example bundle bytes', 'push-key');
+    expect(replayed.headers['idempotent-replayed']).toBe('true');
+    expect(setup.pushed).toHaveLength(1);
+    const changed = await setup.pushBranch(alice, job.id, 1, 'other bundle bytes', 'push-key');
+    expect(changed.json()).toMatchObject({ code: 'IdempotencyKeyReused' });
+  });
+
+  it.each([
+    [{ kind: 'refused', message: 'The bundle carries refs/heads/main.' }, 422, 'RunBranchRefused'],
+    [{ kind: 'busy' }, 503, 'RunBranchImportBusy'],
+    [{ kind: 'timed-out' }, 503, 'RunBranchImportTimedOut'],
+  ] as const)('answers an import that is %j with %i', async (next, status, code) => {
+    const job = await aClaimedJob();
+    setup.branches.next = next;
+    const response = await setup.pushBranch(alice, job.id, 1, 'example bundle bytes');
+    expect(response.statusCode).toBe(status);
+    expect(response.json()).toMatchObject({ code });
+    if (status === 503) {
+      expect(response.headers['retry-after']).toBe('5');
+    }
+    await expect.poll(() => readdir(setup.tempDir)).toEqual([]);
+  });
+
+  it('refuses a bundle over the size limit with 413, keeping nothing', async () => {
+    const job = await aClaimedJob();
+    const response = await setup.pushBranch(alice, job.id, 1, 'x'.repeat(1024 * 1024 + 1));
+    expect(response.statusCode).toBe(413);
+    expect(setup.pushed).toEqual([]);
+    await expect.poll(() => readdir(setup.tempDir)).toEqual([]);
+  });
+
+  it('completes with a change only once the branch points at its commit', async () => {
+    const job = await aClaimedJob();
+    expect((await runnerWrite(alice, `${job.id}/complete`, succeeded)).json()).toMatchObject({
+      status: 409,
+      code: 'RunBranchMissing',
+    });
+
+    setup.branches.setTip(job.id, pushedCommit);
+    const response = await runnerWrite(alice, `${job.id}/complete`, succeeded);
+
+    expect(response.statusCode).toBe(204);
+    expect(setup.jobs.job(job.id)).toMatchObject({
+      status: 'completed',
+      outcome: 'succeeded',
+      result: {
+        outcome: 'succeeded',
+        change: { commit: pushedCommit, diff: { filesChanged: 1, insertions: 3, deletions: 0 } },
+        test: { status: 'passed', durationMs: 1200, outputTail: 'ok\n' },
+      },
+    });
+  });
+
+  it('refuses a result that breaks a rule, such as a failed test without the test', async () => {
+    const job = await aClaimedJob();
+    const response = await runnerWrite(alice, `${job.id}/complete`, {
+      ...failedCompletion,
+      reason: 'tests_failed',
+    });
+    expect(response.json()).toMatchObject({ status: 422, code: 'InvalidRunResult' });
+    for (const payload of [
+      { fencing_token: 1, outcome: 'succeeded' },
+      { ...succeeded, test: { status: 'failed', exit_code: 1, duration_ms: 5, output_tail: '' } },
+    ]) {
+      expect((await runnerWrite(alice, `${job.id}/complete`, payload)).statusCode).toBe(400);
+    }
+    expect(setup.jobs.job(job.id)).toMatchObject({ status: 'leased' });
+  });
+});
+
 // The contract of every runner write on a stage job (ADR 0008): sent with a token another claim
 // has replaced, it gets 409 StaleLease and changes nothing. The routes come from the server's own
 // OpenAPI description, so a new one is covered here, or this test fails until it is.
 
-/** What each fenced write sends besides its token, by the action after the job's ID. */
-const otherFields: Readonly<Record<string, object>> = {
-  renew: {},
-  release: { reason: 'shutdown' },
-  complete: { outcome: 'succeeded' },
+/** How each fenced write is sent with token 1, by the action after the job's ID. */
+const staleWrites: Readonly<
+  Record<string, (runner: string, jobId: string) => Promise<LightMyRequestResponse>>
+> = {
+  renew: (runner, jobId) => setup.runnerWrite(runner, `${jobId}/renew`, { fencing_token: 1 }),
+  release: (runner, jobId) =>
+    setup.runnerWrite(runner, `${jobId}/release`, { fencing_token: 1, reason: 'shutdown' }),
+  complete: (runner, jobId) => setup.runnerWrite(runner, `${jobId}/complete`, failedCompletion),
+  progress: (runner, jobId) =>
+    setup.runnerWrite(runner, `${jobId}/progress`, {
+      fencing_token: 1,
+      entries: [{ kind: 'message', text: 'Example progress.' }],
+    }),
+  branch: (runner, jobId) => setup.pushBranch(runner, jobId, 1, 'example bundle'),
 };
 
 const fencedPath = /^\/v1\/orgs\/\{org_id\}\/stage-jobs\/\{job_id\}\/([a-z-]+)$/;
@@ -474,10 +692,10 @@ async function fencedActions(): Promise<readonly string[]> {
 
 describe('every runner write on a stage job', () => {
   it('is one this contract knows how to call', async () => {
-    expect([...(await fencedActions())].sort()).toEqual(Object.keys(otherFields).sort());
+    expect([...(await fencedActions())].sort()).toEqual(Object.keys(staleWrites).sort());
   });
 
-  it.each(Object.keys(otherFields))(
+  it.each(Object.keys(staleWrites))(
     '%s refuses a stale token with 409 and changes nothing',
     async (action) => {
       const alice = setup.aRunner(setup.orgId, 'runner-1');
@@ -489,15 +707,19 @@ describe('every runner write on a stage job', () => {
       const before = setup.jobs.job(job.id);
       const eventsBefore = [...setup.jobs.events];
 
-      const response = await setup.runnerWrite(alice, `${job.id}/${action}`, {
-        fencing_token: 1,
-        ...otherFields[action],
-      });
+      const write = staleWrites[action];
+      if (write === undefined) {
+        throw new Error(`No way to send ${action}.`);
+      }
+
+      const response = await write(alice, job.id);
 
       expect(response.statusCode).toBe(409);
       expect(response.json()).toMatchObject({ code: 'StaleLease' });
       expect(setup.jobs.job(job.id)).toEqual(before);
       expect(setup.jobs.events).toEqual(eventsBefore);
+      expect(setup.jobs.progressOf(job.id)).toEqual([]);
+      expect(setup.branches.imported).toEqual([]);
     },
   );
 });
@@ -516,7 +738,7 @@ describe('every runner read on a stage job', () => {
   }
 
   it('is one this contract knows how to call', async () => {
-    expect(await fencedReads()).toEqual(['repository']);
+    expect([...(await fencedReads())].sort()).toEqual(['repository', 'ticket']);
   });
 
   it('refuses a stale token with 409, building nothing', async () => {

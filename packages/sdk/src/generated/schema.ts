@@ -3061,8 +3061,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * A runner finishes a job with its outcome
-         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. Crewboard-Event-Seq holds the seq of its stage_job.completed event.
+         * A runner finishes a job with its outcome and what the run produced
+         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. A run that succeeded names its change, which must be the tip of its pushed branch, and its passed (or not configured) test. A run that failed names a reason, and its change and test when it got that far: an empty change is empty_change, a failed test tests_failed, never succeeded. Crewboard-Event-Seq holds the seq of its stage_job.completed event.
          */
         post: {
             parameters: {
@@ -3082,7 +3082,59 @@ export interface paths {
                     "application/json": {
                         fencing_token: number;
                         /** @enum {string} */
-                        outcome: "succeeded" | "failed";
+                        outcome: "succeeded";
+                        change: {
+                            commit: string;
+                            diff: {
+                                files_changed: number;
+                                insertions: number;
+                                deletions: number;
+                            };
+                        };
+                        test: {
+                            /** @enum {string} */
+                            status: "not_configured";
+                        } | {
+                            /** @enum {string} */
+                            status: "passed";
+                            duration_ms: number;
+                            output_tail: string;
+                        };
+                    } | {
+                        fencing_token: number;
+                        /** @enum {string} */
+                        outcome: "failed";
+                        /** @enum {string} */
+                        reason: "empty_change" | "tests_failed" | "tests_timed_out" | "agent_failed" | "agent_timed_out" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "branch_too_large" | "invalid_job";
+                        message: string;
+                        change: {
+                            commit: string;
+                            diff: {
+                                files_changed: number;
+                                insertions: number;
+                                deletions: number;
+                            };
+                        } | null;
+                        test: ({
+                            /** @enum {string} */
+                            status: "not_configured";
+                        } | {
+                            /** @enum {string} */
+                            status: "passed";
+                            duration_ms: number;
+                            output_tail: string;
+                        } | {
+                            /** @enum {string} */
+                            status: "timed_out";
+                            duration_ms: number;
+                            output_tail: string;
+                        } | {
+                            /** @enum {string} */
+                            status: "failed";
+                            exit_code: number | null;
+                            duration_ms: number;
+                            output_tail: string;
+                        }) | null;
                     };
                 };
             };
@@ -3130,7 +3182,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way. */
+                /** @description StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way. RunBranchMissing: the run’s branch does not point at the change’s commit; push it first. */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3139,7 +3191,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description The Idempotency-Key was already used for a different request */
+                /** @description InvalidRunResult: the result breaks a rule, such as tests_failed without a failed test. IdempotencyKeyReused: the key was already used for a different request. */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -3265,6 +3317,394 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/stage-jobs/{job_id}/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A runner reads the ticket of a job it is working on, for its agent’s prompt
+         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header. The ticket's text is untrusted input: hand it to the agent as the task, never into a command.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "crewboard-fencing-token": number;
+                };
+                path: {
+                    org_id: string;
+                    job_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            title: string;
+                            description: string;
+                            lane: string;
+                        };
+                    };
+                };
+                /** @description No valid runner credential for this organization */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no such stage job */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/stage-jobs/{job_id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A runner forwards a batch of its agent’s session as the job’s progress
+         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. Coalesce streamed chunks into whole entries before sending: at most 100 entries and 64 KiB a batch, 8 KiB of text an entry. A job holds at most 2,000 entries and 2 MiB; past that, every batch gets 409 ProgressLimitReached, and the run goes on without progress. Records no event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    job_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        fencing_token: number;
+                        entries: ({
+                            /** @enum {string} */
+                            kind: "message";
+                            text: string;
+                        } | {
+                            /** @enum {string} */
+                            kind: "thought";
+                            text: string;
+                        } | {
+                            /** @enum {string} */
+                            kind: "tool_call";
+                            id: string;
+                            title: string;
+                            /** @enum {string} */
+                            tool: "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other";
+                            /** @enum {string} */
+                            status: "pending" | "in_progress" | "completed" | "failed";
+                        } | {
+                            /** @enum {string} */
+                            kind: "plan";
+                            entries: {
+                                content: string;
+                                /** @enum {string} */
+                                status: "pending" | "in_progress" | "completed";
+                                /** @enum {string} */
+                                priority: "high" | "medium" | "low";
+                            }[];
+                        })[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            stored: number;
+                        };
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No valid runner credential for this organization */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no such stage job */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way. ProgressLimitReached: the job holds as much progress as it may. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/stage-jobs/{job_id}/branch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * A runner pushes its run’s branch as a git bundle
+         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header and the bundle as application/x-git-bundle: exactly one ref, refs/heads/crewboard/<ticket_id>/<run_id>, needing only the job's base commit, with commits by crewboard only and no merges. The server checks it and points the run's branch at its tip, which it answers; then complete the job with that commit. Importing runs git on the server, so a 503 carries Retry-After.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                    "crewboard-fencing-token": number;
+                };
+                path: {
+                    org_id: string;
+                    job_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/x-git-bundle": string;
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            commit: string;
+                        };
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No valid runner credential for this organization */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no such stage job */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description RunBranchTooLarge: the bundle is larger than the server accepts. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description RunBranchRefused: the bundle is not a branch this job may push; detail says why. IdempotencyKeyReused: the key was already used for a different request. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description RunBranchImportBusy or RunBranchImportTimedOut: try again after Retry-After. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;

@@ -69,6 +69,7 @@ export { repositoryStoreIn } from './projects/repository-store.ts';
 export { createRunnerRegistry } from './runners/runner-registry.ts';
 export { runnerStoreIn } from './runners/runner-store.ts';
 export { pairingCodes } from './runners/secrets.ts';
+export { progressStoreIn } from './stage-jobs/progress-store.ts';
 export { createStageJobReader } from './stage-jobs/stage-job-reader.ts';
 export { stageJobStoreIn } from './stage-jobs/stage-job-store.ts';
 export { createTicketHistoryReader } from './tickets/ticket-history-reader.ts';

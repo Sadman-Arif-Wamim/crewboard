@@ -171,12 +171,13 @@ jobs:
         run: |
           docker compose exec -T worker sh -c \
             'test -w /var/lib/crewboard/repos && test "$(stat -c %U /var/lib/crewboard/repos)" = node'
-      # The server reads the repositories to hand runners bundles (ADR 0028): it has git, and its
-      # mount is read-only. It also checked that it can read them before it became healthy.
-      - name: Check the server has git and reads the repositories volume read-only
+      # The server reads the repositories to hand runners bundles (ADR 0028) and writes runs'
+      # branches into them (ADR 0029): it has git, and can read and write the volume. It also
+      # checked both before it became healthy.
+      - name: Check the server has git and can read and write the repositories volume
         run: |
           docker compose exec -T server sh -c \
-            'git --version && test -r /var/lib/crewboard/repos && ! test -w /var/lib/crewboard/repos'
+            'git --version && test -r /var/lib/crewboard/repos && test -w /var/lib/crewboard/repos'
       # The runner keeps its credential in its own volume (ADR 0027): it runs as an unprivileged
       # user, has git, and owns its data folder, which no one else may open.
       - name: Check the runner image runs unprivileged, with git and a private data folder

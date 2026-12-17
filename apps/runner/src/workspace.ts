@@ -24,6 +24,11 @@ export interface WorkspaceJob {
 export interface Workspace {
   readonly path: string;
   readonly branch: string;
+  /**
+   * The worktree's own git folder, inside the cache, read before the agent runs. The runner
+   * commits through it rather than the workspace's .git file, which the agent could rewrite.
+   */
+  readonly gitDir: string;
 }
 
 /** What a sweep at startup removed. */
@@ -199,7 +204,11 @@ export function createWorkspaces(deps: {
         [`--git-dir=${gitDir}`, 'worktree', 'add', '--quiet', '-B', branch, path, job.baseCommit],
         { signal },
       );
-      return { path, branch };
+      const worktreeGitDir = await git.run(['rev-parse', '--absolute-git-dir'], {
+        signal,
+        cwd: path,
+      });
+      return { path, branch, gitDir: worktreeGitDir.trim() };
     },
 
     remove: async (job, signal) => {

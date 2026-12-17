@@ -3,7 +3,9 @@ import {
   parseFencingToken,
   parseLeaseDuration,
   type FencingToken,
+  type ProgressEntry,
   type QueuedStageJob,
+  type StageJobResult,
 } from '@crewboard/domain';
 import { OrgId, ProjectId, RunId, RunnerId, StageJobId, TicketId } from '@crewboard/kernel';
 import {
@@ -18,12 +20,19 @@ import {
   checkRepositoryFetch,
   claimNextJob,
   completeJob,
+  pushRunBranch,
+  readJobTicket,
+  recordProgress,
   releaseJob,
   renewJobLease,
   unknownJob,
   withFencedJob,
 } from './stage-jobs.ts';
-import { createInMemoryStageJobs } from './test-support.ts';
+import {
+  createInMemoryRunBranches,
+  createInMemoryStageJobs,
+  exampleJobTicket,
+} from './test-support.ts';
 
 const startEpochMs = 1_800_000_000_000;
 const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
@@ -39,6 +48,24 @@ const baseCommit = parsed(parseCommitId('c0ffee'.padEnd(40, '0')));
 
 const token = (value: number): FencingToken => parsed(parseFencingToken(value));
 
+const signal = createManualCancellation().signal;
+
+const emptyChange: StageJobResult = {
+  outcome: 'failed',
+  reason: 'empty_change',
+  message: 'The agent changed no file.',
+  change: null,
+  test: null,
+};
+
+const pushedCommit = parsed(parseCommitId('ba5e'.padEnd(40, '1')));
+
+const succeeded: StageJobResult = {
+  outcome: 'succeeded',
+  change: { commit: pushedCommit, diff: { filesChanged: 1, insertions: 3, deletions: 0 } },
+  test: { status: 'passed', durationMs: 120, outputTail: 'ok\n' },
+};
+
 function aSetup() {
   const clock = createManualClock({ startEpochMs });
   const ids = createSeededIdGenerator(clock, createSeededRandom(23));
@@ -47,12 +74,15 @@ function aSetup() {
   const orgId = OrgId.generate(ids);
   const alice = RunnerId.generate(ids);
   const bob = RunnerId.generate(ids);
+  const branches = createInMemoryRunBranches();
   const deps = {
     clock,
     ids,
     tracer,
     store: jobs.storeFor(orgId),
     leaseDurationMs: parsed(parseLeaseDuration(30_000)),
+    branches: branches.branches,
+    progress: jobs.progressFor(orgId),
   };
   /** A queued job of the organization, queued `ageMs` before now. */
   const aJob = (ageMs = 0, startingToken = 0, of: OrgId = orgId): QueuedStageJob => {
@@ -72,7 +102,7 @@ function aSetup() {
     jobs.add(job);
     return job;
   };
-  return { clock, ids, jobs, tracer, orgId, alice, bob, deps, aJob };
+  return { clock, ids, jobs, branches, tracer, orgId, alice, bob, deps, aJob };
 }
 
 type Setup = ReturnType<typeof aSetup>;
@@ -167,20 +197,25 @@ describe('the fenced writes', () => {
     ]);
   });
 
-  it('complete the job with its outcome and event', async () => {
+  it('complete the job with its result, its outcome and event', async () => {
     const setup = aSetup();
     setup.aJob();
     const { job } = await claimedBy(setup, setup.alice);
-    const completed = await completeJob(setup.deps, {
-      jobId: job.id,
-      claim: { holder: setup.alice, fencingToken: token(1) },
-      outcome: 'failed',
-      traceId,
-    });
+    const completed = await completeJob(
+      setup.deps,
+      {
+        jobId: job.id,
+        claim: { holder: setup.alice, fencingToken: token(1) },
+        result: emptyChange,
+        traceId,
+      },
+      signal,
+    );
     expect(completed).toEqual({ ok: true, value: { eventSeq: 2 } });
     expect(setup.jobs.job(job.id)).toMatchObject({
       status: 'completed',
       outcome: 'failed',
+      result: emptyChange,
       completedBy: setup.alice,
     });
     expect(setup.tracer.spans.map((span) => span.name)).toEqual([
@@ -205,16 +240,20 @@ describe('the fenced writes', () => {
       await releaseJob(setup.deps, { ...stale, reason: 'runner_error', traceId }),
     ).toMatchObject({ ok: false, error: { code: 'StaleLease' } });
     expect(
-      await completeJob(setup.deps, { ...stale, outcome: 'succeeded', traceId }),
+      await completeJob(setup.deps, { ...stale, result: emptyChange, traceId }, signal),
     ).toMatchObject({ ok: false, error: { code: 'StaleLease' } });
     setup.clock.advanceMs(30_000);
     expect(
-      await completeJob(setup.deps, {
-        jobId: second.job.id,
-        claim: { holder: setup.bob, fencingToken: token(2) },
-        outcome: 'succeeded',
-        traceId,
-      }),
+      await completeJob(
+        setup.deps,
+        {
+          jobId: second.job.id,
+          claim: { holder: setup.bob, fencingToken: token(2) },
+          result: emptyChange,
+          traceId,
+        },
+        signal,
+      ),
     ).toMatchObject({ ok: false, error: { code: 'LeaseExpired' } });
     expect(
       await renewJobLease(setup.deps, { ...stale, jobId: StageJobId.generate(setup.ids) }),
@@ -251,8 +290,6 @@ describe('the fenced writes', () => {
 });
 
 describe('checkRepositoryFetch', () => {
-  const signal = createManualCancellation().signal;
-
   it('answers the job to the runner holding its lease, writing nothing', async () => {
     const setup = aSetup();
     setup.aJob();
@@ -301,5 +338,187 @@ describe('checkRepositoryFetch', () => {
       ok: false,
       error: { code: 'LeaseExpired' },
     });
+  });
+});
+
+describe('readJobTicket', () => {
+  it('answers the ticket to the runner holding the job’s lease, writing nothing', async () => {
+    const setup = aSetup();
+    setup.aJob();
+    const { job } = await claimedBy(setup, setup.alice);
+    const before = setup.jobs.job(job.id);
+
+    const read = await readJobTicket(
+      { clock: setup.clock, reader: setup.jobs.reader, tracer: setup.tracer },
+      { orgId: setup.orgId, jobId: job.id, claim: { holder: setup.alice, fencingToken: token(1) } },
+      signal,
+    );
+
+    expect(read).toEqual({ ok: true, value: exampleJobTicket });
+    expect(setup.jobs.job(job.id)).toEqual(before);
+    expect(setup.tracer.spans.map((span) => span.name)).toEqual([
+      'app.claimNextJob',
+      'app.readJobTicket',
+    ]);
+  });
+
+  it('refuses a stale token, an expired lease, and another organization’s job', async () => {
+    const setup = aSetup();
+    setup.aJob();
+    const first = await claimedBy(setup, setup.alice);
+    setup.clock.advanceMs(30_000);
+    await claimedBy(setup, setup.bob);
+    const deps = { clock: setup.clock, reader: setup.jobs.reader, tracer: setup.tracer };
+    const read = (orgId: OrgId, holder: RunnerId, fencingToken: number) =>
+      readJobTicket(
+        deps,
+        { orgId, jobId: first.job.id, claim: { holder, fencingToken: token(fencingToken) } },
+        signal,
+      );
+
+    expect(await read(setup.orgId, setup.alice, 1)).toMatchObject({
+      ok: false,
+      error: { code: 'StaleLease' },
+    });
+    expect(await read(OrgId.generate(setup.ids), setup.bob, 2)).toMatchObject({
+      ok: false,
+      error: { code: 'StageJobNotFound' },
+    });
+    setup.clock.advanceMs(30_000);
+    expect(await read(setup.orgId, setup.bob, 2)).toMatchObject({
+      ok: false,
+      error: { code: 'LeaseExpired' },
+    });
+  });
+});
+
+describe('completing with a commit', () => {
+  it('needs the run’s branch to point at the commit', async () => {
+    const setup = aSetup();
+    setup.aJob();
+    const { job } = await claimedBy(setup, setup.alice);
+    const input = {
+      jobId: job.id,
+      claim: { holder: setup.alice, fencingToken: token(1) },
+      result: succeeded,
+      traceId,
+    };
+
+    expect(await completeJob(setup.deps, input, signal)).toMatchObject({
+      ok: false,
+      error: { code: 'RunBranchMissing' },
+    });
+    expect(setup.jobs.job(job.id)).toMatchObject({ status: 'leased' });
+
+    setup.branches.setTip(job.id, pushedCommit);
+    expect(await completeJob(setup.deps, input, signal)).toEqual({
+      ok: true,
+      value: { eventSeq: 2 },
+    });
+    expect(setup.jobs.job(job.id)).toMatchObject({
+      status: 'completed',
+      outcome: 'succeeded',
+      result: succeeded,
+    });
+  });
+});
+
+describe('pushRunBranch', () => {
+  it('imports the bundle for the lease’s holder and answers what the import came to', async () => {
+    const setup = aSetup();
+    setup.aJob();
+    const { job } = await claimedBy(setup, setup.alice);
+    setup.branches.next = { kind: 'imported', commit: pushedCommit };
+
+    const pushed = await pushRunBranch(
+      setup.deps,
+      {
+        jobId: job.id,
+        claim: { holder: setup.alice, fencingToken: token(1) },
+        bundlePath: 'example.bundle',
+      },
+      signal,
+    );
+
+    expect(pushed).toEqual({ ok: true, value: { kind: 'imported', commit: pushedCommit } });
+    expect(setup.branches.imported).toEqual(['example.bundle']);
+    expect(setup.tracer.spans.map((span) => span.name)).toContain('app.pushRunBranch');
+  });
+
+  it('imports nothing for a stale token', async () => {
+    const setup = aSetup();
+    setup.aJob();
+    const first = await claimedBy(setup, setup.alice);
+    setup.clock.advanceMs(30_000);
+    await claimedBy(setup, setup.bob);
+
+    const pushed = await pushRunBranch(
+      setup.deps,
+      {
+        jobId: first.job.id,
+        claim: { holder: setup.alice, fencingToken: token(1) },
+        bundlePath: 'example.bundle',
+      },
+      signal,
+    );
+
+    expect(pushed).toMatchObject({ ok: false, error: { code: 'StaleLease' } });
+    expect(setup.branches.imported).toEqual([]);
+  });
+});
+
+describe('recordProgress', () => {
+  const message: ProgressEntry = { kind: 'message', text: 'Adding a greeting module.' };
+
+  it('appends the batch to the job’s progress, recording no event', async () => {
+    const setup = aSetup();
+    setup.aJob();
+    const { job } = await claimedBy(setup, setup.alice);
+    const write = { jobId: job.id, claim: { holder: setup.alice, fencingToken: token(1) } };
+
+    expect(await recordProgress(setup.deps, { ...write, entries: [message] })).toEqual({
+      ok: true,
+      value: { stored: 1 },
+    });
+    expect(await recordProgress(setup.deps, { ...write, entries: [message, message] })).toEqual({
+      ok: true,
+      value: { stored: 2 },
+    });
+    expect(setup.jobs.progressOf(job.id)).toEqual([message, message, message]);
+    expect(setup.jobs.events).toEqual(['StageJobClaimed']);
+  });
+
+  it('refuses a batch past the job’s limit, storing none of it', async () => {
+    const setup = aSetup();
+    setup.aJob();
+    const { job } = await claimedBy(setup, setup.alice);
+    const write = { jobId: job.id, claim: { holder: setup.alice, fencingToken: token(1) } };
+    const batch = Array<ProgressEntry>(100).fill(message);
+    for (let stored = 0; stored < 2_000; stored += batch.length) {
+      expect((await recordProgress(setup.deps, { ...write, entries: batch })).ok).toBe(true);
+    }
+
+    expect(await recordProgress(setup.deps, { ...write, entries: [message] })).toMatchObject({
+      ok: false,
+      error: { code: 'ProgressLimitReached' },
+    });
+    expect(setup.jobs.progressOf(job.id)).toHaveLength(2_000);
+  });
+
+  it('refuses a stale token, storing nothing', async () => {
+    const setup = aSetup();
+    setup.aJob();
+    const first = await claimedBy(setup, setup.alice);
+    setup.clock.advanceMs(30_000);
+    await claimedBy(setup, setup.bob);
+
+    expect(
+      await recordProgress(setup.deps, {
+        jobId: first.job.id,
+        claim: { holder: setup.alice, fencingToken: token(1) },
+        entries: [message],
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'StaleLease' } });
+    expect(setup.jobs.progressOf(first.job.id)).toEqual([]);
   });
 });
