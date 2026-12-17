@@ -5,7 +5,14 @@ import {
   type RecordedResponse,
   type TransactionPool,
 } from '@crewboard/db';
-import { OrgId, UserId, ok, type IdGenerator, type Principal } from '@crewboard/kernel';
+import {
+  assertNever,
+  OrgId,
+  UserId,
+  ok,
+  type IdGenerator,
+  type Principal,
+} from '@crewboard/kernel';
 import type { WriteDeps } from '../http/idempotency.ts';
 import type { RequestContext } from '../http/request-context.ts';
 
@@ -25,7 +32,16 @@ function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
 }
 
 function principalKey(principal: Principal): string {
-  return principal.kind === 'user' ? `user/${principal.userId}` : `agent/${principal.runId}`;
+  switch (principal.kind) {
+    case 'user':
+      return `user/${principal.userId}`;
+    case 'agent':
+      return `agent/${principal.runId}`;
+    case 'runner':
+      return `runner/${principal.runnerId}`;
+    default:
+      return assertNever(principal);
+  }
 }
 
 /**

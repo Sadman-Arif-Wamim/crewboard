@@ -41,7 +41,8 @@ export function signedInUserOf(context: RequestContext): UserId {
     case 'user':
       return context.principal.userId;
     case 'agent':
-      throw new Error('An agent reached a route for signed-in people.');
+    case 'runner':
+      throw new Error(`An ${context.principal.kind} reached a route for signed-in people.`);
     default:
       return assertNever(context.principal);
   }
