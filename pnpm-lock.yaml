@@ -205,6 +205,9 @@ importers:
       '@crewboard/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@crewboard/pipeline-spec':
+        specifier: workspace:*
+        version: link:../../packages/pipeline-spec
       '@crewboard/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
