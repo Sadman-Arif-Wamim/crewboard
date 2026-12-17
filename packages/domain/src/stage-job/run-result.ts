@@ -1,0 +1,241 @@
+// What a runner reports when it finishes a stage job (P1-26): the commit it pushed, what changed,
+// and how the stage's test command went; or, for a failed run, why it failed. A run never passes
+// without a change, and never passes with a failed test.
+import {
+  err,
+  ok,
+  type DomainError,
+  type Result,
+  type RunId,
+  type TicketId,
+} from '@crewboard/kernel';
+import { parseCommitId, type CommitId } from '../project/repository.ts';
+
+/**
+ * The branch a run's work is pushed to, `crewboard/<ticket>/<run>` (ADR 0028), built only from
+ * parsed IDs so nothing a ticket says reaches a ref name.
+ */
+export function runBranchName(ticketId: TicketId, runId: RunId): string {
+  return `crewboard/${ticketId}/${runId}`;
+}
+
+/** Why a run failed. Stable codes: the board and the pipeline act on them. */
+export const runFailureReasons = [
+  /** The agent finished without changing a file. */
+  'empty_change',
+  /** The stage's test command exited with a failure. */
+  'tests_failed',
+  /** The stage's test command ran past its timeout and was stopped. */
+  'tests_timed_out',
+  /** The agent could not be started, broke the protocol, or exited during the run. */
+  'agent_failed',
+  /** The agent ran past a timeout and was stopped. */
+  'agent_timed_out',
+  /** The agent ended its turn without finishing, such as by refusing. */
+  'agent_stopped',
+  /** The pipeline has no agent stage of the job's name. */
+  'stage_not_runnable',
+  /** The job's base commit is not on its project's main. */
+  'repository_unavailable',
+  /** The job's repository is larger than the runner accepts. */
+  'repository_too_large',
+  /** The run's branch is larger than the server accepts. */
+  'branch_too_large',
+  /** The job the server sent does not parse. */
+  'invalid_job',
+] as const;
+export type RunFailureReason = (typeof runFailureReasons)[number];
+
+export const maxRunFailureMessageLength = 1_000;
+/** The most of a test command's output a result keeps: its last part. */
+export const maxTestOutputTailLength = 16 * 1024;
+
+/** What a run's commit changed, against the job's base commit. */
+export interface DiffStats {
+  readonly filesChanged: number;
+  readonly insertions: number;
+  readonly deletions: number;
+}
+
+/** The commit a run pushed on its branch, and what it changed. */
+export interface RunChange {
+  readonly commit: CommitId;
+  readonly diff: DiffStats;
+}
+
+export interface PassedTest {
+  readonly status: 'passed';
+  readonly durationMs: number;
+  readonly outputTail: string;
+}
+
+export interface FailedTest {
+  readonly status: 'failed';
+  /** Null when the command was ended by a signal rather than exiting. */
+  readonly exitCode: number | null;
+  readonly durationMs: number;
+  readonly outputTail: string;
+}
+
+export interface TimedOutTest {
+  readonly status: 'timed_out';
+  readonly durationMs: number;
+  readonly outputTail: string;
+}
+
+/** The stage has no test command. */
+export interface NotConfiguredTest {
+  readonly status: 'not_configured';
+}
+
+export type TestRun = PassedTest | FailedTest | TimedOutTest | NotConfiguredTest;
+
+/** A run that passed: it changed something, and its test passed or the stage has none. */
+export interface SucceededRun {
+  readonly outcome: 'succeeded';
+  readonly change: RunChange;
+  readonly test: PassedTest | NotConfiguredTest;
+}
+
+/** A run that failed, with what it got done before it did. */
+export interface FailedRun {
+  readonly outcome: 'failed';
+  readonly reason: RunFailureReason;
+  /** Says what went wrong, for people; never parsed. */
+  readonly message: string;
+  /** Null when the run pushed no commit. */
+  readonly change: RunChange | null;
+  /** Null when the test command never ran. */
+  readonly test: TestRun | null;
+}
+
+export type StageJobResult = SucceededRun | FailedRun;
+
+/** A run result as it arrives, before its commit ID and texts are checked. */
+export type RawStageJobResult =
+  | {
+      readonly outcome: 'succeeded';
+      readonly change: RawRunChange;
+      readonly test: PassedTest | NotConfiguredTest;
+    }
+  | {
+      readonly outcome: 'failed';
+      readonly reason: RunFailureReason;
+      readonly message: string;
+      readonly change: RawRunChange | null;
+      readonly test: TestRun | null;
+    };
+
+export interface RawRunChange {
+  readonly commit: string;
+  readonly diff: DiffStats;
+}
+
+/** A run result that breaks one of the rules above; `message` says which. */
+export type InvalidRunResult = DomainError<'InvalidRunResult'>;
+
+function invalid(message: string): Result<never, InvalidRunResult> {
+  return err({ code: 'InvalidRunResult', message });
+}
+
+/** Whether `text` holds a control character other than a line break or a tab. */
+function hasControlCharacters(text: string): boolean {
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    if ((code < 0x20 && char !== '\n' && char !== '\t') || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isCount(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function checkChange(raw: RawRunChange): Result<RunChange, InvalidRunResult> {
+  const commit = parseCommitId(raw.commit);
+  if (!commit.ok) {
+    return invalid(`change.commit: ${commit.error.message}`);
+  }
+  const { filesChanged, insertions, deletions } = raw.diff;
+  if (![filesChanged, insertions, deletions].every(isCount)) {
+    return invalid('change.diff counts must be whole numbers, 0 or more.');
+  }
+  if (filesChanged === 0) {
+    return invalid('change.diff.files_changed must be at least 1: a commit changes a file.');
+  }
+  return ok({ commit: commit.value, diff: { filesChanged, insertions, deletions } });
+}
+
+function checkTest(test: TestRun): Result<TestRun, InvalidRunResult> {
+  if (test.status === 'not_configured') {
+    return ok(test);
+  }
+  if (!isCount(test.durationMs)) {
+    return invalid('test.duration_ms must be a whole number, 0 or more.');
+  }
+  if (test.outputTail.length > maxTestOutputTailLength) {
+    return invalid(
+      `test.output_tail must be at most ${String(maxTestOutputTailLength)} characters.`,
+    );
+  }
+  if (hasControlCharacters(test.outputTail)) {
+    return invalid('test.output_tail must not hold control characters other than \\n and \\t.');
+  }
+  if (test.status === 'failed' && test.exitCode !== null && !Number.isSafeInteger(test.exitCode)) {
+    return invalid('test.exit_code must be a whole number or null.');
+  }
+  return ok(test);
+}
+
+/** The test outcome each failure reason requires, if it requires one. */
+const requiredTest: Partial<Record<RunFailureReason, TestRun['status']>> = {
+  tests_failed: 'failed',
+  tests_timed_out: 'timed_out',
+};
+
+/** Checks a run's result against the rules a result must keep. */
+export function parseStageJobResult(
+  raw: RawStageJobResult,
+): Result<StageJobResult, InvalidRunResult> {
+  if (raw.outcome === 'succeeded') {
+    const change = checkChange(raw.change);
+    if (!change.ok) {
+      return change;
+    }
+    const test = checkTest(raw.test);
+    if (!test.ok) {
+      return test;
+    }
+    return ok({ outcome: 'succeeded', change: change.value, test: raw.test });
+  }
+  if (raw.message.length === 0 || raw.message.length > maxRunFailureMessageLength) {
+    return invalid(`message must be 1 to ${String(maxRunFailureMessageLength)} characters.`);
+  }
+  if (hasControlCharacters(raw.message)) {
+    return invalid('message must not hold control characters other than \\n and \\t.');
+  }
+  const change = raw.change === null ? ok(null) : checkChange(raw.change);
+  if (!change.ok) {
+    return change;
+  }
+  const test = raw.test === null ? ok(null) : checkTest(raw.test);
+  if (!test.ok) {
+    return test;
+  }
+  if (raw.reason === 'empty_change' && change.value !== null) {
+    return invalid('An empty_change failure has no change.');
+  }
+  const needed = requiredTest[raw.reason];
+  if (needed !== undefined && (test.value?.status !== needed || change.value === null)) {
+    return invalid(`A ${raw.reason} failure has a change and a ${needed} test.`);
+  }
+  return ok({
+    outcome: 'failed',
+    reason: raw.reason,
+    message: raw.message,
+    change: change.value,
+    test: test.value,
+  });
+}

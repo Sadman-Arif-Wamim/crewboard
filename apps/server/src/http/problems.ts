@@ -81,7 +81,8 @@ export type KnownDomainError =
   | ProjectKeyTaken
   | ProjectNotFound
   | SignInFailed
-  | TicketNotFound;
+  | TicketNotFound
+  | domain.RunBranchMissing;
 
 /** `never` if any code has widened to `string`, which would leave the table below unchecked. */
 type LiteralCodes<Code extends string> = string extends Code ? never : Code;
@@ -142,6 +143,11 @@ const statusByCode = {
   EventVersionNotLatest: 500,
   UnknownEventVersion: 500,
   InvalidEventPayload: 500,
+  // A runner's report on its job (P1-25, P1-26).
+  InvalidProgress: 400,
+  ProgressLimitReached: 409,
+  InvalidRunResult: 422,
+  RunBranchMissing: 409,
 } as const satisfies Record<LiteralCodes<KnownDomainError['code']>, number>;
 
 function pathOf(request: FastifyRequest): string {
@@ -199,6 +205,11 @@ const serverStatusByCode = {
   BaseCommitUnavailable: 409,
   BundleBuildsBusy: 503,
   BundleBuildTimedOut: 503,
+  // A run's branch (ADR 0029): checked before it is written, capped in size and in git work.
+  RunBranchRefused: 422,
+  RunBranchTooLarge: 413,
+  RunBranchImportBusy: 503,
+  RunBranchImportTimedOut: 503,
 } as const;
 
 export type ServerProblemCode = keyof typeof serverStatusByCode;
@@ -235,4 +246,21 @@ export function sendResult(
   return result.ok
     ? reply.code(successStatus).send(result.value)
     : sendProblem(reply, domainProblem(request, result.error));
+}
+
+/**
+ * Thrown by a write handler for a temporary refusal, such as git work the server cannot take on
+ * now. The write's transaction and idempotency record roll back, so a retry under the same key
+ * runs again rather than replaying the refusal; the error handler answers 503 with Retry-After.
+ */
+export class RetryLater extends Error {
+  override readonly name = 'RetryLater';
+  readonly code: Extract<ServerProblemCode, 'RunBranchImportBusy' | 'RunBranchImportTimedOut'>;
+  readonly retryAfterSeconds: number;
+
+  constructor(code: RetryLater['code'], detail: string, retryAfterSeconds: number) {
+    super(detail);
+    this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
 }
