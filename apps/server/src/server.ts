@@ -19,6 +19,7 @@ import { registerWriteGuard } from './http/idempotency.ts';
 import { requestLogFields, responseLogFields } from './http/log-serializers.ts';
 import { registerRequestSignal } from './http/request-signal.ts';
 import { problemJsonSchema } from './http/problems.ts';
+import { registerMcpRoute } from './mcp/route.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
 import { registerRunnerRoutes, type RunnerDeps } from './routes/runners.ts';
@@ -136,6 +137,17 @@ export async function buildServer(
     ...deps.stageJobs,
     ...routeDeps,
     registry: deps.runners.registry,
+  });
+  registerMcpRoute(app, {
+    ...deps.stageJobs.agentTools,
+    ...routeDeps,
+    idempotentWrites: deps.auth.idempotentWrites,
+    ticketReader: deps.tickets.ticketReader,
+    stageJobReader: deps.stageJobs.stageJobReader,
+    stageJobStoreIn: deps.stageJobs.stageJobStoreIn,
+    progressStoreIn: deps.stageJobs.progressStoreIn,
+    capabilityTokens: deps.stageJobs.capabilityTokens,
+    agentCallLimiter: deps.stageJobs.agentCallLimiter,
   });
   registerSeedRoutes(app, {
     sessions: { clock: deps.auth.clock, store: deps.auth.identityStore, tracer: deps.auth.tracer },

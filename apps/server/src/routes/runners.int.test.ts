@@ -26,6 +26,7 @@ import {
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
+  unavailableStageJobDeps,
   unavailableTicketDeps,
 } from '../auth/unavailable.ts';
 import { createRateLimiter } from '../http/rate-limit.ts';
@@ -107,6 +108,7 @@ beforeAll(async () => {
         }),
       },
       stageJobs: {
+        ...unavailableStageJobDeps(),
         stageJobStoreIn: (transaction) => stageJobStoreIn(transaction, eventStore),
         leaseDurationMs: leaseDurationMs(),
         stageJobReader: createStageJobReader({ pool: app }),
