@@ -89,6 +89,34 @@ export function eventWords(event: TicketEvent, titleOf: (ticketId: string) => st
       return `Now waits for ${blocker}`;
     case 'ticket.blocker_removed':
       return `No longer waits for ${blocker}`;
+    case 'ticket.marked_ready':
+      return 'Ready to start';
+    case 'ticket.started':
+      return 'Started';
+    case 'ticket.submitted_for_qa':
+      return 'Sent to QA';
+    case 'ticket.passed_qa':
+      return 'Passed QA';
+    case 'ticket.failed_qa':
+      return 'Sent back by QA';
+    case 'ticket.submitted_for_review':
+      return 'Sent for review';
+    case 'ticket.work_resumed':
+      return 'Back to work';
+    case 'ticket.approved':
+      return 'Approved';
+    case 'ticket.changes_requested':
+      return 'Changes asked for in review';
+    case 'ticket.blocked':
+      return 'Blocked';
+    case 'ticket.unblocked':
+      return 'Unblocked';
+    case 'stage_job.queued':
+      return `Waiting for a runner for ${stageOf(event)}`;
+    case 'stage_job.abandoned':
+      return event.payload['reason'] === 'lease_expired'
+        ? `Lost the runner for ${stageOf(event)}`
+        : `Stopped waiting for ${stageOf(event)}`;
     case 'stage_job.claimed':
       return `Picked up for ${stageOf(event)}`;
     case 'stage_job.released':
