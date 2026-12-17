@@ -343,9 +343,14 @@ describe('a runner working on a stage job against real Postgres', { timeout: 60_
     expect(
       (await runnerWrite(alice.orgId, credential, `${jobId}/renew`, { fencing_token: 4 })).json(),
     ).toMatchObject({ status: 409, code: 'StaleLease' });
+    // A failure before any change needs no pushed branch: only a reason and a message.
     const completed = await runnerWrite(alice.orgId, credential, `${jobId}/complete`, {
       fencing_token: 5,
       outcome: 'failed',
+      reason: 'agent_failed',
+      message: 'The agent stopped.',
+      change: null,
+      test: null,
     });
     expect(completed.statusCode).toBe(204);
     expect(await eventTypes(alice.orgId)).toEqual([

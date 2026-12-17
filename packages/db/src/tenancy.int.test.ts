@@ -35,6 +35,7 @@ const scopedTables = [
   ['runners', 'org_id'],
   ['runner_pairings', 'org_id'],
   ['stage_jobs', 'org_id'],
+  ['stage_job_progress', 'org_id'],
 ] as const;
 
 let postgres: TestPostgres;

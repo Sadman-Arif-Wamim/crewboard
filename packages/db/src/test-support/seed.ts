@@ -1,6 +1,7 @@
 // Builders for integration tests. They write as the schema owner, a superuser that row-level
 // security does not apply to, so a test can set up several organizations at once.
 import { createHash } from 'node:crypto';
+import { progressEntryBytes, type ProgressEntry } from '@crewboard/domain';
 import {
   LeaseId,
   OrgId,
@@ -32,8 +33,8 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
 
 /**
  * An organization with a member, a project with two tickets, one waiting for the other, an
- * idempotency record, a paired runner holding a stage job of the first ticket, and a request to
- * pair another runner.
+ * idempotency record, a paired runner holding a stage job of the first ticket, with one progress
+ * entry, and a request to pair another runner.
  */
 export async function aPopulatedOrganization(
   owner: DatabasePool,
@@ -90,6 +91,7 @@ export async function aPopulatedOrganization(
      VALUES ($1, $2, 'example-request', $3, $4, now(), now() + interval '10 minutes')`,
     [RunnerPairingId.generate(ids), orgId, Buffer.alloc(32, 2), Buffer.alloc(32, 3)],
   );
+  const stageJobId = StageJobId.generate(ids);
   await owner.query(
     `INSERT INTO stage_jobs (
        id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status,
@@ -99,7 +101,7 @@ export async function aPopulatedOrganization(
        $1, $2, $3, $4, $5, 'build', 1, $8, now(), 'leased', 1, $6, $7, now() + interval '30 seconds'
      )`,
     [
-      StageJobId.generate(ids),
+      stageJobId,
       orgId,
       projectId,
       ticketId,
@@ -108,6 +110,12 @@ export async function aPopulatedOrganization(
       runnerId,
       exampleBaseCommit,
     ],
+  );
+  const progress: ProgressEntry = { kind: 'message', text: 'Reading the ticket.' };
+  await owner.query(
+    `INSERT INTO stage_job_progress (org_id, job_id, seq, fencing_token, kind, body, bytes, recorded_at)
+     VALUES ($1, $2, 1, 1, $3, $4, $5, now())`,
+    [orgId, stageJobId, progress.kind, JSON.stringify(progress), progressEntryBytes(progress)],
   );
   return { orgId, userId, projectId };
 }
