@@ -1,4 +1,12 @@
 export {
+  authorizeToolCall,
+  mintRunCapability,
+  type AuthorizedToolCall,
+  type CapabilityDeps,
+  type MintedCapability,
+} from './capabilities/capabilities.ts';
+export type { CapabilityTokens, InvalidCapability } from './capabilities/ports.ts';
+export {
   notAMember,
   passkeyAlreadyRegistered,
   signInFailed,
