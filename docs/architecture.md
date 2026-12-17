@@ -12,7 +12,7 @@ crewboard is one codebase built from hexagonal modules ([ADR 0007](adr/0007-modu
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/server` | The HTTP API (Fastify). It signs people in with passkeys, scopes each request to the organization it names, makes writes idempotent, publishes its OpenAPI description and, in production, serves the built board.                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `apps/web`    | The board (React and Vite): sign-up, sign-in, choosing an organization, and an empty board.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `apps/worker` | A Temporal worker. It runs an example pipeline workflow, with a stand-in stage and a human gate, to prove the wiring.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `apps/worker` | A Temporal worker. It creates each project's repository ([ADR 0025](adr/0025-local-repository-hosting)), runs the ticket pipeline workflow ([ADR 0033](adr/0033-ticket-pipeline-workflow)), and delivers the outbox to its consumers.                                                                                                                                                                                                                                                                                                                                                                                 |
 | `apps/runner` | Pairs with an organization, then claims stage jobs and keeps their leases ([ADR 0027](adr/0027-stage-jobs-and-the-runner-claim-protocol)). It fetches each job's repository through the API and checks out the job's base commit in a git worktree of its own ([ADR 0028](adr/0028-runners-fetch-repositories-as-bundles)). It runs the configured agent over ACP in that workspace (the built-in simulated agent by default), commits its work as crewboard, pushes the run's branch, runs the stage's test command and completes the job with the result ([ADR 0029](adr/0029-runs-push-their-branch-as-a-bundle)). |
 
 - `apps/cli` <Badge type="info" text="Planned" />: a command-line client built on the generated SDK.
@@ -22,24 +22,24 @@ crewboard is one codebase built from hexagonal modules ([ADR 0007](adr/0007-modu
 Dependencies point inward only, and `pnpm check:boundaries` fails the build on any edge that breaks the rule:
 
 ```text
-kernel  <-  domain  <-  app  <-  db, telemetry, git, sim  <-  apps/*
+kernel  <-  domain, pipeline-spec  <-  app  <-  db, telemetry, git, sim  <-  apps/*
 ```
 
-| Package              | What it holds today                                                                                                                                                                                                       |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/kernel`    | `Result`, branded IDs, the `Clock`, `IdGenerator` and `Random` ports, and error base types.                                                                                                                               |
-| `packages/domain`    | Pure rules: identity (sign-up, passkeys, sessions), ticket states and transitions, and the ticket graph.                                                                                                                  |
-| `packages/app`       | Identity use cases, written against ports the package defines.                                                                                                                                                            |
-| `packages/db`        | Postgres adapters: migrations, the event store, idempotency records and identity storage.                                                                                                                                 |
-| `packages/telemetry` | OpenTelemetry setup for the server, the worker and the runner, exporting OTLP.                                                                                                                                            |
-| `packages/sdk`       | The TypeScript client generated from the server's OpenAPI description, with idempotent retries ([ADR 0019](adr/0019-generated-sdk)).                                                                                      |
-| `packages/git`       | Runs git with an argument array and a minimal environment, for the worker, the server and the runner, without hooks, signing or the host's configuration. Only the runner's agent and test commands start other programs. |
-| `packages/sim`       | A simulated ACP agent that plays scripted sessions, the same for the same script and seed, for testing runners without a model.                                                                                           |
+| Package                  | What it holds today                                                                                                                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/kernel`        | `Result`, branded IDs, the `Clock`, `IdGenerator` and `Random` ports, and error base types.                                                                                                                               |
+| `packages/domain`        | Pure rules: identity (sign-up, passkeys, sessions), ticket states and transitions, and the ticket graph.                                                                                                                  |
+| `packages/pipeline-spec` | The [pipeline file](reference/pipeline)'s schema, validator and default, and what each stage does for its ticket.                                                                                                         |
+| `packages/app`           | Identity use cases, written against ports the package defines.                                                                                                                                                            |
+| `packages/db`            | Postgres adapters: migrations, the event store, idempotency records and identity storage.                                                                                                                                 |
+| `packages/telemetry`     | OpenTelemetry setup for the server, the worker and the runner, exporting OTLP.                                                                                                                                            |
+| `packages/sdk`           | The TypeScript client generated from the server's OpenAPI description, with idempotent retries ([ADR 0019](adr/0019-generated-sdk)).                                                                                      |
+| `packages/git`           | Runs git with an argument array and a minimal environment, for the worker, the server and the runner, without hooks, signing or the host's configuration. Only the runner's agent and test commands start other programs. |
+| `packages/sim`           | A simulated ACP agent that plays scripted sessions, the same for the same script and seed, for testing runners without a model.                                                                                           |
 
 Workspace packages export their TypeScript source, with no build step ([ADR 0015](adr/0015-workspace-packages-export-typescript-source)).
 
 - Deterministic simulation of the scheduler and pipelines in `packages/sim` <Badge type="info" text="Planned" />, under a seeded clock and injected faults ([ADR 0012](adr/0012-deterministic-simulation-testing)).
-- `packages/pipeline-spec` <Badge type="info" text="Planned" />: the pipeline file schema and validator.
 
 ## Data
 
@@ -53,15 +53,15 @@ Postgres is the only database ([ADR 0003](adr/0003-postgres-event-log-and-outbox
 
 Still to come:
 
-- Outbox consumers <Badge type="info" text="Planned" /> for the live feed, webhooks and Temporal ([ADR 0003](adr/0003-postgres-event-log-and-outbox)). Until the first one is registered, the dispatcher stays idle.
+- More outbox consumers <Badge type="info" text="Planned" />, such as webhooks ([ADR 0003](adr/0003-postgres-event-log-and-outbox)). Today's two start a new project's repository workflow and tell ticket pipelines how their stage jobs ended.
 - A nightly job that verifies every chain <Badge type="info" text="Planned" /> ([ADR 0009](adr/0009-tamper-evident-event-log)).
 - Run artifacts in object storage <Badge type="info" text="Planned" />. The Compose stack already runs RustFS, but no code uses it yet ([ADR 0016](adr/0016-s3-compatible-object-storage)).
 
 ## Pipelines and agents
 
-Temporal runs in the Compose stack, and the worker connects to it. Everything else in this section is planned.
+Temporal runs in the Compose stack, and the worker connects to it.
 
-- Ticket pipelines as Temporal workflows <Badge type="info" text="Planned" />, one per ticket, with stages as activities and human gates as signals ([ADR 0004](adr/0004-temporal-for-pipelines)).
+- Each ticket's pipeline is a Temporal workflow, with stages as activities and human gates as signals ([ADR 0004](adr/0004-temporal-for-pipelines), [ADR 0033](adr/0033-ticket-pipeline-workflow)). An agent stage queues a stage job and waits without holding a worker slot; the outbox tells Temporal when the job ends ([ADR 0032](adr/0032-agent-stages-complete-asynchronously)). Starting a ready ticket's pipeline by itself, deciding at a human stage, and merging <Badge type="info" text="Planned" /> come next.
 - Runners pair with an organization ([ADR 0026](adr/0026-runner-pairing)): a runner asks, a signed-in person types the code from its log to approve it, and the runner then receives a credential of its own, which can be revoked.
 - Runners claim stage jobs through leases with fencing tokens, so a runner that wakes up late can never overwrite newer work ([ADR 0008](adr/0008-leases-with-fencing-tokens), [ADR 0027](adr/0027-stage-jobs-and-the-runner-claim-protocol)). Every write after a claim sends the lease's token, and a stale one is refused with nothing changed.
 - Runners drive agents over ACP, and the server offers agents the board's tools over MCP ([ADR 0005](adr/0005-acp-and-mcp-for-agents), [ADR 0031](adr/0031-mcp-server-for-agents)). At `/v1/orgs/{org_id}/mcp` an agent reads its ticket and the tickets it waits for, posts progress, attaches text documents and asks for a review. Every call's decision is an event, and every write is fenced by the run's lease.
