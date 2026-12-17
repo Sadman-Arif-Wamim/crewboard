@@ -13,6 +13,7 @@ const aJob: ClaimedJob = {
   runId: '01936d8a-0000-7000-8000-000000000013',
   stage: 'build',
   attempt: 1,
+  baseCommit: 'c0ffee'.padEnd(40, '0'),
   fencingToken: 3,
   leaseDurationMs: 30_000,
 };

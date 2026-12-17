@@ -14,8 +14,13 @@ export interface RunnerConfig {
    * machine's host name, which would tell the organization more than it needs.
    */
   readonly name: RunnerName;
-  /** The runner's own folder, an absolute path, where it keeps its credential. */
+  /**
+   * The runner's own folder, an absolute path, where it keeps its credential, its cache of each
+   * project's repository, and each job's workspace.
+   */
   readonly dataDir: string;
+  /** The largest repository bundle the runner downloads; a job whose repository is larger fails. */
+  readonly maxBundleBytes: number;
   readonly logLevel: LogLevel;
   /** How long shutdown may take: the job in flight finishes or is released within it. */
   readonly shutdownTimeoutMs: number;
@@ -73,6 +78,11 @@ const environmentSchema = z.object({
   CREWBOARD_SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
   CREWBOARD_RUNNER_IDLE_POLL_MS: z.coerce.number().int().min(100).default(5_000),
   CREWBOARD_RUNNER_MAX_BACKOFF_MS: z.coerce.number().int().min(1_000).default(60_000),
+  CREWBOARD_RUNNER_MAX_BUNDLE_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1_048_576, 'Expected at least 1 MiB, 1048576.')
+    .default(1_073_741_824),
 });
 
 function invalidConfig(issues: readonly ConfigIssue[]): InvalidConfig {
@@ -104,6 +114,7 @@ export function parseConfig(
     orgId: values.CREWBOARD_RUNNER_ORG_ID,
     name: values.CREWBOARD_RUNNER_NAME,
     dataDir: values.CREWBOARD_RUNNER_DATA_DIR,
+    maxBundleBytes: values.CREWBOARD_RUNNER_MAX_BUNDLE_BYTES,
     logLevel: values.CREWBOARD_LOG_LEVEL,
     shutdownTimeoutMs: values.CREWBOARD_SHUTDOWN_TIMEOUT_MS,
     claims: {
