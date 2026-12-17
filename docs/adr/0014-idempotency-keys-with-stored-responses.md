@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-04
-- Amended by: [ADR 0018](0018-idempotency-scope-locking-and-cleanup.md)
+- Amended by: [ADR 0018](0018-idempotency-scope-locking-and-cleanup.md), [ADR 0031](0031-mcp-server-for-agents.md)
 
 ## Context
 
