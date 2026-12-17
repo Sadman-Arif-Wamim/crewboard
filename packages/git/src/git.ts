@@ -16,7 +16,7 @@ export const gitIdentity = { name: 'crewboard', email: 'crewboard@crewboard.inva
  */
 export const gitNullPath = '/dev/null';
 
-/** The most output one command may print; crewboard's commands print an object ID or less. */
+/** The most output one command may print. Most print an object ID; a conflict lists its files. */
 const maxOutputBytes = 1024 * 1024;
 
 /** A git command that ran and exited with a failure. */
@@ -26,14 +26,17 @@ export class GitFailed extends Error {
   readonly command: string;
   readonly exitCode: number;
   readonly stderr: string;
+  /** What it printed before it failed: `merge-tree` reports a conflict here, with exit code 1. */
+  readonly stdout: string;
 
-  constructor(command: string, exitCode: number, stderr: string) {
+  constructor(command: string, exitCode: number, stderr: string, stdout = '') {
     super(
       `git ${command} failed with exit code ${String(exitCode)}: ${stderr.trim().slice(0, 500)}`,
     );
     this.command = command;
     this.exitCode = exitCode;
     this.stderr = stderr;
+    this.stdout = stdout;
   }
 }
 
@@ -114,8 +117,14 @@ export const gitCommandLineSettings: readonly string[] = [
   'gc.autoDetach=false',
 ];
 
-function hasExitCode(error: unknown): error is { code: unknown; stderr: unknown } {
-  return typeof error === 'object' && error !== null && 'code' in error && 'stderr' in error;
+function hasExitCode(error: unknown): error is { code: unknown; stderr: unknown; stdout: unknown } {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    'stderr' in error &&
+    'stdout' in error
+  );
 }
 
 /**
@@ -147,7 +156,7 @@ export function createGit(options: {
         stopped.throwIfAborted();
         if (hasExitCode(error) && typeof error.code === 'number') {
           const command = args.find((arg) => !arg.startsWith('-')) ?? args[0] ?? '';
-          throw new GitFailed(command, error.code, String(error.stderr));
+          throw new GitFailed(command, error.code, String(error.stderr), String(error.stdout));
         }
         throw error;
       }

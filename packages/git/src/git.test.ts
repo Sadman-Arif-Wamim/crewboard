@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gitEnvironment, gitIdentity, gitNullPath } from './git.ts';
+import { gitEnvironment, GitFailed, gitIdentity, gitNullPath } from './git.ts';
 
 describe('gitEnvironment', () => {
   it('keeps only what starts git, and fixes everything that shapes what it writes', () => {
@@ -39,5 +39,14 @@ describe('gitEnvironment', () => {
 
   it('commits under a domain that can never receive mail', () => {
     expect(gitIdentity.email.endsWith('.invalid')).toBe(true);
+  });
+});
+
+describe('GitFailed', () => {
+  it('keeps what git printed beside its error, which is where a conflict is reported', () => {
+    expect(new GitFailed('merge-tree', 1, '', 'example output')).toMatchObject({
+      ...{ command: 'merge-tree', exitCode: 1, stdout: 'example output' },
+    });
+    expect(new GitFailed('cat-file', 128, 'fatal: example').stdout).toBe('');
   });
 });
