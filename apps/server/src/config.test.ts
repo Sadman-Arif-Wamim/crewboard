@@ -51,7 +51,8 @@ describe('parseConfig', () => {
           maxConcurrentReads: 4,
         },
         leaseDurationMs: 30_000,
-        capabilities: { privateKey: expect.any(KeyObject) as unknown, lifetimeMs: 3_600_000 },
+        capabilities: { privateKey: expect.any(KeyObject) as unknown, lifetimeMs: 7_200_000 },
+        maxArtifactBytes: 262_144,
         repositories: {
           reposDir,
           bundles: { maxConcurrentBuilds: 2, buildTimeoutMs: 60_000 },
@@ -82,6 +83,7 @@ describe('parseConfig', () => {
       CREWBOARD_LEASE_DURATION_MS: '45000',
       CREWBOARD_CAPABILITY_PRIVATE_KEY: capabilityKey,
       CREWBOARD_CAPABILITY_LIFETIME_MS: '900000',
+      CREWBOARD_ARTIFACT_MAX_BYTES: '65536',
       CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: '4',
       CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS: '90000',
       CREWBOARD_RUN_BRANCH_MAX_BYTES: '2097152',
@@ -114,6 +116,7 @@ describe('parseConfig', () => {
         },
         leaseDurationMs: 45_000,
         capabilities: { privateKey: expect.any(KeyObject) as unknown, lifetimeMs: 900_000 },
+        maxArtifactBytes: 65_536,
         repositories: {
           reposDir,
           bundles: { maxConcurrentBuilds: 4, buildTimeoutMs: 90_000 },

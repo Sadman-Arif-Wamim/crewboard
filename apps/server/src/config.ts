@@ -32,6 +32,8 @@ export interface ServerConfig {
    */
   readonly leaseDurationMs: LeaseDurationMs;
   readonly capabilities: CapabilitiesConfig;
+  /** The largest text document an agent may attach to its run, in bytes (ADR 0031). */
+  readonly maxArtifactBytes: number;
   readonly repositories: RepositoriesConfig;
   /** The folder holding the board's production build. Without it the server serves no pages. */
   readonly webRoot?: string;
@@ -194,7 +196,7 @@ const environmentSchema = z.object({
   // The domain's parser holds the allowed range, 1 minute to 1 day.
   CREWBOARD_CAPABILITY_LIFETIME_MS: z.coerce
     .number()
-    .default(3_600_000)
+    .default(7_200_000)
     .transform((value, context) => {
       const lifetime = parseCapabilityLifetime(value);
       if (!lifetime.ok) {
@@ -203,6 +205,13 @@ const environmentSchema = z.object({
       }
       return lifetime.value;
     }),
+  // The largest document an agent may attach to its run. The database refuses more than 1 MiB.
+  CREWBOARD_ARTIFACT_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .max(1024 * 1024)
+    .default(256 * 1024),
   CREWBOARD_REPOS_DIR: z
     .string({ error: 'Expected the absolute path of the repositories folder (ADR 0025).' })
     .refine(isAbsolute, 'Expected an absolute path to the repositories folder.'),
@@ -321,6 +330,7 @@ export function parseConfig(
       privateKey: values.CREWBOARD_CAPABILITY_PRIVATE_KEY,
       lifetimeMs: values.CREWBOARD_CAPABILITY_LIFETIME_MS,
     },
+    maxArtifactBytes: values.CREWBOARD_ARTIFACT_MAX_BYTES,
     repositories: {
       reposDir: values.CREWBOARD_REPOS_DIR,
       bundles: {

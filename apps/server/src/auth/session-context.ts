@@ -29,7 +29,7 @@ function pathOrgIdOf(request: FastifyRequest): unknown {
  * The organization a request selects. A path that names one also checks the header: a client
  * whose header names another organization has a bug, and acting for either could be wrong.
  */
-function selectedOrganization(
+export function selectedOrganization(
   request: FastifyRequest,
   source: OrganizationSource,
 ): Result<OrgId, OrganizationRequired | OrganizationMismatch> {
