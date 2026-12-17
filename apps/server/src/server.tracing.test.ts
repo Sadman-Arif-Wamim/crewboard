@@ -8,6 +8,7 @@ import {
   unavailableProjectDeps,
   unavailableRunnerDeps,
   unavailableTicketDeps,
+  unavailableStageJobDeps,
 } from './auth/unavailable.ts';
 
 let telemetry: Telemetry;
@@ -42,6 +43,7 @@ describe('request tracing over a real socket', () => {
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
         runners: unavailableRunnerDeps(),
+        stageJobs: unavailableStageJobDeps(),
         tickets: unavailableTicketDeps(),
       },
     );

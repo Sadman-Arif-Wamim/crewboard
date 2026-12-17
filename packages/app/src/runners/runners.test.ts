@@ -1,4 +1,12 @@
-import { OrgId, RunnerId, RunnerPairingId, UserId } from '@crewboard/kernel';
+import {
+  OrgId,
+  ProjectId,
+  RunnerId,
+  RunnerPairingId,
+  StageJobId,
+  TicketId,
+  UserId,
+} from '@crewboard/kernel';
 import {
   createManualCancellation,
   createManualClock,
@@ -262,6 +270,31 @@ describe('listRunners', () => {
     expect(
       Object.fromEntries(all.runners.map(({ runner, status }) => [runner.name, status])),
     ).toEqual({ first: 'offline', second: 'idle' });
+  });
+
+  it('shows a runner holding an unexpired lease as working on its job', async () => {
+    const setup = aSetup();
+    const paired = await aPairedRunner(setup);
+    const job = {
+      jobId: StageJobId.generate(setup.ids),
+      projectId: ProjectId.generate(setup.ids),
+      ticketId: TicketId.generate(setup.ids),
+      ticketTitle: 'Add a health endpoint',
+      stage: 'build',
+      leaseExpiresAtEpochMs: setup.clock.nowEpochMs() + 30_000,
+    };
+    setup.runners.setCurrentJob(paired.runner.id, job);
+    const deps = { clock: setup.clock, registry: setup.runners.registry, tracer: setup.tracer };
+    const list = () =>
+      listRunners(deps, { orgId: setup.orgId, afterId: undefined, limit: 50 }, neverAborts);
+
+    expect((await list()).runners).toEqual([
+      { runner: paired.runner, status: 'working', currentJob: job },
+    ]);
+    setup.clock.advanceMs(30_000);
+    expect((await list()).runners).toEqual([
+      { runner: paired.runner, status: 'idle', currentJob: undefined },
+    ]);
   });
 });
 

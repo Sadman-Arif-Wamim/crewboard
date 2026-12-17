@@ -17,6 +17,9 @@ const actorSchema = z
     z
       .object({ kind: z.literal('system'), component: z.string() })
       .describe('A part of crewboard acting on its own, such as `scheduler`.'),
+    z
+      .object({ kind: z.literal('runner'), runner_id: z.string() })
+      .describe('A paired runner, by ID.'),
   ])
   .describe('Who caused the event, by ID only.');
 

@@ -34,6 +34,10 @@ describe('buildOpenApiDocument', () => {
       '/v1/orgs/{org_id}/runners',
       '/v1/orgs/{org_id}/runners/me',
       '/v1/orgs/{org_id}/runners/{runner_id}',
+      '/v1/orgs/{org_id}/stage-jobs/claim',
+      '/v1/orgs/{org_id}/stage-jobs/{job_id}/complete',
+      '/v1/orgs/{org_id}/stage-jobs/{job_id}/release',
+      '/v1/orgs/{org_id}/stage-jobs/{job_id}/renew',
       '/v1/seeds',
     ]);
   });

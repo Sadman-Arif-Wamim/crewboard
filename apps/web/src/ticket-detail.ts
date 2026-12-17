@@ -50,11 +50,20 @@ export function actorName(actor: TicketEvent['actor'], myUserId: string): string
   if (actor.kind === 'system') {
     return actor.component;
   }
+  if (actor.kind === 'runner') {
+    return 'A runner';
+  }
   return actor.user_id === myUserId ? 'You' : 'Another member';
 }
 
 function quoted(title: string | undefined): string {
   return title === undefined ? 'a ticket not on this board' : `“${title}”`;
+}
+
+/** The pipeline stage a stage-job event is about, as words. */
+function stageOf(event: TicketEvent): string {
+  const stage = event.payload['stage'];
+  return typeof stage === 'string' ? `the ${stage} stage` : 'a stage';
 }
 
 /**
@@ -71,6 +80,14 @@ export function eventWords(event: TicketEvent, titleOf: (ticketId: string) => st
       return `Now waits for ${blocker}`;
     case 'ticket.blocker_removed':
       return `No longer waits for ${blocker}`;
+    case 'stage_job.claimed':
+      return `Picked up for ${stageOf(event)}`;
+    case 'stage_job.released':
+      return `Put back in the queue for ${stageOf(event)}`;
+    case 'stage_job.completed':
+      return event.payload['outcome'] === 'succeeded'
+        ? `Finished ${stageOf(event)}`
+        : `Failed ${stageOf(event)}`;
     default:
       return event.type;
   }

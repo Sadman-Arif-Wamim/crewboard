@@ -9,7 +9,13 @@ import {
   type TransactionAccess,
   type TransactionPool,
 } from '../transaction.ts';
-import { pairingColumns, pairingFrom, runnerColumns, runnerFrom } from './runner-rows.ts';
+import {
+  pairingColumns,
+  pairingFrom,
+  runnerColumns,
+  runnerFrom,
+  runnerRowFrom,
+} from './runner-rows.ts';
 import { pairingCodeHash, secretHash } from './secrets.ts';
 
 /** Clears at most this many expired requests each time a runner asks to pair. */
@@ -25,6 +31,27 @@ export const claimSql = `UPDATE runner_pairings SET claimed_at = $4, runner_id =
 WHERE org_id = $1 AND id = $2 AND poll_secret_hash = $3
   AND approved_at IS NOT NULL AND claimed_at IS NULL AND expires_at > $4
 RETURNING ${pairingColumns}`;
+
+/**
+ * A page of runners, each with the job it holds a lease on at `$2`, the app's clock: one lateral
+ * join, through the holder index, to the job expiring last and its ticket's title. `$3` is the
+ * runner the page starts after, or null for the first page.
+ */
+export const listRunnersSql = `SELECT r.id, r.org_id, r.name, r.approved_by, r.paired_at, r.last_seen_at,
+  j.id AS job_id, j.project_id AS job_project_id, j.ticket_id AS job_ticket_id,
+  j.stage AS job_stage, j.lease_expires_at AS job_lease_expires_at, t.title AS job_ticket_title
+FROM runners r
+LEFT JOIN LATERAL (
+  SELECT id, project_id, ticket_id, stage, lease_expires_at FROM stage_jobs
+  WHERE org_id = r.org_id AND holder_runner_id = r.id AND status = 'leased'
+    AND lease_expires_at > $2
+  ORDER BY lease_expires_at DESC
+  LIMIT 1
+) j ON true
+LEFT JOIN tickets t ON t.org_id = r.org_id AND t.id = j.ticket_id
+WHERE r.org_id = $1 AND r.revoked_at IS NULL AND ($3::uuid IS NULL OR r.id > $3)
+ORDER BY r.id
+LIMIT $4`;
 
 /** The Postgres `RunnerRegistry`: each call one transaction of the organization. */
 export function createRunnerRegistry(deps: {
@@ -170,22 +197,15 @@ export function createRunnerRegistry(deps: {
         return found.rows.map(pairingFrom);
       }),
 
-    listRunners: (orgId, { afterId, limit }, signal) =>
+    listRunners: (orgId, nowEpochMs, { afterId, limit }, signal) =>
       inOrg(orgId, signal, 'snapshot', async (transaction) => {
-        const runner = queryRunnerOf(transaction);
-        const found =
-          afterId === undefined
-            ? await runner.query(
-                `SELECT ${runnerColumns} FROM runners
-                 WHERE org_id = $1 AND revoked_at IS NULL ORDER BY id LIMIT $2`,
-                [orgId, limit],
-              )
-            : await runner.query(
-                `SELECT ${runnerColumns} FROM runners
-                 WHERE org_id = $1 AND revoked_at IS NULL AND id > $2 ORDER BY id LIMIT $3`,
-                [orgId, afterId, limit],
-              );
-        return found.rows.map(runnerFrom);
+        const found = await queryRunnerOf(transaction).query(listRunnersSql, [
+          orgId,
+          new Date(nowEpochMs),
+          afterId ?? null,
+          limit,
+        ]);
+        return found.rows.map(runnerRowFrom);
       }),
 
     findByCredential: (orgId, credential, signal) =>

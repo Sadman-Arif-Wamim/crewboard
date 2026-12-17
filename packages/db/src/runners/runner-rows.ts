@@ -1,5 +1,18 @@
-import { parseRunnerName, type Runner, type RunnerPairing } from '@crewboard/domain';
-import { OrgId, RunnerId, RunnerPairingId, UserId } from '@crewboard/kernel';
+import {
+  parseRunnerName,
+  type Runner,
+  type RunnerCurrentJob,
+  type RunnerPairing,
+} from '@crewboard/domain';
+import {
+  OrgId,
+  ProjectId,
+  RunnerId,
+  RunnerPairingId,
+  StageJobId,
+  TicketId,
+  UserId,
+} from '@crewboard/kernel';
 import {
   dateField,
   integerField,
@@ -28,6 +41,29 @@ export function runnerFrom(row: unknown): Runner {
     approvedBy: parsed(UserId.parse(stringField(row, 'approved_by'))),
     pairedAtEpochMs: dateField(row, 'paired_at').getTime(),
     lastSeenAtEpochMs: dateField(row, 'last_seen_at').getTime(),
+  };
+}
+
+/** A runner and its current job, from the `job_` columns of the registry's list query. */
+export function runnerRowFrom(row: unknown): {
+  readonly runner: Runner;
+  readonly currentJob: RunnerCurrentJob | undefined;
+} {
+  const jobId = nullableStringField(row, 'job_id');
+  const expiresAt = nullableDateField(row, 'job_lease_expires_at');
+  return {
+    runner: runnerFrom(row),
+    currentJob:
+      jobId === null || expiresAt === null
+        ? undefined
+        : {
+            jobId: parsed(StageJobId.parse(jobId)),
+            projectId: parsed(ProjectId.parse(stringField(row, 'job_project_id'))),
+            ticketId: parsed(TicketId.parse(stringField(row, 'job_ticket_id'))),
+            ticketTitle: stringField(row, 'job_ticket_title'),
+            stage: stringField(row, 'job_stage'),
+            leaseExpiresAtEpochMs: expiresAt.getTime(),
+          },
   };
 }
 

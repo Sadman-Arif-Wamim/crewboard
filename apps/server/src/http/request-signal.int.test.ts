@@ -19,6 +19,7 @@ import {
   unavailableProjectDeps,
   unavailableRunnerDeps,
   unavailableTicketDeps,
+  unavailableStageJobDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { anExampleContext, exampleWriteDeps } from '../test-support/writes.ts';
@@ -69,6 +70,7 @@ beforeEach(async () => {
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
       runners: unavailableRunnerDeps(),
+      stageJobs: unavailableStageJobDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

@@ -8,7 +8,15 @@ import {
   requestPairing,
   type RequestedPairing,
 } from '@crewboard/domain';
-import { OrgId, RunnerId, type Clock, type UserId } from '@crewboard/kernel';
+import {
+  LeaseId,
+  OrgId,
+  ProjectId,
+  RunnerId,
+  TicketId,
+  type Clock,
+  type UserId,
+} from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -16,7 +24,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore } from '../events/event-store.ts';
-import { anOrganization, aUser } from '../test-support/seed.ts';
+import { anOrganization, aQueuedStageJob, aUser } from '../test-support/seed.ts';
 import {
   startMigratedPostgres,
   startupTimeoutMs,
@@ -288,8 +296,18 @@ describe('the runner registry and store', () => {
 
     await registry().recordSeen(orgId, claimed.runner.id, startEpochMs + 60_000, neverAborts);
     expect(
-      await registry().listRunners(orgId, { afterId: undefined, limit: 10 }, neverAborts),
-    ).toEqual([{ ...claimed.runner, lastSeenAtEpochMs: startEpochMs + 60_000 }]);
+      await registry().listRunners(
+        orgId,
+        startEpochMs + 60_000,
+        { afterId: undefined, limit: 10 },
+        neverAborts,
+      ),
+    ).toEqual([
+      {
+        runner: { ...claimed.runner, lastSeenAtEpochMs: startEpochMs + 60_000 },
+        currentJob: undefined,
+      },
+    ]);
 
     const revoked = await withOrgTransaction(
       postgres.app,
@@ -310,7 +328,12 @@ describe('the runner registry and store', () => {
     expect(revoked).toEqual({ eventSeq: 2 });
     expect(await registry().findByCredential(orgId, credential, neverAborts)).toBeUndefined();
     expect(
-      await registry().listRunners(orgId, { afterId: undefined, limit: 10 }, neverAborts),
+      await registry().listRunners(
+        orgId,
+        startEpochMs + 90_000,
+        { afterId: undefined, limit: 10 },
+        neverAborts,
+      ),
     ).toEqual([]);
     expect((await rowsOf(orgId)).events.at(-1)).toEqual({
       type: 'runner.revoked',
@@ -343,5 +366,55 @@ describe('the runner registry and store', () => {
       );
     expect(await listedAt(first.pairing.expiresAtEpochMs)).toEqual([second.pairing.id]);
     expect(await listedAt(approved.pairing.expiresAtEpochMs)).toEqual([]);
+  });
+
+  it('lists a runner with the job whose lease it holds, until the lease runs out', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const person = await aUser(postgres.owner, ids);
+    const requested = await aRequest(orgId);
+    await approve(orgId, requested, person, requested.code);
+    const claimed = await claim(orgId, requested);
+    if (claimed.kind !== 'claimed') {
+      throw new Error('Expected the claim to succeed.');
+    }
+    const [projectId, ticketId] = [ProjectId.generate(ids), TicketId.generate(ids)];
+    await postgres.owner.query(
+      'INSERT INTO projects (id, org_id, key, name) VALUES ($1, $2, $3, $4)',
+      [projectId, orgId, 'EXAMPLE', 'Example Project'],
+    );
+    await postgres.owner.query(
+      `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at)
+       VALUES ($1, $2, $3, 'Add a health endpoint', '', 'backend', now())`,
+      [ticketId, orgId, projectId],
+    );
+    const jobId = await aQueuedStageJob(postgres.owner, ids, {
+      orgId,
+      projectId,
+      ticketId,
+      queuedAtEpochMs: startEpochMs,
+    });
+    const expiresAtEpochMs = startEpochMs + 30_000;
+    await postgres.owner.query(
+      `UPDATE stage_jobs SET status = 'leased', fencing_token = 1, lease_id = $2,
+         holder_runner_id = $3, lease_expires_at = $4
+       WHERE id = $1`,
+      [jobId, LeaseId.generate(ids), claimed.runner.id, new Date(expiresAtEpochMs)],
+    );
+    const listedAt = async (epochMs: number) =>
+      (
+        await registry().listRunners(orgId, epochMs, { afterId: undefined, limit: 10 }, neverAborts)
+      ).map((row) => row.currentJob);
+
+    expect(await listedAt(expiresAtEpochMs - 1)).toEqual([
+      {
+        jobId,
+        projectId,
+        ticketId,
+        ticketTitle: 'Add a health endpoint',
+        stage: 'build',
+        leaseExpiresAtEpochMs: expiresAtEpochMs,
+      },
+    ]);
+    expect(await listedAt(expiresAtEpochMs)).toEqual([undefined]);
   });
 });

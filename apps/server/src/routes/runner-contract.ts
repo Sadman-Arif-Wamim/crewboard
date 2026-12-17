@@ -64,8 +64,21 @@ export const runnerSchema = z.object({
   id: z.string(),
   name: runnerName,
   status: z
-    .enum(['idle', 'offline'])
-    .describe('offline when the runner has not been in touch for 2 minutes, otherwise idle.'),
+    .enum(['working', 'idle', 'offline'])
+    .describe(
+      'working while the runner holds a lease on a stage job; otherwise offline when it has not been in touch for 2 minutes, and idle when it has.',
+    ),
+  current_job: z
+    .object({
+      id: z.string(),
+      project_id: z.string(),
+      ticket_id: z.string(),
+      ticket_title: z.string().describe('Untrusted: shown only as text.'),
+      stage: z.string(),
+      lease_expires_at: z.string().describe('UTC, ISO 8601.'),
+    })
+    .nullable()
+    .describe('The stage job the runner holds a lease on; null unless it is working.'),
   last_seen_at: z.string().describe('UTC, ISO 8601. Recorded at most every 30 seconds.'),
   paired_at: z.string().describe('UTC, ISO 8601.'),
 });

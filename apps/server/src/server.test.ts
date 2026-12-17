@@ -20,6 +20,7 @@ import {
   unavailableProjectDeps,
   unavailableRunnerDeps,
   unavailableTicketDeps,
+  unavailableStageJobDeps,
 } from './auth/unavailable.ts';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -60,6 +61,7 @@ async function aServer(
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
       runners: unavailableRunnerDeps(),
+      stageJobs: unavailableStageJobDeps(),
       tickets: unavailableTicketDeps(),
     },
   );
@@ -145,6 +147,7 @@ describe('server', () => {
         feed: unavailableFeedDeps(),
         projects: unavailableProjectDeps(),
         runners: unavailableRunnerDeps(),
+        stageJobs: unavailableStageJobDeps(),
         tickets: unavailableTicketDeps(),
       });
       const response = await server.inject({ method: 'GET', url: '/healthz' });
@@ -181,6 +184,7 @@ describe('server', () => {
           feed: unavailableFeedDeps(),
           projects: unavailableProjectDeps(),
           runners: unavailableRunnerDeps(),
+          stageJobs: unavailableStageJobDeps(),
           tickets: unavailableTicketDeps(),
         },
         logs.stream,
@@ -236,6 +240,10 @@ describe('server', () => {
         '/v1/orgs/{org_id}/runners',
         '/v1/orgs/{org_id}/runners/me',
         '/v1/orgs/{org_id}/runners/{runner_id}',
+        '/v1/orgs/{org_id}/stage-jobs/claim',
+        '/v1/orgs/{org_id}/stage-jobs/{job_id}/complete',
+        '/v1/orgs/{org_id}/stage-jobs/{job_id}/release',
+        '/v1/orgs/{org_id}/stage-jobs/{job_id}/renew',
         '/v1/seeds',
       ]);
       expect(document.paths['/healthz']).toMatchObject({

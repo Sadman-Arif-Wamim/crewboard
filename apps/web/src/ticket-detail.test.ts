@@ -90,10 +90,11 @@ describe('dependentsOf', () => {
 });
 
 describe('actorName', () => {
-  it('names you, another member, and a part of crewboard', () => {
+  it('names you, another member, a part of crewboard, and a runner', () => {
     expect(actorName({ kind: 'user', user_id: me }, me)).toBe('You');
     expect(actorName({ kind: 'user', user_id: 'user-other' }, me)).toBe('Another member');
     expect(actorName({ kind: 'system', component: 'scheduler' }, me)).toBe('scheduler');
+    expect(actorName({ kind: 'runner', runner_id: 'runner-1' }, me)).toBe('A runner');
   });
 });
 
@@ -107,6 +108,11 @@ describe('eventWords', () => {
     ['ticket.blocker_removed', { blocker_id: 'b' }, 'No longer waits for “Log each request”'],
     ['ticket.blocker_added', { blocker_id: 'gone' }, 'Now waits for a ticket not on this board'],
     ['ticket.blocker_removed', {}, 'No longer waits for a ticket'],
+    ['stage_job.claimed', { stage: 'build' }, 'Picked up for the build stage'],
+    ['stage_job.released', { stage: 'build' }, 'Put back in the queue for the build stage'],
+    ['stage_job.completed', { stage: 'build', outcome: 'succeeded' }, 'Finished the build stage'],
+    ['stage_job.completed', { stage: 'build', outcome: 'failed' }, 'Failed the build stage'],
+    ['stage_job.claimed', {}, 'Picked up for a stage'],
     ['ticket.started', {}, 'ticket.started'],
   ])('says %s with %o as “%s”', (type, payload, words) => {
     expect(eventWords(anEvent(type, payload), titleOf)).toBe(words);

@@ -22,6 +22,7 @@ import {
   unavailableFeedDeps,
   unavailableRunnerDeps,
   unavailableTicketDeps,
+  unavailableStageJobDeps,
 } from '../auth/unavailable.ts';
 import { buildServer } from '../server.ts';
 import { inMemoryIdempotentWrites } from '../test-support/writes.ts';
@@ -60,6 +61,7 @@ beforeEach(async () => {
         projectReader: createInMemoryProjectReader(projects),
       },
       runners: unavailableRunnerDeps(),
+      stageJobs: unavailableStageJobDeps(),
       tickets: unavailableTicketDeps(),
     },
   );

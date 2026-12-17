@@ -4,6 +4,7 @@ import type {
   PairingOrganization,
   RequestedPairing,
   Runner,
+  RunnerCurrentJob,
   RunnerPairedDecision,
   RunnerPairing,
   RunnerRevoked,
@@ -32,6 +33,12 @@ export type ClaimOutcome =
   | { readonly kind: 'claimed'; readonly runner: Runner; readonly eventSeq: number }
   /** `pairing` is undefined when the ID is unknown or the poll secret does not match. */
   | { readonly kind: 'unclaimed'; readonly pairing: RunnerPairing | undefined };
+
+/** A runner with the stage job it holds an unexpired lease on, if any. */
+export interface RunnerRow {
+  readonly runner: Runner;
+  readonly currentJob: RunnerCurrentJob | undefined;
+}
 
 /** Where a page of runners starts, and how long it is. */
 export interface RunnerPageRequest {
@@ -81,12 +88,16 @@ export interface RunnerRegistry {
     nowEpochMs: number,
     signal: CancellationSignal,
   ): Promise<readonly RunnerPairing[]>;
-  /** Runners that were not revoked, in id order. */
+  /**
+   * Runners that were not revoked, in id order, each with the job whose lease it holds at
+   * `nowEpochMs`, the app's clock: the one expiring last, should it hold more than one.
+   */
   listRunners(
     orgId: OrgId,
+    nowEpochMs: number,
     page: RunnerPageRequest,
     signal: CancellationSignal,
-  ): Promise<readonly Runner[]>;
+  ): Promise<readonly RunnerRow[]>;
   /** The organization's runner the credential belongs to, unless it was revoked. */
   findByCredential(
     orgId: OrgId,
