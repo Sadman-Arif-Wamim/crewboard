@@ -3,7 +3,7 @@ import { SpanStatusCode, trace } from '@opentelemetry/api';
 import { ATTR_ERROR_TYPE } from '@opentelemetry/semantic-conventions';
 
 /** The instrumentation scope of every use-case span. */
-const scopeName = '@crewboard/app';
+const useCaseScope = '@crewboard/app';
 
 /** The fallback value the semantic conventions define for `error.type`. */
 const otherErrorType = '_OTHER';
@@ -15,10 +15,11 @@ function errorTypeOf(error: unknown): string {
 
 /**
  * The `Tracer` port of `@crewboard/app`, over the OpenTelemetry API. Spans go to whatever
- * `startTelemetry` registered for the process, and nowhere when nothing was registered.
+ * `startTelemetry` registered for the process, and nowhere when nothing was registered. `scope`
+ * names what the spans are about when that is not the app's use cases, such as a runner's jobs.
  */
-export function createUseCaseTracer(): Tracer {
-  const tracer = trace.getTracer(scopeName);
+export function createUseCaseTracer(scope = useCaseScope): Tracer {
+  const tracer = trace.getTracer(scope);
   return {
     inActiveSpan: (name, work) =>
       tracer.startActiveSpan(name, async (span) => {
