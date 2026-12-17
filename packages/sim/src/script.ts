@@ -1,5 +1,5 @@
 // The session scripts the simulated agent replays (ADR 0005): what it says, what it thinks, which
-// files it writes through the client, and how its turn ends. Scripts are data, parsed with Zod
+// files it writes through the client, which of the board's tools it calls, and how its turn ends. Scripts are data, parsed with Zod
 // once, so a script that would make the agent misbehave is refused before any session starts.
 import { err, ok, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
@@ -53,6 +53,13 @@ const stepSchema = z.discriminatedUnion('kind', [
         (content) => new TextEncoder().encode(content).length <= maxFileBytes,
         'is over 1 MiB',
       ),
+  }),
+  // Calls a tool of the MCP server the client named in session/new. A refused call does not end
+  // the turn: a real agent reads the error and goes on.
+  z.strictObject({
+    kind: z.literal('call_tool'),
+    tool: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/, 'must be a lowercase tool name'),
+    arguments: z.record(z.string(), z.json()),
   }),
 ]);
 
