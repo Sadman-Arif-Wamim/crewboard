@@ -1,11 +1,26 @@
 // What a run asks the API (P1-25, P1-26), as the lease's holder: the ticket for the agent's
-// prompt, the agent's progress, and the run's branch. Every call sends the lease's fencing token.
+// prompt, the run's capability token, the agent's progress, and the run's branch. Every call sends
+// the lease's fencing token.
 import { randomUUID } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
 import type { OrgId } from '@crewboard/kernel';
 import type { CrewboardClient } from '@crewboard/sdk';
-import type { RunApi } from './agent-job.ts';
+import type { LostLease, RunApi } from './agent-job.ts';
 import { UnexpectedAnswer, type ClaimedJob } from './api.ts';
+
+export type CapabilityAnswer =
+  | {
+      readonly kind: 'capability';
+      /** A secret: kept in memory for the run's agent, never written to disk or logged. */
+      readonly token: string;
+      readonly expiresAt: string;
+    }
+  | LostLease;
+
+/** Gets the token a run's agent calls the board's tools with (ADR 0011). */
+export interface CapabilityApi {
+  capabilityOf(job: ClaimedJob, signal: AbortSignal): Promise<CapabilityAnswer>;
+}
 
 function problemOf(error: unknown): { readonly code?: string; readonly detail?: string } {
   if (typeof error !== 'object' || error === null) {
@@ -32,7 +47,7 @@ export function runApi(
   orgId: OrgId,
   credential: string,
   newKey: () => string = randomUUID,
-): RunApi {
+): RunApi & CapabilityApi {
   const headers = { authorization: `Bearer ${credential}` };
   const write = (job: ClaimedJob) => ({
     path: { org_id: orgId, job_id: job.id },
@@ -61,6 +76,32 @@ export function runApi(
       }
       throw new UnexpectedAnswer(
         'Reading the job’s ticket',
+        response.status,
+        problemOf(error).code,
+      );
+    },
+
+    capabilityOf: async (job, signal) => {
+      const { data, error, response } = await client.GET(
+        '/v1/orgs/{org_id}/stage-jobs/{job_id}/capability-token',
+        {
+          params: {
+            path: { org_id: orgId, job_id: job.id },
+            header: { 'crewboard-fencing-token': job.fencingToken },
+          },
+          headers,
+          signal,
+        },
+      );
+      if (data !== undefined) {
+        return { kind: 'capability', token: data.token, expiresAt: data.expires_at };
+      }
+      const refused = lostOrRevoked(response.status);
+      if (refused !== undefined) {
+        return refused;
+      }
+      throw new UnexpectedAnswer(
+        'Getting the run’s capability token',
         response.status,
         problemOf(error).code,
       );
