@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { parseLeaseDuration, type LeaseDurationMs } from '@crewboard/domain';
 import { err, ok, type DomainError, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
 
@@ -18,6 +19,11 @@ export interface ServerConfig {
   readonly databasePoolSize: number;
   readonly webAuthn: WebAuthnConfig;
   readonly feed: FeedConfig;
+  /**
+   * How long a runner's lease on a stage job lasts from its claim or last renewal. Runners renew
+   * every third of it, so it must outlast two missed renewals (ADR 0027).
+   */
+  readonly leaseDurationMs: LeaseDurationMs;
   /** The folder holding the board's production build. Without it the server serves no pages. */
   readonly webRoot?: string;
 }
@@ -113,6 +119,18 @@ const environmentSchema = z.object({
       `Expected at most ${String(databasePoolSize - 1)}, leaving at least one of the server's ${String(databasePoolSize)} database connections for requests.`,
     )
     .default(4),
+  // The domain's parser holds the allowed range, 1 second to 1 hour.
+  CREWBOARD_LEASE_DURATION_MS: z.coerce
+    .number()
+    .default(30_000)
+    .transform((value, context) => {
+      const duration = parseLeaseDuration(value);
+      if (!duration.ok) {
+        context.addIssue({ code: 'custom', message: duration.error.message });
+        return z.NEVER;
+      }
+      return duration.value;
+    }),
   CREWBOARD_WEB_ROOT: z
     .string()
     .refine(isAbsolute, 'Expected an absolute path to the board’s build folder, apps/web/dist.')
@@ -207,6 +225,7 @@ export function parseConfig(
       drainTimeoutMs: values.CREWBOARD_FEED_DRAIN_TIMEOUT_MS,
       maxConcurrentReads: values.CREWBOARD_FEED_MAX_CONCURRENT_READS,
     },
+    leaseDurationMs: values.CREWBOARD_LEASE_DURATION_MS,
     ...(values.CREWBOARD_WEB_ROOT === undefined ? {} : { webRoot: values.CREWBOARD_WEB_ROOT }),
   });
 }

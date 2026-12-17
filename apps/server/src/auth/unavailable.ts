@@ -1,4 +1,5 @@
 import type { IdentityStore, SignedInStore } from '@crewboard/app';
+import { parseLeaseDuration } from '@crewboard/domain';
 import type { IdempotentWrites } from '@crewboard/db';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createUseCaseTracer } from '@crewboard/telemetry';
@@ -7,6 +8,7 @@ import type { FeedDeps } from '../feed/routes.ts';
 import { systemFeedTimers } from '../feed/timers.ts';
 import type { ProjectDeps } from '../routes/projects.ts';
 import type { RunnerDeps } from '../routes/runners.ts';
+import type { StageJobRouteConfig } from '../routes/stage-jobs.ts';
 import type { TicketDeps } from '../routes/tickets.ts';
 import type { AuthDeps } from './routes.ts';
 
@@ -132,5 +134,24 @@ export function unavailableRunnerDeps(): RunnerDeps {
     }),
     codes: { matches: () => false },
     pairingLimiter: { tryTake: () => true },
+  };
+}
+
+export function unavailableStageJobDeps(): StageJobRouteConfig {
+  const unavailable = () => Promise.reject(new Error('Stage job storage is not available here.'));
+  const leaseDurationMs = parseLeaseDuration(30_000);
+  if (!leaseDurationMs.ok) {
+    throw new Error(leaseDurationMs.error.message);
+  }
+  return {
+    stageJobStoreIn: () => ({
+      lockNextClaimable: unavailable,
+      lock: unavailable,
+      saveClaim: unavailable,
+      saveRenewal: unavailable,
+      saveRelease: unavailable,
+      saveCompletion: unavailable,
+    }),
+    leaseDurationMs: leaseDurationMs.value,
   };
 }
