@@ -2,12 +2,13 @@
 
 - Status: Accepted
 - Date: 2026-12-16
+- Amended by: [ADR 0029](0029-runs-push-their-branch-as-a-bundle.md), runs push their branch as a bundle, and the server mounts the repositories read and write
 
 ## Context
 
 A runner works each stage job in a git checkout of the job's project (ADR 0027). The repositories live in the worker's `repositories` volume (ADR 0025), and ADR 0025 had runners mount that volume until git over smart HTTP replaced it. Mounting it gives a runner every organization's repositories to read and write, which architecture rule 8 forbids: runners reach only the API. Runners now claim real jobs, so they need the repository of the job they hold, and nothing more.
 
-This decision covers how a runner fetches a repository. How it sends back a run's branch comes with the stage that pushes it.
+This decision covers how a runner fetches a repository. ADR 0029 covers how it sends back a run's branch.
 
 ## Decision
 
@@ -19,9 +20,9 @@ This decision covers how a runner fetches a repository. How it sends back a run'
 
 **Building a bundle is capped.** It runs git on the server for every fetch, so a server builds at most `CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS` bundles at once, 2 by default. Beyond that it answers `503 BundleBuildsBusy` with `Retry-After`. Each build is stopped after `CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS`, 60 seconds by default, and answers `503 BundleBuildTimedOut`. The SDK retries both, waiting as long as `Retry-After` says. A bundle is written in a folder of the server's own temporary folder and deleted on every path: after it is sent, when the build fails or times out, and when the client disconnects partway.
 
-**The server reads the repositories, read-only.** The Compose stack mounts the `repositories` volume read-only on the server, set by `CREWBOARD_REPOS_DIR`. At startup the server checks that it can read the folder and that git runs; if not, it logs at `fatal` and exits. Only the worker writes the volume, and runners never mount it.
+**The server reads the repositories.** The Compose stack mounts the `repositories` volume on the server, set by `CREWBOARD_REPOS_DIR`. At startup the server checks that it can use the folder and that git runs; if not, it logs at `fatal` and exits. Runners never mount it. This decision mounted it read-only; ADR 0029 makes it read and write, so the server can write runs' branches, and only those.
 
-**git runs through one package.** `packages/git` runs git through `execFile` with an argument array and a minimal environment (ADR 0025), for the worker, the server and the runner alike. Nothing else in the codebase starts a program.
+**git runs through one package.** `packages/git` runs git through `execFile` with an argument array and a minimal environment (ADR 0025), for the worker, the server and the runner alike. Nothing else in the codebase starts a program, except the runner's agent and test command (ADR 0029).
 
 **The runner keeps a cache and a worktree per job.** For each claimed job, the runner:
 
@@ -42,7 +43,7 @@ Paths and branch names are built only from parsed IDs and the parsed base commit
 
 - Runners hold only the repositories of jobs they have worked, and fetch one only while they hold a lease on a job of that project. ADR 0025's shared volume is no longer a runner's concern.
 - Every fetch sends the whole of `main`. Repositories in phase 1 are small seeds, so this is cheap; a project that grows large needs incremental fetches, which a bundle can carry later (`git bundle create` with the runner's last known commit as a prerequisite).
-- The server needs git in its image, and a read-only mount of the volume, which only works while the server and the worker share a host. A server on another host needs the repositories served to it, which is a later decision.
+- The server needs git in its image, and a mount of the volume, which only works while the server and the worker share a host. A server on another host needs the repositories served to it, which is a later decision.
 
 ## Alternatives considered
 
