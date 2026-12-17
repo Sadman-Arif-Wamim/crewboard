@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-17
+- Amended by: [ADR 0031](0031-mcp-server-for-agents.md)
 
 ## Context
 

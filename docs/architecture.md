@@ -64,13 +64,13 @@ Temporal runs in the Compose stack, and the worker connects to it. Everything el
 - Ticket pipelines as Temporal workflows <Badge type="info" text="Planned" />, one per ticket, with stages as activities and human gates as signals ([ADR 0004](adr/0004-temporal-for-pipelines)).
 - Runners pair with an organization ([ADR 0026](adr/0026-runner-pairing)): a runner asks, a signed-in person types the code from its log to approve it, and the runner then receives a credential of its own, which can be revoked.
 - Runners claim stage jobs through leases with fencing tokens, so a runner that wakes up late can never overwrite newer work ([ADR 0008](adr/0008-leases-with-fencing-tokens), [ADR 0027](adr/0027-stage-jobs-and-the-runner-claim-protocol)). Every write after a claim sends the lease's token, and a stale one is refused with nothing changed.
-- Runners as ACP clients, and an MCP server per run <Badge type="info" text="Planned" /> offering the board's tools to agents ([ADR 0005](adr/0005-acp-and-mcp-for-agents)).
-- Each run gets a capability token ([ADR 0011](adr/0011-capability-tokens-for-agents)): a short-lived signed token naming its ticket, its allowed tools and its lease. One policy function decides every tool call from it, and a new lease makes it useless. The runner fetches it once it holds the job, and the server never stores it ([ADR 0030](adr/0030-delivering-capability-tokens)). Agents start using it with the MCP server <Badge type="info" text="Planned" />.
+- Runners drive agents over ACP, and the server offers agents the board's tools over MCP ([ADR 0005](adr/0005-acp-and-mcp-for-agents), [ADR 0031](adr/0031-mcp-server-for-agents)). At `/v1/orgs/{org_id}/mcp` an agent reads its ticket and the tickets it waits for, posts progress, attaches text documents and asks for a review. Every call's decision is an event, and every write is fenced by the run's lease.
+- Each run gets a capability token ([ADR 0011](adr/0011-capability-tokens-for-agents)): a short-lived signed token naming its ticket, its allowed tools and its lease. One policy function decides every tool call from it, and a new lease makes it useless. The runner fetches it once it holds the job, and the server never stores it ([ADR 0030](adr/0030-delivering-capability-tokens)). It passes the token to the agent when their session starts, and keeps it out of what the agent says back.
 - A merge queue for agent pull requests <Badge type="info" text="Planned" /> ([ADR 0013](adr/0013-merge-queue-for-agent-pull-requests)).
 
 ## Observability
 
-The server and the worker export OpenTelemetry traces over OTLP, and the Compose stack runs Jaeger to view them. Linking every agent run's trace to its ticket <Badge type="info" text="Planned" /> arrives with the runners.
+The server and the worker export OpenTelemetry traces over OTLP, and the Compose stack runs Jaeger to view them. A run's API calls and its agent's tool calls are one trace ([ADR 0031](adr/0031-mcp-server-for-agents)). Linking that trace to its ticket on the board <Badge type="info" text="Planned" /> comes later.
 
 ## Further reading
 
