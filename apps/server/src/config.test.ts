@@ -1,11 +1,15 @@
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseConfig } from './config.ts';
 
 const databaseUrl = 'postgres://example-user:example-password@db.example.com:5432/crewboard';
 
-/** The variables without a default: the database and where passkeys are used. */
+const reposDir = resolve('example-repos');
+
+/** The variables without a default: the database, where passkeys are used, and repositories. */
 const required = {
   CREWBOARD_DATABASE_URL: databaseUrl,
+  CREWBOARD_REPOS_DIR: reposDir,
   CREWBOARD_WEBAUTHN_RP_ID: 'localhost',
   CREWBOARD_ALLOWED_ORIGINS: 'http://localhost:5173',
 };
@@ -37,6 +41,10 @@ describe('parseConfig', () => {
           maxConcurrentReads: 4,
         },
         leaseDurationMs: 30_000,
+        repositories: {
+          reposDir,
+          bundles: { maxConcurrentBuilds: 2, buildTimeoutMs: 60_000 },
+        },
       },
     });
   });
@@ -50,6 +58,7 @@ describe('parseConfig', () => {
       CREWBOARD_REQUEST_TIMEOUT_MS: '4000',
       CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '45000',
       CREWBOARD_DATABASE_URL: 'postgresql://db.example.com/crewboard',
+      CREWBOARD_REPOS_DIR: reposDir,
       CREWBOARD_WEBAUTHN_RP_ID: 'crewboard.example.com',
       CREWBOARD_WEBAUTHN_RP_NAME: 'Example crewboard',
       CREWBOARD_ALLOWED_ORIGINS:
@@ -59,6 +68,8 @@ describe('parseConfig', () => {
       CREWBOARD_FEED_DRAIN_TIMEOUT_MS: '5000',
       CREWBOARD_FEED_MAX_CONCURRENT_READS: '2',
       CREWBOARD_LEASE_DURATION_MS: '45000',
+      CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: '4',
+      CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS: '90000',
       UNRELATED: 'ignored',
     });
     expect(config).toEqual({
@@ -87,6 +98,10 @@ describe('parseConfig', () => {
           maxConcurrentReads: 2,
         },
         leaseDurationMs: 45_000,
+        repositories: {
+          reposDir,
+          bundles: { maxConcurrentBuilds: 4, buildTimeoutMs: 90_000 },
+        },
       },
     });
   });
@@ -97,6 +112,7 @@ describe('parseConfig', () => {
       'CREWBOARD_DATABASE_URL',
       'CREWBOARD_WEBAUTHN_RP_ID',
       'CREWBOARD_ALLOWED_ORIGINS',
+      'CREWBOARD_REPOS_DIR',
     ]);
   });
 
@@ -108,6 +124,7 @@ describe('parseConfig', () => {
       CREWBOARD_REQUEST_TIMEOUT_MS: '1.5',
       CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '0',
       CREWBOARD_DATABASE_URL: 'https://db.example.com',
+      CREWBOARD_REPOS_DIR: reposDir,
       CREWBOARD_WEBAUTHN_RP_ID: 'localhost',
       CREWBOARD_ALLOWED_ORIGINS: 'http://localhost:5173',
     });
@@ -140,6 +157,29 @@ describe('parseConfig', () => {
     expect(issuesFor('3600000')).toEqual([]);
     expect(issuesFor('999')).toEqual(['CREWBOARD_LEASE_DURATION_MS']);
     expect(issuesFor('3600001')).toEqual(['CREWBOARD_LEASE_DURATION_MS']);
+  });
+
+  it('requires an absolute repositories folder', () => {
+    const issuesFor = (environment: Record<string, string | undefined>) => {
+      const config = parseConfig({ ...required, ...environment });
+      return config.ok ? [] : config.error.issues.map((issue) => issue.variable);
+    };
+    expect(issuesFor({ CREWBOARD_REPOS_DIR: undefined })).toEqual(['CREWBOARD_REPOS_DIR']);
+    expect(issuesFor({ CREWBOARD_REPOS_DIR: 'relative/repos' })).toEqual(['CREWBOARD_REPOS_DIR']);
+  });
+
+  it('keeps bundle builds to at least one at once, each given at least a second', () => {
+    const issuesFor = (environment: Record<string, string>) => {
+      const config = parseConfig({ ...required, ...environment });
+      return config.ok ? [] : config.error.issues.map((issue) => issue.variable);
+    };
+    expect(issuesFor({ CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: '0' })).toEqual([
+      'CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS',
+    ]);
+    expect(issuesFor({ CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS: '999' })).toEqual([
+      'CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS',
+    ]);
+    expect(issuesFor({ CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: '1' })).toEqual([]);
   });
 
   it('accepts port 0, which lets the operating system pick a free port', () => {
