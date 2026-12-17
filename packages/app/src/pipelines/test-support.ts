@@ -7,11 +7,13 @@ import {
   type Ticket,
   type TicketEvent,
 } from '@crewboard/domain';
-import type { StageJobId, TicketId } from '@crewboard/kernel';
+import type { ProjectId, RunId, StageJobId, TicketId } from '@crewboard/kernel';
+import type { MergeStore, RecordedMerge } from './merge-ports.ts';
 import type { PipelineStore, StageJobAttachments } from './ports.ts';
 
 export interface InMemoryPipelines {
   readonly store: PipelineStore;
+  readonly mergeStore: MergeStore;
   readonly tickets: Map<TicketId, Ticket>;
   readonly jobs: Map<StageJobId, StageJob>;
   readonly blockerIds: Map<TicketId, readonly TicketId[]>;
@@ -19,6 +21,9 @@ export interface InMemoryPipelines {
   /** The types of the events appended, in order. */
   readonly events: string[];
   readonly ticketEvents: TicketEvent[];
+  readonly merges: Map<RunId, RecordedMerge>;
+  /** Repositories another merge holds the lock of. */
+  readonly lockedRepositories: Set<ProjectId>;
 }
 
 function isOpen(job: StageJob): job is OpenStageJob {
@@ -32,9 +37,39 @@ export function createInMemoryPipelines(): InMemoryPipelines {
   const attachments = new Map<StageJobId, StageJobAttachments>();
   const events: string[] = [];
   const ticketEvents: TicketEvent[] = [];
+  const merges = new Map<RunId, RecordedMerge>();
+  const lockedRepositories = new Set<ProjectId>();
   const all = () => [...jobs.values()];
   return {
     ...{ tickets, jobs, blockerIds, attachments, events, ticketEvents },
+    ...{ merges, lockedRepositories },
+    mergeStore: {
+      tryLockRepository: (projectId) => Promise.resolve(!lockedRepositories.has(projectId)),
+      findMerge: (runId) => Promise.resolve(merges.get(runId)),
+      latestChange: (ticketId) =>
+        Promise.resolve(
+          all()
+            .filter((job) => job.ticketId === ticketId)
+            .flatMap((job) =>
+              job.status === 'completed' &&
+              job.result?.outcome === 'succeeded' &&
+              job.result.change !== null
+                ? [{ runId: job.runId, commit: job.result.change.commit }]
+                : [],
+            )
+            .at(-1),
+        ),
+      recordMerge: (merge) => {
+        if (merges.has(merge.runId)) {
+          throw new Error('A run is merged only once.');
+        }
+        merges.set(merge.runId, merge);
+        if (merge.outcome.kind === 'merged') {
+          events.push('TicketMerged');
+        }
+        return Promise.resolve();
+      },
+    },
     store: {
       lockTicket: (projectId, ticketId) => {
         const ticket = tickets.get(ticketId);
