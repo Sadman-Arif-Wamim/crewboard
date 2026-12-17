@@ -60,9 +60,9 @@ describe('the tools that write', () => {
   });
 
   it.each(writes)('%s changes nothing with a stale token, and records it', async (name, args) => {
-    const { connect, run, clock, stored, decisions, tokenFor } = await aSetup();
+    const { connect, run, stored, decisions, tokenFor } = await aSetup();
     const stale = await connect();
-    clock.advanceMs(30_000);
+    run.handBack();
     const next = await run.claim();
     expect(errorOf(await stale.callTool({ name, arguments: args }))).toMatch(/^StaleCapability: /);
     expect(stored()).toEqual({ progress: [], artifacts: [], reviews: [] });

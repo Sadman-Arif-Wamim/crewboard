@@ -9,19 +9,23 @@ import {
   parseTicketDescription,
   parseTicketTitle,
   TicketStatus,
-  type DraftTicket,
+  type Ticket,
 } from '@crewboard/domain';
 import {
   err,
   ok,
   ProjectId,
+  RunId,
   TicketId,
+  UserId,
+  assertNever,
   type CancellationSignal,
   type OrgId,
+  type Result,
 } from '@crewboard/kernel';
 import { withAbortSignal } from '../abort-signal.ts';
 import type { EventStore } from '../events/event-store.ts';
-import { dateField, nullableStringField, stringField } from '../rows.ts';
+import { dateField, nullableDateField, nullableStringField, stringField } from '../rows.ts';
 import {
   queryRunnerOf,
   withOrgTransaction,
@@ -31,7 +35,8 @@ import {
 } from '../transaction.ts';
 
 /** The columns `ticketFrom` reads. */
-export const ticketColumns = 'id, project_id, title, description, lane, status, created_at';
+export const ticketColumns =
+  'id, project_id, title, description, lane, status, created_at, run_id, status_since, approved_by, block_reason';
 
 // org_id is named as well as left to row-level security, so tenancy holds twice. Two statements
 // rather than `$3 IS NULL OR id > $3`: each is one range of the (org_id, project_id, id) index.
@@ -53,37 +58,71 @@ WHERE org_id = $1 AND ticket_id = ANY($2::uuid[]) ORDER BY ticket_id, blocker_id
  * and a row whose ticket columns are null means the project lacks the ticket.
  */
 export const oneTicketSql = `SELECT
-  t.id, t.project_id, t.title, t.description, t.lane, t.status, t.created_at
+  ${ticketColumns
+    .split(', ')
+    .map((column) => `t.${column}`)
+    .join(', ')}
 FROM projects AS p
 LEFT JOIN tickets AS t ON t.org_id = p.org_id AND t.project_id = p.id AND t.id = $3
 WHERE p.org_id = $1 AND p.id = $2`;
 
-/**
- * A stored ticket. Only drafts can be stored until transitions are (architecture rule 1); the
- * columns holding each later state's data arrive with them, and so does reading those states.
- */
-export function ticketFrom(row: unknown): DraftTicket {
-  const status = stringField(row, 'status');
-  if (status !== TicketStatus.Draft) {
-    throw new Error(`A stored ticket is ${status}, which this version cannot read yet.`);
+function isStatus(value: string): value is TicketStatus {
+  return Object.values(TicketStatus).some((status) => status === value);
+}
+
+/** A column the ticket's status needs; the table's checks keep it there. */
+function present<T>(value: T | null): T {
+  if (value === null) {
+    throw new Error('A stored ticket lacks a column its status needs.');
   }
-  const id = TicketId.parse(stringField(row, 'id'));
-  const projectId = ProjectId.parse(stringField(row, 'project_id'));
-  const title = parseTicketTitle(stringField(row, 'title'));
-  const description = parseTicketDescription(stringField(row, 'description'));
-  const lane = parseLane(stringField(row, 'lane'));
-  if (!id.ok || !projectId.ok || !title.ok || !description.ok || !lane.ok) {
+  return value;
+}
+
+function parsed<T>(result: Result<T, unknown>): T {
+  if (!result.ok) {
     throw new Error('A stored ticket does not parse.');
   }
-  return {
-    status,
-    id: id.value,
-    projectId: projectId.value,
-    title: title.value,
-    description: description.value,
-    lane: lane.value,
+  return result.value;
+}
+
+/** A stored ticket in its state, with only the data that state carries. */
+export function ticketFrom(row: unknown): Ticket {
+  const status = stringField(row, 'status');
+  if (!isStatus(status)) {
+    throw new Error('A stored ticket has an unknown status.');
+  }
+  const base = {
+    id: parsed(TicketId.parse(stringField(row, 'id'))),
+    projectId: parsed(ProjectId.parse(stringField(row, 'project_id'))),
+    title: parsed(parseTicketTitle(stringField(row, 'title'))),
+    description: parsed(parseTicketDescription(stringField(row, 'description'))),
+    lane: parsed(parseLane(stringField(row, 'lane'))),
     createdAtEpochMs: dateField(row, 'created_at').getTime(),
   };
+  const since = () => present(nullableDateField(row, 'status_since')).getTime();
+  const runId = () => parsed(RunId.parse(present(nullableStringField(row, 'run_id'))));
+  switch (status) {
+    case TicketStatus.Draft:
+      return { ...base, status };
+    case TicketStatus.Ready:
+      return { ...base, status, readyAtEpochMs: since() };
+    case TicketStatus.InProgress:
+      return { ...base, status, runId: runId(), startedAtEpochMs: since() };
+    case TicketStatus.InQa:
+      return { ...base, status, runId: runId(), qaStartedAtEpochMs: since() };
+    case TicketStatus.InReview:
+      return { ...base, status, reviewRequestedAtEpochMs: since() };
+    case TicketStatus.Done: {
+      const approvedBy = parsed(UserId.parse(present(nullableStringField(row, 'approved_by'))));
+      return { ...base, status, approvedBy, doneAtEpochMs: since() };
+    }
+    case TicketStatus.Blocked: {
+      const reason = present(nullableStringField(row, 'block_reason'));
+      return { ...base, status, reason, blockedAtEpochMs: since() };
+    }
+    default:
+      return assertNever(status);
+  }
 }
 
 /** A ticket ID column of a stored row, which always parses. */

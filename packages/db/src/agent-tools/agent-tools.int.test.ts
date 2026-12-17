@@ -120,6 +120,13 @@ async function aRun() {
     return claimed.job;
   };
   const job = await claim();
+  /** The runner gives the job back to the queue, keeping its token. */
+  const handBack = () =>
+    owner.query(
+      `UPDATE stage_jobs SET status = 'queued', lease_id = NULL, holder_runner_id = NULL,
+         lease_expires_at = NULL WHERE id = $1`,
+      [job.id],
+    );
   const capability = capabilityFor(job, clock, {
     tools: agentTools,
     lifetimeMs: parsed(parseCapabilityLifetime(600_000)),
@@ -136,7 +143,10 @@ async function aRun() {
       )
     ).rows;
   const call = { capability, traceId };
-  return { orgId, projectId, ticketId, blockerId, job, call, claim, write, agentEvents };
+  return {
+    ...{ orgId, projectId, ticketId, blockerId },
+    ...{ job, call, claim, handBack, write, agentEvents },
+  };
 }
 
 function writeDeps(transaction: OrgTransaction) {
@@ -254,7 +264,7 @@ describe('the tools that write', () => {
 
   it('change nothing with a capability whose lease was taken over, but record the refusal', async () => {
     const run = await aRun();
-    clock.advanceMs(30_000);
+    await run.handBack();
     await run.claim();
     const refusals = await run.write(async (deps) => [
       await postAgentProgress(deps, { ...run.call, text: 'Late.' }, signal),
@@ -281,7 +291,7 @@ describe('the tools that write', () => {
       run.write((deps) => requestAgentReview(deps, { ...call, summary: 'Done.' }, signal));
     expect((await ask(run.call)).ok).toBe(true);
     expect(await ask(run.call)).toMatchObject({ error: { code: 'ReviewAlreadyRequested' } });
-    clock.advanceMs(30_000);
+    await run.handBack();
     const next = capabilityFor(await run.claim(), clock, {
       tools: agentTools,
       lifetimeMs: parsed(parseCapabilityLifetime(600_000)),

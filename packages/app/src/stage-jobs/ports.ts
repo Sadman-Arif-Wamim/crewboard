@@ -1,4 +1,5 @@
 import type {
+  AbandonedStageJob,
   CommitId,
   CompletedStageJob,
   FencingToken,
@@ -9,6 +10,7 @@ import type {
   ProgressTotals,
   QueuedStageJob,
   StageJob,
+  StageJobAbandoned,
   StageJobClaimed,
   StageJobCompleted,
   StageJobReleased,
@@ -23,6 +25,8 @@ export interface JobTicket {
   readonly title: TicketTitle;
   readonly description: TicketDescription;
   readonly lane: Lane;
+  /** What the last check of the ticket's work found, when it sent the work back. */
+  readonly notes: string | null;
 }
 
 /** Reads a stage job outside any write, in a transaction of its own. */
@@ -50,11 +54,11 @@ export interface StageJobReader {
  */
 export interface StageJobStore {
   /**
-   * The organization's oldest job a runner may claim at `nowEpochMs`, queued or with a lease
-   * that ran out, locked until the transaction ends. Jobs other transactions have locked are
+   * The organization's oldest job that is queued, or whose lease ran out by `nowEpochMs` and must
+   * be abandoned, locked until the transaction ends. Jobs other transactions have locked are
    * skipped, so two runners claiming at once never get the same one. Undefined if there is none.
    */
-  lockNextClaimable(nowEpochMs: number): Promise<StageJob | undefined>;
+  lockNextDue(nowEpochMs: number): Promise<StageJob | undefined>;
   /** The job, locked until the transaction ends; undefined if the organization has none. */
   lock(id: StageJobId): Promise<StageJob | undefined>;
   /**
@@ -67,6 +71,11 @@ export interface StageJobStore {
     event: StageJobClaimed,
     traceId: string,
   ): Promise<{ readonly eventSeq: number }>;
+  /**
+   * Ends the job without a result, if it is still open with the token it had when locked, and
+   * appends its event.
+   */
+  saveAbandoned(job: AbandonedStageJob, event: StageJobAbandoned, traceId: string): Promise<void>;
   /** Stores the renewed expiry, if `claim` still holds the job's lease at `nowEpochMs`. */
   saveRenewal(job: LeasedStageJob, claim: LeaseClaim, nowEpochMs: number): Promise<void>;
   /** Queues the job again, if `claim` still holds its lease at `nowEpochMs`, with its event. */

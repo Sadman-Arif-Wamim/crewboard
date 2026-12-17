@@ -167,6 +167,7 @@ beforeEach(async () => {
     stage: 'build',
     attempt: 1,
     baseCommit: base,
+    baseRunId: null,
     queuedAtEpochMs: 1_800_000_000_000,
     status: 'leased',
     lease: {

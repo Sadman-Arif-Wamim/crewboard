@@ -1,5 +1,4 @@
 import {
-  assertNever,
   err,
   ok,
   type Clock,
@@ -9,7 +8,7 @@ import {
   type Result,
   type RunId,
   type RunnerId,
-  type StageJobId,
+  StageJobId,
   type TicketId,
 } from '@crewboard/kernel';
 import type { LeaseExpired, StaleLease } from '../lease/errors.ts';
@@ -17,6 +16,7 @@ import {
   checkRunnerWrite,
   grantLease,
   renewLease,
+  unleasedStage,
   type AvailableLease,
   type FencingToken,
   type HeldLease,
@@ -38,6 +38,14 @@ export type StageJobOutcome = (typeof stageJobOutcomes)[number];
 export const stageJobReleaseReasons = ['shutdown', 'runner_error'] as const;
 export type StageJobReleaseReason = (typeof stageJobReleaseReasons)[number];
 
+/**
+ * Why a stage job ended without a result: its runner stopped renewing the lease, or the pipeline
+ * moved on without it, such as after the stage's timeout. Either way nobody can claim it or write
+ * to it again; a retry is a new job (ADR 0032).
+ */
+export const stageJobAbandonReasons = ['lease_expired', 'superseded'] as const;
+export type StageJobAbandonReason = (typeof stageJobAbandonReasons)[number];
+
 /** The work a stage job stands for: one attempt at one stage of a ticket's pipeline run. */
 export interface StageJobWork {
   readonly id: StageJobId;
@@ -50,10 +58,15 @@ export interface StageJobWork {
   /** 1 for the first attempt; each retry is a new job with the next number. */
   readonly attempt: number;
   /**
-   * The commit on the project's `main` the job starts from, set when the job is created. The
-   * runner checks it out on the run's branch (ADR 0028).
+   * The commit the job starts from, set when the job is created. The runner checks it out on the
+   * run's branch (ADR 0028).
    */
   readonly baseCommit: CommitId;
+  /**
+   * The run of the same ticket whose branch holds `baseCommit`, such as the build a QA job checks
+   * (ADR 0033); null when the commit is on the project's `main`.
+   */
+  readonly baseRunId: RunId | null;
   readonly queuedAtEpochMs: number;
 }
 
@@ -67,8 +80,8 @@ export interface QueuedStageJob extends StageJobWork {
 }
 
 /**
- * A runner holds the job's lease. Once the lease runs out by the server's clock, the job can be
- * claimed again: expiry is judged when it matters, never stored.
+ * A runner holds the job's lease. Once the lease runs out by the server's clock, the runner's
+ * writes are refused, and the next claim in the organization abandons the job (ADR 0032).
  */
 export interface LeasedStageJob extends StageJobWork {
   readonly status: 'leased';
@@ -87,10 +100,21 @@ export interface CompletedStageJob extends StageJobWork {
   readonly completedAtEpochMs: number;
 }
 
-export type StageJob = QueuedStageJob | LeasedStageJob | CompletedStageJob;
+/** Ended without a result. Its lease keeps the last token, for the next attempt to start from. */
+export interface AbandonedStageJob extends StageJobWork {
+  readonly status: 'abandoned';
+  readonly lease: AvailableLease;
+  readonly reason: StageJobAbandonReason;
+  readonly abandonedAtEpochMs: number;
+}
 
-/** The IDs every stage job event carries: which runner worked on which ticket's stage. */
-export interface StageJobEventPayload {
+/** A stage job that has not ended. */
+export type OpenStageJob = QueuedStageJob | LeasedStageJob;
+
+export type StageJob = OpenStageJob | CompletedStageJob | AbandonedStageJob;
+
+/** The IDs that say which attempt at which ticket's stage an event is about. */
+export interface StageAttemptPayload {
   readonly orgId: OrgId;
   readonly projectId: ProjectId;
   readonly ticketId: TicketId;
@@ -98,8 +122,31 @@ export interface StageJobEventPayload {
   readonly jobId: StageJobId;
   readonly stage: string;
   readonly attempt: number;
+}
+
+/** The IDs every event a runner causes carries: which runner worked on which ticket's stage. */
+export interface StageJobEventPayload extends StageAttemptPayload {
   readonly runnerId: RunnerId;
   readonly fencingToken: FencingToken;
+}
+
+/** Recorded when the pipeline queues a job for a stage's attempt. */
+export interface StageJobQueued {
+  readonly type: 'StageJobQueued';
+  readonly version: 1;
+  readonly occurredAtEpochMs: number;
+  readonly payload: StageAttemptPayload;
+}
+
+/** Recorded when a job ends without a result, with the last fencing token granted for it. */
+export interface StageJobAbandoned {
+  readonly type: 'StageJobAbandoned';
+  readonly version: 1;
+  readonly occurredAtEpochMs: number;
+  readonly payload: StageAttemptPayload & {
+    readonly fencingToken: FencingToken;
+    readonly reason: StageJobAbandonReason;
+  };
 }
 
 /** Recorded when a runner claims a stage job, once per lease granted. */
@@ -132,7 +179,7 @@ export interface StageJobDecision<Job extends StageJob, Event> {
   readonly event: Event;
 }
 
-function eventPayload(job: StageJobWork, lease: HeldLease): StageJobEventPayload {
+function attemptPayload(job: StageJobWork): StageAttemptPayload {
   return {
     orgId: job.orgId,
     projectId: job.projectId,
@@ -141,41 +188,91 @@ function eventPayload(job: StageJobWork, lease: HeldLease): StageJobEventPayload
     jobId: job.id,
     stage: job.stage,
     attempt: job.attempt,
-    runnerId: lease.holder,
-    fencingToken: lease.fencingToken,
   };
 }
 
-/** Whether a runner may claim the job now: it is queued, or its lease ran out. */
-export function isClaimable(job: StageJob, clock: Clock): boolean {
-  switch (job.status) {
-    case 'queued':
-      return true;
-    case 'leased':
-      return clock.nowEpochMs() >= job.lease.expiresAtEpochMs;
-    case 'completed':
-      return false;
-    default:
-      return assertNever(job);
-  }
+function eventPayload(job: StageJobWork, lease: HeldLease): StageJobEventPayload {
+  return { ...attemptPayload(job), runnerId: lease.holder, fencingToken: lease.fencingToken };
 }
 
-/** Grants the job to `runner` with its next fencing token, for `durationMs`. */
+/**
+ * Queues a new job for the next attempt at a stage. `previous` is the stage's last job in the same
+ * run, if it had one, which must have ended: the new job starts from its fencing token, so every
+ * grant on the new job is above every grant on the old one (ADR 0027).
+ */
+export function queueStageJob(
+  deps: { readonly clock: Clock; readonly ids: IdGenerator },
+  work: Omit<StageJobWork, 'id' | 'attempt' | 'queuedAtEpochMs'>,
+  previous: CompletedStageJob | AbandonedStageJob | undefined,
+): StageJobDecision<QueuedStageJob, StageJobQueued> {
+  const nowEpochMs = deps.clock.nowEpochMs();
+  const job: QueuedStageJob = {
+    ...work,
+    id: StageJobId.generate(deps.ids),
+    attempt: (previous?.attempt ?? 0) + 1,
+    queuedAtEpochMs: nowEpochMs,
+    status: 'queued',
+    lease: previous?.lease ?? unleasedStage(),
+  };
+  return {
+    job,
+    event: {
+      type: 'StageJobQueued',
+      version: 1,
+      occurredAtEpochMs: nowEpochMs,
+      payload: attemptPayload(job),
+    },
+  };
+}
+
+/** Whether the job's runner let its lease run out: the job can only be abandoned now. */
+export function isOverdue(job: StageJob, clock: Clock): job is LeasedStageJob {
+  return job.status === 'leased' && clock.nowEpochMs() >= job.lease.expiresAtEpochMs;
+}
+
+/**
+ * Ends an open job without a result. No runner holds a lease on it afterwards, so a write from one
+ * that still thinks it does is refused with `StaleLease`.
+ */
+export function abandonStageJob(
+  job: OpenStageJob,
+  clock: Clock,
+  reason: StageJobAbandonReason,
+): StageJobDecision<AbandonedStageJob, StageJobAbandoned> {
+  const { lease, ...work } = job;
+  const nowEpochMs = clock.nowEpochMs();
+  return {
+    job: {
+      ...work,
+      status: 'abandoned',
+      lease: { status: 'available', fencingToken: lease.fencingToken },
+      reason,
+      abandonedAtEpochMs: nowEpochMs,
+    },
+    event: {
+      type: 'StageJobAbandoned',
+      version: 1,
+      occurredAtEpochMs: nowEpochMs,
+      payload: { ...attemptPayload(job), fencingToken: lease.fencingToken, reason },
+    },
+  };
+}
+
+/** Grants a queued job to `runner` with its next fencing token, for `durationMs`. */
 export function claimStageJob(
   job: StageJob,
   deps: { readonly clock: Clock; readonly ids: IdGenerator },
   input: { readonly runner: RunnerId; readonly durationMs: LeaseDurationMs },
 ): Result<StageJobDecision<LeasedStageJob, StageJobClaimed>, StageJobNotClaimable> {
-  const notClaimable: StageJobNotClaimable = {
-    code: 'StageJobNotClaimable',
-    message: 'The stage job is finished, or another runner’s lease on it has not run out.',
-  };
-  if (job.status === 'completed') {
-    return err(notClaimable);
+  if (job.status !== 'queued') {
+    return err({
+      code: 'StageJobNotClaimable',
+      message: 'The stage job is not waiting for a runner.',
+    });
   }
   const lease = grantLease(job.lease, deps, { holder: input.runner, durationMs: input.durationMs });
   if (!lease.ok) {
-    return err(notClaimable);
+    throw new Error('A queued stage job has a lease that someone holds.');
   }
   return ok({
     job: { ...job, status: 'leased', lease: lease.value },

@@ -1,8 +1,11 @@
 import {
   parseCommitId,
   parseFencingToken,
+  stageJobAbandonReasons,
   stageJobOutcomes,
+  type StageAttemptPayload,
   type StageJob,
+  type StageJobAbandonReason,
   type StageJobEventPayload,
   type StageJobOutcome,
   type StageJobResult,
@@ -28,7 +31,7 @@ import {
 } from '../rows.ts';
 
 export const stageJobColumns =
-  'id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at, result';
+  'id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, base_run_id, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at, result, abandoned_at, abandon_reason';
 
 function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly ok: false }): T {
   if (!result.ok) {
@@ -48,6 +51,10 @@ function isOutcome(value: string): value is StageJobOutcome {
   return (stageJobOutcomes as readonly string[]).includes(value);
 }
 
+function isAbandonReason(value: string): value is StageJobAbandonReason {
+  return (stageJobAbandonReasons as readonly string[]).includes(value);
+}
+
 /** The stored result, or null for a job completed before runners reported results. */
 function storedResultOf(row: unknown): StageJobResult | null {
   const stored = typeof row === 'object' && row !== null && 'result' in row ? row.result : null;
@@ -56,6 +63,7 @@ function storedResultOf(row: unknown): StageJobResult | null {
 
 /** A job's state follows from its status; the table's checks keep the other columns whole. */
 export function stageJobFrom(row: unknown): StageJob {
+  const baseRunId = nullableStringField(row, 'base_run_id');
   const work: StageJobWork = {
     id: parsed(StageJobId.parse(stringField(row, 'id'))),
     orgId: parsed(OrgId.parse(stringField(row, 'org_id'))),
@@ -65,6 +73,7 @@ export function stageJobFrom(row: unknown): StageJob {
     stage: stringField(row, 'stage'),
     attempt: integerField(row, 'attempt'),
     baseCommit: parsed(parseCommitId(stringField(row, 'base_commit'))),
+    baseRunId: baseRunId === null ? null : parsed(RunId.parse(baseRunId)),
     queuedAtEpochMs: dateField(row, 'queued_at').getTime(),
   };
   const fencingToken = parsed(parseFencingToken(integerField(row, 'fencing_token')));
@@ -99,13 +108,28 @@ export function stageJobFrom(row: unknown): StageJob {
         completedAtEpochMs: present(nullableDateField(row, 'completed_at')).getTime(),
       };
     }
+    case 'abandoned': {
+      const reason = present(nullableStringField(row, 'abandon_reason'));
+      if (!isAbandonReason(reason)) {
+        throw new Error('A stored stage job was abandoned for an unknown reason.');
+      }
+      return {
+        ...work,
+        status,
+        lease: { status: 'available', fencingToken },
+        reason,
+        abandonedAtEpochMs: present(nullableDateField(row, 'abandoned_at')).getTime(),
+      };
+    }
     default:
       throw new Error('A stored stage job has an unknown status.');
   }
 }
 
-/** A stage-job event's payload as stored: snake case, IDs only. */
-export function stageJobPayloadJson(payload: StageJobEventPayload): { [key: string]: JsonValue } {
+/** The payload of an event about a stage's attempt, as stored: snake case, IDs only. */
+export function stageAttemptPayloadJson(payload: StageAttemptPayload): {
+  [key: string]: JsonValue;
+} {
   return {
     org_id: payload.orgId,
     project_id: payload.projectId,
@@ -114,6 +138,13 @@ export function stageJobPayloadJson(payload: StageJobEventPayload): { [key: stri
     job_id: payload.jobId,
     stage: payload.stage,
     attempt: payload.attempt,
+  };
+}
+
+/** The payload of an event a runner caused on a stage job, as stored. */
+export function stageJobPayloadJson(payload: StageJobEventPayload): { [key: string]: JsonValue } {
+  return {
+    ...stageAttemptPayloadJson(payload),
     runner_id: payload.runnerId,
     fencing_token: payload.fencingToken,
   };

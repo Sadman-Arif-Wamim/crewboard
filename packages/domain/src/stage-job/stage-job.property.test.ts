@@ -18,8 +18,11 @@ import { describe, expect, it } from 'vitest';
 import { parseCommitId } from '../project/repository.ts';
 import { parseFencingToken, parseLeaseDuration, type FencingToken } from '../lease/lease.ts';
 import {
+  abandonStageJob,
   claimStageJob,
   completeStageJob,
+  isOverdue,
+  queueStageJob,
   releaseStageJob,
   renewStageJobLease,
   type StageJob,
@@ -103,6 +106,7 @@ describe('stage jobs under any interleaving of claims, waits and writes', () => 
             stage: 'build',
             attempt: 1,
             baseCommit,
+            baseRunId: null,
             queuedAtEpochMs: clock.nowEpochMs(),
             status: 'queued',
             lease: { status: 'available', fencingToken: parsed(parseFencingToken(startingToken)) },
@@ -115,6 +119,11 @@ describe('stage jobs under any interleaving of claims, waits and writes', () => 
             }
             const runner = runners[operation.runner] ?? RunnerId.generate(fixedIds);
             if (operation.kind === 'claim') {
+              // A claim first ends a job whose lease ran out, and the pipeline queues its retry.
+              if (isOverdue(job, clock)) {
+                const { job: ended } = abandonStageJob(job, clock, 'lease_expired');
+                job = queueStageJob(deps, ended, ended).job;
+              }
               const claim = claimStageJob(job, deps, { runner, durationMs });
               if (claim.ok) {
                 expect(claim.value.job.lease.fencingToken).toBe(

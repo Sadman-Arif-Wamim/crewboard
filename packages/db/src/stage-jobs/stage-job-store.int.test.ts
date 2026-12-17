@@ -33,7 +33,7 @@ import {
 import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
 import { progressStoreIn } from './progress-store.ts';
 import { createStageJobReader } from './stage-job-reader.ts';
-import { nextClaimableSql, stageJobStoreIn } from './stage-job-store.ts';
+import { nextDueSql, stageJobStoreIn } from './stage-job-store.ts';
 
 const startEpochMs = 1_800_000_000_000;
 const clock = createManualClock({ startEpochMs });
@@ -194,7 +194,7 @@ describe('claiming', () => {
     const job = await org.aJob();
 
     const answers = await inOrg(org.orgId, async (first) => {
-      const locked = await first.store.lockNextClaimable(clock.nowEpochMs());
+      const locked = await first.store.lockNextDue(clock.nowEpochMs());
       const second = await claim(org.orgId, org.bob);
       return { locked: locked?.id, second };
     });
@@ -202,17 +202,40 @@ describe('claiming', () => {
     expect(answers).toEqual({ locked: job, second: { kind: 'none' } });
   });
 
-  it('claims a job again once its lease runs out by the app’s clock', async () => {
+  it('abandons a job whose lease ran out by the app’s clock, and claims the next', async () => {
     const org = await anOrganizationWithRunners();
-    const job = await org.aJob();
+    const lost = await org.aJob(0, 5_000);
     await claim(org.orgId, org.alice);
     expect(await claim(org.orgId, org.bob)).toEqual({ kind: 'none' });
 
     clock.advanceMs(30_000);
-    const again = await claim(org.orgId, org.bob);
+    const next = await org.aJob();
+    expect(await claim(org.orgId, org.bob)).toMatchObject({ kind: 'claimed', job: { id: next } });
 
-    expect(again).toMatchObject({ kind: 'claimed', job: { id: job } });
-    expect(await storedJob(job)).toMatchObject({ fencing_token: 2, holder_runner_id: org.bob });
+    expect(await storedJob(lost)).toMatchObject({
+      status: 'abandoned',
+      fencing_token: 1,
+      holder_runner_id: null,
+      outcome: null,
+    });
+    const job = await createStageJobReader({ pool: postgres.app }).findJob(
+      org.orgId,
+      lost,
+      AbortSignal.timeout(10_000),
+    );
+    expect(job).toMatchObject({
+      status: 'abandoned',
+      reason: 'lease_expired',
+      abandonedAtEpochMs: clock.nowEpochMs(),
+    });
+    expect((await eventsOf(org.orgId)).slice(1)).toMatchObject([
+      {
+        type: 'stage_job.abandoned',
+        actor: { kind: 'system', component: 'pipeline' },
+        payload: { job_id: lost, fencing_token: 1, reason: 'lease_expired' },
+      },
+      { type: 'stage_job.claimed', payload: { job_id: next } },
+    ]);
   });
 });
 
@@ -357,7 +380,7 @@ describe('createStageJobReader', () => {
     expect(await reader.findJobWithTicket(orgId, jobId, AbortSignal.timeout(10_000))).toMatchObject(
       {
         job: { id: jobId, status: 'queued' },
-        ticket: { title: 'Add a health endpoint', description: '', lane: 'backend' },
+        ticket: { title: 'Add a health endpoint', description: '', lane: 'backend', notes: null },
       },
     );
     expect(
@@ -404,7 +427,7 @@ describe('the claim query', () => {
       busy.orgId,
       async (transaction) => {
         const rows = await queryRunnerOf(transaction).query(
-          `EXPLAIN (ANALYZE, BUFFERS) ${nextClaimableSql}`,
+          `EXPLAIN (ANALYZE, BUFFERS) ${nextDueSql}`,
           [busy.orgId, new Date(clock.nowEpochMs())],
         );
         return rows.rows
