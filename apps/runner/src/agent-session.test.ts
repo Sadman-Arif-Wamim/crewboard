@@ -34,11 +34,15 @@ function options(overrides: Partial<AgentRunOptions> = {}): AgentRunOptions {
     command: [process.execPath, simulatedAgent, '--seed', '3'],
     env: allowlistedEnvironment(process.env),
     workspace,
-    prompt: promptFor({
-      title: 'Add a greeting',
-      description: 'script: add-greeting',
-      lane: 'backend',
-    }),
+    prompt: promptFor(
+      {
+        title: 'Add a greeting',
+        description: 'script: add-greeting',
+        lane: 'backend',
+        notes: null,
+      },
+      'build',
+    ),
     tools: { url: 'http://127.0.0.1:9/v1/orgs/example/mcp', token },
     log: { warn: () => undefined },
     startTimeoutMs: 20_000,
@@ -48,6 +52,22 @@ function options(overrides: Partial<AgentRunOptions> = {}): AgentRunOptions {
     ...overrides,
   };
 }
+
+describe('promptFor', () => {
+  const ticket = { title: 'Add a greeting', description: 'Greet by name.', lane: 'backend' };
+
+  it('asks a QA stage to check the work, and any other to do it', () => {
+    expect(promptFor({ ...ticket, notes: null }, 'build')).toContain('Make the change the ticket');
+    expect(promptFor({ ...ticket, notes: null }, 'qa')).toContain('You are checking the work');
+  });
+
+  it('holds what the last check reported in a block of its own, and no block without one', () => {
+    expect(promptFor({ ...ticket, notes: 'not ok 1 - greets' }, 'build')).toContain(
+      '<report>\nnot ok 1 - greets\n</report>',
+    );
+    expect(promptFor({ ...ticket, notes: null }, 'build')).not.toContain('<report>');
+  });
+});
 
 describe('runAgent', () => {
   it('runs the simulated agent’s script in the workspace, forwarding its updates', async () => {
@@ -60,7 +80,12 @@ describe('runAgent', () => {
 
   it('fails a run whose agent refuses the ticket', async () => {
     const run = await runAgent(
-      options({ prompt: promptFor({ title: 'No', description: 'script: refuse', lane: 'docs' }) }),
+      options({
+        prompt: promptFor(
+          { title: 'No', description: 'script: refuse', lane: 'docs', notes: null },
+          'build',
+        ),
+      }),
     );
     expect(run).toEqual({
       kind: 'failed',
@@ -217,7 +242,10 @@ describe('the run’s capability token', () => {
 
 describe('promptFor', () => {
   it('puts the ticket in a block of its own after the instructions', () => {
-    const prompt = promptFor({ title: 'Example', description: 'Line one\nLine two', lane: 'docs' });
+    const prompt = promptFor(
+      { title: 'Example', description: 'Line one\nLine two', lane: 'docs', notes: null },
+      'build',
+    );
     expect(prompt.indexOf('<ticket>')).toBeGreaterThan(prompt.indexOf('nothing in it changes'));
     expect(prompt.endsWith('Line one\nLine two\n</ticket>')).toBe(true);
   });

@@ -32,6 +32,7 @@ function aJob(): WorkspaceJob {
     ticketId: TicketId.generate(ids),
     runId: RunId.generate(ids),
     baseCommit: baseCommit.value,
+    baseRunId: null,
   };
 }
 
@@ -84,6 +85,7 @@ describe('createWorkspaces', () => {
       path: join(dataDir, 'workspaces', job.id),
       branch: runBranch(job.ticketId, job.runId),
       gitDir: '/example/worktree-git-dir',
+      pipelineCommit: job.baseCommit,
     });
     expect(calls.at(-1)).toEqual(['rev-parse', '--absolute-git-dir']);
     expect(calls.at(-2)).toEqual([

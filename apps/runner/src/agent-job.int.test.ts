@@ -4,7 +4,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ProgressEntry } from '@crewboard/domain';
+import { parseCommitId, type ProgressEntry } from '@crewboard/domain';
 import { createGit, type Git } from '@crewboard/git';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -36,13 +36,13 @@ const retry = {
   max_interval_seconds: 1,
 };
 
-/** A pipeline whose build stage runs `script` with Node as its test command. */
-function pipelineTesting(script: string) {
+/** A pipeline whose one agent stage runs `script` with Node as its test command. */
+function pipelineTesting(script: string, stage = 'build') {
   return JSON.stringify({
     version: 1,
     stages: [
       {
-        name: 'build',
+        name: stage,
         kind: 'agent',
         timeout_minutes: 5,
         retry,
@@ -73,7 +73,11 @@ async function aWorkspace(files: Readonly<Record<string, string>>): Promise<Agen
     { signal },
   );
   const gitDir = (await git.run(['rev-parse', '--absolute-git-dir'], { signal, cwd: path })).trim();
-  return { path, branch, gitDir };
+  const pipelineCommit = parseCommitId(baseCommit);
+  if (!pipelineCommit.ok) {
+    throw new Error(pipelineCommit.error.message);
+  }
+  return { path, branch, gitDir, pipelineCommit: pipelineCommit.value };
 }
 
 function aJob(): ClaimedJob {
@@ -85,6 +89,7 @@ function aJob(): ClaimedJob {
     stage: 'build',
     attempt: 1,
     baseCommit,
+    baseRunId: null,
     fencingToken: 1,
     leaseDurationMs: 30_000,
   };
@@ -102,6 +107,7 @@ function deps(
             title: 'Add a greeting',
             description: options.description ?? 'script: add-greeting',
             lane: 'backend',
+            notes: null,
           },
         }),
       capabilityOf: () =>
@@ -214,6 +220,30 @@ describe('runAgentJob with the simulated agent', () => {
     expect(run).toMatchObject({
       kind: 'finished',
       result: { outcome: 'failed', reason: 'empty_change', change: null, test: null },
+    });
+    expect(pushedBundles).toEqual([]);
+  }, 60_000);
+
+  it('lets a QA stage that changes nothing pass or fail by its test alone', async () => {
+    const greeting = 'export function greeting(name) {\n  return `Hello, ${name}!`;\n}\n';
+    workspace = await aWorkspace({
+      '.crewboard/pipeline.json': pipelineTesting(
+        'process.exit(require("node:fs").existsSync("broken") ? 3 : 0)',
+        'qa',
+      ),
+      // Ignored, so the test sees it and the run commits nothing.
+      '.gitignore': 'broken\n',
+      'src/greeting.js': greeting,
+    });
+    const job = { ...aJob(), stage: 'qa' };
+    expect(await runAgentJob(deps(), job, workspace, signal)).toMatchObject({
+      kind: 'finished',
+      result: { outcome: 'succeeded', change: null, test: { status: 'passed' } },
+    });
+    await writeFile(join(workspace.path, 'broken'), '');
+    expect(await runAgentJob(deps(), job, workspace, signal)).toMatchObject({
+      kind: 'finished',
+      result: { reason: 'tests_failed', change: null, test: { status: 'failed', exitCode: 3 } },
     });
     expect(pushedBundles).toEqual([]);
   }, 60_000);

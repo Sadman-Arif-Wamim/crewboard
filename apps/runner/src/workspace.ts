@@ -1,12 +1,13 @@
 // Each claimed job runs in a git worktree of its own, so agents working in parallel never see
 // each other's changes. The runner keeps one bare cache repository per project, fetched from the
 // bundles the server hands out (ADR 0028), and adds a worktree for each job at the job's base
-// commit, on the run's branch. Every path and branch name is built from parsed IDs and the parsed
+// commit, on the run's branch. The bundle of a job that continues from an earlier run of its ticket
+// also holds that run's branch (ADR 0033). Every path and branch name is built from parsed IDs and the parsed
 // base commit; nothing a ticket says ever reaches git, which runs through execFile with an
 // argument array (@crewboard/git).
 import { access, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { CommitId } from '@crewboard/domain';
+import { parseCommitId, type CommitId } from '@crewboard/domain';
 import { GitFailed, pathInside, repositoryPath, type Git } from '@crewboard/git';
 import type { OrgId, ProjectId, RunId, StageJobId, TicketId } from '@crewboard/kernel';
 
@@ -18,6 +19,8 @@ export interface WorkspaceJob {
   readonly ticketId: TicketId;
   readonly runId: RunId;
   readonly baseCommit: CommitId;
+  /** The ticket's earlier run whose branch holds `baseCommit`; null when `main` does. */
+  readonly baseRunId: RunId | null;
 }
 
 /** A job's checkout: the folder the agent works in, on the run's branch. */
@@ -29,6 +32,12 @@ export interface Workspace {
    * commits through it rather than the workspace's .git file, which the agent could rewrite.
    */
   readonly gitDir: string;
+  /**
+   * The commit to read the pipeline at: the one on `main` the ticket's work started from. An
+   * earlier run's agent may have changed the pipeline file after it, and must not choose its own
+   * tests.
+   */
+  readonly pipelineCommit: CommitId;
 }
 
 /** What a sweep at startup removed. */
@@ -168,6 +177,22 @@ export function createWorkspaces(deps: {
     return listed.split('\n').filter((branch) => branch !== '');
   }
 
+  /** The commit on `main` that the work leading to `commit` started from. */
+  async function startOnMain(
+    gitDir: string,
+    commit: CommitId,
+    signal: AbortSignal,
+  ): Promise<CommitId> {
+    const base = await git.run([`--git-dir=${gitDir}`, 'merge-base', cachedMainRef, commit], {
+      signal,
+    });
+    const start = parseCommitId(base.trim());
+    if (!start.ok) {
+      throw new Error('git answered a commit ID that does not parse.');
+    }
+    return start.value;
+  }
+
   return {
     downloadPath: downloadOf,
 
@@ -185,6 +210,10 @@ export function createWorkspaces(deps: {
           '--no-tags',
           downloadOf(job),
           `+refs/heads/main:${cachedMainRef}`,
+          // Its commits only, no ref: the worktree made below is what keeps them.
+          ...(job.baseRunId === null
+            ? []
+            : [`refs/heads/${runBranch(job.ticketId, job.baseRunId)}`]),
         ],
         { signal },
       );
@@ -208,7 +237,15 @@ export function createWorkspaces(deps: {
         signal,
         cwd: path,
       });
-      return { path, branch, gitDir: worktreeGitDir.trim() };
+      return {
+        path,
+        branch,
+        gitDir: worktreeGitDir.trim(),
+        pipelineCommit:
+          job.baseRunId === null
+            ? job.baseCommit
+            : await startOnMain(gitDir, job.baseCommit, signal),
+      };
     },
 
     remove: async (job, signal) => {

@@ -32,6 +32,7 @@ const aJob: ClaimedJob = {
   stage: 'build',
   attempt: 1,
   baseCommit: 'c0ffee'.padEnd(40, '0'),
+  baseRunId: null,
   fencingToken: 3,
   leaseDurationMs: 30_000,
 };

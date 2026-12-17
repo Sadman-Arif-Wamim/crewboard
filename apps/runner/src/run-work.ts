@@ -31,6 +31,8 @@ export interface RunCheckout {
   /** The run's branch, `crewboard/<ticket>/<run>`. */
   readonly branch: string;
   readonly baseCommit: CommitId;
+  /** The commit to read the pipeline at, which no agent's work has changed. */
+  readonly pipelineCommit: CommitId;
 }
 
 /** A failed run that got no change and no test, such as one whose agent never finished. */
@@ -45,7 +47,7 @@ function inCheckout(checkout: RunCheckout) {
   return { GIT_DIR: checkout.gitDir, GIT_WORK_TREE: checkout.path };
 }
 
-/** The job's stage as the pipeline at the base commit has it, or why it cannot run here. */
+/** The job's stage as the ticket's pipeline has it, or why it cannot run here. */
 export async function stageAtBase(
   git: Git,
   checkout: RunCheckout,
@@ -58,12 +60,12 @@ export async function stageAtBase(
   let pipeline: PipelineSpec = defaultPipeline;
   let text: string | undefined;
   try {
-    text = await git.run(['show', `${checkout.baseCommit}:${pipelineSpecPath}`], {
+    text = await git.run(['show', `${checkout.pipelineCommit}:${pipelineSpecPath}`], {
       signal,
       env: inCheckout(checkout),
     });
   } catch (error) {
-    // No pipeline file at the base commit: the project uses the default pipeline.
+    // No pipeline file at that commit: the project uses the default pipeline.
     if (!(error instanceof GitFailed)) {
       throw error;
     }
@@ -71,7 +73,7 @@ export async function stageAtBase(
   if (text !== undefined) {
     const parsed = parsePipelineFile(text);
     if (!parsed.ok) {
-      return { ok: false, message: `${pipelineSpecPath} at the base commit is invalid.` };
+      return { ok: false, message: `${pipelineSpecPath} at the ticket’s base commit is invalid.` };
     }
     pipeline = parsed.value;
   }

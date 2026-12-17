@@ -1,11 +1,19 @@
 // A job's whole run (P1-25, P1-26, P1-31), in the workspace made for it: reads the ticket and gets
 // the run's capability token through the API, runs the agent on it with the board's tools, commits what the agent changed under crewboard's identity, pushes
 // the run's branch, runs the stage's test command, and answers the result the job completes with.
-// An empty change or a failed test is a failed run, never a passed one.
+// A failed test is a failed run, never a passed one, and so is an empty change, except from a QA
+// stage: one that finds nothing to correct changes nothing, and its test command still decides.
 import { rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { parseCommitId, type StageJobResult, type TestRun } from '@crewboard/domain';
+import {
+  parseCommitId,
+  type CommitId,
+  type RunChange,
+  type StageJobResult,
+  type TestRun,
+} from '@crewboard/domain';
 import type { Git } from '@crewboard/git';
+import { stageRole } from '@crewboard/pipeline-spec';
 import { promptFor, runAgent, type PromptTicket } from './agent-session.ts';
 import type { ClaimedJob } from './api.ts';
 import { createRedactor } from './redact.ts';
@@ -66,6 +74,8 @@ export interface AgentWorkspace {
   readonly path: string;
   readonly branch: string;
   readonly gitDir: string;
+  /** The commit to read the pipeline at, which no agent's work has changed. */
+  readonly pipelineCommit: CommitId;
 }
 
 export type AgentJobResult =
@@ -86,6 +96,40 @@ function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
 }
 
+/** Pushes the run's branch, whose tip is `commit`; answers how the run ends if it cannot go on. */
+async function pushWork(
+  deps: AgentJobDeps,
+  job: ClaimedJob,
+  checkout: RunCheckout,
+  commit: CommitId,
+  signal: AbortSignal,
+): Promise<AgentJobResult | undefined> {
+  const bundlePath = deps.bundlePathOf(job);
+  let pushed: BranchPush;
+  try {
+    await bundleBranch(deps.git, checkout, bundlePath, signal);
+    pushed = await deps.api.pushBranch(job, bundlePath, signal);
+  } finally {
+    await rm(bundlePath, { force: true });
+  }
+  switch (pushed.kind) {
+    case 'lost':
+    case 'revoked':
+      return stopped;
+    case 'too-large':
+      return finished(
+        failedRun('branch_too_large', 'The run’s branch is larger than the server accepts.'),
+      );
+    case 'refused':
+      throw new Error(`The server refused the run’s branch: ${pushed.message}`);
+    case 'pushed':
+      if (pushed.commit !== commit) {
+        throw new Error('The server answered another commit than the one the runner pushed.');
+      }
+      return undefined;
+  }
+}
+
 export async function runAgentJob(
   deps: AgentJobDeps,
   job: ClaimedJob,
@@ -101,6 +145,7 @@ export async function runAgentJob(
   if (!found.ok) {
     return finished(failedRun('stage_not_runnable', found.message));
   }
+  const role = stageRole(found.stage) === 'qa' ? 'qa' : 'build';
   const ticket = await deps.api.ticketOf(job, signal);
   if (ticket.kind !== 'ticket') {
     return stopped;
@@ -120,7 +165,7 @@ export async function runAgentJob(
     agent = await runAgent({
       ...deps.agent,
       workspace: workspace.path,
-      prompt: promptFor(ticket.ticket),
+      prompt: promptFor(ticket.ticket, role),
       tools: { url: deps.toolsUrl, token: capability.token },
       log: deps.log,
       turnTimeoutMs: found.stage.timeoutMinutes * 60_000,
@@ -143,36 +188,20 @@ export async function runAgentJob(
     `crewboard: ${job.stage} for ticket ${job.ticketId}\n\nRun ${job.runId}, attempt ${String(job.attempt)}.`,
     signal,
   );
-  if (work.kind === 'empty') {
+  if (work.kind === 'empty' && role !== 'qa') {
     return finished(failedRun('empty_change', 'The agent finished without changing any file.'));
   }
 
-  // Pushed before the tests run, so a failed test's change is on the server to look at.
-  const bundlePath = deps.bundlePathOf(job);
-  let pushed: BranchPush;
-  try {
-    await bundleBranch(deps.git, checkout, bundlePath, signal);
-    pushed = await deps.api.pushBranch(job, bundlePath, signal);
-  } finally {
-    await rm(bundlePath, { force: true });
-  }
-  switch (pushed.kind) {
-    case 'lost':
-    case 'revoked':
-      return stopped;
-    case 'too-large':
-      return finished(
-        failedRun('branch_too_large', 'The run’s branch is larger than the server accepts.'),
-      );
-    case 'refused':
-      throw new Error(`The server refused the run’s branch: ${pushed.message}`);
-    case 'pushed':
-      if (pushed.commit !== work.commit) {
-        throw new Error('The server answered another commit than the one the runner pushed.');
-      }
+  let change: RunChange | null = null;
+  if (work.kind === 'committed') {
+    // Pushed before the tests run, so a failed test's change is on the server to look at.
+    const ended = await pushWork(deps, job, checkout, work.commit, signal);
+    if (ended !== undefined) {
+      return ended;
+    }
+    change = { commit: work.commit, diff: work.diff };
   }
 
-  const change = { commit: work.commit, diff: work.diff };
   const ran = await runTests(found.stage, { cwd: workspace.path, ...deps.tests, signal });
   // The tests run the agent's code, which may print what the agent left in a file.
   const test: TestRun =

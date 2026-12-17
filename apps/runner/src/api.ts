@@ -39,6 +39,8 @@ export interface ClaimedJob {
   readonly attempt: number;
   /** The commit on the project's main the job starts from. */
   readonly baseCommit: string;
+  /** The ticket's earlier run whose branch holds the base commit; null when main does. */
+  readonly baseRunId: string | null;
   readonly fencingToken: number;
   /** How long each claim or renewal lasts; the runner renews every third of it. */
   readonly leaseDurationMs: number;
@@ -226,6 +228,7 @@ export function stageJobApi(
             stage: data.job.stage,
             attempt: data.job.attempt,
             baseCommit: data.job.base_commit,
+            baseRunId: data.job.base_run_id,
             fencingToken: data.lease.fencing_token,
             leaseDurationMs: data.lease.lease_duration_ms,
           },

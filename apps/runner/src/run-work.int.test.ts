@@ -52,7 +52,7 @@ async function aCheckout(files: Readonly<Record<string, string>>): Promise<RunCh
     { signal },
   );
   const gitDir = (await git.run(['rev-parse', '--absolute-git-dir'], { signal, cwd: path })).trim();
-  return { path, gitDir, branch, baseCommit };
+  return { path, gitDir, branch, baseCommit, pipelineCommit: baseCommit };
 }
 
 beforeEach(async () => {
@@ -162,10 +162,16 @@ describe('stageAtBase', () => {
     checkout = await aCheckout({ '.crewboard/pipeline.json': JSON.stringify(pipeline) });
     await writeFile(join(checkout.path, '.crewboard', 'pipeline.json'), '{ "changed": true }');
 
-    expect(await stageAtBase(git, checkout, 'code', signal)).toMatchObject({
-      ok: true,
-      stage: { timeoutMinutes: 5, testCommand: ['node', '--test'] },
-    });
+    const expected = { ok: true, stage: { timeoutMinutes: 5, testCommand: ['node', '--test'] } };
+    expect(await stageAtBase(git, checkout, 'code', signal)).toMatchObject(expected);
+
+    // Nor the copy an earlier run committed, which the next stage's job starts from.
+    const work = await commitWork(git, checkout, 'Example run', signal);
+    const baseCommit = work.kind === 'committed' ? work.commit : checkout.baseCommit;
+    expect(baseCommit).not.toBe(checkout.baseCommit);
+    expect(await stageAtBase(git, { ...checkout, baseCommit }, 'code', signal)).toMatchObject(
+      expected,
+    );
   });
 });
 
