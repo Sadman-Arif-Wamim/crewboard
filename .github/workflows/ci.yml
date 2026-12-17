@@ -171,6 +171,11 @@ jobs:
         run: |
           docker compose exec -T worker sh -c \
             'test -w /var/lib/crewboard/repos && test "$(stat -c %U /var/lib/crewboard/repos)" = node'
+      # Workflow code is bundled when the image is built (ADR 0033), never as the worker starts.
+      - name: Check the worker runs the workflows bundled in its image
+        run: |
+          docker compose logs --no-color worker > "$RUNNER_TEMP/worker.log"
+          grep -q '"workflow_bundle":"/app/workflow-bundle.js"' "$RUNNER_TEMP/worker.log"
       # The server reads the repositories to hand runners bundles (ADR 0028) and writes runs'
       # branches into them (ADR 0029): it has git, and can read and write the volume. It also
       # checked both before it became healthy.

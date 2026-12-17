@@ -1,20 +1,21 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { parseCommitId } from '@crewboard/domain';
+import { ok } from '@crewboard/kernel';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { bundleWorkflowCode, Worker, type WorkflowBundle } from '@temporalio/worker';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
-  createExampleActivities,
-  type ExampleActivityDeps,
-} from './activities/example-activities.ts';
+  createRepositoryActivities,
+  type RepositoryActivityDeps,
+} from './activities/repository-activities.ts';
 import {
   createTimeSkippingEnvironment,
-  exampleTicketId,
   silentLogger,
   testWorkerIdentity,
   uniqueTaskQueue,
   workflowsPath,
 } from './test-support/temporal.ts';
-import { examplePipeline } from './workflows/example-pipeline.ts';
+import { provisionRepository } from './workflows/provision-repository.ts';
 
 let env: TestWorkflowEnvironment;
 let workflowBundle: WorkflowBundle;
@@ -27,8 +28,8 @@ beforeAll(async () => {
   return () => env.teardown();
 }, 180_000);
 
-/** A stage that runs until the test releases it, or until Temporal aborts it. */
-function heldStage() {
+/** Work that runs until the test releases it, or until Temporal aborts it. */
+function heldWork() {
   let markStarted = (): void => undefined;
   let release = (): void => undefined;
   const started = new Promise<void>((resolve) => {
@@ -38,7 +39,7 @@ function heldStage() {
     release = resolve;
   });
   const seen = { finished: false, aborted: false };
-  const performStage: ExampleActivityDeps['performStage'] = async (request, signal) => {
+  const createRepository: RepositoryActivityDeps['createRepository'] = async (_request, signal) => {
     markStarted();
     const aborted = new Promise<void>((resolve) => {
       signal.addEventListener('abort', () => {
@@ -48,38 +49,53 @@ function heldStage() {
     await Promise.race([released, aborted]);
     if (signal.aborted) {
       seen.aborted = true;
-      throw new Error('example stage stopped by cancellation');
+      throw new Error('example work stopped by cancellation');
     }
     seen.finished = true;
-    return { stage: request.stage, outcome: 'passed' };
+    const commit = parseCommitId('3b18e512dba79e4c8300dd08aeb37f8e728b8dad');
+    if (!commit.ok) {
+      throw new Error('The example commit does not parse.');
+    }
+    return ok(commit.value);
   };
-  return { performStage, started, release, seen };
+  return { createRepository, started, release, seen };
 }
 
-async function startHeldPipeline(stage: ReturnType<typeof heldStage>, shutdownGraceTimeMs: number) {
+async function startHeldWorkflow(work: ReturnType<typeof heldWork>, shutdownGraceTimeMs: number) {
   const taskQueue = uniqueTaskQueue();
   const worker = await Worker.create({
     connection: env.nativeConnection,
     identity: testWorkerIdentity,
     taskQueue,
     workflowBundle,
-    activities: createExampleActivities({ performStage: stage.performStage }),
+    activities: createRepositoryActivities({
+      createRepository: work.createRepository,
+      recordRepository: () => Promise.reject(new Error('not used')),
+    }),
     shutdownGraceTime: shutdownGraceTimeMs,
   });
   const running = worker.run();
-  const handle = await env.client.workflow.start(examplePipeline, {
+  const handle = await env.client.workflow.start(provisionRepository, {
     taskQueue,
     workflowId: uniqueTaskQueue(),
-    args: [{ ticketId: exampleTicketId }],
+    args: [
+      {
+        orgId: '01900000-0000-7000-8000-000000000001',
+        projectId: '01900000-0000-7000-8000-000000000002',
+        seed: null,
+        createdAtEpochMs: 1_800_000_000_000,
+        traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+      },
+    ],
   });
-  await stage.started;
+  await work.started;
   return { worker, running, handle };
 }
 
 describe('worker shutdown', () => {
   it('lets an in-flight activity finish before the worker stops', async () => {
-    const stage = heldStage();
-    const { worker, running, handle } = await startHeldPipeline(stage, 60_000);
+    const work = heldWork();
+    const { worker, running, handle } = await startHeldWorkflow(work, 60_000);
 
     worker.shutdown();
     let stopped = false;
@@ -92,23 +108,23 @@ describe('worker shutdown', () => {
     expect(['STOPPING', 'DRAINING']).toContain(worker.getState());
     expect(stopped).toBe(false);
 
-    stage.release();
+    work.release();
     await running;
 
-    expect(stage.seen).toEqual({ finished: true, aborted: false });
+    expect(work.seen).toEqual({ finished: true, aborted: false });
     const events = (await handle.fetchHistory()).events ?? [];
     expect(events.some((event) => event.activityTaskCompletedEventAttributes)).toBe(true);
     await handle.terminate('test finished');
   });
 
   it('cancels an activity that outlives the shutdown grace time', async () => {
-    const stage = heldStage();
-    const { worker, running, handle } = await startHeldPipeline(stage, 200);
+    const work = heldWork();
+    const { worker, running, handle } = await startHeldWorkflow(work, 200);
 
     worker.shutdown();
     await running;
 
-    expect(stage.seen).toEqual({ finished: false, aborted: true });
+    expect(work.seen).toEqual({ finished: false, aborted: true });
     await handle.terminate('test finished');
   });
 });

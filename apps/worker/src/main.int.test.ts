@@ -3,13 +3,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { startMigratedPostgres, startupTimeoutMs, type TestPostgres } from '@crewboard/db/testing';
-import { Client, Connection } from '@temporalio/client';
+import { Client, Connection, WorkflowFailedError } from '@temporalio/client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { exampleTicketId, testClientIdentity, uniqueTaskQueue } from './test-support/temporal.ts';
-import { examplePipeline } from './workflows/example-pipeline.ts';
+import { testClientIdentity, uniqueTaskQueue } from './test-support/temporal.ts';
+import { provisionRepository } from './workflows/provision-repository.ts';
 
 // Runs against the Compose stack's Temporal server, which CI starts; set
 // CREWBOARD_TEMPORAL_ADDRESS to use another one.
@@ -167,7 +166,7 @@ describe('worker process', () => {
   // Windows has no signals: Node's kill('SIGTERM') ends the process at once, so the graceful
   // path cannot run there. CI runs this test on Linux.
   it.skipIf(process.platform === 'win32')(
-    'connects to Temporal from its environment, runs the pipeline, and stops cleanly on SIGTERM',
+    'connects to Temporal from its environment, runs a workflow, and stops cleanly on SIGTERM',
     async () => {
       const taskQueue = uniqueTaskQueue();
       const worker = startWorker({
@@ -180,25 +179,27 @@ describe('worker process', () => {
         await expectHealthy(worker.output());
         await expectMetricsWithLag(worker.output());
         const client = new Client({ connection, identity: testClientIdentity });
-        const handle = await client.workflow.start(examplePipeline, {
-          taskQueue,
-          workflowId: uniqueTaskQueue(),
-          args: [{ ticketId: exampleTicketId }],
+        // The project is in no database, so the workflow makes its repository and then fails to
+        // record it: both activities have run, on the real git and Postgres.
+        const failure: unknown = await client.workflow
+          .execute(provisionRepository, {
+            taskQueue,
+            workflowId: uniqueTaskQueue(),
+            args: [
+              {
+                orgId: '01900000-0000-7000-8000-000000000001',
+                projectId: '01900000-0000-7000-8000-000000000002',
+                seed: null,
+                createdAtEpochMs: 1_800_000_000_000,
+                traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+              },
+            ],
+          })
+          .catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(WorkflowFailedError);
+        expect((failure as WorkflowFailedError).cause?.cause).toMatchObject({
+          type: 'ProjectNotFound',
         });
-
-        // A real server does not skip time, so wait only until the stage has run and the
-        // cooldown timer has started.
-        const deadlineMs = Date.now() + 20_000;
-        let timerStarted = false;
-        while (!timerStarted && Date.now() < deadlineMs) {
-          const events = (await handle.fetchHistory()).events ?? [];
-          timerStarted = events.some((event) => event.timerStartedEventAttributes);
-          if (!timerStarted) {
-            await delay(200);
-          }
-        }
-        await handle.terminate('test finished');
-        expect(timerStarted).toBe(true);
 
         worker.child.kill('SIGTERM');
         const exit = await worker.exited;
@@ -209,16 +210,19 @@ describe('worker process', () => {
           expect.arrayContaining([
             'the outbox dispatcher started',
             'worker started',
-            'stage started',
+            'repository created',
             'shutting down',
             'worker stopped',
           ]),
         );
         expect(lines.find((line) => line['msg'] === 'the outbox dispatcher started')).toMatchObject(
-          { consumers: ['repository-provisioner'] },
+          { consumers: ['repository-provisioner', 'stage-job-completer'] },
         );
+        expect(lines.find((line) => line['msg'] === 'worker started')).toMatchObject({
+          workflow_bundle: 'built from source',
+        });
         // The activity's own log line came through Temporal's Runtime logger into pino.
-        expect(lines.find((line) => line['msg'] === 'stage started')).toMatchObject({
+        expect(lines.find((line) => line['msg'] === 'repository created')).toMatchObject({
           sdk_component: 'activity',
           task_queue: taskQueue,
           pid: worker.child.pid,

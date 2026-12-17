@@ -45,16 +45,13 @@ export async function createTimeSkippingEnvironment(): Promise<TestWorkflowEnvir
   });
 }
 
-/** The workflows' entry point, as main.ts registers it. */
-export const workflowsPath = fileURLToPath(new URL('../workflows/index.ts', import.meta.url));
+/** The workflows' entry point, which the worker runs and its image bundles. */
+export { workflowsPath } from '../workflow-source.ts';
 
 /** A fresh task queue, so tests sharing one environment never pick up each other's tasks. */
 export function uniqueTaskQueue(): string {
   return `test-${randomUUID()}`;
 }
-
-/** A valid `TicketId` for workflow inputs. */
-export const exampleTicketId = '01900000-0000-7000-8000-000000000001';
 
 const ignore = (): void => undefined;
 
