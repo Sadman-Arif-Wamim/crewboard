@@ -95,6 +95,27 @@ describe('runApi', () => {
     ).rejects.toBeInstanceOf(UnexpectedAnswer);
   });
 
+  it('gets the run’s capability token as the lease’s holder, or learns the lease is lost', async () => {
+    const body = { token: 'example-capability-token', expires_at: '2027-01-15T09:00:00.000Z' };
+    const { api, sent } = anApi(() => json(200, body));
+    expect(await api.capabilityOf(job, signal)).toEqual({
+      kind: 'capability',
+      token: body.token,
+      expiresAt: body.expires_at,
+    });
+    expect(sent[0]).toMatchObject({
+      method: 'GET',
+      path: `/v1/orgs/${orgId}/stage-jobs/${job.id}/capability-token`,
+    });
+    expect(sent[0]?.headers.get('crewboard-fencing-token')).toBe('3');
+    expect(sent[0]?.headers.get('authorization')).toBe(`Bearer ${credential}`);
+
+    const answerTo = (response: Response) => anApi(() => response).api.capabilityOf(job, signal);
+    expect(await answerTo(problem(409, 'StaleLease'))).toEqual({ kind: 'lost' });
+    expect(await answerTo(problem(401, 'RunnerUnauthenticated'))).toEqual({ kind: 'revoked' });
+    await expect(answerTo(problem(500, 'Internal'))).rejects.toBeInstanceOf(UnexpectedAnswer);
+  });
+
   it('sends progress with the token, and tells the job’s limit from a lost lease', async () => {
     const entries = [{ kind: 'message', text: 'Example.' }] as const;
     const { api, sent } = anApi(() => json(200, { stored: 1 }));
