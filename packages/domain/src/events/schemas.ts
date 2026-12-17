@@ -26,6 +26,11 @@ function id<Id>(kind: IdKind<Id>) {
   return z.custom<Id>((value) => kind.parse(value).ok, 'must be a lowercase UUIDv7');
 }
 
+const commitId = z.custom<CommitId>(
+  (value) => typeof value === 'string' && parseCommitId(value).ok,
+  'must be a commit ID of 40 lowercase hexadecimal digits',
+);
+
 /** Which edge a blocker event is about: `ticket_id` waits for `blocker_id`. */
 const blockerChange = z.strictObject({
   org_id: id(OrgId),
@@ -42,8 +47,9 @@ const ticketFields = {
   ticket_id: id(TicketId),
 };
 const ticketChange = z.strictObject(ticketFields);
+const ticketRunFields = { ...ticketFields, run_id: id(RunId) };
 /** A status change that starts a new run. */
-const ticketRunChange = z.strictObject({ ...ticketFields, run_id: id(RunId) });
+const ticketRunChange = z.strictObject(ticketRunFields);
 
 /**
  * Which attempt at which ticket's stage. Stage names follow the pipeline file's rule
@@ -93,10 +99,7 @@ export const eventCatalogue = {
     z.strictObject({
       org_id: id(OrgId),
       project_id: id(ProjectId),
-      initial_commit: z.custom<CommitId>(
-        (value) => typeof value === 'string' && parseCommitId(value).ok,
-        'must be a commit ID of 40 lowercase hexadecimal digits',
-      ),
+      initial_commit: commitId,
     }),
   ),
   'ticket.created': eventType(
@@ -117,7 +120,16 @@ export const eventCatalogue = {
   'ticket.submitted_for_review': eventType(ticketChange),
   'ticket.work_resumed': eventType(ticketRunChange),
   'ticket.approved': eventType(z.strictObject({ ...ticketFields, approved_by: id(UserId) })),
+  // Every ticket that reaches Done records this last, after its merge if its pipeline has one.
+  'ticket.done': eventType(ticketChange),
   'ticket.changes_requested': eventType(ticketRunChange),
+  // `run_id` is the run whose approved commit was merged into the project's main.
+  'ticket.merged': eventType(
+    z.strictObject({ ...ticketRunFields, approved_commit: commitId, merge_commit: commitId }),
+  ),
+  // What conflicted quotes the repository's files, so it stays beside the merge. `run_id` is the
+  // new build run.
+  'ticket.merge_conflicted': eventType(ticketRunChange),
   // Why it was blocked is free text, so it stays on the ticket.
   'ticket.blocked': eventType(z.strictObject({ ...ticketFields, from: z.enum(TicketStatus) })),
   'ticket.unblocked': eventType(ticketChange),

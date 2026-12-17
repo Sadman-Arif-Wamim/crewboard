@@ -166,6 +166,7 @@ describe('a ticket’s pipeline in Postgres', () => {
         { approved_by: ticket.userId },
         { kind: 'user', user_id: ticket.userId },
       ),
+      by('ticket.done'),
     ]);
   });
 

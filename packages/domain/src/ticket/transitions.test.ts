@@ -26,6 +26,7 @@ import {
   markReady,
   passQa,
   requestChanges,
+  returnForConflict,
   resumeWork,
   startWork,
   submitForQa,
@@ -119,6 +120,12 @@ const transitions: readonly TransitionCase[] = [
   },
   { name: 'requestChanges', allowedFrom: ['InReview'], to: 'InProgress', run: requestChanges },
   {
+    name: 'returnForConflict',
+    allowedFrom: ['InReview'],
+    to: 'InProgress',
+    run: returnForConflict,
+  },
+  {
     name: 'block',
     allowedFrom: ['Ready', 'InProgress', 'InQa', 'InReview'],
     to: 'Blocked',
@@ -152,12 +159,15 @@ describe('ticket transitions', () => {
   });
 
   describe.each(allowedCases)('$name from $from', ({ from, to, run }) => {
-    it(`moves the ticket to ${to} and records one event`, () => {
+    it(`moves the ticket to ${to} and records it`, () => {
       const deps = someDeps();
       const decision = expectOk(run(deps, aTicketThenLater(deps, from)));
       expect(decision.ticket.status).toBe(to);
-      expect(decision.events).toHaveLength(1);
-      expect(decision.events[0]?.occurredAtEpochMs).toBe(deps.clock.nowEpochMs());
+      // Only the last transition records two events: the approval, then that the ticket is done.
+      expect(decision.events).toHaveLength(to === 'Done' ? 2 : 1);
+      for (const event of decision.events) {
+        expect(event.occurredAtEpochMs).toBe(deps.clock.nowEpochMs());
+      }
     });
 
     it('leaves the ticket it was given unchanged', () => {
@@ -454,7 +464,7 @@ describe('ticket transitions', () => {
   });
 
   describe('approve', () => {
-    it('finishes the ticket, keeps the reviewer and records TicketApproved', () => {
+    it('finishes the ticket, keeps the reviewer and records TicketApproved, then TicketDone', () => {
       const deps = someDeps();
       const ticket = aTicketThenLater(deps, 'InReview');
       const reviewerId = UserId.generate(deps.ids);
@@ -467,6 +477,12 @@ describe('ticket transitions', () => {
             version: 1,
             occurredAtEpochMs: now,
             payload: { ticketId: ticket.id, reviewerId },
+          },
+          {
+            type: 'TicketDone',
+            version: 1,
+            occurredAtEpochMs: now,
+            payload: { ticketId: ticket.id },
           },
         ],
       });
@@ -485,6 +501,27 @@ describe('ticket transitions', () => {
         events: [
           {
             type: 'TicketChangesRequested',
+            version: 1,
+            occurredAtEpochMs: now,
+            payload: { ticketId: ticket.id, runId },
+          },
+        ],
+      });
+    });
+  });
+
+  describe('returnForConflict', () => {
+    it('sends the ticket back to a new build run and records TicketMergeConflicted', () => {
+      const deps = someDeps();
+      const ticket = aTicketThenLater(deps, 'InReview');
+      const now = deps.clock.nowEpochMs();
+      const decision = expectOk(returnForConflict(deps, ticket));
+      const { runId } = decision.ticket;
+      expect(decision).toStrictEqual({
+        ticket: { ...baseOf(ticket), status: 'InProgress', runId, startedAtEpochMs: now },
+        events: [
+          {
+            type: 'TicketMergeConflicted',
             version: 1,
             occurredAtEpochMs: now,
             payload: { ticketId: ticket.id, runId },

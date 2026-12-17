@@ -211,9 +211,9 @@ describe('enterStage', () => {
 
 describe('finishTicket', () => {
   it.each([
-    ['human', ['TicketApproved']],
-    ['qa', ['TicketPassedQa', 'TicketApproved']],
-    ['build', ['TicketSubmittedForReview', 'TicketApproved']],
+    ['human', ['TicketApproved', 'TicketDone']],
+    ['qa', ['TicketPassedQa', 'TicketApproved', 'TicketDone']],
+    ['build', ['TicketSubmittedForReview', 'TicketApproved', 'TicketDone']],
   ] as const)('approves a ticket whose last stage was %s, once', async (last, events) => {
     const setup = aSetup();
     const from = parsed(await setup.enter(setup.ready, last));
