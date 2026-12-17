@@ -10,6 +10,7 @@ import { aTicketIn } from '../test-builders.ts';
 import type { TransitionName } from './errors.ts';
 import {
   TicketStatus,
+  ticketStatusChanges,
   type BlockedTicket,
   type DoneTicket,
   type DraftTicket,
@@ -25,8 +26,10 @@ import {
   markReady,
   passQa,
   requestChanges,
+  resumeWork,
   startWork,
   submitForQa,
+  submitForReview,
   unblock,
   type TicketDecision,
   type TicketDeps,
@@ -106,6 +109,8 @@ const transitions: readonly TransitionCase[] = [
   { name: 'submitForQa', allowedFrom: ['InProgress'], to: 'InQa', run: submitForQa },
   { name: 'passQa', allowedFrom: ['InQa'], to: 'InReview', run: passQa },
   { name: 'failQa', allowedFrom: ['InQa'], to: 'InProgress', run: failQa },
+  { name: 'submitForReview', allowedFrom: ['InProgress'], to: 'InReview', run: submitForReview },
+  { name: 'resumeWork', allowedFrom: ['InQa', 'InReview'], to: 'InProgress', run: resumeWork },
   {
     name: 'approve',
     allowedFrom: ['InReview'],
@@ -136,6 +141,14 @@ describe('ticket transitions', () => {
     expect(allowedCases.length + rejectedCases.length).toBe(
       transitions.length * allStatuses.length,
     );
+  });
+
+  it('make exactly the status changes ticketStatusChanges lists', () => {
+    const made = (from: TicketStatus) =>
+      new Set(allowedCases.filter((each) => each.from === from).map((each) => each.to));
+    for (const from of allStatuses) {
+      expect(new Set(ticketStatusChanges[from]), from).toEqual(made(from));
+    }
   });
 
   describe.each(allowedCases)('$name from $from', ({ from, to, run }) => {
@@ -394,6 +407,50 @@ describe('ticket transitions', () => {
         ],
       });
     });
+  });
+
+  describe('submitForReview', () => {
+    it('asks for a review without a run and records TicketSubmittedForReview', () => {
+      const deps = someDeps();
+      const ticket = aTicketThenLater(deps, 'InProgress');
+      const now = deps.clock.nowEpochMs();
+      expect(expectOk(submitForReview(deps, ticket))).toStrictEqual({
+        ticket: { ...baseOf(ticket), status: 'InReview', reviewRequestedAtEpochMs: now },
+        events: [
+          {
+            type: 'TicketSubmittedForReview',
+            version: 1,
+            occurredAtEpochMs: now,
+            payload: { ticketId: ticket.id },
+          },
+        ],
+      });
+    });
+  });
+
+  describe('resumeWork', () => {
+    it.each(['InQa', 'InReview'] as const)(
+      'starts a new build run from %s and records TicketWorkResumed',
+      (from) => {
+        const deps = someDeps();
+        const ticket = aTicketThenLater(deps, from);
+        const now = deps.clock.nowEpochMs();
+        const decision = expectOk(resumeWork(deps, ticket));
+        const { runId } = decision.ticket;
+        expect(ticket).not.toMatchObject({ runId });
+        expect(decision).toStrictEqual({
+          ticket: { ...baseOf(ticket), status: 'InProgress', runId, startedAtEpochMs: now },
+          events: [
+            {
+              type: 'TicketWorkResumed',
+              version: 1,
+              occurredAtEpochMs: now,
+              payload: { ticketId: ticket.id, runId },
+            },
+          ],
+        });
+      },
+    );
   });
 
   describe('approve', () => {
