@@ -1,13 +1,16 @@
 // A run's result as `stage_jobs.result` stores it: snake case, as the API speaks it. Read back,
 // it goes through the domain's parser again, so a stored result always keeps the domain's rules.
+// Parsed by hand, like every row this package reads: zod is only a dev dependency here, and the
+// images install production dependencies alone.
 import {
   parseStageJobResult,
   runFailureReasons,
   type RawRunChange,
+  type RawStageJobResult,
+  type RunFailureReason,
   type StageJobResult,
   type TestRun,
 } from '@crewboard/domain';
-import { z } from 'zod';
 import type { JsonValue } from '../events/json.ts';
 
 function changeJson(change: StageJobResult['change']): JsonValue {
@@ -56,74 +59,102 @@ export function stageJobResultJson(result: StageJobResult): { [key: string]: Jso
       };
 }
 
-const storedChange = z
-  .object({
-    commit: z.string(),
-    diff: z.object({ files_changed: z.number(), insertions: z.number(), deletions: z.number() }),
-  })
-  .transform((change): RawRunChange => ({
-    commit: change.commit,
+/** Thrown when stored JSON does not have a result's shape. */
+class NotAResult extends Error {
+  constructor() {
+    super('A stored stage job result does not parse.');
+  }
+}
+
+type Json = Readonly<Record<string, unknown>>;
+
+function objectOf(value: unknown): Json {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NotAResult();
+  }
+  // Safe: a non-null object that is not an array; its fields are read as unknown.
+  return value as Json;
+}
+
+function numberOf(value: unknown): number {
+  if (typeof value !== 'number') {
+    throw new NotAResult();
+  }
+  return value;
+}
+
+function stringOf(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new NotAResult();
+  }
+  return value;
+}
+
+function changeFrom(value: unknown): RawRunChange {
+  const change = objectOf(value);
+  const diff = objectOf(change['diff']);
+  return {
+    commit: stringOf(change['commit']),
     diff: {
-      filesChanged: change.diff.files_changed,
-      insertions: change.diff.insertions,
-      deletions: change.diff.deletions,
+      filesChanged: numberOf(diff['files_changed']),
+      insertions: numberOf(diff['insertions']),
+      deletions: numberOf(diff['deletions']),
     },
-  }));
+  };
+}
 
-const notConfigured = z.object({ status: z.literal('not_configured') });
+function testFrom(value: unknown): TestRun {
+  const raw = objectOf(value);
+  switch (raw['status']) {
+    case 'not_configured':
+      return { status: 'not_configured' };
+    case 'passed':
+    case 'timed_out':
+      return {
+        status: raw['status'],
+        durationMs: numberOf(raw['duration_ms']),
+        outputTail: stringOf(raw['output_tail']),
+      };
+    case 'failed':
+      return {
+        status: 'failed',
+        exitCode: raw['exit_code'] === null ? null : numberOf(raw['exit_code']),
+        durationMs: numberOf(raw['duration_ms']),
+        outputTail: stringOf(raw['output_tail']),
+      };
+    default:
+      throw new NotAResult();
+  }
+}
 
-const passed = z
-  .object({ status: z.literal('passed'), duration_ms: z.number(), output_tail: z.string() })
-  .transform((test) => ({
-    status: test.status,
-    durationMs: test.duration_ms,
-    outputTail: test.output_tail,
-  }));
+function isFailureReason(value: unknown): value is RunFailureReason {
+  return runFailureReasons.some((reason) => reason === value);
+}
 
-const timedOut = z
-  .object({ status: z.literal('timed_out'), duration_ms: z.number(), output_tail: z.string() })
-  .transform((test) => ({
-    status: test.status,
-    durationMs: test.duration_ms,
-    outputTail: test.output_tail,
-  }));
-
-const failed = z
-  .object({
-    status: z.literal('failed'),
-    exit_code: z.number().nullable(),
-    duration_ms: z.number(),
-    output_tail: z.string(),
-  })
-  .transform((test) => ({
-    status: test.status,
-    exitCode: test.exit_code,
-    durationMs: test.duration_ms,
-    outputTail: test.output_tail,
-  }));
-
-const storedResult = z.discriminatedUnion('outcome', [
-  z.object({
-    outcome: z.literal('succeeded'),
-    change: storedChange,
-    test: z.union([notConfigured, passed]),
-  }),
-  z.object({
-    outcome: z.literal('failed'),
-    reason: z.enum(runFailureReasons),
-    message: z.string(),
-    change: storedChange.nullable(),
-    test: z.union([notConfigured, passed, timedOut, failed]).nullable(),
-  }),
-]);
+function rawResultFrom(value: unknown): RawStageJobResult {
+  const result = objectOf(value);
+  if (result['outcome'] === 'succeeded') {
+    const test = testFrom(result['test']);
+    if (test.status !== 'passed' && test.status !== 'not_configured') {
+      throw new NotAResult();
+    }
+    return { outcome: 'succeeded', change: changeFrom(result['change']), test };
+  }
+  if (result['outcome'] === 'failed' && isFailureReason(result['reason'])) {
+    return {
+      outcome: 'failed',
+      reason: result['reason'],
+      message: stringOf(result['message']),
+      change: result['change'] === null ? null : changeFrom(result['change']),
+      test: result['test'] === null ? null : testFrom(result['test']),
+    };
+  }
+  throw new NotAResult();
+}
 
 /** A stored result, parsed again; throws if it no longer keeps the domain's rules. */
 export function stageJobResultFrom(stored: unknown): StageJobResult {
-  const shaped = storedResult.safeParse(stored);
-  if (!shaped.success) {
-    throw new Error('A stored stage job result does not parse.');
-  }
-  const parsed = parseStageJobResult(shaped.data);
+  const parsed = parseStageJobResult(rawResultFrom(stored));
   if (!parsed.ok) {
     throw new Error(`A stored stage job result breaks a rule: ${parsed.error.message}`);
   }
