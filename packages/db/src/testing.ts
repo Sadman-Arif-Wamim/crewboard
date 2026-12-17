@@ -8,7 +8,7 @@ export {
   startupTimeoutMs,
   type TestPostgres,
 } from './test-support/postgres.ts';
-export { anOrganization, aUser } from './test-support/seed.ts';
+export { anOrganization, aQueuedStageJob, aUser } from './test-support/seed.ts';
 import {
   queryRunnerOf,
   withOrgTransaction,
