@@ -5,7 +5,7 @@
 # `.env` file next to this one (see .env.example). Ports bind to 127.0.0.1 only.
 #
 # Images are pinned by tag and multi-arch index digest, so the same image runs on amd64 and
-# arm64. Dependabot keeps them current. The server and worker images are built from this
+# arm64. Dependabot keeps them current. The server, worker and runner images are built from this
 # repository (deploy/docker/Dockerfile).
 
 name: crewboard
@@ -257,7 +257,35 @@ services:
     stop_grace_period: 20s
     restart: unless-stopped
 
+  # A runner, which claims stage jobs from the server (ADR 0027). It needs the organization it
+  # works for, so it starts only with the runner profile once CREWBOARD_RUNNER_ORG_ID is set:
+  #   docker compose --profile runner up -d runner
+  # On first start it logs a pairing code; approve it on the Agents page. Its credential stays in
+  # its own volume, readable only by the user it runs as.
+  runner:
+    profiles: [runner]
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: runner
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      CREWBOARD_RUNNER_SERVER_URL: http://server:8080
+      # Empty unless set: the runner's own configuration check then says what is missing.
+      CREWBOARD_RUNNER_ORG_ID: ${CREWBOARD_RUNNER_ORG_ID:-}
+      CREWBOARD_RUNNER_NAME: ${CREWBOARD_RUNNER_NAME:-runner-1}
+      CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
+      CREWBOARD_ENVIRONMENT: development
+    volumes:
+      - runner-data:/var/lib/crewboard-runner
+    # Longer than the runner's own shutdown timeout, so it settles its job before it is killed.
+    stop_grace_period: 15s
+    restart: unless-stopped
+
 volumes:
   postgres-data:
   object-storage-data:
   repositories:
+  runner-data:

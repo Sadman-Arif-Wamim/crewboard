@@ -1,9 +1,10 @@
-# Images for the crewboard server and worker. Build from the repository root:
+# Images for the crewboard server, worker and runner. Build from the repository root:
 #
 #   docker build -f deploy/docker/Dockerfile --target server .
 #   docker build -f deploy/docker/Dockerfile --target worker .
+#   docker build -f deploy/docker/Dockerfile --target runner .
 #
-# deploy/compose/compose.yaml builds both. Workspace packages export TypeScript source, which
+# deploy/compose/compose.yaml builds all three. Workspace packages export TypeScript source, which
 # Node.js runs by stripping types, but only outside node_modules (ADR 0015). So each image keeps
 # the workspace layout: the packages it needs as source under /app/packages, reached through
 # pnpm's workspace symlinks, plus a production-only node_modules.
@@ -36,7 +37,10 @@ RUN pnpm install --frozen-lockfile --prod --filter "@crewboard/server..."
 FROM build-base AS worker-deps
 RUN pnpm install --frozen-lockfile --prod --filter "@crewboard/worker..."
 
-# Shared by both final images: production mode, run as the image's unprivileged node user. Files
+FROM build-base AS runner-deps
+RUN pnpm install --frozen-lockfile --prod --filter "@crewboard/runner..."
+
+# Shared by every final image: production mode, run as the image's unprivileged node user. Files
 # are copied as root, so the processes can read their code but not change it.
 FROM base AS runtime
 ENV NODE_ENV=production
@@ -86,3 +90,26 @@ EXPOSE 8081
 USER node
 # Node runs as PID 1 in exec form, so SIGTERM reaches the worker's own shutdown handler.
 CMD ["node", "apps/worker/src/main.ts"]
+
+# The runner, which claims stage jobs and will run agents in them (ADR 0027). Agents work in git
+# checkouts, so it needs git, unpinned for the worker's reason. Its data folder holds its
+# credential: created owned by node, the user it runs as, and closed to everyone else; Docker
+# copies both into an empty named volume mounted there.
+FROM runtime AS runner
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/lib/crewboard-runner \
+    && chown node:node /var/lib/crewboard-runner \
+    && chmod 0700 /var/lib/crewboard-runner
+COPY --from=runner-deps /app/package.json /app/package.json
+COPY --from=runner-deps /app/node_modules /app/node_modules
+COPY --from=runner-deps /app/packages/kernel /app/packages/kernel
+COPY --from=runner-deps /app/packages/domain /app/packages/domain
+COPY --from=runner-deps /app/packages/sdk /app/packages/sdk
+COPY --from=runner-deps /app/packages/telemetry /app/packages/telemetry
+COPY --from=runner-deps /app/apps/runner /app/apps/runner
+ENV CREWBOARD_RUNNER_DATA_DIR=/var/lib/crewboard-runner
+USER node
+# Node runs as PID 1 in exec form, so SIGTERM reaches the runner's own shutdown handler.
+CMD ["node", "apps/runner/src/main.ts"]

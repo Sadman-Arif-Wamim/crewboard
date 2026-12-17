@@ -171,6 +171,14 @@ jobs:
         run: |
           docker compose exec -T worker sh -c \
             'test -w /var/lib/crewboard/repos && test "$(stat -c %U /var/lib/crewboard/repos)" = node'
+      # The runner keeps its credential in its own volume (ADR 0027): it runs as an unprivileged
+      # user, has git, and owns its data folder, which no one else may open.
+      - name: Check the runner image runs unprivileged, with git and a private data folder
+        run: |
+          docker compose --profile runner build runner
+          docker compose --profile runner run --rm --no-deps --entrypoint sh runner -c \
+            'test "$(id -u)" != 0 && git --version &&
+             test "$(stat -c %U:%a /var/lib/crewboard-runner)" = node:700'
       # The stack's migrate job has applied the migrations. The database package's own tests
       # start their Postgres with Testcontainers.
       - run: pnpm test:integration
