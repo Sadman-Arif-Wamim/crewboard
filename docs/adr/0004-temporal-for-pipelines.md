@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-04
+- Amended by: [ADR 0032](0032-agent-stages-complete-asynchronously.md), [ADR 0033](0033-ticket-pipeline-workflow.md)
 
 ## Context
 
