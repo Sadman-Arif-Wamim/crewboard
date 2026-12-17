@@ -1,20 +1,43 @@
 import type {
+  CommitId,
   CompletedStageJob,
   FencingToken,
+  Lane,
   LeaseClaim,
   LeasedStageJob,
+  ProgressEntry,
+  ProgressTotals,
   QueuedStageJob,
   StageJob,
   StageJobClaimed,
   StageJobCompleted,
   StageJobReleased,
+  StageJobWork,
+  TicketDescription,
+  TicketTitle,
 } from '@crewboard/domain';
 import type { CancellationSignal, OrgId, StageJobId } from '@crewboard/kernel';
+
+/** What a runner is told of a job's ticket: the text its agent works from. */
+export interface JobTicket {
+  readonly title: TicketTitle;
+  readonly description: TicketDescription;
+  readonly lane: Lane;
+}
 
 /** Reads a stage job outside any write, in a transaction of its own. */
 export interface StageJobReader {
   /** The organization's job, as it is now; undefined if the organization has none. */
   findJob(orgId: OrgId, id: StageJobId, signal: CancellationSignal): Promise<StageJob | undefined>;
+  /**
+   * The organization's job and its ticket, read from one snapshot; undefined if the
+   * organization has no such job.
+   */
+  findJobWithTicket(
+    orgId: OrgId,
+    id: StageJobId,
+    signal: CancellationSignal,
+  ): Promise<{ readonly job: StageJob; readonly ticket: JobTicket } | undefined>;
 }
 
 /**
@@ -62,4 +85,42 @@ export interface StageJobStore {
     event: StageJobCompleted,
     traceId: string,
   ): Promise<{ readonly eventSeq: number }>;
+}
+
+/** What importing a run's branch came to. */
+export type RunBranchImport =
+  | { readonly kind: 'imported'; readonly commit: CommitId }
+  /** The bundle is not a branch this job may push; `message` says why. */
+  | { readonly kind: 'refused'; readonly message: string }
+  /** The server runs as much git as it may; try again later. */
+  | { readonly kind: 'busy' }
+  | { readonly kind: 'timed-out' };
+
+/**
+ * The run branches in each project's repository (ADR 0029). Importing writes only the job's own
+ * branch, `refs/heads/crewboard/<ticket>/<run>`, and never any other ref.
+ */
+export interface RunBranches {
+  /** The commit the job's run branch points at; undefined if the branch does not exist. */
+  tipOf(job: StageJobWork, signal: CancellationSignal): Promise<CommitId | undefined>;
+  /**
+   * Checks the bundle at `bundlePath` (one ref, the job's branch, built on its base commit) and
+   * points the job's branch at its tip.
+   */
+  importBundle(
+    job: LeasedStageJob,
+    bundlePath: string,
+    signal: CancellationSignal,
+  ): Promise<RunBranchImport>;
+}
+
+/**
+ * A job's progress entries, inside the transaction of a runner's fenced write. The job is locked,
+ * so totals cannot change between reading them and appending.
+ */
+export interface ProgressStore {
+  /** How many entries the job holds, and how many bytes of them. */
+  totals(job: LeasedStageJob): Promise<ProgressTotals>;
+  /** Appends the entries after the job's last one, recording the lease's token on each. */
+  append(job: LeasedStageJob, entries: readonly ProgressEntry[], nowEpochMs: number): Promise<void>;
 }

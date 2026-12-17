@@ -1,4 +1,5 @@
 import {
+  admitProgress,
   checkStageJobWrite,
   claimStageJob,
   completeStageJob,
@@ -8,8 +9,11 @@ import {
   type LeaseDurationMs,
   type LeaseExpired,
   type LeasedStageJob,
+  type ProgressEntry,
+  type ProgressLimitReached,
+  type RunBranchMissing,
   type StageJobNotFound,
-  type StageJobOutcome,
+  type StageJobResult,
   type StageJobReleaseReason,
   type StaleLease,
 } from '@crewboard/domain';
@@ -25,7 +29,14 @@ import {
   type StageJobId,
 } from '@crewboard/kernel';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
-import type { StageJobReader, StageJobStore } from './ports.ts';
+import type {
+  JobTicket,
+  ProgressStore,
+  RunBranches,
+  RunBranchImport,
+  StageJobReader,
+  StageJobStore,
+} from './ports.ts';
 
 export interface StageJobDeps {
   readonly clock: Clock;
@@ -47,11 +58,11 @@ export interface FencedWrite {
  * claim is the current, unexpired lease, and only then runs `write` on the leased job. A refused
  * claim changes nothing.
  */
-export async function withFencedJob<T>(
+export async function withFencedJob<T, E = FencedWriteFailure>(
   deps: StageJobDeps,
   input: FencedWrite,
-  write: (job: LeasedStageJob) => Promise<Result<T, FencedWriteFailure>>,
-): Promise<Result<T, FencedWriteFailure>> {
+  write: (job: LeasedStageJob) => Promise<Result<T, E | FencedWriteFailure>>,
+): Promise<Result<T, E | FencedWriteFailure>> {
   const job = await deps.store.lock(input.jobId);
   const leased = checkStageJobWrite(job, deps.clock, input.claim);
   return leased.ok ? write(leased.value) : leased;
@@ -73,6 +84,25 @@ export function checkRepositoryFetch(
       input.claim,
     ),
   );
+}
+
+/**
+ * The ticket of a job the runner holds, for its agent's prompt. Checked like a fenced write, on
+ * the job as it is now, so only the lease's holder reads it; nothing is written.
+ */
+export function readJobTicket(
+  deps: { readonly clock: Clock; readonly reader: StageJobReader; readonly tracer: Tracer },
+  input: FencedWrite & { readonly orgId: OrgId },
+  signal: CancellationSignal,
+): Promise<Result<JobTicket, FencedWriteFailure>> {
+  return inUseCaseSpan(deps.tracer, 'readJobTicket', async () => {
+    const found = await deps.reader.findJobWithTicket(input.orgId, input.jobId, signal);
+    if (found === undefined) {
+      return unknownJob();
+    }
+    const checked = checkStageJobWrite(found.job, deps.clock, input.claim);
+    return checked.ok ? ok(found.ticket) : checked;
+  });
 }
 
 /** What a claim got: a job and its lease, or nothing to do. */
@@ -151,30 +181,83 @@ export function releaseJob(
   );
 }
 
-/** Finishes the job with the runner's outcome. */
+/**
+ * Finishes the job with the runner's result. A result with a commit is accepted only once the
+ * run's branch points at that commit, so a job never completes with work the server lacks.
+ */
 export function completeJob(
-  deps: StageJobDeps,
-  input: FencedWrite & { readonly outcome: StageJobOutcome; readonly traceId: string },
-): Promise<Result<{ readonly eventSeq: number }, FencedWriteFailure>> {
+  deps: StageJobDeps & { readonly branches: RunBranches },
+  input: FencedWrite & { readonly result: StageJobResult; readonly traceId: string },
+  signal: CancellationSignal,
+): Promise<Result<{ readonly eventSeq: number }, FencedWriteFailure | RunBranchMissing>> {
   return inUseCaseSpan(deps.tracer, 'completeJob', () =>
-    withFencedJob(deps, input, async (job) => {
-      const completed = completeStageJob(job, deps.clock, {
-        ...input.claim,
-        outcome: input.outcome,
-      });
-      if (!completed.ok) {
-        return completed;
-      }
-      return ok(
-        await deps.store.saveCompletion(
-          completed.value.job,
-          input.claim,
-          deps.clock.nowEpochMs(),
-          completed.value.event,
-          input.traceId,
-        ),
-      );
-    }),
+    withFencedJob<{ readonly eventSeq: number }, FencedWriteFailure | RunBranchMissing>(
+      deps,
+      input,
+      async (job) => {
+        const { change } = input.result;
+        if (change !== null && (await deps.branches.tipOf(job, signal)) !== change.commit) {
+          return err({
+            code: 'RunBranchMissing',
+            message: 'The run’s branch does not point at the result’s commit. Push it first.',
+          });
+        }
+        const completed = completeStageJob(job, deps.clock, {
+          ...input.claim,
+          result: input.result,
+        });
+        if (!completed.ok) {
+          return completed;
+        }
+        return ok(
+          await deps.store.saveCompletion(
+            completed.value.job,
+            input.claim,
+            deps.clock.nowEpochMs(),
+            completed.value.event,
+            input.traceId,
+          ),
+        );
+      },
+    ),
+  );
+}
+
+/**
+ * Points the run's branch at the tip of the bundle the runner pushed (ADR 0029). The import runs
+ * while the job is locked and its lease checked, so a runner whose lease was taken over can
+ * never write the branch after the new holder has.
+ */
+export function pushRunBranch(
+  deps: StageJobDeps & { readonly branches: RunBranches },
+  input: FencedWrite & { readonly bundlePath: string },
+  signal: CancellationSignal,
+): Promise<Result<RunBranchImport, FencedWriteFailure>> {
+  return inUseCaseSpan(deps.tracer, 'pushRunBranch', () =>
+    withFencedJob(deps, input, async (job) =>
+      ok(await deps.branches.importBundle(job, input.bundlePath, signal)),
+    ),
+  );
+}
+
+/** Stores a batch of the agent's session as the job's progress, within the job's limits. */
+export function recordProgress(
+  deps: StageJobDeps & { readonly progress: ProgressStore },
+  input: FencedWrite & { readonly entries: readonly ProgressEntry[] },
+): Promise<Result<{ readonly stored: number }, FencedWriteFailure | ProgressLimitReached>> {
+  return inUseCaseSpan(deps.tracer, 'recordProgress', () =>
+    withFencedJob<{ readonly stored: number }, FencedWriteFailure | ProgressLimitReached>(
+      deps,
+      input,
+      async (job) => {
+        const admitted = admitProgress(await deps.progress.totals(job), input.entries);
+        if (!admitted.ok) {
+          return admitted;
+        }
+        await deps.progress.append(job, input.entries, deps.clock.nowEpochMs());
+        return ok({ stored: input.entries.length });
+      },
+    ),
   );
 }
 

@@ -25,6 +25,7 @@ import {
 } from '../lease/lease.ts';
 import type { CommitId } from '../project/repository.ts';
 import type { StageJobNotClaimable, StageJobNotFound } from './errors.ts';
+import type { StageJobResult } from './run-result.ts';
 
 /** How a runner finished a stage job. */
 export const stageJobOutcomes = ['succeeded', 'failed'] as const;
@@ -78,7 +79,10 @@ export interface LeasedStageJob extends StageJobWork {
 export interface CompletedStageJob extends StageJobWork {
   readonly status: 'completed';
   readonly lease: AvailableLease;
+  /** Always the result's outcome, kept apart for jobs completed before results were recorded. */
   readonly outcome: StageJobOutcome;
+  /** What the run produced; null only for a job completed before runners reported results. */
+  readonly result: StageJobResult | null;
   readonly completedBy: RunnerId;
   readonly completedAtEpochMs: number;
 }
@@ -258,11 +262,11 @@ export function releaseStageJob(
   });
 }
 
-/** Finishes the job with the runner's outcome. */
+/** Finishes the job with the runner's result, whose outcome becomes the job's. */
 export function completeStageJob(
   job: StageJob | undefined,
   clock: Clock,
-  input: LeaseClaim & { readonly outcome: StageJobOutcome },
+  input: LeaseClaim & { readonly result: StageJobResult },
 ): Result<
   StageJobDecision<CompletedStageJob, StageJobCompleted>,
   StageJobNotFound | StaleLease | LeaseExpired
@@ -278,7 +282,8 @@ export function completeStageJob(
       ...work,
       status: 'completed',
       lease: { status: 'available', fencingToken: lease.fencingToken },
-      outcome: input.outcome,
+      outcome: input.result.outcome,
+      result: input.result,
       completedBy: lease.holder,
       completedAtEpochMs: nowEpochMs,
     },
@@ -286,7 +291,7 @@ export function completeStageJob(
       type: 'StageJobCompleted',
       version: 1,
       occurredAtEpochMs: nowEpochMs,
-      payload: { ...eventPayload(work, lease), outcome: input.outcome },
+      payload: { ...eventPayload(work, lease), outcome: input.result.outcome },
     },
   });
 }

@@ -6,6 +6,7 @@ import { parseCommitId } from '@crewboard/domain';
 import { ProjectId, RunId, StageJobId, TicketId, type OrgId, type Result } from '@crewboard/kernel';
 import type { ClaimedJob, RepositoryApi } from './api.ts';
 import { saveBundle } from './bundle-download.ts';
+import { failedRun } from './run-work.ts';
 import type { JobHandler, JobResult } from './job-handler.ts';
 import {
   BaseCommitMissing,
@@ -33,7 +34,9 @@ export interface WorkspaceHandlerDeps {
   readonly log: WorkspaceHandlerLog;
 }
 
-const failed: JobResult = { kind: 'finished', outcome: 'failed' };
+function failed(...args: Parameters<typeof failedRun>): JobResult {
+  return { kind: 'finished', result: failedRun(...args) };
+}
 const stopped: JobResult = { kind: 'stopped' };
 
 /** Never aborts: a workspace is removed even when the job was stopped. */
@@ -82,7 +85,10 @@ export function inWorkspaces(deps: WorkspaceHandlerDeps, inner: WorkspaceJobHand
           { job_id: job.id, base_commit: job.baseCommit },
           'the job’s base commit is not on its project’s main, so the job fails',
         );
-        return failed;
+        return failed(
+          'repository_unavailable',
+          'The job’s base commit is not on its project’s main.',
+        );
       case 'bundle':
         break;
     }
@@ -96,14 +102,17 @@ export function inWorkspaces(deps: WorkspaceHandlerDeps, inner: WorkspaceJobHand
         { job_id: job.id, max_bytes: deps.maxBundleBytes },
         'the job’s repository is larger than CREWBOARD_RUNNER_MAX_BUNDLE_BYTES, so the job fails',
       );
-      return failed;
+      return failed(
+        'repository_too_large',
+        'The job’s repository is larger than the runner accepts, CREWBOARD_RUNNER_MAX_BUNDLE_BYTES.',
+      );
     }
     try {
       return await deps.workspaces.create(target, signal);
     } catch (error) {
       if (error instanceof BaseCommitMissing) {
         log.warn({ job_id: job.id }, `${error.message} The job fails.`);
-        return failed;
+        return failed('repository_unavailable', error.message);
       }
       throw error;
     }
@@ -114,7 +123,7 @@ export function inWorkspaces(deps: WorkspaceHandlerDeps, inner: WorkspaceJobHand
       const target = workspaceJobOf(deps.orgId, job);
       if (target === undefined) {
         log.error({ job_id: job.id }, 'the server sent a job whose IDs do not parse, so it fails');
-        return failed;
+        return failed('invalid_job', 'The server sent a job whose IDs do not parse.');
       }
       try {
         const prepared = await prepare(job, target, signal);

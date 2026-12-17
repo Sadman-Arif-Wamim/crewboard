@@ -1,6 +1,7 @@
 import { OrgId } from '@crewboard/kernel';
 import { createCrewboardClient } from '@crewboard/sdk';
 import { describe, expect, it } from 'vitest';
+import { failedRun } from './run-work.ts';
 import {
   pairingApi,
   repositoryApi,
@@ -115,12 +116,21 @@ describe('stageJobApi', () => {
   it('sends the fencing token with each write on the job, and a new key each time', async () => {
     const { client, sent } = aClient(() => new Response(null, { status: 204 }));
     const api = stageJobApi(client, orgId, credential, newKey);
-    expect(await api.complete(job, 'failed', signal)).toEqual({ kind: 'done' });
+    expect(
+      await api.complete(job, failedRun('agent_failed', 'The agent stopped.'), signal),
+    ).toEqual({ kind: 'done' });
     expect(await api.release(job, 'shutdown', signal)).toEqual({ kind: 'done' });
     expect(sent.map(({ path, body }) => ({ path, body }))).toEqual([
       {
         path: `/v1/orgs/${orgId}/stage-jobs/${job.id}/complete`,
-        body: { fencing_token: 3, outcome: 'failed' },
+        body: {
+          fencing_token: 3,
+          outcome: 'failed',
+          reason: 'agent_failed',
+          message: 'The agent stopped.',
+          change: null,
+          test: null,
+        },
       },
       {
         path: `/v1/orgs/${orgId}/stage-jobs/${job.id}/release`,

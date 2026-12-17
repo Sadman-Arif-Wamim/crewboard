@@ -153,7 +153,11 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
       saveCompletion: unavailable,
     }),
     leaseDurationMs: leaseDurationMs.value,
-    stageJobReader: { findJob: unavailable },
+    stageJobReader: { findJob: unavailable, findJobWithTicket: unavailable },
     bundler: { build: unavailable },
+    progressStoreIn: () => ({ totals: unavailable, append: unavailable }),
+    branches: { tipOf: unavailable, importBundle: unavailable },
+    maxBranchBytes: 1024 * 1024,
+    tempDir: '/unavailable',
   };
 }

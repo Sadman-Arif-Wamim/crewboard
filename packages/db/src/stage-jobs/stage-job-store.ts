@@ -3,6 +3,7 @@ import type { LeaseClaim, StageJobEventPayload } from '@crewboard/domain';
 import type { EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
+import { stageJobResultJson } from './stage-job-results.ts';
 import { stageJobColumns, stageJobFrom, stageJobPayloadJson } from './stage-job-rows.ts';
 
 /**
@@ -119,13 +120,15 @@ export function stageJobStoreIn(
     saveCompletion: async (job, claim, nowEpochMs, event, traceId) => {
       await update(
         `UPDATE stage_jobs SET status = 'completed', lease_id = NULL, holder_runner_id = NULL,
-           lease_expires_at = NULL, outcome = $6, completed_by = $7, completed_at = $8
+           lease_expires_at = NULL, outcome = $6, completed_by = $7, completed_at = $8,
+           result = $9
          WHERE ${heldBy}`,
         [
           ...held(job.id, claim, nowEpochMs),
           job.outcome,
           job.completedBy,
           new Date(job.completedAtEpochMs),
+          job.result === null ? null : JSON.stringify(stageJobResultJson(job.result)),
         ],
       );
       return append(

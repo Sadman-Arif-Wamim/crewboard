@@ -1,17 +1,53 @@
 // In-memory stage jobs, for tests of this package and of the server. It keeps what the use cases
 // rely on from Postgres: an organization sees only its own jobs, claims take the oldest claimable
 // job first, and every save is a conditional update that throws when nothing matches.
-import type { LeaseClaim, StageJob } from '@crewboard/domain';
+import {
+  parseLane,
+  progressEntryBytes,
+  parseTicketDescription,
+  parseTicketTitle,
+  type CommitId,
+  type LeaseClaim,
+  type ProgressEntry,
+  type StageJob,
+} from '@crewboard/domain';
 import type { OrgId, StageJobId } from '@crewboard/kernel';
-import type { StageJobReader, StageJobStore } from './ports.ts';
+import type {
+  JobTicket,
+  ProgressStore,
+  RunBranches,
+  RunBranchImport,
+  StageJobReader,
+  StageJobStore,
+} from './ports.ts';
+
+function parsedOrThrow<T>(
+  result: { readonly ok: true; readonly value: T } | { readonly ok: false },
+): T {
+  if (!result.ok) {
+    throw new Error('An example ticket field does not parse.');
+  }
+  return result.value;
+}
+
+/** The ticket every job added without one gets: its description names a simulated agent's script. */
+export const exampleJobTicket: JobTicket = {
+  title: parsedOrThrow(parseTicketTitle('Add a greeting')),
+  description: parsedOrThrow(parseTicketDescription('script: add-greeting')),
+  lane: parsedOrThrow(parseLane('backend')),
+};
 
 export interface InMemoryStageJobs {
   /** The store a runner's write uses, acting for `orgId`. */
   storeFor(orgId: OrgId): StageJobStore;
   /** Reads jobs as each organization sees them. */
   readonly reader: StageJobReader;
-  /** Adds a job, as the pipeline will once it creates them. */
-  add(job: StageJob): void;
+  /** The progress store a runner's write uses. */
+  progressFor(orgId: OrgId): ProgressStore;
+  /** The job's progress entries, in order. */
+  progressOf(id: StageJobId): readonly ProgressEntry[];
+  /** Adds a job, as the pipeline will once it creates them, with its ticket's text. */
+  add(job: StageJob, ticket?: JobTicket): void;
   job(id: StageJobId): StageJob | undefined;
   /** Types of the events appended, in order. */
   readonly events: readonly string[];
@@ -28,6 +64,8 @@ function holds(job: StageJob | undefined, claim: LeaseClaim, nowEpochMs: number)
 
 export function createInMemoryStageJobs(): InMemoryStageJobs {
   const jobs = new Map<StageJobId, StageJob>();
+  const tickets = new Map<StageJobId, JobTicket>();
+  const progress = new Map<StageJobId, ProgressEntry[]>();
   const events: string[] = [];
 
   const save = (job: StageJob, matches: boolean, eventType?: string) => {
@@ -83,13 +121,73 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
         const job = jobs.get(id);
         return Promise.resolve(job?.orgId === orgId ? job : undefined);
       },
+      findJobWithTicket: (orgId, id) => {
+        const job = jobs.get(id);
+        return Promise.resolve(
+          job?.orgId === orgId ? { job, ticket: tickets.get(id) ?? exampleJobTicket } : undefined,
+        );
+      },
     },
-    add: (job) => {
+    progressFor: (orgId) => ({
+      totals: (job) => {
+        if (job.orgId !== orgId) {
+          throw new Error('A progress store read another organization’s job.');
+        }
+        const entries = progress.get(job.id) ?? [];
+        return Promise.resolve({
+          entries: entries.length,
+          bytes: entries.reduce((sum, entry) => sum + progressEntryBytes(entry), 0),
+        });
+      },
+      append: (job, entries) => {
+        progress.set(job.id, [...(progress.get(job.id) ?? []), ...entries]);
+        return Promise.resolve();
+      },
+    }),
+    progressOf: (id) => progress.get(id) ?? [],
+    add: (job, ticket) => {
       jobs.set(job.id, job);
+      if (ticket !== undefined) {
+        tickets.set(job.id, ticket);
+      }
     },
     job: (id) => jobs.get(id),
     get events() {
       return events;
     },
   };
+}
+
+/** Run branches as a map from job to tip, with what the next import answers. */
+export interface InMemoryRunBranches {
+  readonly branches: RunBranches;
+  /** Points a job's branch at a commit, as a successful import would. */
+  setTip(jobId: StageJobId, commit: CommitId): void;
+  /** What the next import answers; it imports `commit` when `imported`. */
+  next: RunBranchImport;
+  /** The bundle paths imported, in order. */
+  readonly imported: readonly string[];
+}
+
+export function createInMemoryRunBranches(): InMemoryRunBranches {
+  const tips = new Map<StageJobId, CommitId>();
+  const imported: string[] = [];
+  const fake: InMemoryRunBranches = {
+    next: { kind: 'busy' },
+    imported,
+    setTip: (jobId, commit) => {
+      tips.set(jobId, commit);
+    },
+    branches: {
+      tipOf: (job) => Promise.resolve(tips.get(job.id)),
+      importBundle: (job, bundlePath) => {
+        imported.push(bundlePath);
+        if (fake.next.kind === 'imported') {
+          tips.set(job.id, fake.next.commit);
+        }
+        return Promise.resolve(fake.next);
+      },
+    },
+  };
+  return fake;
 }

@@ -6,6 +6,7 @@ import {
   createRunnerRegistry,
   createStageJobReader,
   pairingCodes,
+  progressStoreIn,
   runnerStoreIn,
   stageJobStoreIn,
   type DatabasePool,
@@ -17,6 +18,7 @@ import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/
 import { createManualClock } from '@crewboard/kernel/testing';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { tmpdir } from 'node:os';
 import { sessionCookieName } from '../auth/cookies.ts';
 import {
   unavailableAuthDeps,
@@ -100,6 +102,13 @@ beforeAll(async () => {
         stageJobReader: createStageJobReader({ pool: app }),
         // Building bundles is tested with real git in repositories/bundles.int.test.ts.
         bundler: { build: () => Promise.reject(new Error('No bundles in this test.')) },
+        progressStoreIn,
+        branches: {
+          tipOf: () => Promise.reject(new Error('No run branches in this test.')),
+          importBundle: () => Promise.reject(new Error('No run branches in this test.')),
+        },
+        maxBranchBytes: 1024 * 1024,
+        tempDir: tmpdir(),
       },
       tickets: unavailableTicketDeps(),
     },

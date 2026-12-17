@@ -1,7 +1,28 @@
-import type { StageJobReader } from '@crewboard/app';
+import type { JobTicket, StageJobReader } from '@crewboard/app';
+import { parseLane, parseTicketDescription, parseTicketTitle } from '@crewboard/domain';
+import type { CancellationSignal, OrgId, StageJobId } from '@crewboard/kernel';
 import { withAbortSignal } from '../abort-signal.ts';
+import { stringField } from '../rows.ts';
 import { queryRunnerOf, withOrgTransaction, type TransactionPool } from '../transaction.ts';
 import { stageJobColumns, stageJobFrom } from './stage-job-rows.ts';
+
+const oneJobSql = `SELECT ${stageJobColumns} FROM stage_jobs WHERE org_id = $1 AND id = $2`;
+
+/** The text of the job's ticket. The ticket always exists: the job's foreign key needs it. */
+const jobTicketSql = `SELECT t.title, t.description, t.lane
+FROM stage_jobs AS j
+JOIN tickets AS t ON t.org_id = j.org_id AND t.project_id = j.project_id AND t.id = j.ticket_id
+WHERE j.org_id = $1 AND j.id = $2`;
+
+function jobTicketFrom(row: unknown): JobTicket {
+  const title = parseTicketTitle(stringField(row, 'title'));
+  const description = parseTicketDescription(stringField(row, 'description'));
+  const lane = parseLane(stringField(row, 'lane'));
+  if (!title.ok || !description.ok || !lane.ok) {
+    throw new Error('A stored ticket does not parse.');
+  }
+  return { title: title.value, description: description.value, lane: lane.value };
+}
 
 /**
  * The Postgres `StageJobReader`: each read in a read-only snapshot transaction of the organization, so
@@ -13,22 +34,34 @@ export function createStageJobReader(deps: {
   readonly timeoutMs?: number;
 }): StageJobReader {
   const timeoutMs = deps.timeoutMs ?? 5_000;
+  const inSnapshot = <T>(
+    orgId: OrgId,
+    signal: CancellationSignal,
+    read: (query: ReturnType<typeof queryRunnerOf>) => Promise<T>,
+  ): Promise<T> =>
+    withAbortSignal(signal, (caller) =>
+      withOrgTransaction(deps.pool, orgId, (transaction) => read(queryRunnerOf(transaction)), {
+        signal: AbortSignal.any([caller, AbortSignal.timeout(timeoutMs)]),
+        access: 'snapshot',
+      }),
+    );
+  const findIn = async (query: ReturnType<typeof queryRunnerOf>, orgId: OrgId, id: StageJobId) => {
+    const [row] = (await query.query(oneJobSql, [orgId, id])).rows;
+    return row === undefined ? undefined : stageJobFrom(row);
+  };
   return {
-    findJob: (orgId, id, signal) =>
-      withAbortSignal(signal, (caller) =>
-        withOrgTransaction(
-          deps.pool,
-          orgId,
-          async (transaction) => {
-            const found = await queryRunnerOf(transaction).query(
-              `SELECT ${stageJobColumns} FROM stage_jobs WHERE org_id = $1 AND id = $2`,
-              [orgId, id],
-            );
-            const [row] = found.rows;
-            return row === undefined ? undefined : stageJobFrom(row);
-          },
-          { signal: AbortSignal.any([caller, AbortSignal.timeout(timeoutMs)]), access: 'snapshot' },
-        ),
-      ),
+    findJob: (orgId, id, signal) => inSnapshot(orgId, signal, (query) => findIn(query, orgId, id)),
+    findJobWithTicket: (orgId, id, signal) =>
+      inSnapshot(orgId, signal, async (query) => {
+        const job = await findIn(query, orgId, id);
+        if (job === undefined) {
+          return undefined;
+        }
+        const [row] = (await query.query(jobTicketSql, [orgId, id])).rows;
+        if (row === undefined) {
+          throw new Error('A stage job’s ticket is missing.');
+        }
+        return { job, ticket: jobTicketFrom(row) };
+      }),
   };
 }

@@ -68,7 +68,16 @@ function writeOn(
       return released.ok ? released.value.job : undefined;
     }
     case 'complete': {
-      const completed = completeStageJob(job, clock, { ...claim, outcome: 'succeeded' });
+      const completed = completeStageJob(job, clock, {
+        ...claim,
+        result: {
+          outcome: 'failed',
+          reason: 'empty_change',
+          message: 'The agent changed no file.',
+          change: null,
+          test: null,
+        },
+      });
       return completed.ok ? completed.value.job : undefined;
     }
     default:

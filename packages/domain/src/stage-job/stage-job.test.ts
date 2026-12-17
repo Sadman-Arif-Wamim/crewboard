@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { parseCommitId } from '../project/repository.ts';
 import { parseFencingToken, parseLeaseDuration, type FencingToken } from '../lease/lease.ts';
+import type { StageJobResult } from './run-result.ts';
 import {
   checkStageJobWrite,
   claimStageJob,
@@ -30,6 +31,19 @@ function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly
 const baseCommit = parsed(parseCommitId('c0ffee'.padEnd(40, '0')));
 
 const durationMs = parsed(parseLeaseDuration(30_000));
+
+const succeededRun: StageJobResult = {
+  outcome: 'succeeded',
+  change: { commit: baseCommit, diff: { filesChanged: 1, insertions: 3, deletions: 0 } },
+  test: { status: 'not_configured' },
+};
+const failedRun: StageJobResult = {
+  outcome: 'failed',
+  reason: 'empty_change',
+  message: 'The agent changed no file.',
+  change: null,
+  test: null,
+};
 const token = (value: number): FencingToken => parsed(parseFencingToken(value));
 
 function aSetup() {
@@ -123,7 +137,7 @@ describe('claimStageJob', () => {
       completeStageJob(leased, setup.clock, {
         holder: setup.alice,
         fencingToken: token(1),
-        outcome: 'succeeded',
+        result: succeededRun,
       }),
     ).job;
     expect(isClaimable(done, setup.clock)).toBe(false);
@@ -165,7 +179,7 @@ describe('the fenced writes', () => {
     for (const result of [
       renewStageJobLease(second.job, setup.clock, { ...stale, durationMs }),
       releaseStageJob(second.job, setup.clock, { ...stale, reason: 'shutdown' }),
-      completeStageJob(second.job, setup.clock, { ...stale, outcome: 'failed' }),
+      completeStageJob(second.job, setup.clock, { ...stale, result: failedRun }),
       checkStageJobWrite(second.job, setup.clock, { holder: setup.bob, fencingToken: token(2) }),
       checkStageJobWrite(aQueuedJob(setup.ids), setup.clock, stale),
     ]) {
@@ -181,7 +195,7 @@ describe('the fenced writes', () => {
       completeStageJob(job, setup.clock, {
         holder: setup.alice,
         fencingToken: token(1),
-        outcome: 'succeeded',
+        result: succeededRun,
       }),
     ).toMatchObject({ ok: false, error: { code: 'LeaseExpired' } });
   });
@@ -232,7 +246,7 @@ describe('the fenced writes', () => {
     ).toBe(2);
   });
 
-  it('completes the job with the outcome, keeping its token', () => {
+  it('completes the job with the run’s result and its outcome, keeping its token', () => {
     const setup = aSetup();
     const job = claimed(setup);
     setup.clock.advanceMs(20_000);
@@ -240,13 +254,14 @@ describe('the fenced writes', () => {
       completeStageJob(job, setup.clock, {
         holder: setup.alice,
         fencingToken: token(1),
-        outcome: 'failed',
+        result: failedRun,
       }),
     );
     expect(completed.job).toMatchObject({
       status: 'completed',
       lease: { status: 'available', fencingToken: 1 },
       outcome: 'failed',
+      result: failedRun,
       completedBy: setup.alice,
       completedAtEpochMs: startEpochMs + 20_000,
     });
@@ -259,7 +274,7 @@ describe('the fenced writes', () => {
       completeStageJob(completed.job, setup.clock, {
         holder: setup.alice,
         fencingToken: token(1),
-        outcome: 'failed',
+        result: failedRun,
       }),
     ).toMatchObject({ ok: false, error: { code: 'StaleLease' } });
   });

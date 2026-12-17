@@ -5,6 +5,7 @@ import {
   type StageJob,
   type StageJobEventPayload,
   type StageJobOutcome,
+  type StageJobResult,
   type StageJobWork,
 } from '@crewboard/domain';
 import {
@@ -17,6 +18,7 @@ import {
   TicketId,
 } from '@crewboard/kernel';
 import type { JsonValue } from '../events/json.ts';
+import { stageJobResultFrom } from './stage-job-results.ts';
 import {
   dateField,
   integerField,
@@ -26,7 +28,7 @@ import {
 } from '../rows.ts';
 
 export const stageJobColumns =
-  'id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at';
+  'id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at, result';
 
 function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly ok: false }): T {
   if (!result.ok) {
@@ -44,6 +46,12 @@ function present<T>(value: T | null): T {
 
 function isOutcome(value: string): value is StageJobOutcome {
   return (stageJobOutcomes as readonly string[]).includes(value);
+}
+
+/** The stored result, or null for a job completed before runners reported results. */
+function storedResultOf(row: unknown): StageJobResult | null {
+  const stored = typeof row === 'object' && row !== null && 'result' in row ? row.result : null;
+  return stored === null ? null : stageJobResultFrom(stored);
 }
 
 /** A job's state follows from its status; the table's checks keep the other columns whole. */
@@ -86,6 +94,7 @@ export function stageJobFrom(row: unknown): StageJob {
         status,
         lease: { status: 'available', fencingToken },
         outcome,
+        result: storedResultOf(row),
         completedBy: parsed(RunnerId.parse(present(nullableStringField(row, 'completed_by')))),
         completedAtEpochMs: present(nullableDateField(row, 'completed_at')).getTime(),
       };

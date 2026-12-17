@@ -99,6 +99,13 @@ export interface WriteRouteOptions<
   readonly description?: string;
   readonly tags?: readonly string[];
   readonly body?: BodySchema;
+  /**
+   * The body's media type when it is not JSON, such as a git bundle. The route's own content
+   * parser turns the body into what `body` describes.
+   */
+  readonly bodyContentType?: string;
+  /** Headers the route documents and checks beside the Idempotency-Key. */
+  readonly headers?: z.ZodObject;
   readonly params?: ParamsSchema;
   /** The schema of each success response, by status. A body is stored as its schema outputs it. */
   readonly response: Readonly<Record<number, z.ZodType>>;
@@ -335,8 +342,15 @@ export function writeRoute<
       summary: options.summary,
       ...(options.description === undefined ? {} : { description: options.description }),
       ...(options.tags === undefined ? {} : { tags: [...options.tags] }),
-      headers: writeHeaders[organization],
-      ...(options.body === undefined ? {} : { body: options.body }),
+      headers:
+        options.headers === undefined
+          ? writeHeaders[organization]
+          : writeHeaders[organization].extend(options.headers.shape),
+      ...(options.body === undefined
+        ? {}
+        : options.bodyContentType === undefined
+          ? { body: options.body }
+          : { body: { content: { [options.bodyContentType]: { schema: options.body } } } }),
       ...(options.params === undefined ? {} : { params: options.params }),
       response: {
         400: problemResponse(

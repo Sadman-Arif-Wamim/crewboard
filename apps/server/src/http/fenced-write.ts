@@ -5,6 +5,12 @@
 // StaleLease and changes nothing. Reads are registered with `fencedRunnerRead`, whose handler
 // checks the same claim before it answers anything. `registerFencedWriteGuard` refuses, at
 // startup, any route under a job's path registered another way.
+import { createHash, randomUUID } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
 import { unknownJob, type FencedWrite } from '@crewboard/app';
 import { parseFencingToken, type RunnerUnauthenticated } from '@crewboard/domain';
 import { StageJobId, type Result } from '@crewboard/kernel';
@@ -148,7 +154,7 @@ export function fencedRunnerRead(
 }
 
 export interface FencedRouteOptions<
-  BodySchema extends z.ZodObject<{ fencing_token: z.ZodNumber }>,
+  BodySchema extends z.ZodType<{ readonly fencing_token: number }>,
 > extends Omit<
   WriteRouteOptions<BodySchema, typeof stageJobParams>,
   'handler' | 'caller' | 'organization' | 'params' | 'registerHandler' | 'body'
@@ -166,7 +172,7 @@ export interface FencedRouteOptions<
  * handler gets the job and the lease the runner presents; a job ID that does not parse is
  * answered as an unknown job, without running it.
  */
-export function fencedRunnerRoute<BodySchema extends z.ZodObject<{ fencing_token: z.ZodNumber }>>(
+export function fencedRunnerRoute<BodySchema extends z.ZodType<{ readonly fencing_token: number }>>(
   app: FastifyInstance,
   deps: WriteDeps & { readonly caller: RunnerCaller },
   options: FencedRouteOptions<BodySchema>,
@@ -191,6 +197,145 @@ export function fencedRunnerRoute<BodySchema extends z.ZodObject<{ fencing_token
       }
       return options.handler({
         ...input,
+        write: {
+          jobId: jobId.value,
+          claim: { holder: principal.runnerId, fencingToken: token.value },
+        },
+      });
+    },
+  });
+}
+
+export interface FencedUploadOptions extends Omit<
+  WriteRouteOptions<z.ZodString, typeof stageJobParams>,
+  | 'handler'
+  | 'caller'
+  | 'organization'
+  | 'params'
+  | 'registerHandler'
+  | 'body'
+  | 'bodyContentType'
+  | 'headers'
+  | 'method'
+> {
+  /** The media type the body must have, such as a git bundle's. */
+  readonly contentType: string;
+  /** The largest body accepted; a larger one gets 413 before it is fully read. */
+  readonly maxBytes: number;
+  /** The server's own temporary folder, where the body waits while the handler runs. */
+  readonly tempDir: string;
+  /** The problem code a body over `maxBytes` gets. */
+  readonly tooLarge: { readonly code: 'RunBranchTooLarge'; readonly detail: string };
+  readonly handler: (
+    input: WriteInput<string, z.output<typeof stageJobParams>> & {
+      readonly write: FencedWrite;
+      /** Where the body was saved; removed once the response is sent. */
+      readonly bodyPath: string;
+    },
+  ) => Promise<WriteResponse>;
+}
+
+/** An error Fastify answers with its status, for a body the upload parser refuses. */
+class UploadRefused extends Error {
+  readonly statusCode: number;
+  readonly code: string;
+
+  constructor(statusCode: number, code: string, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
+
+/**
+ * Registers a runner's upload on a stage job it holds: a PUT whose body is a file, such as a git
+ * bundle, with the fencing token in the Crewboard-Fencing-Token header. Like every write it takes
+ * an Idempotency-Key. The body is streamed to the server's temporary folder under a size cap
+ * while its SHA-256 is taken, and that digest and size stand for the body in the request's
+ * fingerprint, so a retry of the same file under the same key replays. The file is removed once
+ * the response is sent or the client goes away, whatever the handler did.
+ */
+export function fencedRunnerUpload(
+  app: FastifyInstance,
+  deps: WriteDeps & { readonly caller: RunnerCaller },
+  options: FencedUploadOptions,
+): void {
+  if (!jobPath.test(options.url)) {
+    throw new Error(`${options.url} is not under a stage job's path, /stage-jobs/:job_id/.`);
+  }
+  const saved = new WeakMap<FastifyRequest, string>();
+  const remove = async (request: FastifyRequest) => {
+    const path = saved.get(request);
+    if (path !== undefined) {
+      saved.delete(request);
+      await rm(path, { force: true });
+    }
+  };
+  app.addHook('onResponse', remove);
+  app.addHook('onRequestAbort', remove);
+  app.addContentTypeParser(options.contentType, (request, payload, done) => {
+    const declared = Number(request.headers['content-length']);
+    if (Number.isFinite(declared) && declared > options.maxBytes) {
+      done(new UploadRefused(413, options.tooLarge.code, options.tooLarge.detail), undefined);
+      return;
+    }
+    const path = join(options.tempDir, `upload-${randomUUID()}`);
+    saved.set(request, path);
+    const hash = createHash('sha256');
+    let bytes = 0;
+    const counted = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        bytes += chunk.length;
+        if (bytes > options.maxBytes) {
+          callback(new UploadRefused(413, options.tooLarge.code, options.tooLarge.detail));
+          return;
+        }
+        hash.update(chunk);
+        callback(null, chunk);
+      },
+    });
+    pipeline(payload, counted, createWriteStream(path, { flags: 'wx', mode: 0o600 })).then(
+      () => {
+        done(null, `sha256=${hash.digest('hex')};bytes=${String(bytes)}`);
+      },
+      async (error: unknown) => {
+        await remove(request);
+        done(
+          error instanceof Error ? error : new Error('The upload could not be saved.'),
+          undefined,
+        );
+      },
+    );
+  });
+
+  writeRoute(app, deps, {
+    ...options,
+    method: 'PUT',
+    bodyLimit: options.maxBytes,
+    caller: deps.caller,
+    params: stageJobParams,
+    body: z.string().describe('The file, as raw bytes.'),
+    bodyContentType: options.contentType,
+    headers: z.object({
+      [fencingTokenHeader]: z.coerce.number().pipe(fencingTokenField),
+    }),
+    registerHandler: registerFencedHandler,
+    handler: async (input) => {
+      const principal = input.context.principal;
+      const token = parseFencingToken(
+        fencedReadHeaders.parse(input.request.headers)[fencingTokenHeader],
+      );
+      const bodyPath = saved.get(input.request);
+      if (principal.kind !== 'runner' || !token.ok || bodyPath === undefined) {
+        throw new Error('A fenced upload ran without a runner, a valid token or its saved body.');
+      }
+      const jobId = StageJobId.parse(input.params.job_id);
+      if (!jobId.ok) {
+        return resultResponse(input.request, unknownJob(), { status: 200 });
+      }
+      return options.handler({
+        ...input,
+        bodyPath,
         write: {
           jobId: jobId.value,
           claim: { holder: principal.runnerId, fencingToken: token.value },

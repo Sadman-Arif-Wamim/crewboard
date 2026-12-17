@@ -71,7 +71,9 @@ describe('runBranch', () => {
 describe('createWorkspaces', () => {
   it('keeps downloads, caches and workspaces in their own folders of the data dir', async () => {
     const job = aJob();
-    const { git, calls } = aFakeGit();
+    const { git, calls } = aFakeGit((args) =>
+      args.includes('--absolute-git-dir') ? '/example/worktree-git-dir\n' : '',
+    );
     const workspaces = createWorkspaces({ git, dataDir });
 
     expect(workspaces.downloadPath(job)).toBe(join(dataDir, 'downloads', `${job.id}.bundle`));
@@ -81,8 +83,10 @@ describe('createWorkspaces', () => {
     expect(workspace).toEqual({
       path: join(dataDir, 'workspaces', job.id),
       branch: runBranch(job.ticketId, job.runId),
+      gitDir: '/example/worktree-git-dir',
     });
-    expect(calls.at(-1)).toEqual([
+    expect(calls.at(-1)).toEqual(['rev-parse', '--absolute-git-dir']);
+    expect(calls.at(-2)).toEqual([
       `--git-dir=${gitDir}`,
       'worktree',
       'add',

@@ -2,9 +2,10 @@
 // request; the SDK retries what is worth retrying and sends an Idempotency-Key with every write.
 // An answer the runner has no plan for throws, and the caller backs off and tries again later.
 import { randomUUID } from 'node:crypto';
-import type { StageJobOutcome, StageJobReleaseReason } from '@crewboard/domain';
+import type { StageJobReleaseReason, StageJobResult } from '@crewboard/domain';
 import type { OrgId } from '@crewboard/kernel';
 import type { CrewboardClient } from '@crewboard/sdk';
+import { completionBodyOf } from './completion.ts';
 
 /** A request to pair, as the runner keeps it while it waits for a member to approve it. */
 export interface RequestedPairing {
@@ -63,7 +64,7 @@ export interface StageJobApi {
     reason: StageJobReleaseReason,
     signal: AbortSignal,
   ): Promise<FencedAnswer>;
-  complete(job: ClaimedJob, outcome: StageJobOutcome, signal: AbortSignal): Promise<FencedAnswer>;
+  complete(job: ClaimedJob, result: StageJobResult, signal: AbortSignal): Promise<FencedAnswer>;
 }
 
 /** What fetching a held job's repository got. */
@@ -255,13 +256,13 @@ export function stageJobApi(
           signal,
         }),
       ),
-    complete: (job, outcome, signal) =>
+    complete: (job, result, signal) =>
       fenced(
         'Completing a job',
         client.POST('/v1/orgs/{org_id}/stage-jobs/{job_id}/complete', {
           params: jobPath(job),
           headers,
-          body: { fencing_token: job.fencingToken, outcome },
+          body: { fencing_token: job.fencingToken, ...completionBodyOf(result) },
           signal,
         }),
       ),

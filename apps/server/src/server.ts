@@ -3,11 +3,7 @@ import { recordRequestRoute, traceLogFields } from '@crewboard/telemetry';
 import fastifyCookie from '@fastify/cookie';
 import fastifySwagger from '@fastify/swagger';
 import { fastify, LogController, type FastifyInstance } from 'fastify';
-import {
-  createJsonSchemaTransform,
-  serializerCompiler,
-  validatorCompiler,
-} from 'fastify-type-provider-zod';
+import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import { registerOriginCheck } from './auth/origin.ts';
 import { registerAuthRoutes, type AuthDeps } from './auth/routes.ts';
 import { registerFeedRoutes, type FeedDeps } from './feed/routes.ts';
@@ -18,10 +14,11 @@ import {
   registerErrorHandling,
 } from './http/error-handler.ts';
 import { registerFencedWriteGuard } from './http/fenced-write.ts';
+import { createOpenApiTransform } from './http/openapi-transform.ts';
 import { registerWriteGuard } from './http/idempotency.ts';
 import { requestLogFields, responseLogFields } from './http/log-serializers.ts';
 import { registerRequestSignal } from './http/request-signal.ts';
-import { openApiComponents, problemJsonSchema } from './http/problems.ts';
+import { problemJsonSchema } from './http/problems.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
 import { registerRunnerRoutes, type RunnerDeps } from './routes/runners.ts';
@@ -114,7 +111,7 @@ export async function buildServer(
         },
       },
     },
-    transform: createJsonSchemaTransform({ schemaRegistry: openApiComponents }),
+    transform: createOpenApiTransform(),
   });
 
   // Before the origin check, which reads the session cookie.

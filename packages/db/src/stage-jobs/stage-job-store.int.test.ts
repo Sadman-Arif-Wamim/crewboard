@@ -2,12 +2,20 @@ import { createHash } from 'node:crypto';
 import {
   claimNextJob,
   completeJob,
+  recordProgress,
   releaseJob,
   renewJobLease,
   type FencedWrite,
 } from '@crewboard/app';
-import { createRecordingTracer } from '@crewboard/app/testing';
-import { eventCatalogue, parseFencingToken, parseLeaseDuration } from '@crewboard/domain';
+import { createInMemoryRunBranches, createRecordingTracer } from '@crewboard/app/testing';
+import {
+  eventCatalogue,
+  parseCommitId,
+  parseFencingToken,
+  parseLeaseDuration,
+  type ProgressEntry,
+  type StageJobResult,
+} from '@crewboard/domain';
 import { ProjectId, RunnerId, TicketId, type OrgId, type StageJobId } from '@crewboard/kernel';
 import {
   createManualClock,
@@ -23,6 +31,7 @@ import {
   type TestPostgres,
 } from '../test-support/postgres.ts';
 import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
+import { progressStoreIn } from './progress-store.ts';
 import { createStageJobReader } from './stage-job-reader.ts';
 import { nextClaimableSql, stageJobStoreIn } from './stage-job-store.ts';
 
@@ -93,14 +102,35 @@ function inOrg<T>(orgId: OrgId, work: (deps: ReturnType<typeof depsIn>) => Promi
   return withOrgTransaction(
     postgres.app,
     orgId,
-    (transaction) => work(depsIn(stageJobStoreIn(transaction, eventStore))),
+    (transaction) => work(depsIn(transaction)),
     options(),
   );
 }
 
-function depsIn(store: ReturnType<typeof stageJobStoreIn>) {
-  return { clock, ids, tracer: createRecordingTracer(), store, leaseDurationMs };
+/** Run branches whose tips the tests set; git itself is the server's concern. */
+const branches = createInMemoryRunBranches();
+
+function depsIn(transaction: Parameters<typeof stageJobStoreIn>[0]) {
+  return {
+    clock,
+    ids,
+    tracer: createRecordingTracer(),
+    store: stageJobStoreIn(transaction, eventStore),
+    progress: progressStoreIn(transaction),
+    branches: branches.branches,
+    leaseDurationMs,
+  };
 }
+
+const signal = AbortSignal.timeout(60_000);
+
+const pushedCommit = parsed(parseCommitId('ba5e'.padEnd(40, '1')));
+
+const succeeded: StageJobResult = {
+  outcome: 'succeeded',
+  change: { commit: pushedCommit, diff: { filesChanged: 2, insertions: 7, deletions: 1 } },
+  test: { status: 'passed', durationMs: 340, outputTail: '# pass 3\n# fail 0\n' },
+};
 
 const claim = (orgId: OrgId, runnerId: RunnerId) =>
   inOrg(orgId, (deps) => claimNextJob(deps, { runnerId, traceId }));
@@ -227,24 +257,54 @@ describe('the fenced writes', () => {
     });
   });
 
-  it('complete the job with its outcome', async () => {
+  it('complete the job with its result, which reads back the same', async () => {
     const { orgId, alice, job, write } = await aClaimedJob();
+    branches.setTip(job, pushedCommit);
 
     const completed = await inOrg(orgId, (deps) =>
-      completeJob(deps, { ...write, outcome: 'failed', traceId }),
+      completeJob(deps, { ...write, result: succeeded, traceId }, signal),
     );
 
     expect(completed).toEqual({ ok: true, value: { eventSeq: 2 } });
     expect(await storedJob(job)).toMatchObject({
       status: 'completed',
-      outcome: 'failed',
+      outcome: 'succeeded',
       completed_by: alice,
       holder_runner_id: null,
     });
     expect((await eventsOf(orgId))[1]).toMatchObject({
       type: 'stage_job.completed',
-      payload: { outcome: 'failed' },
+      payload: { outcome: 'succeeded' },
     });
+    expect(
+      await createStageJobReader({ pool: postgres.app }).findJob(orgId, job, signal),
+    ).toMatchObject({ status: 'completed', result: succeeded });
+  });
+
+  it('store progress in order, with the lease’s token, and no event', async () => {
+    const { orgId, job, write } = await aClaimedJob();
+    const message: ProgressEntry = { kind: 'message', text: 'Adding a greeting module.' };
+    const tool: ProgressEntry = {
+      kind: 'tool_call',
+      id: 'call-1',
+      title: 'Write src/greeting.js',
+      tool: 'edit',
+      status: 'completed',
+    };
+
+    await inOrg(orgId, (deps) => recordProgress(deps, { ...write, entries: [message, tool] }));
+    await inOrg(orgId, (deps) => recordProgress(deps, { ...write, entries: [message] }));
+
+    const stored = await postgres.owner.query<Record<string, unknown>>(
+      'SELECT seq, fencing_token, kind, body FROM stage_job_progress WHERE job_id = $1 ORDER BY seq',
+      [job],
+    );
+    expect(stored.rows).toEqual([
+      { seq: 1, fencing_token: 1, kind: 'message', body: message },
+      { seq: 2, fencing_token: 1, kind: 'tool_call', body: tool },
+      { seq: 3, fencing_token: 1, kind: 'message', body: message },
+    ]);
+    expect(await eventsOf(orgId)).toHaveLength(1);
   });
 
   it('refuse a stale token, changing nothing', async () => {
@@ -256,7 +316,7 @@ describe('the fenced writes', () => {
     const answers = await inOrg(orgId, async (deps) => [
       await renewJobLease(deps, write),
       await releaseJob(deps, { ...write, reason: 'runner_error', traceId }),
-      await completeJob(deps, { ...write, outcome: 'succeeded', traceId }),
+      await completeJob(deps, { ...write, result: succeeded, traceId }, signal),
     ]);
 
     expect(answers.map((answer) => (answer.ok ? 'ok' : answer.error.code))).toEqual([
@@ -286,6 +346,23 @@ describe('createStageJobReader', () => {
       lease: { status: 'available', fencingToken: 3 },
     });
     expect(await reader.findJob(other.orgId, jobId, AbortSignal.timeout(10_000))).toBeUndefined();
+  });
+
+  it('reads a job with its ticket’s text, as its organization sees it', async () => {
+    const { orgId, aJob } = await anOrganizationWithRunners();
+    const other = await anOrganizationWithRunners();
+    const jobId = await aJob();
+    const reader = createStageJobReader({ pool: postgres.app });
+
+    expect(await reader.findJobWithTicket(orgId, jobId, AbortSignal.timeout(10_000))).toMatchObject(
+      {
+        job: { id: jobId, status: 'queued' },
+        ticket: { title: 'Add a health endpoint', description: '', lane: 'backend' },
+      },
+    );
+    expect(
+      await reader.findJobWithTicket(other.orgId, jobId, AbortSignal.timeout(10_000)),
+    ).toBeUndefined();
   });
 
   it('refuses a new job without a base commit, or with one that is not a commit ID', async () => {

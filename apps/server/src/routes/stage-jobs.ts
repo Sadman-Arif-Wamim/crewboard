@@ -4,6 +4,8 @@ import {
   completeJob,
   releaseJob,
   renewJobLease,
+  type ProgressStore,
+  type RunBranches,
   type RunnerRegistry,
   type StageJobReader,
   type StageJobStore,
@@ -11,7 +13,7 @@ import {
 } from '@crewboard/app';
 import type { OrgTransaction } from '@crewboard/db';
 import {
-  stageJobOutcomes,
+  parseStageJobResult,
   stageJobReleaseReasons,
   type LeasedStageJob,
   type LeaseDurationMs,
@@ -35,6 +37,8 @@ import {
   type RepositoryBundler,
 } from '../repositories/bundles.ts';
 import { eventSeqHeader } from './projects.ts';
+import { completionBody, rawResultOf } from './run-result-body.ts';
+import { registerRunRoutes } from './stage-job-runs.ts';
 
 /** What the stage-job routes need from the composition root. */
 export interface StageJobRouteConfig {
@@ -46,6 +50,14 @@ export interface StageJobRouteConfig {
   readonly stageJobReader: StageJobReader;
   /** Builds the bundle of a job's repository, capped and timed (ADR 0028). */
   readonly bundler: RepositoryBundler;
+  /** A job's progress inside a runner's write transaction. */
+  readonly progressStoreIn: (transaction: OrgTransaction) => ProgressStore;
+  /** Reads and writes runs' branches, the server's only git writes (ADR 0029). */
+  readonly branches: RunBranches;
+  /** From CREWBOARD_RUN_BRANCH_MAX_BYTES. */
+  readonly maxBranchBytes: number;
+  /** The server's own temporary folder, where a pushed bundle waits while it is checked. */
+  readonly tempDir: string;
 }
 
 export interface StageJobRouteDeps extends StageJobRouteConfig {
@@ -224,21 +236,26 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
     {
       method: 'POST',
       url: '/v1/orgs/:org_id/stage-jobs/:job_id/complete',
-      summary: 'A runner finishes a job with its outcome',
-      description: `${credentialNote} Crewboard-Event-Seq holds the seq of its stage_job.completed event.`,
+      summary: 'A runner finishes a job with its outcome and what the run produced',
+      description: `${credentialNote} A run that succeeded names its change, which must be the tip of its pushed branch, and its passed (or not configured) test. A run that failed names a reason, and its change and test when it got that far: an empty change is empty_change, a failed test tests_failed, never succeeded. Crewboard-Event-Seq holds the seq of its stage_job.completed event.`,
       tags,
-      body: z.object({
-        fencing_token: fencingTokenField,
-        outcome: z.enum(stageJobOutcomes),
-      }),
+      body: completionBody,
       response: { 204: z.null().describe('Completed.') },
-      problems: fencedProblems,
+      problems: {
+        ...fencedProblems,
+        409: `${fencedProblems[409]} RunBranchMissing: the run’s branch does not point at the change’s commit; push it first.`,
+        422: 'InvalidRunResult: the result breaks a rule, such as tests_failed without a failed test. IdempotencyKeyReused: the key was already used for a different request.',
+      },
       handler: async ({ request, body, transaction, write }) => {
-        const completed = await completeJob(useCaseDeps(transaction), {
-          ...write,
-          outcome: body.outcome,
-          traceId: deps.traceId(),
-        });
+        const result = parseStageJobResult(rawResultOf(body));
+        if (!result.ok) {
+          return resultResponse(request, result, { status: 204 });
+        }
+        const completed = await completeJob(
+          { ...useCaseDeps(transaction), branches: deps.branches },
+          { ...write, result: result.value, traceId: deps.traceId() },
+          requestSignalOf(request),
+        );
         return completed.ok
           ? { status: 204, headers: { [eventSeqHeader]: String(completed.value.eventSeq) } }
           : resultResponse(request, completed, { status: 204 });
@@ -320,4 +337,20 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
       },
     },
   );
+
+  registerRunRoutes(app, {
+    writeDeps: deps.writeDeps,
+    caller,
+    clock: deps.clock,
+    tracer: deps.tracer,
+    stageJobReader: deps.stageJobReader,
+    progressStoreIn: deps.progressStoreIn,
+    branches: deps.branches,
+    maxBranchBytes: deps.maxBranchBytes,
+    tempDir: deps.tempDir,
+    useCaseDeps,
+    credentialNote,
+    tags,
+    fencedProblems,
+  });
 }
