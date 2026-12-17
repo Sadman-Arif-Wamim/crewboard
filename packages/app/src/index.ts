@@ -64,6 +64,30 @@ export {
   type SessionDeps,
 } from './identity/sessions.ts';
 export {
+  blockTicket,
+  enterStage,
+  finishTicket,
+  maxBlockReasonLength,
+  type MoveFailure,
+  type PipelineDeps,
+  type PipelineRole,
+  type PipelineTicket,
+  type TicketPosition,
+} from './pipelines/move-ticket.ts';
+export type {
+  PipelineStore,
+  StageAttempt,
+  StageJobAttachments,
+  TicketMoved,
+} from './pipelines/ports.ts';
+export {
+  stageVerdict,
+  startStageAttempt,
+  type StageFailureReason,
+  type StageVerdict,
+  type StartedAttempt,
+} from './pipelines/stage-attempts.ts';
+export {
   createProject,
   type CreateProjectDeps,
   type CreateProjectFailure,
