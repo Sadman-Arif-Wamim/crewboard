@@ -65,7 +65,7 @@ Temporal runs in the Compose stack, and the worker connects to it. Everything el
 - Runners pair with an organization ([ADR 0026](adr/0026-runner-pairing)): a runner asks, a signed-in person types the code from its log to approve it, and the runner then receives a credential of its own, which can be revoked.
 - Runners claim stage jobs through leases with fencing tokens, so a runner that wakes up late can never overwrite newer work ([ADR 0008](adr/0008-leases-with-fencing-tokens), [ADR 0027](adr/0027-stage-jobs-and-the-runner-claim-protocol)). Every write after a claim sends the lease's token, and a stale one is refused with nothing changed.
 - Runners as ACP clients, and an MCP server per run <Badge type="info" text="Planned" /> offering the board's tools to agents ([ADR 0005](adr/0005-acp-and-mcp-for-agents)).
-- Capability tokens for agents <Badge type="info" text="Planned" />, narrowed for sub-agents but never widened ([ADR 0011](adr/0011-capability-tokens-for-agents)).
+- Each run gets a capability token ([ADR 0011](adr/0011-capability-tokens-for-agents)): a short-lived signed token naming its ticket, its allowed tools and its lease. One policy function decides every tool call from it, and a new lease makes it useless. The runner fetches it once it holds the job, and the server never stores it ([ADR 0030](adr/0030-delivering-capability-tokens)). Agents start using it with the MCP server <Badge type="info" text="Planned" />.
 - A merge queue for agent pull requests <Badge type="info" text="Planned" /> ([ADR 0013](adr/0013-merge-queue-for-agent-pull-requests)).
 
 ## Observability
