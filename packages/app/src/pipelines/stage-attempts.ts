@@ -97,70 +97,83 @@ export type StartedAttempt =
       readonly verdict: Exclude<StageVerdict, { readonly kind: 'failed' }>;
     };
 
+/** The attempt a job is queued for, and the work it starts from. */
+export interface AttemptInput extends PipelineTicket {
+  readonly orgId: OrgId;
+  readonly runId: RunId;
+  readonly stage: string;
+  readonly role: 'build' | 'qa';
+  /** Where the work stands, and the run whose branch holds it; null when `main` does. */
+  readonly base: { readonly commit: CommitId; readonly runId: RunId | null };
+  readonly taskToken: Uint8Array;
+}
+
 /**
  * Queues a job for the next attempt at a stage, which the attempt named by `taskToken` waits for.
  * An earlier attempt's job that is still open is abandoned first: whoever waited for it has given
  * up. If an earlier attempt already decided the stage, such as one whose result was committed
- * just as its wait timed out, its verdict stands and no job is queued.
+ * just as its wait timed out, its verdict stands and no job is queued. `notesOf` reads what the
+ * job's agent is told of why the work came back.
  */
+export async function startAttempt(
+  deps: PipelineDeps,
+  input: AttemptInput,
+  notesOf: () => Promise<string | null>,
+): Promise<Result<StartedAttempt, TicketNotFound | TicketMoved>> {
+  const { projectId, ticketId, runId, stage, role, traceId } = input;
+  const ticket = await deps.store.lockTicket(projectId, ticketId);
+  if (ticket === undefined) {
+    return err(ticketNotFound);
+  }
+  if (positionOf(ticket).runId !== runId) {
+    return err(ticketMoved(ticket));
+  }
+  let previous = await deps.store.lockLatestJob(runId, stage);
+  if (previous?.status === 'queued' || previous?.status === 'leased') {
+    const abandoned = abandonStageJob(previous, deps.clock, 'superseded');
+    await deps.store.saveAbandoned(abandoned.job, abandoned.event, traceId);
+    previous = abandoned.job;
+  } else if (previous !== undefined) {
+    const verdict = stageVerdict(previous, role);
+    if (verdict !== undefined && verdict.kind !== 'failed') {
+      return ok({ kind: 'decided', jobId: previous.id, verdict });
+    }
+  }
+  const { job, event } = queueStageJob(
+    deps,
+    {
+      orgId: input.orgId,
+      projectId,
+      ticketId,
+      runId,
+      stage,
+      baseCommit: input.base.commit,
+      baseRunId: input.base.runId,
+    },
+    previous,
+  );
+  await deps.store.queueJob(
+    job,
+    event,
+    { notes: await notesOf(), taskToken: input.taskToken },
+    traceId,
+  );
+  return ok({ kind: 'queued', jobId: job.id });
+}
+
+/** Queues a job for the next attempt at a stage, with what the job that sent the work back found. */
 export function startStageAttempt(
   deps: PipelineDeps,
-  input: PipelineTicket & {
-    readonly orgId: OrgId;
-    readonly runId: RunId;
-    readonly stage: string;
-    readonly role: 'build' | 'qa';
-    /** Where the work stands, and the run whose branch holds it; null when `main` does. */
-    readonly base: { readonly commit: CommitId; readonly runId: RunId | null };
+  input: AttemptInput & {
     /** The job that sent the work back, whose findings the agent is given. */
     readonly returnedBy: StageJobId | null;
-    readonly taskToken: Uint8Array;
   },
 ): Promise<Result<StartedAttempt, TicketNotFound | TicketMoved>> {
-  return inUseCaseSpan(deps.tracer, 'startStageAttempt', async () => {
-    const { projectId, ticketId, runId, stage, role, traceId } = input;
-    const ticket = await deps.store.lockTicket(projectId, ticketId);
-    if (ticket === undefined) {
-      return err(ticketNotFound);
-    }
-    if (positionOf(ticket).runId !== runId) {
-      return err(ticketMoved(ticket));
-    }
-    let previous = await deps.store.lockLatestJob(runId, stage);
-    if (previous?.status === 'queued' || previous?.status === 'leased') {
-      const abandoned = abandonStageJob(previous, deps.clock, 'superseded');
-      await deps.store.saveAbandoned(abandoned.job, abandoned.event, traceId);
-      previous = abandoned.job;
-    } else if (previous !== undefined) {
-      const verdict = stageVerdict(previous, role);
-      if (verdict !== undefined && verdict.kind !== 'failed') {
-        return ok({ kind: 'decided', jobId: previous.id, verdict });
-      }
-    }
-    const returnedBy =
-      input.returnedBy === null ? undefined : await deps.store.findJob(input.returnedBy);
-    const { job, event } = queueStageJob(
-      deps,
-      {
-        orgId: input.orgId,
-        projectId,
-        ticketId,
-        runId,
-        stage,
-        baseCommit: input.base.commit,
-        baseRunId: input.base.runId,
-      },
-      previous,
-    );
-    await deps.store.queueJob(
-      job,
-      event,
-      {
-        notes: returnedBy === undefined ? null : stageNotes(returnedBy),
-        taskToken: input.taskToken,
-      },
-      traceId,
-    );
-    return ok({ kind: 'queued', jobId: job.id });
-  });
+  return inUseCaseSpan(deps.tracer, 'startStageAttempt', () =>
+    startAttempt(deps, input, async () => {
+      const job =
+        input.returnedBy === null ? undefined : await deps.store.findJob(input.returnedBy);
+      return job === undefined ? null : stageNotes(job);
+    }),
+  );
 }
