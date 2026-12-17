@@ -213,12 +213,18 @@ jobs:
         env:
           CREWBOARD_E2E_BASE_URL: http://localhost:8080
         run: pnpm --filter @crewboard/web run test:e2e:real
-      # Includes the server's and the worker's logs, which run in the stack.
-      - name: Show service status and logs
+      # On failure, each service's state and its last 200 log lines, one group per service, so a
+      # service that keeps restarting shows the error it exits with, not only its state. The
+      # runner profile is included, so the runner's logs show too when a step started it.
+      - name: Show each service's status and recent logs
         if: failure()
         run: |
-          docker compose ps --all
-          docker compose logs --no-color --timestamps
+          docker compose --profile runner ps --all
+          for service in $(docker compose --profile runner config --services); do
+            echo "::group::$service"
+            docker compose --profile runner logs --no-color --timestamps --tail=200 "$service" || true
+            echo "::endgroup::"
+          done
       - name: Remove the stack
         if: always()
         run: docker compose down --volumes --remove-orphans
