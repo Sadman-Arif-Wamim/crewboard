@@ -53,6 +53,9 @@ export function actorName(actor: TicketEvent['actor'], myUserId: string): string
   if (actor.kind === 'runner') {
     return 'A runner';
   }
+  if (actor.kind === 'agent') {
+    return 'An agent';
+  }
   return actor.user_id === myUserId ? 'You' : 'Another member';
 }
 
@@ -64,6 +67,12 @@ function quoted(title: string | undefined): string {
 function stageOf(event: TicketEvent): string {
   const stage = event.payload['stage'];
   return typeof stage === 'string' ? `the ${stage} stage` : 'a stage';
+}
+
+/** The board's tool an agent's call was about, as words. */
+function toolOf(event: TicketEvent): string {
+  const tool = event.payload['tool'];
+  return typeof tool === 'string' ? `the ${tool} tool` : 'a tool';
 }
 
 /**
@@ -88,6 +97,14 @@ export function eventWords(event: TicketEvent, titleOf: (ticketId: string) => st
       return event.payload['outcome'] === 'succeeded'
         ? `Finished ${stageOf(event)}`
         : `Failed ${stageOf(event)}`;
+    case 'tool_call.decided':
+      return event.payload['decision'] === 'allowed'
+        ? `Called ${toolOf(event)}`
+        : `Was refused ${toolOf(event)}`;
+    case 'artifact.attached':
+      return 'Attached a document';
+    case 'review.requested':
+      return 'Asked for a review';
     default:
       return event.type;
   }

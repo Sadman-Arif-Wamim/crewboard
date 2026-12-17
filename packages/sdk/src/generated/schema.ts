@@ -1893,6 +1893,10 @@ export interface paths {
                                     /** @enum {string} */
                                     kind: "runner";
                                     runner_id: string;
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "agent";
+                                    run_id: string;
                                 };
                                 trace_id: string;
                                 payload: {

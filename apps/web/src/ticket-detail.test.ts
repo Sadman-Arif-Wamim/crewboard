@@ -90,11 +90,12 @@ describe('dependentsOf', () => {
 });
 
 describe('actorName', () => {
-  it('names you, another member, a part of crewboard, and a runner', () => {
+  it('names you, another member, a part of crewboard, a runner and an agent', () => {
     expect(actorName({ kind: 'user', user_id: me }, me)).toBe('You');
     expect(actorName({ kind: 'user', user_id: 'user-other' }, me)).toBe('Another member');
     expect(actorName({ kind: 'system', component: 'scheduler' }, me)).toBe('scheduler');
     expect(actorName({ kind: 'runner', runner_id: 'runner-1' }, me)).toBe('A runner');
+    expect(actorName({ kind: 'agent', run_id: 'run-1' }, me)).toBe('An agent');
   });
 });
 
@@ -113,6 +114,19 @@ describe('eventWords', () => {
     ['stage_job.completed', { stage: 'build', outcome: 'succeeded' }, 'Finished the build stage'],
     ['stage_job.completed', { stage: 'build', outcome: 'failed' }, 'Failed the build stage'],
     ['stage_job.claimed', {}, 'Picked up for a stage'],
+    [
+      'tool_call.decided',
+      { tool: 'get_ticket', decision: 'allowed' },
+      'Called the get_ticket tool',
+    ],
+    [
+      'tool_call.decided',
+      { tool: 'post_progress', decision: 'refused' },
+      'Was refused the post_progress tool',
+    ],
+    ['tool_call.decided', {}, 'Was refused a tool'],
+    ['artifact.attached', {}, 'Attached a document'],
+    ['review.requested', {}, 'Asked for a review'],
     ['ticket.started', {}, 'ticket.started'],
   ])('says %s with %o as “%s”', (type, payload, words) => {
     expect(eventWords(anEvent(type, payload), titleOf)).toBe(words);

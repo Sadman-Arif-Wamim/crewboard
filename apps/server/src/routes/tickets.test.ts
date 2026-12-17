@@ -14,7 +14,7 @@ import {
   type RecordingTracer,
 } from '@crewboard/app/testing';
 import { parseOrganizationName, startSession } from '@crewboard/domain';
-import { EventId, OrgId, PasskeyId, ProjectId, TicketId, UserId } from '@crewboard/kernel';
+import { EventId, OrgId, PasskeyId, ProjectId, RunId, TicketId, UserId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -700,6 +700,22 @@ describe('GET /v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/events
       next_cursor: null,
     });
     expect(tracer.spans.map((span) => span.name)).toContain('app.readTicketHistory');
+  });
+
+  it('names the agent of a run by the run’s ID', async () => {
+    const member = await aTicketWithHistory([2]);
+    const runId = RunId.generate(ids);
+    const [entry] = history.entries.splice(0);
+    if (entry === undefined) {
+      throw new Error('Expected an event.');
+    }
+    history.entries.push({ ...entry, event: { ...entry.event, actor: { kind: 'agent', runId } } });
+
+    const response = await readHistory(member, member);
+    expect(response.json<{ items: { actor: unknown }[] }>().items[0]?.actor).toEqual({
+      kind: 'agent',
+      run_id: runId,
+    });
   });
 
   it('pages back in time with next_cursor, ending with null', async () => {
