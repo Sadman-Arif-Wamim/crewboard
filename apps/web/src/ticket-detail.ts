@@ -105,6 +105,12 @@ export function eventWords(event: TicketEvent, titleOf: (ticketId: string) => st
       return 'Back to work';
     case 'ticket.approved':
       return 'Approved';
+    case 'ticket.done':
+      return 'Done';
+    case 'ticket.merged':
+      return 'Merged into main';
+    case 'ticket.merge_conflicted':
+      return 'Sent back to build: the change conflicts with main';
     case 'ticket.changes_requested':
       return 'Changes asked for in review';
     case 'ticket.blocked':
