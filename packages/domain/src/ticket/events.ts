@@ -31,6 +31,14 @@ export type TicketFailedQa = EventOf<
   'TicketFailedQa',
   { readonly ticketId: TicketId; readonly runId: RunId }
 >;
+export type TicketSubmittedForReview = EventOf<
+  'TicketSubmittedForReview',
+  { readonly ticketId: TicketId }
+>;
+export type TicketWorkResumed = EventOf<
+  'TicketWorkResumed',
+  { readonly ticketId: TicketId; readonly runId: RunId }
+>;
 export type TicketApproved = EventOf<
   'TicketApproved',
   { readonly ticketId: TicketId; readonly reviewerId: UserId }
@@ -53,6 +61,8 @@ export type TicketEvent =
   | TicketSubmittedForQa
   | TicketPassedQa
   | TicketFailedQa
+  | TicketSubmittedForReview
+  | TicketWorkResumed
   | TicketApproved
   | TicketChangesRequested
   | TicketBlocked

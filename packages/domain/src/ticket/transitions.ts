@@ -250,6 +250,62 @@ export function failQa(
 }
 
 /**
+ * Asks a person to review built work directly, for a pipeline whose next stage is a person's
+ * without a QA stage between.
+ */
+export function submitForReview(
+  deps: TicketDeps,
+  ticket: Ticket,
+): Result<TicketDecision<InReviewTicket>, InvalidTransition> {
+  if (ticket.status !== TicketStatus.InProgress) {
+    return err(invalidTransition(ticket, 'submitForReview'));
+  }
+  const now = deps.clock.nowEpochMs();
+  return ok({
+    ticket: { ...baseOf(ticket), status: TicketStatus.InReview, reviewRequestedAtEpochMs: now },
+    events: [
+      {
+        type: 'TicketSubmittedForReview',
+        version: 1,
+        occurredAtEpochMs: now,
+        payload: { ticketId: ticket.id },
+      },
+    ],
+  });
+}
+
+/**
+ * Starts a new build run on work that passed its check or review, for a pipeline with a build
+ * stage after that one. Unlike `failQa` and `requestChanges`, nothing was sent back.
+ */
+export function resumeWork(
+  deps: TicketDeps,
+  ticket: Ticket,
+): Result<TicketDecision<InProgressTicket>, InvalidTransition> {
+  if (ticket.status !== TicketStatus.InQa && ticket.status !== TicketStatus.InReview) {
+    return err(invalidTransition(ticket, 'resumeWork'));
+  }
+  const now = deps.clock.nowEpochMs();
+  const runId = RunId.generate(deps.ids);
+  return ok({
+    ticket: {
+      ...baseOf(ticket),
+      status: TicketStatus.InProgress,
+      runId,
+      startedAtEpochMs: now,
+    },
+    events: [
+      {
+        type: 'TicketWorkResumed',
+        version: 1,
+        occurredAtEpochMs: now,
+        payload: { ticketId: ticket.id, runId },
+      },
+    ],
+  });
+}
+
+/**
  * Records a person's approval, which finishes the ticket. Checking that the reviewer is a
  * signed-in person, not an agent or an API token (rule 10), is the caller's job.
  */

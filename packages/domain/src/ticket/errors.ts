@@ -8,6 +8,8 @@ export type TransitionName =
   | 'submitForQa'
   | 'passQa'
   | 'failQa'
+  | 'submitForReview'
+  | 'resumeWork'
   | 'approve'
   | 'requestChanges'
   | 'block'

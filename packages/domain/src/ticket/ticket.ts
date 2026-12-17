@@ -15,6 +15,20 @@ export const TicketStatus = {
 /** The name of a ticket state. */
 export type TicketStatus = (typeof TicketStatus)[keyof typeof TicketStatus];
 
+/**
+ * The statuses each status can change to: every transition's, taken together. The database refuses
+ * any other change (ADR 0033), and a test holds its trigger to this list.
+ */
+export const ticketStatusChanges: Readonly<Record<TicketStatus, readonly TicketStatus[]>> = {
+  Draft: ['Ready'],
+  Ready: ['InProgress', 'Blocked'],
+  InProgress: ['InQa', 'InReview', 'Blocked'],
+  InQa: ['InProgress', 'InReview', 'Blocked'],
+  InReview: ['InProgress', 'Done', 'Blocked'],
+  Done: [],
+  Blocked: ['Ready'],
+};
+
 interface TicketBase {
   readonly id: TicketId;
   readonly projectId: ProjectId;
