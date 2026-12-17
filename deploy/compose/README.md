@@ -17,6 +17,7 @@ sh deploy/compose/wait-healthy.sh    # with COMPOSE_FILE=deploy/compose/compose.
 | `object-storage`     | RustFS, S3-compatible object storage (ADR 0016)      | `127.0.0.1:9000` (S3), <http://127.0.0.1:9001> (console)       |
 | `jaeger`             | Jaeger: receives OpenTelemetry traces and shows them | <http://127.0.0.1:16686>, OTLP on `4317` (gRPC), `4318` (HTTP) |
 | `migrate`            | One-shot job: applies crewboard's migrations         |                                                                |
+| `capability-key`     | One-shot job: makes the server's token signing key   |                                                                |
 | `server`             | The crewboard server, serving the board              | <http://localhost:8080>                                        |
 | `worker`             | The Temporal worker                                  | <http://127.0.0.1:8081/healthz> (health check)                 |
 | `runner`             | A runner, only with `--profile runner`               |                                                                |
@@ -37,6 +38,8 @@ CREWBOARD_MIGRATION_DATABASE_URL=postgres://postgres:dev-only-postgres-password@
 ```
 
 The Temporal and `crewboard_app` passwords are applied only when the Postgres data volume is first created. To change them later, wipe the data as described below. A data volume created before `crewboard_app` existed lacks the role; wipe it too.
+
+The server signs each run's capability token with a private key ([ADR 0011](../../docs/adr/0011-capability-tokens-for-agents.md)). The `capability-key` job makes one on first start and keeps it in the `capability-key` volume, readable only by the user the server runs as, so no key is in the repository or the image. Setting `CREWBOARD_CAPABILITY_PRIVATE_KEY` in `.env` replaces it. After a change of key, tokens signed with the old one are refused.
 
 ## Stopping and wiping
 

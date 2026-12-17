@@ -1,13 +1,23 @@
+import { generateKeyPairSync, KeyObject } from 'node:crypto';
 import { resolve } from 'node:path';
+import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
+import { newCapabilityKey } from './capability-key-cli.ts';
 import { parseConfig } from './config.ts';
 
 const databaseUrl = 'postgres://example-user:example-password@db.example.com:5432/crewboard';
 
 const reposDir = resolve('example-repos');
 
-/** The variables without a default: the database, where passkeys are used, and repositories. */
+/** Made anew on every run: no key is ever committed, not even a fake one. */
+const capabilityKey = newCapabilityKey();
+
+/**
+ * The variables without a default: the database, the key capability tokens are signed with, where
+ * passkeys are used, and repositories.
+ */
 const required = {
+  CREWBOARD_CAPABILITY_PRIVATE_KEY: capabilityKey,
   CREWBOARD_DATABASE_URL: databaseUrl,
   CREWBOARD_REPOS_DIR: reposDir,
   CREWBOARD_WEBAUTHN_RP_ID: 'localhost',
@@ -41,6 +51,7 @@ describe('parseConfig', () => {
           maxConcurrentReads: 4,
         },
         leaseDurationMs: 30_000,
+        capabilities: { privateKey: expect.any(KeyObject) as unknown, lifetimeMs: 3_600_000 },
         repositories: {
           reposDir,
           bundles: { maxConcurrentBuilds: 2, buildTimeoutMs: 60_000 },
@@ -69,6 +80,8 @@ describe('parseConfig', () => {
       CREWBOARD_FEED_DRAIN_TIMEOUT_MS: '5000',
       CREWBOARD_FEED_MAX_CONCURRENT_READS: '2',
       CREWBOARD_LEASE_DURATION_MS: '45000',
+      CREWBOARD_CAPABILITY_PRIVATE_KEY: capabilityKey,
+      CREWBOARD_CAPABILITY_LIFETIME_MS: '900000',
       CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: '4',
       CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS: '90000',
       CREWBOARD_RUN_BRANCH_MAX_BYTES: '2097152',
@@ -100,6 +113,7 @@ describe('parseConfig', () => {
           maxConcurrentReads: 2,
         },
         leaseDurationMs: 45_000,
+        capabilities: { privateKey: expect.any(KeyObject) as unknown, lifetimeMs: 900_000 },
         repositories: {
           reposDir,
           bundles: { maxConcurrentBuilds: 4, buildTimeoutMs: 90_000 },
@@ -115,6 +129,7 @@ describe('parseConfig', () => {
       'CREWBOARD_DATABASE_URL',
       'CREWBOARD_WEBAUTHN_RP_ID',
       'CREWBOARD_ALLOWED_ORIGINS',
+      'CREWBOARD_CAPABILITY_PRIVATE_KEY',
       'CREWBOARD_REPOS_DIR',
     ]);
   });
@@ -127,6 +142,7 @@ describe('parseConfig', () => {
       CREWBOARD_REQUEST_TIMEOUT_MS: '1.5',
       CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '0',
       CREWBOARD_DATABASE_URL: 'https://db.example.com',
+      CREWBOARD_CAPABILITY_PRIVATE_KEY: capabilityKey,
       CREWBOARD_REPOS_DIR: reposDir,
       CREWBOARD_WEBAUTHN_RP_ID: 'localhost',
       CREWBOARD_ALLOWED_ORIGINS: 'http://localhost:5173',
@@ -160,6 +176,45 @@ describe('parseConfig', () => {
     expect(issuesFor('3600000')).toEqual([]);
     expect(issuesFor('999')).toEqual(['CREWBOARD_LEASE_DURATION_MS']);
     expect(issuesFor('3600001')).toEqual(['CREWBOARD_LEASE_DURATION_MS']);
+  });
+
+  describe('the key capability tokens are signed with', () => {
+    const der = (key: KeyObject) => key.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+
+    it('is read as the key it is, and never shown when the configuration is printed', () => {
+      const config = parseConfig(required);
+      expect(config.ok ? der(config.value.capabilities.privateKey) : '').toBe(capabilityKey);
+      expect(inspect(config, { depth: 10 })).not.toContain(capabilityKey);
+      expect(JSON.stringify(config)).not.toContain(capabilityKey);
+    });
+
+    it.each([
+      ['missing', undefined],
+      ['empty', ''],
+      ['the placeholder of .env.example', 'replace-with-a-generated-key'],
+      ['cut short', capabilityKey.slice(0, 40)],
+      ['of another type', der(generateKeyPairSync('x25519').privateKey)],
+    ])('is refused when it is %s, without repeating it', (_case, value) => {
+      const config = parseConfig({ ...required, CREWBOARD_CAPABILITY_PRIVATE_KEY: value });
+      expect(config.ok ? [] : config.error.issues).toEqual([
+        {
+          variable: 'CREWBOARD_CAPABILITY_PRIVATE_KEY',
+          message:
+            'Expected an Ed25519 private key; make one with `node apps/server/src/capability-key-cli.ts`.',
+        },
+      ]);
+    });
+
+    it('signs tokens that last from a minute to a day', () => {
+      const isValid = (value: string) =>
+        parseConfig({ ...required, CREWBOARD_CAPABILITY_LIFETIME_MS: value }).ok;
+      expect(['59999', '60000', '86400000', '86400001'].map(isValid)).toEqual([
+        false,
+        true,
+        true,
+        false,
+      ]);
+    });
   });
 
   it('requires an absolute repositories folder', () => {

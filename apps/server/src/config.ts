@@ -1,5 +1,11 @@
+import { createPrivateKey, type KeyObject } from 'node:crypto';
 import { isAbsolute } from 'node:path';
-import { parseLeaseDuration, type LeaseDurationMs } from '@crewboard/domain';
+import {
+  parseCapabilityLifetime,
+  parseLeaseDuration,
+  type CapabilityLifetimeMs,
+  type LeaseDurationMs,
+} from '@crewboard/domain';
 import { err, ok, type DomainError, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
 import type { BundleLimits } from './repositories/bundles.ts';
@@ -25,6 +31,7 @@ export interface ServerConfig {
    * every third of it, so it must outlast two missed renewals (ADR 0027).
    */
   readonly leaseDurationMs: LeaseDurationMs;
+  readonly capabilities: CapabilitiesConfig;
   readonly repositories: RepositoriesConfig;
   /** The folder holding the board's production build. Without it the server serves no pages. */
   readonly webRoot?: string;
@@ -53,6 +60,14 @@ export interface RepositoriesConfig {
   readonly bundles: BundleLimits;
   /** The largest bundle a runner may push for its run's branch. */
   readonly maxBranchBytes: number;
+}
+
+/** How the server makes runs' capability tokens (ADR 0011). */
+export interface CapabilitiesConfig {
+  /** The Ed25519 key tokens are signed with. A key object, so printing the config never shows it. */
+  readonly privateKey: KeyObject;
+  /** How long a token lasts at most; its lease usually ends it sooner. */
+  readonly lifetimeMs: CapabilityLifetimeMs;
 }
 
 /** Limits on the live feed (ADR 0023). */
@@ -93,6 +108,24 @@ export interface InvalidConfig extends DomainError<'InvalidConfig'> {
 /** WebAuthn accepts a registrable domain or `localhost` as the relying-party ID. */
 const domainPattern =
   /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
+/** Reads an Ed25519 private key from base64 of its PKCS #8 DER form; undefined if it is not one. */
+function parseSigningKey(value: string): KeyObject | undefined {
+  try {
+    const key = createPrivateKey({
+      key: Buffer.from(value, 'base64'),
+      format: 'der',
+      type: 'pkcs8',
+    });
+    return key.asymmetricKeyType === 'ed25519' ? key : undefined;
+  } catch {
+    // The caller's message says only what was expected, never anything about the value.
+    return undefined;
+  }
+}
+
+const signingKeyExpected =
+  'Expected an Ed25519 private key; make one with `node apps/server/src/capability-key-cli.ts`.';
 
 const environmentSchema = z.object({
   CREWBOARD_HOST: z.string().min(1).default('127.0.0.1'),
@@ -147,6 +180,28 @@ const environmentSchema = z.object({
         return z.NEVER;
       }
       return duration.value;
+    }),
+  CREWBOARD_CAPABILITY_PRIVATE_KEY: z
+    .string({ error: signingKeyExpected })
+    .transform((value, context) => {
+      const key = parseSigningKey(value);
+      if (key === undefined) {
+        context.addIssue({ code: 'custom', message: signingKeyExpected });
+        return z.NEVER;
+      }
+      return key;
+    }),
+  // The domain's parser holds the allowed range, 1 minute to 1 day.
+  CREWBOARD_CAPABILITY_LIFETIME_MS: z.coerce
+    .number()
+    .default(3_600_000)
+    .transform((value, context) => {
+      const lifetime = parseCapabilityLifetime(value);
+      if (!lifetime.ok) {
+        context.addIssue({ code: 'custom', message: lifetime.error.message });
+        return z.NEVER;
+      }
+      return lifetime.value;
     }),
   CREWBOARD_REPOS_DIR: z
     .string({ error: 'Expected the absolute path of the repositories folder (ADR 0025).' })
@@ -262,6 +317,10 @@ export function parseConfig(
       maxConcurrentReads: values.CREWBOARD_FEED_MAX_CONCURRENT_READS,
     },
     leaseDurationMs: values.CREWBOARD_LEASE_DURATION_MS,
+    capabilities: {
+      privateKey: values.CREWBOARD_CAPABILITY_PRIVATE_KEY,
+      lifetimeMs: values.CREWBOARD_CAPABILITY_LIFETIME_MS,
+    },
     repositories: {
       reposDir: values.CREWBOARD_REPOS_DIR,
       bundles: {
