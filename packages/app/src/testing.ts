@@ -549,3 +549,9 @@ export {
   type InMemoryRunBranches,
   type InMemoryStageJobs,
 } from './stage-jobs/test-support.ts';
+export {
+  anAgentRun,
+  createInMemoryAgentTools,
+  createInMemoryDependencyReader,
+  type InMemoryAgentTools,
+} from './agent-tools/test-support.ts';

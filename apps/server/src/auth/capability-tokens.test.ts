@@ -58,13 +58,34 @@ describe('createCapabilityTokens', () => {
     expect(await tokens.verify(token)).toEqual({ ok: true, value: capability });
   });
 
-  it('expires a token by the server’s clock', async () => {
+  it('still answers whose an expired token was, for the policy to refuse', async () => {
     const { tokens, capability, clock } = aSetup();
     const token = await tokens.sign(capability);
-    clock.advanceMs(59_999);
-    expect((await tokens.verify(token)).ok).toBe(true);
-    clock.advanceMs(1);
-    expect(await tokens.verify(token)).toMatchObject({ error: { code: 'CapabilityExpired' } });
+    clock.advanceMs(60_000);
+    expect(await tokens.verify(token)).toEqual({ ok: true, value: capability });
+  });
+
+  it('refuses an expired token that was changed or made for something else', async () => {
+    const { tokens, capability, clock } = aSetup();
+    const token = await tokens.sign(capability);
+    const claims = decodeJwt(token);
+    const other = createCapabilityTokens({
+      privateKey: generateKeyPairSync('ed25519').privateKey,
+      clock,
+    });
+    const sign = (payload: object, typ: string) =>
+      new SignJWT({ ...payload }).setProtectedHeader({ alg: 'EdDSA', typ }).sign(privateKey);
+    const forged = [
+      await other.sign(capability),
+      await sign(claims, 'JWT'),
+      await sign({ ...claims, aud: 'something-else' }, 'crewboard-run+jwt'),
+      await sign({ ...claims, iss: 'someone-else' }, 'crewboard-run+jwt'),
+      await sign({ ...claims, ticket_id: 'not-an-id' }, 'crewboard-run+jwt'),
+    ];
+    clock.advanceMs(60_000);
+    for (const presented of forged) {
+      expect(await tokens.verify(presented)).toMatchObject(refused);
+    }
   });
 
   it('refuses a token that was changed, signed with another key or not signed', async () => {

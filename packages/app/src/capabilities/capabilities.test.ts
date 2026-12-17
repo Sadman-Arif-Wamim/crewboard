@@ -27,7 +27,7 @@ import { describe, expect, it } from 'vitest';
 import { claimNextJob } from '../stage-jobs/stage-jobs.ts';
 import { createInMemoryStageJobs } from '../stage-jobs/test-support.ts';
 import { createRecordingTracer } from '../testing.ts';
-import { authorizeToolCall, mintRunCapability } from './capabilities.ts';
+import { authenticateAgent, mintRunCapability } from './capabilities.ts';
 import type { CapabilityTokens } from './ports.ts';
 
 const startEpochMs = 1_800_000_000_000;
@@ -106,22 +106,16 @@ async function aClaimedJob() {
       { orgId, jobId, claim: { holder, fencingToken: parsed(parseFencingToken(token)) } },
       signal,
     );
-  const call = (token: string, ticketId = job.ticketId, tool = 'get_ticket') =>
-    authorizeToolCall(
-      deps,
-      { token, tool, resource: { orgId, projectId: job.projectId, ticketId } },
-      signal,
-    );
-  return { clock, ids, jobs, tracer, job, alice, bob, claim, mint, call };
+  return { clock, ids, jobs, tracer, job, alice, bob, mint, deps };
 }
 
 describe('mintRunCapability', () => {
   it('gives the lease’s holder a token with the run’s claims and every agent tool', async () => {
-    const { mint, call, job, tracer, jobs } = await aClaimedJob();
+    const { mint, deps, job, tracer, jobs } = await aClaimedJob();
     const eventsBefore = [...jobs.events];
     const minted = parsed(await mint());
     expect(minted.expiresAtEpochMs).toBe(startEpochMs + 3_600_000);
-    expect(parsed(await call(minted.token)).capability).toEqual({
+    expect(parsed(await authenticateAgent(deps, minted.token))).toEqual({
       orgId: job.orgId,
       projectId: job.projectId,
       ticketId: job.ticketId,
@@ -135,7 +129,7 @@ describe('mintRunCapability', () => {
     expect(tracer.spans.map((span) => span.name)).toEqual([
       'app.claimNextJob',
       'app.mintRunCapability',
-      'app.authorizeToolCall',
+      'app.authenticateAgent',
     ]);
   });
 
@@ -150,32 +144,11 @@ describe('mintRunCapability', () => {
   });
 });
 
-describe('authorizeToolCall', () => {
-  it('answers the leased job the call acts for', async () => {
-    const { mint, call, jobs, job } = await aClaimedJob();
-    const { token } = parsed(await mint());
-    expect(parsed(await call(token)).job).toEqual(jobs.job(job.id));
-  });
-
-  it('makes the older token useless once another runner is granted the lease', async () => {
-    const { mint, call, claim, clock, bob } = await aClaimedJob();
-    const older = parsed(await mint());
-    clock.advanceMs(30_000);
-    await claim(bob);
-    expect(await call(older.token)).toMatchObject({ error: { code: 'StaleCapability' } });
-    const newer = parsed(await mint(bob, 2));
-    expect((await call(newer.token)).ok).toBe(true);
-  });
-
-  it('refuses a token it did not sign, a wrong ticket and an unknown tool', async () => {
-    const { mint, call, ids, job } = await aClaimedJob();
-    const { token } = parsed(await mint());
-    expect(await call('not-a-token')).toMatchObject({ error: { code: 'InvalidCapability' } });
-    expect(await call(token, TicketId.generate(ids))).toMatchObject({
-      error: { code: 'WrongTicket' },
-    });
-    expect(await call(token, job.ticketId, 'merge')).toMatchObject({
-      error: { code: 'ToolNotAllowed' },
+describe('authenticateAgent', () => {
+  it('refuses a token the server did not sign', async () => {
+    const { deps } = await aClaimedJob();
+    expect(await authenticateAgent(deps, 'not-a-token')).toMatchObject({
+      error: { code: 'InvalidCapability' },
     });
   });
 });

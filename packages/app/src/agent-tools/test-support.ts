@@ -1,0 +1,208 @@
+// What agents' tool calls store, in memory, for tests of this package and of the server.
+import {
+  agentTools,
+  capabilityFor,
+  parseCapabilityLifetime,
+  parseCommitId,
+  parseFencingToken,
+  parseLeaseDuration,
+  type Artifact,
+  type ArtifactAttached,
+  type LeasedStageJob,
+  type ReviewRequest,
+  type ReviewRequested,
+  type RunCapability,
+  type ToolCallDecided,
+} from '@crewboard/domain';
+import {
+  OrgId,
+  RunId,
+  RunnerId,
+  StageJobId,
+  UserId,
+  type Clock,
+  type IdGenerator,
+  type Result,
+} from '@crewboard/kernel';
+import { createProject } from '../projects/create-project.ts';
+import { claimNextJob } from '../stage-jobs/stage-jobs.ts';
+import {
+  createInMemoryProjectStore,
+  createInMemoryStageJobs,
+  createInMemoryTicketReader,
+  createInMemoryTickets,
+  createRecordingTracer,
+  type InMemoryTickets,
+} from '../testing.ts';
+import { addBlocker } from '../tickets/blockers.ts';
+import { createTicket } from '../tickets/create-ticket.ts';
+import type {
+  AgentArtifactStore,
+  AgentReviewStore,
+  DependencyReader,
+  ToolCallLog,
+} from './ports.ts';
+
+export interface InMemoryAgentTools {
+  readonly log: ToolCallLog;
+  readonly artifacts: AgentArtifactStore;
+  readonly reviews: AgentReviewStore;
+  /** The events recorded, in order, each with its trace ID. */
+  readonly events: readonly {
+    readonly event: ToolCallDecided | ArtifactAttached | ReviewRequested;
+    readonly traceId: string;
+  }[];
+  readonly storedArtifacts: readonly Artifact[];
+  readonly storedReviews: readonly ReviewRequest[];
+}
+
+export function createInMemoryAgentTools(): InMemoryAgentTools {
+  const events: InMemoryAgentTools['events'][number][] = [];
+  const artifacts: { readonly jobId: string; readonly artifact: Artifact }[] = [];
+  const reviews = new Map<string, ReviewRequest>();
+  const leaseOf = (job: LeasedStageJob) => `${job.id}/${String(job.lease.fencingToken)}`;
+  return {
+    events,
+    get storedArtifacts() {
+      return artifacts.map(({ artifact }) => artifact);
+    },
+    get storedReviews() {
+      return [...reviews.values()];
+    },
+    log: {
+      record: (event, traceId) => {
+        events.push({ event, traceId });
+        return Promise.resolve();
+      },
+    },
+    artifacts: {
+      countOf: (job) => Promise.resolve(artifacts.filter(({ jobId }) => jobId === job.id).length),
+      add: (job, artifact, event, traceId) => {
+        artifacts.push({ jobId: job.id, artifact });
+        events.push({ event, traceId });
+        return Promise.resolve();
+      },
+    },
+    reviews: {
+      isRequested: (job) => Promise.resolve(reviews.has(leaseOf(job))),
+      add: (job, request, event, traceId) => {
+        reviews.set(leaseOf(job), request);
+        events.push({ event, traceId });
+        return Promise.resolve();
+      },
+    },
+  };
+}
+
+/** Reads what each of `tickets` waits for, as the Postgres reader does. */
+export function createInMemoryDependencyReader(tickets: InMemoryTickets): DependencyReader {
+  return {
+    dependenciesOf: (_orgId, projectId, ticketId) => {
+      const waitsFor = tickets.blockers.get(ticketId) ?? new Set();
+      return Promise.resolve(
+        tickets.tickets
+          .filter((ticket) => ticket.projectId === projectId && waitsFor.has(ticket.id))
+          .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+          .map(({ id, title, lane, status }) => ({ id, title, lane, status })),
+      );
+    },
+  };
+}
+
+function parsed<T>(result: Result<T, unknown>): T {
+  if (!result.ok) {
+    throw new Error(`Expected a valid example: ${JSON.stringify(result.error)}`);
+  }
+  return result.value;
+}
+
+/**
+ * A run whose job a runner holds for 30 seconds, its capability, its ticket "Add a greeting", and
+ * a second ticket "Set up the project" that the first one waits for.
+ */
+export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: IdGenerator }) {
+  const { clock, ids } = deps;
+  const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+  const tracer = createRecordingTracer();
+  const projects = createInMemoryProjectStore();
+  const tickets = createInMemoryTickets(projects);
+  const jobs = createInMemoryStageJobs();
+  const tools = createInMemoryAgentTools();
+  const orgId = OrgId.generate(ids);
+  const createdBy = UserId.generate(ids);
+  const { project } = parsed(
+    await createProject(
+      { clock, ids, store: projects, tracer },
+      { orgId, createdBy, name: 'Example', key: 'EXAMPLE', seed: undefined, traceId },
+    ),
+  );
+  const aTicket = async (title: string, description: string) =>
+    parsed(
+      await createTicket(
+        { clock, ids, store: tickets.storeIn(orgId), tracer },
+        { projectId: project.id, createdBy, title, description, lane: 'backend', traceId },
+      ),
+    ).ticket;
+  const ticket = await aTicket('Add a greeting', 'Greet people by name.');
+  const blocker = await aTicket('Set up the project', '');
+  parsed(
+    await addBlocker(
+      { clock, store: tickets.blockerStoreIn(orgId), tracer },
+      {
+        projectId: project.id,
+        ticketId: ticket.id,
+        blockerId: blocker.id,
+        changedBy: createdBy,
+        traceId,
+      },
+    ),
+  );
+  jobs.add({
+    id: StageJobId.generate(ids),
+    orgId,
+    projectId: project.id,
+    ticketId: ticket.id,
+    runId: RunId.generate(ids),
+    stage: 'build',
+    attempt: 1,
+    baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
+    queuedAtEpochMs: clock.nowEpochMs(),
+    status: 'queued',
+    lease: { status: 'available', fencingToken: parsed(parseFencingToken(0)) },
+  });
+  /** A runner claims the job, once its lease is free; answers the job and its run's capability. */
+  const claim = async (): Promise<{
+    readonly job: LeasedStageJob;
+    readonly capability: RunCapability;
+  }> => {
+    const claimed = await claimNextJob(
+      {
+        clock,
+        ids,
+        tracer,
+        store: jobs.storeFor(orgId),
+        leaseDurationMs: parsed(parseLeaseDuration(30_000)),
+      },
+      { runnerId: RunnerId.generate(ids), traceId },
+    );
+    if (claimed.kind === 'none') {
+      throw new Error('Expected a job to claim.');
+    }
+    const capability = capabilityFor(claimed.job, clock, {
+      tools: agentTools,
+      lifetimeMs: parsed(parseCapabilityLifetime(600_000)),
+    });
+    return { job: claimed.job, capability };
+  };
+  return {
+    ...(await claim()),
+    claim,
+    traceId,
+    ticket,
+    blocker,
+    jobs,
+    tools,
+    tickets: createInMemoryTicketReader(projects, tickets),
+    dependencies: createInMemoryDependencyReader(tickets),
+  };
+}

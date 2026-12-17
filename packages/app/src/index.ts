@@ -1,7 +1,25 @@
+export type {
+  AgentArtifactStore,
+  AgentReviewStore,
+  DependencyReader,
+  TicketDependency,
+  ToolCallLog,
+} from './agent-tools/ports.ts';
 export {
-  authorizeToolCall,
+  listAgentDependencies,
+  readAgentTicket,
+  type AgentReadDeps,
+  type AgentReadFailure,
+} from './agent-tools/read-tools.ts';
+export {
+  attachAgentArtifact,
+  postAgentProgress,
+  requestAgentReview,
+  type AgentWriteDeps,
+} from './agent-tools/write-tools.ts';
+export {
+  authenticateAgent,
   mintRunCapability,
-  type AuthorizedToolCall,
   type CapabilityDeps,
   type MintedCapability,
 } from './capabilities/capabilities.ts';
