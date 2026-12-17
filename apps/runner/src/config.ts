@@ -30,6 +30,19 @@ export interface RunnerConfig {
     /** The longest wait between claims after failures, before jitter. */
     readonly maxBackoffMs: number;
   };
+  readonly agent: {
+    /**
+     * The agent's executable and arguments, started without a shell in each job's workspace.
+     * Undefined when not set: the runner then uses its built-in simulated agent, and says so.
+     */
+    readonly command: readonly [string, ...string[]] | undefined;
+    /** Host variables the agent gets besides the base ones, such as its own API key's. */
+    readonly passEnv: readonly string[];
+    /** How long the agent may take to answer initialize, and then session/new. */
+    readonly startTimeoutMs: number;
+  };
+  /** How long a stage's test command may run. */
+  readonly testTimeoutMs: number;
 }
 
 const logLevels = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -44,6 +57,55 @@ export interface ConfigIssue {
 export interface InvalidConfig extends DomainError<'InvalidConfig'> {
   readonly issues: readonly ConfigIssue[];
 }
+
+const variableName = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+const agentCommand = z
+  .string()
+  .transform((value, context) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      parsed = undefined;
+    }
+    const command = z.array(z.string().min(1)).min(1).safeParse(parsed);
+    const [program, ...rest] = command.success ? command.data : [];
+    if (program === undefined) {
+      context.addIssue({
+        code: 'custom',
+        message:
+          'Expected a JSON array of the program and its arguments, such as ["/usr/local/bin/my-agent","--acp"].',
+      });
+      return z.NEVER;
+    }
+    return [program, ...rest] as const;
+  })
+  .optional();
+
+const passEnv = z
+  .string()
+  .default('')
+  .transform((value, context) => {
+    const names = value
+      .split(',')
+      .map((name) => name.trim())
+      .filter((name) => name !== '');
+    for (const name of names) {
+      if (!variableName.test(name)) {
+        context.addIssue({ code: 'custom', message: `${name} is not a variable name.` });
+        return z.NEVER;
+      }
+      if (name.toUpperCase().startsWith('CREWBOARD_')) {
+        context.addIssue({
+          code: 'custom',
+          message: `${name} is the runner's own variable; the agent never gets those.`,
+        });
+        return z.NEVER;
+      }
+    }
+    return names;
+  });
 
 const environmentSchema = z.object({
   CREWBOARD_RUNNER_SERVER_URL: z.url({
@@ -83,6 +145,20 @@ const environmentSchema = z.object({
     .int()
     .min(1_048_576, 'Expected at least 1 MiB, 1048576.')
     .default(1_073_741_824),
+  CREWBOARD_RUNNER_AGENT_COMMAND: agentCommand,
+  CREWBOARD_RUNNER_AGENT_PASS_ENV: passEnv,
+  CREWBOARD_RUNNER_AGENT_START_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .max(600_000)
+    .default(30_000),
+  CREWBOARD_RUNNER_TEST_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .max(86_400_000)
+    .default(600_000),
 });
 
 function invalidConfig(issues: readonly ConfigIssue[]): InvalidConfig {
@@ -121,5 +197,11 @@ export function parseConfig(
       idlePollMs: values.CREWBOARD_RUNNER_IDLE_POLL_MS,
       maxBackoffMs: values.CREWBOARD_RUNNER_MAX_BACKOFF_MS,
     },
+    agent: {
+      command: values.CREWBOARD_RUNNER_AGENT_COMMAND,
+      passEnv: values.CREWBOARD_RUNNER_AGENT_PASS_ENV,
+      startTimeoutMs: values.CREWBOARD_RUNNER_AGENT_START_TIMEOUT_MS,
+    },
+    testTimeoutMs: values.CREWBOARD_RUNNER_TEST_TIMEOUT_MS,
   });
 }
