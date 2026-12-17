@@ -1,0 +1,203 @@
+import { OrgId } from '@crewboard/kernel';
+import { createCrewboardClient } from '@crewboard/sdk';
+import { describe, expect, it } from 'vitest';
+import { pairingApi, stageJobApi, UnexpectedAnswer, type ClaimedJob } from './api.ts';
+
+const orgIdResult = OrgId.parse('01936d8a-0000-7000-8000-000000000001');
+if (!orgIdResult.ok) {
+  throw new Error('Expected a valid organization ID.');
+}
+const orgId = orgIdResult.value;
+const credential = 'crewboard_runner_example-credential-not-a-real-secret-xxxxxxx';
+const signal = new AbortController().signal;
+
+interface Sent {
+  readonly method: string;
+  readonly path: string;
+  readonly authorization: string | null;
+  readonly idempotencyKey: string | null;
+  readonly body: unknown;
+}
+
+/** A client whose every request gets `answer`, recording what was sent. */
+function aClient(answer: () => Response) {
+  const sent: Sent[] = [];
+  const client = createCrewboardClient({
+    baseUrl: 'http://crewboard.example',
+    maxAttempts: 1,
+    fetch: async (request) => {
+      const text = await request.text();
+      sent.push({
+        method: request.method,
+        path: new URL(request.url).pathname,
+        authorization: request.headers.get('authorization'),
+        idempotencyKey: request.headers.get('idempotency-key'),
+        body: text === '' ? undefined : JSON.parse(text),
+      });
+      return answer();
+    },
+  });
+  return { client, sent };
+}
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json' },
+  });
+
+const problem = (status: number, code: string) => json(status, { status, code, title: code });
+
+const job: ClaimedJob = {
+  id: '01936d8a-0000-7000-8000-000000000010',
+  projectId: '01936d8a-0000-7000-8000-000000000011',
+  ticketId: '01936d8a-0000-7000-8000-000000000012',
+  runId: '01936d8a-0000-7000-8000-000000000013',
+  stage: 'build',
+  attempt: 1,
+  fencingToken: 3,
+  leaseDurationMs: 30_000,
+};
+
+let keys = 0;
+const newKey = () => `key-${String((keys += 1))}`;
+
+describe('stageJobApi', () => {
+  it('claims with the credential and a key of its own, and reads the job and lease', async () => {
+    const { client, sent } = aClient(() =>
+      json(200, {
+        job: {
+          id: job.id,
+          project_id: job.projectId,
+          ticket_id: job.ticketId,
+          run_id: job.runId,
+          stage: 'build',
+          attempt: 1,
+        },
+        lease: {
+          fencing_token: 3,
+          expires_at: '2027-01-15T08:00:30.000Z',
+          lease_duration_ms: 30_000,
+        },
+      }),
+    );
+    expect(await stageJobApi(client, orgId, credential, newKey).claim(signal)).toEqual({
+      kind: 'claimed',
+      job,
+    });
+    expect(sent).toEqual([
+      {
+        method: 'POST',
+        path: `/v1/orgs/${orgId}/stage-jobs/claim`,
+        authorization: `Bearer ${credential}`,
+        idempotencyKey: expect.stringMatching(/^key-\d+$/) as unknown,
+        body: undefined,
+      },
+    ]);
+  });
+
+  it('answers nothing to claim, a revoked credential, and throws on anything else', async () => {
+    const claimWith = (response: Response) =>
+      stageJobApi(aClient(() => response).client, orgId, credential, newKey).claim(signal);
+    expect(await claimWith(new Response(null, { status: 204 }))).toEqual({ kind: 'none' });
+    expect(await claimWith(problem(401, 'RunnerUnauthenticated'))).toEqual({ kind: 'revoked' });
+    await expect(claimWith(problem(500, 'InternalError'))).rejects.toBeInstanceOf(UnexpectedAnswer);
+  });
+
+  it('sends the fencing token with each write on the job, and a new key each time', async () => {
+    const { client, sent } = aClient(() => new Response(null, { status: 204 }));
+    const api = stageJobApi(client, orgId, credential, newKey);
+    expect(await api.complete(job, 'failed', signal)).toEqual({ kind: 'done' });
+    expect(await api.release(job, 'shutdown', signal)).toEqual({ kind: 'done' });
+    expect(sent.map(({ path, body }) => ({ path, body }))).toEqual([
+      {
+        path: `/v1/orgs/${orgId}/stage-jobs/${job.id}/complete`,
+        body: { fencing_token: 3, outcome: 'failed' },
+      },
+      {
+        path: `/v1/orgs/${orgId}/stage-jobs/${job.id}/release`,
+        body: { fencing_token: 3, reason: 'shutdown' },
+      },
+    ]);
+    expect(sent[0]?.idempotencyKey).not.toBe(sent[1]?.idempotencyKey);
+  });
+
+  it('takes a stale, expired or unknown job as a lost lease', async () => {
+    for (const [status, code] of [
+      [409, 'StaleLease'],
+      [409, 'LeaseExpired'],
+      [404, 'StageJobNotFound'],
+    ] as const) {
+      const api = stageJobApi(
+        aClient(() => problem(status, code)).client,
+        orgId,
+        credential,
+        newKey,
+      );
+      expect(await api.renew(job, signal)).toEqual({ kind: 'lost', code });
+    }
+  });
+});
+
+describe('pairingApi', () => {
+  it('asks to pair by name, with no credential, and reads the code and poll interval', async () => {
+    const { client, sent } = aClient(() =>
+      json(201, {
+        pairing_id: 'pairing-1',
+        code: 'KDPW-7QXM',
+        poll_secret: 'example-poll-secret',
+        expires_at: '2027-01-15T08:10:00.000Z',
+        poll_interval_seconds: 5,
+      }),
+    );
+    expect(await pairingApi(client, orgId).requestPairing('runner-1', signal)).toEqual({
+      kind: 'requested',
+      pairing: {
+        pairingId: 'pairing-1',
+        code: 'KDPW-7QXM',
+        pollSecret: 'example-poll-secret',
+        expiresAt: '2027-01-15T08:10:00.000Z',
+        pollIntervalMs: 5_000,
+      },
+    });
+    expect(sent[0]).toMatchObject({ authorization: null, body: { name: 'runner-1' } });
+  });
+
+  it('polls with the poll secret until it gets the credential', async () => {
+    const pairing = {
+      pairingId: 'pairing-1',
+      code: 'KDPW-7QXM',
+      pollSecret: 'example-poll-secret',
+      expiresAt: '2027-01-15T08:10:00.000Z',
+      pollIntervalMs: 5_000,
+    };
+    const answers = [
+      json(202, { status: 'waiting' }),
+      json(200, { runner_id: 'runner-id', credential }),
+      problem(410, 'PairingExpired'),
+    ];
+    const { client, sent } = aClient(() => answers.shift() ?? problem(500, 'InternalError'));
+    const api = pairingApi(client, orgId);
+    expect(await api.pollPairing(pairing, signal)).toEqual({ kind: 'waiting' });
+    expect(await api.pollPairing(pairing, signal)).toEqual({
+      kind: 'paired',
+      runnerId: 'runner-id',
+      credential,
+    });
+    expect(await api.pollPairing(pairing, signal)).toEqual({
+      kind: 'gone',
+      code: 'PairingExpired',
+    });
+    expect(sent[0]).toMatchObject({
+      path: `/v1/orgs/${orgId}/runner-pairings/pairing-1/claim`,
+      authorization: 'Bearer example-poll-secret',
+    });
+  });
+
+  it('tells an unknown organization apart', async () => {
+    const { client } = aClient(() => problem(404, 'OrganizationNotFound'));
+    expect(await pairingApi(client, orgId).requestPairing('runner-1', signal)).toEqual({
+      kind: 'unknown-organization',
+    });
+  });
+});
