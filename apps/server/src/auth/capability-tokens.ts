@@ -88,12 +88,13 @@ export function createCapabilityTokens(deps: {
         }));
       } catch (error) {
         if (error instanceof errors.JWTExpired) {
-          return err({ code: 'CapabilityExpired', message: 'The run’s capability has expired.' });
-        }
-        if (error instanceof errors.JOSEError) {
+          // jose checks the time last, so the signature, type, issuer and audience all held.
+          ({ payload } = error);
+        } else if (error instanceof errors.JOSEError) {
           return err(invalid);
+        } else {
+          throw error;
         }
-        throw error;
       }
       const claims = claimsSchema.safeParse(payload);
       if (!claims.success) {

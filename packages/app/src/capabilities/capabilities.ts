@@ -2,12 +2,8 @@ import {
   agentTools,
   capabilityFor,
   checkStageJobWrite,
-  decideToolCall,
   type CapabilityLifetimeMs,
-  type LeasedStageJob,
   type RunCapability,
-  type ToolCall,
-  type ToolCallRefusal,
 } from '@crewboard/domain';
 import {
   ok,
@@ -61,29 +57,13 @@ export function mintRunCapability(
   });
 }
 
-/** A tool call the policy allowed: whose it is, and the leased job it acts for. */
-export interface AuthorizedToolCall {
-  readonly capability: RunCapability;
-  readonly job: LeasedStageJob;
-}
-
 /**
- * Authorizes one tool call of an agent: verifies its token, then asks the policy, against the
- * job's lease as it is now. A tool that writes asks the policy again on the job it has locked.
+ * Whose agent presents `token`: the run's capability, if the server signed it. It may have expired
+ * or be stale, so it allows nothing until the policy has decided a call.
  */
-export function authorizeToolCall(
-  deps: CapabilityDeps,
-  input: ToolCall & { readonly token: string },
-  signal: CancellationSignal,
-): Promise<Result<AuthorizedToolCall, InvalidCapability | ToolCallRefusal>> {
-  return inUseCaseSpan(deps.tracer, 'authorizeToolCall', async () => {
-    const capability = await deps.tokens.verify(input.token);
-    if (!capability.ok) {
-      return capability;
-    }
-    const { orgId, jobId } = capability.value;
-    const job = await deps.reader.findJob(orgId, jobId, signal);
-    const decided = decideToolCall(capability.value, input, job, deps.clock);
-    return decided.ok ? ok({ capability: capability.value, job: decided.value }) : decided;
-  });
+export function authenticateAgent(
+  deps: { readonly tokens: CapabilityTokens; readonly tracer: Tracer },
+  token: string,
+): Promise<Result<RunCapability, InvalidCapability>> {
+  return inUseCaseSpan(deps.tracer, 'authenticateAgent', () => deps.tokens.verify(token));
 }
