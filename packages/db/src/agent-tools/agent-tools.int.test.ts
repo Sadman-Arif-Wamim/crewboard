@@ -262,7 +262,7 @@ describe('the tools that write', () => {
     expect(JSON.stringify(events)).not.toMatch(/Notes|Naïve|Done|Half/);
   });
 
-  it('change nothing with a capability whose lease was taken over, but record the refusal', async () => {
+  it('change nothing with a capability from before the job was claimed again, but record the refusal', async () => {
     const run = await aRun();
     await run.handBack();
     await run.claim();

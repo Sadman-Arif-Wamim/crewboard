@@ -330,11 +330,18 @@ describe('the fenced writes', () => {
     expect(await eventsOf(orgId)).toHaveLength(1);
   });
 
-  it('refuse a stale token, changing nothing', async () => {
+  it('refuse the old holder once its overdue job is abandoned, changing nothing', async () => {
     const { orgId, bob, job, write } = await aClaimedJob();
     clock.advanceMs(30_000);
-    await claim(orgId, bob);
+    // Another runner's claim ends the overdue job. It never leases that job again.
+    expect(await claim(orgId, bob)).toEqual({ kind: 'none' });
     const before = await storedJob(job);
+    expect(before).toMatchObject({
+      status: 'abandoned',
+      fencing_token: 1,
+      holder_runner_id: null,
+      outcome: null,
+    });
 
     const answers = await inOrg(orgId, async (deps) => [
       await renewJobLease(deps, write),
@@ -350,7 +357,7 @@ describe('the fenced writes', () => {
     expect(await storedJob(job)).toEqual(before);
     expect((await eventsOf(orgId)).map((event) => event.type)).toEqual([
       'stage_job.claimed',
-      'stage_job.claimed',
+      'stage_job.abandoned',
     ]);
   });
 });

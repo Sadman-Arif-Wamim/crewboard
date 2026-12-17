@@ -63,14 +63,13 @@ describe('readAgentTicket', () => {
     ]);
   });
 
-  it('refuses an expired capability, and one whose lease another runner took over', async () => {
+  it('refuses a capability whose lease ran out, whose job was abandoned, or that expired', async () => {
     const { run, deps, call, decisions, clock } = await aSetup();
     clock.advanceMs(30_000);
     expect(await readAgentTicket(deps, call(), signal)).toMatchObject({
       error: { code: 'LeaseExpired' },
     });
-    run.handBack();
-    await run.claim();
+    await run.abandon();
     expect(await readAgentTicket(deps, call(), signal)).toMatchObject({
       error: { code: 'StaleCapability' },
     });

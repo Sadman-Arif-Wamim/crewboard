@@ -186,12 +186,8 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
       lease: { status: 'available', fencingToken: held.lease.fencingToken },
     });
   };
-  /** A runner claims the queued job; answers the job and its run's capability. */
-  const claim = async (): Promise<{
-    readonly job: LeasedStageJob;
-    readonly capability: RunCapability;
-  }> => {
-    const claimed = await claimNextJob(
+  const claimNext = () =>
+    claimNextJob(
       {
         clock,
         ids,
@@ -201,6 +197,19 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
       },
       { runnerId: RunnerId.generate(ids), traceId },
     );
+  /** Another runner's claim finds the job's lease run out and abandons the job. */
+  const abandon = async (): Promise<void> => {
+    await claimNext();
+    if (jobs.job(jobId)?.status !== 'abandoned') {
+      throw new Error('Expected the job to be overdue.');
+    }
+  };
+  /** A runner claims the queued job; answers the job and its run's capability. */
+  const claim = async (): Promise<{
+    readonly job: LeasedStageJob;
+    readonly capability: RunCapability;
+  }> => {
+    const claimed = await claimNext();
     if (claimed.kind === 'none') {
       throw new Error('Expected a job to claim.');
     }
@@ -214,6 +223,7 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
     ...(await claim()),
     claim,
     handBack,
+    abandon,
     traceId,
     ticket,
     blocker,
