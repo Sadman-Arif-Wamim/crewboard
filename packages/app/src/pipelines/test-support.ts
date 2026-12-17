@@ -1,0 +1,88 @@
+// An in-memory pipeline store, for tests of this package. It keeps what the use cases rely on from
+// Postgres: every save is a conditional update that throws when nothing matches.
+import {
+  TicketStatus,
+  type OpenStageJob,
+  type StageJob,
+  type Ticket,
+  type TicketEvent,
+} from '@crewboard/domain';
+import type { StageJobId, TicketId } from '@crewboard/kernel';
+import type { PipelineStore, StageJobAttachments } from './ports.ts';
+
+export interface InMemoryPipelines {
+  readonly store: PipelineStore;
+  readonly tickets: Map<TicketId, Ticket>;
+  readonly jobs: Map<StageJobId, StageJob>;
+  readonly blockerIds: Map<TicketId, readonly TicketId[]>;
+  readonly attachments: Map<StageJobId, StageJobAttachments>;
+  /** The types of the events appended, in order. */
+  readonly events: string[];
+  readonly ticketEvents: TicketEvent[];
+}
+
+function isOpen(job: StageJob): job is OpenStageJob {
+  return job.status === 'queued' || job.status === 'leased';
+}
+
+export function createInMemoryPipelines(): InMemoryPipelines {
+  const tickets = new Map<TicketId, Ticket>();
+  const jobs = new Map<StageJobId, StageJob>();
+  const blockerIds = new Map<TicketId, readonly TicketId[]>();
+  const attachments = new Map<StageJobId, StageJobAttachments>();
+  const events: string[] = [];
+  const ticketEvents: TicketEvent[] = [];
+  const all = () => [...jobs.values()];
+  return {
+    ...{ tickets, jobs, blockerIds, attachments, events, ticketEvents },
+    store: {
+      lockTicket: (projectId, ticketId) => {
+        const ticket = tickets.get(ticketId);
+        return Promise.resolve(ticket?.projectId === projectId ? ticket : undefined);
+      },
+      unfinishedBlockerIds: (ticket) =>
+        Promise.resolve(
+          (blockerIds.get(ticket.id) ?? []).filter(
+            (id) => tickets.get(id)?.status !== TicketStatus.Done,
+          ),
+        ),
+      saveTicket: (decision, from) => {
+        if (tickets.get(decision.ticket.id)?.status !== from) {
+          throw new Error('No ticket matched the conditional update.');
+        }
+        tickets.set(decision.ticket.id, decision.ticket);
+        ticketEvents.push(...decision.events);
+        events.push(...decision.events.map((event) => event.type));
+        return Promise.resolve();
+      },
+      lockLatestJob: (runId, stage) =>
+        Promise.resolve(
+          all()
+            .filter((job) => job.runId === runId && job.stage === stage)
+            .toSorted((left, right) => right.attempt - left.attempt)[0],
+        ),
+      lockOpenJobs: (ticketId) =>
+        Promise.resolve(
+          all()
+            .filter((job) => job.ticketId === ticketId)
+            .filter(isOpen),
+        ),
+      findJob: (id) => Promise.resolve(jobs.get(id)),
+      queueJob: (job, event, attached) => {
+        jobs.set(job.id, job);
+        attachments.set(job.id, attached);
+        events.push(event.type);
+        return Promise.resolve();
+      },
+      saveAbandoned: (job, event) => {
+        const before = jobs.get(job.id);
+        if (before === undefined || !isOpen(before)) {
+          throw new Error('No stage job matched the conditional update.');
+        }
+        jobs.set(job.id, job);
+        events.push(event.type);
+        return Promise.resolve();
+      },
+    },
+  };
+}

@@ -541,6 +541,7 @@ export function createRecordingTracer(): RecordingTracer {
   };
 }
 
+export { createInMemoryPipelines, type InMemoryPipelines } from './pipelines/test-support.ts';
 export { createInMemoryRunners, type InMemoryRunners } from './runners/test-support.ts';
 export {
   createInMemoryRunBranches,
