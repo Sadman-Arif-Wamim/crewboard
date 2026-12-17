@@ -68,6 +68,7 @@ export {
   enterStage,
   finishTicket,
   maxBlockReasonLength,
+  type BlockFailure,
   type MoveFailure,
   type PipelineDeps,
   type PipelineRole,
@@ -80,6 +81,31 @@ export type {
   StageJobAttachments,
   TicketMoved,
 } from './pipelines/ports.ts';
+export {
+  maxConflictSummaryLength,
+  type ApprovedCommit,
+  type MainBranch,
+  type MergeOutcome,
+  type MergeStore,
+  type MergeWork,
+  type RecordedMerge,
+  type RunSuperseded,
+} from './pipelines/merge-ports.ts';
+export {
+  giveUpMerge,
+  mergeTicket,
+  startAttemptAfterConflict,
+  type MergeDeps,
+  type MergeFailure,
+  type MergeReport,
+  type MergeTicketInput,
+} from './pipelines/merge-ticket.ts';
+export {
+  startableTickets,
+  type Readiness,
+  type ReadinessChange,
+  type ReadinessReader,
+} from './pipelines/ready-tickets.ts';
 export {
   stageVerdict,
   startStageAttempt,
