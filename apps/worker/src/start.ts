@@ -2,7 +2,6 @@
 // real dependencies, and shuts down gracefully on SIGTERM or SIGINT. main.ts loads it once
 // telemetry is running.
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 import {
   checkDatabaseRole,
   createEventStore,
@@ -22,7 +21,10 @@ import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/
 import { createUseCaseTracer, registerGauge, type Telemetry } from '@crewboard/telemetry';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
-import { createExampleActivities } from './activities/example-activities.ts';
+import {
+  createPipelineActivities,
+  pipelineStepsInPostgres,
+} from './activities/pipeline-activities.ts';
 import {
   createRepositoryActivities,
   recordRepositoryInPostgres,
@@ -32,12 +34,14 @@ import { startHealthServer, type HealthServer } from './health.ts';
 import { coreLogLevel, createLogger, toTemporalLogger } from './logger.ts';
 import { startOutboxDispatcher, type RunningDispatcher } from './outbox-dispatcher.ts';
 import { outboxLagReader } from './outbox-lag.ts';
+import { readPipeline } from './pipelines/read-pipeline.ts';
+import { stageJobCompleter } from './pipelines/stage-job-completer.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
 import { createRepository, seedsDir } from './repositories/create-repository.ts';
 import { createGit } from '@crewboard/git';
 import { checkRepositoriesDir } from './repositories/repos-dir.ts';
 import { repositoryProvisioner } from './repositories/repository-provisioner.ts';
-import { performStandInStage } from './stand-in-stage.ts';
+import { workflowSource } from './workflow-source.ts';
 
 /** Time beyond the activities' grace period for the worker to wind down and the connection to close. */
 const closeMarginMs = 5_000;
@@ -47,6 +51,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     temporalAddress,
     temporalNamespace,
     taskQueue,
+    workflowBundlePath,
     logLevel,
     shutdownTimeoutMs,
     health,
@@ -203,8 +208,10 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
    */
   const outboxConsumers: readonly OutboxConsumer[] = [
     repositoryProvisioner({ client, taskQueue, eventStore }),
+    stageJobCompleter({ client }),
   ];
   const dispatcherRuns = outboxConsumers.length > 0;
+  const tracer = createUseCaseTracer();
 
   let worker: Worker;
   try {
@@ -212,9 +219,19 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       connection,
       namespace: temporalNamespace,
       taskQueue,
-      workflowsPath: fileURLToPath(new URL('./workflows/index.ts', import.meta.url)),
+      ...workflowSource(workflowBundlePath),
       activities: {
-        ...createExampleActivities({ performStage: performStandInStage }),
+        ...createPipelineActivities({
+          readPipeline: (request, signal) =>
+            readPipeline({ git, reposDir: repositories.dir }, request, signal),
+          steps: pipelineStepsInPostgres({
+            pool,
+            eventStore,
+            clock: systemClock,
+            ids: systemIdGenerator,
+            tracer,
+          }),
+        }),
         ...createRepositoryActivities({
           createRepository: (request, signal) =>
             createRepository({ git, reposDir: repositories.dir, seedsDir }, request, signal),
@@ -222,7 +239,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
             pool,
             eventStore,
             clock: systemClock,
-            tracer: createUseCaseTracer(),
+            tracer,
           }),
         }),
       },
@@ -339,7 +356,12 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
   process.once('SIGINT', onSignal);
 
   logger.info(
-    { task_queue: taskQueue, namespace: temporalNamespace, health_port: healthServer.port },
+    {
+      task_queue: taskQueue,
+      namespace: temporalNamespace,
+      health_port: healthServer.port,
+      workflow_bundle: workflowBundlePath ?? 'built from source',
+    },
     'worker started',
   );
   try {
