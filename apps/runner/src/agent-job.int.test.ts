@@ -19,6 +19,8 @@ import { allowlistedEnvironment } from './programs.ts';
 
 const git: Git = createGit({ timeoutMs: 30_000, host: process.env });
 const signal = new AbortController().signal;
+/** Shaped like a token, and no token. */
+const exampleToken = 'eyExampleHeader.eyExamplePayload.example-signature-that-signs-nothing';
 const branch = 'crewboard/example-ticket/example-run';
 
 let root: string;
@@ -102,6 +104,12 @@ function deps(
             lane: 'backend',
           },
         }),
+      capabilityOf: () =>
+        Promise.resolve({
+          kind: 'capability',
+          token: exampleToken,
+          expiresAt: '2027-01-15T08:00:00.000Z',
+        }),
       sendProgress: (_job, entries) => {
         sentProgress.push(...entries);
         return Promise.resolve('stored');
@@ -118,6 +126,7 @@ function deps(
             }
           : (_job, path) => options.push?.(path) ?? Promise.reject(new Error('unreachable')),
     },
+    toolsUrl: 'http://127.0.0.1:9/v1/orgs/example/mcp',
     git,
     agent: {
       command: [...builtInAgentCommand(), '--seed', '5'],
@@ -183,6 +192,17 @@ describe('runAgentJob with the simulated agent', () => {
       },
     });
     expect(pushedBundles).toHaveLength(1);
+  }, 60_000);
+
+  it('keeps the run’s token out of the test output it reports', async () => {
+    workspace = await aWorkspace({
+      '.crewboard/pipeline.json': pipelineTesting(`console.log("found ${exampleToken}")`),
+    });
+    const run = await runAgentJob(deps(), aJob(), workspace, signal);
+    expect(run).toMatchObject({
+      kind: 'finished',
+      result: { test: { status: 'passed', outputTail: 'found [redacted]\n' } },
+    });
   }, 60_000);
 
   it('fails as empty_change when the agent’s work changes nothing', async () => {

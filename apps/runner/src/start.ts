@@ -7,7 +7,7 @@ import { createGit, pathInside } from '@crewboard/git';
 import { RunnerId } from '@crewboard/kernel';
 import { systemClock, systemRandom } from '@crewboard/kernel/system';
 import { createCrewboardClient } from '@crewboard/sdk';
-import type { Telemetry } from '@crewboard/telemetry';
+import { createUseCaseTracer, type Telemetry } from '@crewboard/telemetry';
 import { builtInAgentCommand, runAgentJob } from './agent-job.ts';
 import { pairingApi, repositoryApi, stageJobApi } from './api.ts';
 import { startClaimLoop } from './claim-loop.ts';
@@ -164,6 +164,7 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
   });
   const run = {
     api: runApi(downloads, config.orgId, stored.credential),
+    toolsUrl: `${config.serverUrl}/v1/orgs/${config.orgId}/mcp`,
     git,
     agent: { command: agentCommand, env: agentEnv, startTimeoutMs: config.agent.startTimeoutMs },
     tests: { env: testEnv, timeoutMs: config.testTimeoutMs },
@@ -172,6 +173,7 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
       pathInside(join(config.dataDir, 'downloads'), `${job.id}.branch.bundle`),
     log: logger,
   };
+  const tracer = createUseCaseTracer('@crewboard/runner');
   const loop = startClaimLoop(
     {
       api: stageJobApi(client, config.orgId, stored.credential),
@@ -183,7 +185,11 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
           maxBundleBytes: config.maxBundleBytes,
           log: logger,
         },
-        { run: (job, workspace, signal) => runAgentJob(run, job, workspace, signal) },
+        {
+          // One span per job, so the run's API calls and its agent's tool calls are one trace.
+          run: (job, workspace, signal) =>
+            tracer.inActiveSpan('runner.run_job', () => runAgentJob(run, job, workspace, signal)),
+        },
       ),
       clock: systemClock,
       random: systemRandom,
