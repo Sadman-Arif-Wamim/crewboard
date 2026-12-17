@@ -1,3 +1,6 @@
+export { agentArtifactStoreIn, agentReviewStoreIn } from './agent-tools/agent-stores.ts';
+export { createDependencyReader } from './agent-tools/dependency-reader.ts';
+export { createToolCallLog, toolCallLogIn } from './agent-tools/tool-call-log.ts';
 export { verifyChain, type VerifyChainOptions } from './events/chain-verifier.ts';
 export {
   createEventStore,

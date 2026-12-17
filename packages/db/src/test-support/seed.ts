@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { progressEntryBytes, type ProgressEntry } from '@crewboard/domain';
 import {
+  ArtifactId,
   LeaseId,
   OrgId,
   ProjectId,
@@ -34,7 +35,7 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
 /**
  * An organization with a member, a project with two tickets, one waiting for the other, an
  * idempotency record, a paired runner holding a stage job of the first ticket, with one progress
- * entry, and a request to pair another runner.
+ * entry, an artifact and a request for a review, and a request to pair another runner.
  */
 export async function aPopulatedOrganization(
   owner: DatabasePool,
@@ -116,6 +117,16 @@ export async function aPopulatedOrganization(
     `INSERT INTO stage_job_progress (org_id, job_id, seq, fencing_token, kind, body, bytes, recorded_at)
      VALUES ($1, $2, 1, 1, $3, $4, $5, now())`,
     [orgId, stageJobId, progress.kind, JSON.stringify(progress), progressEntryBytes(progress)],
+  );
+  await owner.query(
+    `INSERT INTO stage_job_artifacts (org_id, id, job_id, fencing_token, name, body, attached_at)
+     VALUES ($1, $2, $3, 1, 'Example notes', 'Nothing to see here.', now())`,
+    [orgId, ArtifactId.generate(ids), stageJobId],
+  );
+  await owner.query(
+    `INSERT INTO stage_job_review_requests (org_id, job_id, fencing_token, summary, requested_at)
+     VALUES ($1, $2, 1, 'Example summary.', now())`,
+    [orgId, stageJobId],
   );
   return { orgId, userId, projectId };
 }
