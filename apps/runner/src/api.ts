@@ -1,0 +1,244 @@
+// What the runner asks the crewboard API, as answers the loop can act on. Each call is one SDK
+// request; the SDK retries what is worth retrying and sends an Idempotency-Key with every write.
+// An answer the runner has no plan for throws, and the caller backs off and tries again later.
+import { randomUUID } from 'node:crypto';
+import type { StageJobOutcome, StageJobReleaseReason } from '@crewboard/domain';
+import type { OrgId } from '@crewboard/kernel';
+import type { CrewboardClient } from '@crewboard/sdk';
+
+/** A request to pair, as the runner keeps it while it waits for a member to approve it. */
+export interface RequestedPairing {
+  readonly pairingId: string;
+  /** Shown in the log, for a member to type on the Agents page. */
+  readonly code: string;
+  /** A secret: never log it. */
+  readonly pollSecret: string;
+  readonly expiresAt: string;
+  readonly pollIntervalMs: number;
+}
+
+export type PairingRequestAnswer =
+  | { readonly kind: 'requested'; readonly pairing: RequestedPairing }
+  | { readonly kind: 'unknown-organization' }
+  | { readonly kind: 'refused'; readonly status: number; readonly code: string };
+
+export type PairingPollAnswer =
+  | { readonly kind: 'waiting' }
+  | { readonly kind: 'paired'; readonly runnerId: string; readonly credential: string }
+  /** Expired, unknown, or claimed already: the runner must ask again. */
+  | { readonly kind: 'gone'; readonly code: string };
+
+/** A stage job the runner holds, with its lease. */
+export interface ClaimedJob {
+  readonly id: string;
+  readonly projectId: string;
+  readonly ticketId: string;
+  readonly runId: string;
+  readonly stage: string;
+  readonly attempt: number;
+  readonly fencingToken: number;
+  /** How long each claim or renewal lasts; the runner renews every third of it. */
+  readonly leaseDurationMs: number;
+}
+
+export type ClaimAnswer =
+  | { readonly kind: 'claimed'; readonly job: ClaimedJob }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'revoked' };
+
+/** What a write on a held job got. `lost`: the lease is someone else's now, or ran out. */
+export type FencedAnswer =
+  | { readonly kind: 'done' }
+  | { readonly kind: 'lost'; readonly code: string }
+  | { readonly kind: 'revoked' };
+
+/** The runner's calls, once paired. Each rejects on an answer it has no plan for. */
+export interface StageJobApi {
+  claim(signal: AbortSignal): Promise<ClaimAnswer>;
+  renew(job: ClaimedJob, signal: AbortSignal): Promise<FencedAnswer>;
+  release(
+    job: ClaimedJob,
+    reason: StageJobReleaseReason,
+    signal: AbortSignal,
+  ): Promise<FencedAnswer>;
+  complete(job: ClaimedJob, outcome: StageJobOutcome, signal: AbortSignal): Promise<FencedAnswer>;
+}
+
+export interface PairingApi {
+  requestPairing(name: string, signal: AbortSignal): Promise<PairingRequestAnswer>;
+  pollPairing(pairing: RequestedPairing, signal: AbortSignal): Promise<PairingPollAnswer>;
+}
+
+/** Thrown for an answer the runner has no plan for. Carries the status and code, never a body. */
+export class UnexpectedAnswer extends Error {
+  readonly status: number;
+
+  constructor(operation: string, status: number, code: string | undefined) {
+    super(`${operation} got ${String(status)}${code === undefined ? '' : ` ${code}`}.`);
+    this.name = 'UnexpectedAnswer';
+    this.status = status;
+  }
+}
+
+function problemCode(error: unknown): string | undefined {
+  return typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    typeof error.code === 'string'
+    ? error.code
+    : undefined;
+}
+
+function bearer(token: string) {
+  return { authorization: `Bearer ${token}` };
+}
+
+export function pairingApi(client: CrewboardClient, orgId: OrgId): PairingApi {
+  return {
+    requestPairing: async (name, signal) => {
+      const { data, error, response } = await client.POST('/v1/orgs/{org_id}/runner-pairings', {
+        params: { path: { org_id: orgId } },
+        body: { name },
+        signal,
+      });
+      if (data !== undefined) {
+        return {
+          kind: 'requested',
+          pairing: {
+            pairingId: data.pairing_id,
+            code: data.code,
+            pollSecret: data.poll_secret,
+            expiresAt: data.expires_at,
+            pollIntervalMs: data.poll_interval_seconds * 1_000,
+          },
+        };
+      }
+      const code = problemCode(error);
+      if (response.status === 404) {
+        return { kind: 'unknown-organization' };
+      }
+      if (response.status === 422) {
+        return { kind: 'refused', status: response.status, code: code ?? 'InvalidRunnerName' };
+      }
+      throw new UnexpectedAnswer('Asking to pair', response.status, code);
+    },
+
+    pollPairing: async (pairing, signal) => {
+      const { data, error, response } = await client.POST(
+        '/v1/orgs/{org_id}/runner-pairings/{pairing_id}/claim',
+        {
+          params: { path: { org_id: orgId, pairing_id: pairing.pairingId } },
+          headers: bearer(pairing.pollSecret),
+          signal,
+        },
+      );
+      if (response.status === 202) {
+        return { kind: 'waiting' };
+      }
+      if (data !== undefined && 'credential' in data) {
+        return { kind: 'paired', runnerId: data.runner_id, credential: data.credential };
+      }
+      const code = problemCode(error);
+      if (response.status === 404 || response.status === 409 || response.status === 410) {
+        return { kind: 'gone', code: code ?? String(response.status) };
+      }
+      throw new UnexpectedAnswer('Collecting the credential', response.status, code);
+    },
+  };
+}
+
+/**
+ * The stage-job calls, as the runner whose credential this is. Each call is a new write, with a
+ * key of its own; the SDK resends that key on its retries, so a retried claim claims once.
+ */
+export function stageJobApi(
+  client: CrewboardClient,
+  orgId: OrgId,
+  credential: string,
+  newKey: () => string = randomUUID,
+): StageJobApi {
+  const headers = bearer(credential);
+  const fenced = async (
+    operation: string,
+    call: Promise<{ readonly error?: unknown; readonly response: Response }>,
+  ): Promise<FencedAnswer> => {
+    const { error, response } = await call;
+    if (response.ok) {
+      return { kind: 'done' };
+    }
+    const code = problemCode(error);
+    if (response.status === 401) {
+      return { kind: 'revoked' };
+    }
+    if (response.status === 404 || response.status === 409) {
+      return { kind: 'lost', code: code ?? String(response.status) };
+    }
+    throw new UnexpectedAnswer(operation, response.status, code);
+  };
+  const jobPath = (job: ClaimedJob) => ({
+    path: { org_id: orgId, job_id: job.id },
+    header: { 'idempotency-key': newKey() },
+  });
+
+  return {
+    claim: async (signal) => {
+      const { data, error, response } = await client.POST('/v1/orgs/{org_id}/stage-jobs/claim', {
+        params: { path: { org_id: orgId }, header: { 'idempotency-key': newKey() } },
+        headers,
+        signal,
+      });
+      if (response.status === 204) {
+        return { kind: 'none' };
+      }
+      if (data !== undefined) {
+        return {
+          kind: 'claimed',
+          job: {
+            id: data.job.id,
+            projectId: data.job.project_id,
+            ticketId: data.job.ticket_id,
+            runId: data.job.run_id,
+            stage: data.job.stage,
+            attempt: data.job.attempt,
+            fencingToken: data.lease.fencing_token,
+            leaseDurationMs: data.lease.lease_duration_ms,
+          },
+        };
+      }
+      if (response.status === 401) {
+        return { kind: 'revoked' };
+      }
+      throw new UnexpectedAnswer('Claiming a job', response.status, problemCode(error));
+    },
+    renew: (job, signal) =>
+      fenced(
+        'Renewing a lease',
+        client.POST('/v1/orgs/{org_id}/stage-jobs/{job_id}/renew', {
+          params: jobPath(job),
+          headers,
+          body: { fencing_token: job.fencingToken },
+          signal,
+        }),
+      ),
+    release: (job, reason, signal) =>
+      fenced(
+        'Releasing a job',
+        client.POST('/v1/orgs/{org_id}/stage-jobs/{job_id}/release', {
+          params: jobPath(job),
+          headers,
+          body: { fencing_token: job.fencingToken, reason },
+          signal,
+        }),
+      ),
+    complete: (job, outcome, signal) =>
+      fenced(
+        'Completing a job',
+        client.POST('/v1/orgs/{org_id}/stage-jobs/{job_id}/complete', {
+          params: jobPath(job),
+          headers,
+          body: { fencing_token: job.fencingToken, outcome },
+          signal,
+        }),
+      ),
+  };
+}
