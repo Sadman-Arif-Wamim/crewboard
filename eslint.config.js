@@ -46,12 +46,13 @@ export default defineConfig(
       ],
     },
   },
-  // Only the git module starts programs, through execFile with an argument array and a minimal
-  // environment (ADR 0025). Tests may spawn processes, as they start the apps themselves. Before
+  // Only the git module (ADR 0025) and the runner's programs module (ADR 0029) start programs,
+  // from an argument array without a shell and with an allowlisted environment. Tests may spawn
+  // processes, as they start the apps themselves. Before
   // the workflow block, whose stricter no-restricted-imports replaces this one for workflows.
   {
     files: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.ts', 'packages/git/src/git.ts'],
+    ignores: ['**/*.test.ts', 'packages/git/src/git.ts', 'apps/runner/src/programs.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -59,11 +60,13 @@ export default defineConfig(
           paths: [
             {
               name: 'node:child_process',
-              message: 'Run git through @crewboard/git; nothing else starts programs.',
+              message:
+                'Run git through @crewboard/git, and a job’s programs through the runner’s programs.ts; nothing else starts programs.',
             },
             {
               name: 'child_process',
-              message: 'Run git through @crewboard/git; nothing else starts programs.',
+              message:
+                'Run git through @crewboard/git, and a job’s programs through the runner’s programs.ts; nothing else starts programs.',
             },
           ],
         },
