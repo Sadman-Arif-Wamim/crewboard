@@ -79,6 +79,18 @@ for (const colorScheme of ['light', 'dark'] as const) {
         runners: [
           aFakeRunner({ name: 'laptop' }),
           aFakeRunner({ name: 'old-server', status: 'offline' }),
+          aFakeRunner({
+            name: 'build-server',
+            status: 'working',
+            current_job: {
+              id: '0193a000-0000-7000-d000-000000000002',
+              project_id: 'project-example-1',
+              ticket_id: 'ticket-example-1',
+              ticket_title: 'Add a health endpoint',
+              stage: 'build',
+              lease_expires_at: new Date(Date.now() + 30_000).toISOString(),
+            },
+          }),
         ],
       });
       await page.goto('/agents');

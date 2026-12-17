@@ -52,7 +52,8 @@ export interface FakeEvent {
   readonly occurred_at: string;
   readonly actor:
     | { readonly kind: 'user'; readonly user_id: string }
-    | { readonly kind: 'system'; readonly component: string };
+    | { readonly kind: 'system'; readonly component: string }
+    | { readonly kind: 'runner'; readonly runner_id: string };
   readonly trace_id: string;
   readonly payload: { readonly ticket_id: string; readonly [field: string]: unknown };
 }
@@ -69,7 +70,16 @@ export interface FakePairing {
 export interface FakeRunner {
   readonly id: string;
   readonly name: string;
-  readonly status: 'idle' | 'offline';
+  readonly status: 'working' | 'idle' | 'offline';
+  /** The stage job it holds a lease on; null unless it is working. */
+  readonly current_job: {
+    readonly id: string;
+    readonly project_id: string;
+    readonly ticket_id: string;
+    readonly ticket_title: string;
+    readonly stage: string;
+    readonly lease_expires_at: string;
+  } | null;
   readonly last_seen_at: string;
   readonly paired_at: string;
 }
@@ -223,7 +233,7 @@ export function aFakePairing(overrides: Partial<FakePairing> = {}): FakePairing 
   };
 }
 
-/** A runner, idle and seen just now unless told otherwise. */
+/** A runner, idle with no job and seen just now unless told otherwise. */
 export function aFakeRunner(overrides: Partial<FakeRunner> = {}): FakeRunner {
   runnerCount += 1;
   const now = new Date().toISOString();
@@ -231,6 +241,7 @@ export function aFakeRunner(overrides: Partial<FakeRunner> = {}): FakeRunner {
     id: `0193a000-0000-7000-c000-${String(runnerCount).padStart(12, '0')}`,
     name: `runner-${String(runnerCount)}`,
     status: 'idle',
+    current_job: null,
     last_seen_at: now,
     paired_at: now,
     ...overrides,
