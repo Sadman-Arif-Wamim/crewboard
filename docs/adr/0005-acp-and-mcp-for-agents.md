@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-04
+- Amended by: [ADR 0037](0037-planner-runs-and-plan-approval.md)
 
 ## Context
 
@@ -10,7 +11,7 @@ crewboard must work with many agents (Claude Code, Gemini CLI, local models thro
 ## Decision
 
 - **Runners are ACP clients.** The Agent Client Protocol, created by Zed, standardises how a client starts an agent, hands it a task and receives its messages and tool calls. A runner launches any ACP-compatible agent; agents without native support connect through adapters.
-- **The platform exposes an MCP server per run.** It is scoped by a short-lived token to one ticket and offers only the board tools that run may use: `get_ticket`, `list_dependencies`, `post_progress`, `attach_artifact`, `request_review` and `ask_human`. It targets MCP revision 2026-07-28, which is stateless and carries W3C trace context with each request.
+- **The platform exposes an MCP server per run.** It is scoped by a short-lived token to one ticket and offers only the board tools that run may use: `get_ticket`, `list_dependencies`, `post_progress`, `attach_artifact`, `request_review` and `ask_human`. A planner's run, scoped to one brief instead, offers only `propose_plan` (ADR 0037). It targets MCP revision 2026-07-28, which is stateless and carries W3C trace context with each request.
 - **A2A is deferred to phase 3**, for agents hosted on other servers that want to take tickets.
 - **A simulated ACP agent** in `packages/sim` replays recorded sessions. It is used for all automated tests, load tests and the public demo.
 
