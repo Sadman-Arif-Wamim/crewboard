@@ -96,6 +96,13 @@ test.describe('reviewing a ticket’s change', () => {
     await expect(review(page).getByText('Approved', { exact: true })).toBeHidden();
 
     await expect(review(page).getByRole('status').filter({ hasText: 'Approved' })).toBeVisible();
+    // The board reads the review again once decided; the result must stay where it was said.
+    const reviewReads = () =>
+      api.requests.filter((request) => request.method === 'GET' && request.path.endsWith('/review'))
+        .length;
+    await expect.poll(reviewReads).toBeGreaterThan(1);
+    await expect(review(page).getByRole('status').filter({ hasText: 'Approved' })).toBeVisible();
+    await expect(review(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
     expect(api.decisions).toHaveLength(1);
     expect(api.decisions[0]?.body).toEqual({ commit });
     expect(api.decisions[0]?.idempotencyKey).not.toBe('');

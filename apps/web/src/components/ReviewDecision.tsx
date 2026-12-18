@@ -25,7 +25,10 @@ export function ReviewDecision({
   review,
 }: {
   readonly place: ReviewPlace;
-  /** The open review, and the commit the diff beside these buttons shows. */
+  /**
+   * The review, and the commit the diff beside these buttons shows. Open, the buttons decide on
+   * it; decided, they are replaced by what the server recorded.
+   */
   readonly review: Review;
 }) {
   const { api, queryClient } = useRouteContext({ from: '__root__' });
@@ -35,7 +38,9 @@ export function ReviewDecision({
   const [comment, setComment] = useState('');
   const [commentError, setCommentError] = useState<string | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  const [confirmed, setConfirmed] = useState<string | undefined>(undefined);
+  const [answered, setAnswered] = useState<string | undefined>(undefined);
+  // What the server recorded: its answer to this person's decision, or the review as read since.
+  const confirmed = answered ?? confirmedWords(review);
 
   const decide = useMutation({
     mutationFn: (choice: ReviewChoice) => {
@@ -44,7 +49,7 @@ export function ReviewDecision({
     },
     onSuccess: async (answer) => {
       if (answer.kind === 'ok') {
-        setConfirmed(confirmedWords(answer.value));
+        setAnswered(confirmedWords(answer.value));
       } else {
         // The server refused this choice: another one is a new attempt with a new key.
         sent.current = undefined;

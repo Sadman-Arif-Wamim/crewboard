@@ -101,7 +101,11 @@ export function ReviewSection({ ticket }: { readonly ticket: Ticket }) {
       ))}
       <div className="review-change">
         {/* Right beside the diff, and kept in view while it scrolls. */}
-        {waiting ? <ReviewDecision key={review.id} place={place} review={review} /> : null}
+        {/* Still there once decided: refreshing the review must not take away the live region
+            that says what the server recorded. */}
+        {waiting || review.status === 'decided' ? (
+          <ReviewDecision key={review.id} place={place} review={review} />
+        ) : null}
         <Diff place={place} />
       </div>
     </section>
