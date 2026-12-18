@@ -1971,6 +1971,572 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shows a ticket’s latest review, and the runs that made and checked its work
+         * @description Crewboard-Event-Seq holds the seq of the organization’s latest event when it was read.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    ticket_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            review: {
+                                id: string;
+                                ticket_id: string;
+                                stage: string;
+                                /** @enum {string} */
+                                status: "open" | "decided" | "closed";
+                                run_id: string | null;
+                                commit: string;
+                                base_commit: string;
+                                opened_at: string;
+                                decision: {
+                                    /** @enum {string} */
+                                    kind: "approved" | "changes_requested";
+                                    comment: string | null;
+                                    decided_by: string;
+                                    decided_at: string;
+                                } | null;
+                                closed_at: string | null;
+                            };
+                            author: {
+                                job_id: string;
+                                run_id: string;
+                                stage: string;
+                                summary: string | null;
+                                test: {
+                                    /** @enum {string} */
+                                    status: "passed" | "failed" | "timed_out" | "not_configured";
+                                    exit_code: number | null;
+                                    duration_ms: number | null;
+                                    output_tail: string | null;
+                                } | null;
+                            } | null;
+                            checks: {
+                                job_id: string;
+                                run_id: string;
+                                stage: string;
+                                summary: string | null;
+                                test: {
+                                    /** @enum {string} */
+                                    status: "passed" | "failed" | "timed_out" | "not_configured";
+                                    exit_code: number | null;
+                                    duration_ms: number | null;
+                                    output_tail: string | null;
+                                } | null;
+                            }[];
+                        };
+                    };
+                };
+                /** @description An ID is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not come from a signed-in person */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description There is no such project or ticket, or the ticket was never reviewed */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/reviews/{review_id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shows what a review’s commit changed since its base
+         * @description Computed with git within a size and time limit. A change over the size limit lists its files without patches. The text is untrusted: show it only as text.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    ticket_id: string;
+                    review_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            review_id: string;
+                            commit: string;
+                            base_commit: string;
+                            complete: boolean;
+                            files: {
+                                path: string;
+                                previous_path: string | null;
+                                added: number | null;
+                                removed: number | null;
+                                patch: string | null;
+                            }[];
+                        };
+                    };
+                };
+                /** @description An ID is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not come from a signed-in person */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description There is no such project, ticket or review */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ReviewDiffUnavailable: the repository no longer holds the commits */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ReviewDiffBusy: the server runs as much git as it may. ReviewDiffTimedOut: git ran too long. Try again after Retry-After. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/reviews/{review_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves exactly the commit a person reviewed
+         * @description Answers 200 with the decided review once it is recorded. Crewboard-Event-Seq holds the seq of its ticket.review_decided event. The pipeline learns of it from the outbox, so the ticket moves on shortly after.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    ticket_id: string;
+                    review_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        commit: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            review: {
+                                id: string;
+                                ticket_id: string;
+                                stage: string;
+                                /** @enum {string} */
+                                status: "open" | "decided" | "closed";
+                                run_id: string | null;
+                                commit: string;
+                                base_commit: string;
+                                opened_at: string;
+                                decision: {
+                                    /** @enum {string} */
+                                    kind: "approved" | "changes_requested";
+                                    comment: string | null;
+                                    decided_by: string;
+                                    decided_at: string;
+                                } | null;
+                                closed_at: string | null;
+                            };
+                        };
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description There is no such project, ticket or review */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ReviewCommitMismatch: the review is of another commit. ReviewClosed: it is closed, or another decision was made. TicketNotInReview: the ticket left review. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/reviews/{review_id}/request-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks for changes to exactly the commit a person reviewed
+         * @description Answers 200 with the decided review once it is recorded. The comment goes to the next build as its notes, never into events. Crewboard-Event-Seq holds the seq of its ticket.review_decided event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    ticket_id: string;
+                    review_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        commit: string;
+                        comment: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            review: {
+                                id: string;
+                                ticket_id: string;
+                                stage: string;
+                                /** @enum {string} */
+                                status: "open" | "decided" | "closed";
+                                run_id: string | null;
+                                commit: string;
+                                base_commit: string;
+                                opened_at: string;
+                                decision: {
+                                    /** @enum {string} */
+                                    kind: "approved" | "changes_requested";
+                                    comment: string | null;
+                                    decided_by: string;
+                                    decided_at: string;
+                                } | null;
+                                closed_at: string | null;
+                            };
+                        };
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description There is no such project, ticket or review */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ReviewCommitMismatch: the review is of another commit. ReviewClosed: it is closed, or another decision was made. TicketNotInReview: the ticket left review. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The comment is invalid, or the Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/orgs/{org_id}/runner-pairings": {
         parameters: {
             query?: never;

@@ -26,6 +26,7 @@ import { sessionCookieName } from '../auth/cookies.ts';
 import {
   unavailableAuthDeps,
   unavailableFeedDeps,
+  unavailableReviewDeps,
   unavailableRunnerDeps,
   unavailableStageJobDeps,
 } from '../auth/unavailable.ts';
@@ -76,6 +77,7 @@ beforeEach(async () => {
         blockerStoreIn: (transaction) => tickets.blockerStoreIn(transaction.orgId),
         ticketReader: createInMemoryTicketReader(projects, tickets),
         ticketHistoryReader: history,
+        ...unavailableReviewDeps(),
       },
     },
   );
