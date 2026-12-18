@@ -16,8 +16,28 @@ export const gitIdentity = { name: 'crewboard', email: 'crewboard@crewboard.inva
  */
 export const gitNullPath = '/dev/null';
 
-/** The most output one command may print. Most print an object ID; a conflict lists its files. */
-const maxOutputBytes = 1024 * 1024;
+/**
+ * The most output one command may print unless its caller says otherwise. Most print an object ID;
+ * a conflict lists its files.
+ */
+const defaultMaxOutputBytes = 1024 * 1024;
+
+/**
+ * A git command printed more than its caller allows, and was stopped. Nothing it printed is kept:
+ * the caller asked for all of it or none.
+ */
+export class GitOutputTooLarge extends Error {
+  override readonly name = 'GitOutputTooLarge';
+  /** The subcommand, such as `diff`; never its arguments, which hold paths. */
+  readonly command: string;
+  readonly maxOutputBytes: number;
+
+  constructor(command: string, maxOutputBytes: number) {
+    super(`git ${command} printed more than ${String(maxOutputBytes)} bytes.`);
+    this.command = command;
+    this.maxOutputBytes = maxOutputBytes;
+  }
+}
 
 /** A git command that ran and exited with a failure. */
 export class GitFailed extends Error {
@@ -45,12 +65,20 @@ export interface GitRunOptions {
   readonly cwd?: string;
   /** Added to the minimal environment, such as `GIT_INDEX_FILE` or a commit's dates. */
   readonly env?: Readonly<Record<string, string>>;
+  /**
+   * The most the command may print, in bytes: 1 MiB unless set. A command that prints more is
+   * stopped, and `run` throws `GitOutputTooLarge`.
+   */
+  readonly maxOutputBytes?: number;
   readonly signal: AbortSignal;
 }
 
 /** Runs git commands on crewboard's repositories. */
 export interface Git {
-  /** Runs `git <args>` and returns what it printed. Throws `GitFailed` if it exits non-zero. */
+  /**
+   * Runs `git <args>` and returns what it printed. Throws `GitFailed` if it exits non-zero, and
+   * `GitOutputTooLarge` if it prints more than allowed.
+   */
   run(args: readonly string[], options: GitRunOptions): Promise<string>;
 }
 
@@ -117,6 +145,15 @@ export const gitCommandLineSettings: readonly string[] = [
   'gc.autoDetach=false',
 ];
 
+function isOutputOverflow(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
+  );
+}
+
 function hasExitCode(error: unknown): error is { code: unknown; stderr: unknown; stdout: unknown } {
   return (
     typeof error === 'object' &&
@@ -139,7 +176,8 @@ export function createGit(options: {
   readonly host: Readonly<Record<string, string | undefined>>;
 }): Git {
   return {
-    run: async (args, { cwd, env, signal }) => {
+    run: async (args, { cwd, env, signal, maxOutputBytes = defaultMaxOutputBytes }) => {
+      const command = args.find((arg) => !arg.startsWith('-')) ?? args[0] ?? '';
       const stopped = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
       try {
         const { stdout } = await execFileAsync('git', [...gitCommandLineSettings, ...args], {
@@ -154,8 +192,10 @@ export function createGit(options: {
       } catch (error) {
         // Stopped by the caller or the timeout: say which, rather than how the process died.
         stopped.throwIfAborted();
+        if (isOutputOverflow(error)) {
+          throw new GitOutputTooLarge(command, maxOutputBytes);
+        }
         if (hasExitCode(error) && typeof error.code === 'number') {
-          const command = args.find((arg) => !arg.startsWith('-')) ?? args[0] ?? '';
           throw new GitFailed(command, error.code, String(error.stderr), String(error.stdout));
         }
         throw error;
