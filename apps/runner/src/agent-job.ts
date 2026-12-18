@@ -136,6 +136,10 @@ export async function runAgentJob(
   workspace: AgentWorkspace,
   signal: AbortSignal,
 ): Promise<AgentJobResult> {
+  if (job.ticketId === null) {
+    throw new Error('A planner’s job was handed to a ticket’s run.');
+  }
+  const ticketId = job.ticketId;
   const baseCommit = parseCommitId(job.baseCommit);
   if (!baseCommit.ok) {
     return finished(failedRun('invalid_job', 'The server sent a base commit that does not parse.'));
@@ -185,7 +189,7 @@ export async function runAgentJob(
   const work = await commitWork(
     deps.git,
     checkout,
-    `crewboard: ${job.stage} for ticket ${job.ticketId}\n\nRun ${job.runId}, attempt ${String(job.attempt)}.`,
+    `crewboard: ${job.stage} for ticket ${ticketId}\n\nRun ${job.runId}, attempt ${String(job.attempt)}.`,
     signal,
   );
   if (work.kind === 'empty' && role !== 'qa') {

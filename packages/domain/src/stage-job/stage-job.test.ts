@@ -65,7 +65,7 @@ function aQueuedJob(
     id: StageJobId.generate(ids),
     orgId: OrgId.generate(ids),
     projectId: ProjectId.generate(ids),
-    ticketId: TicketId.generate(ids),
+    subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
     runId: RunId.generate(ids),
     stage: 'build',
     attempt: 1,
@@ -97,12 +97,12 @@ describe('claimStageJob', () => {
     });
     expect(claim.event).toEqual({
       type: 'StageJobClaimed',
-      version: 1,
+      version: 2,
       occurredAtEpochMs: startEpochMs,
       payload: {
         orgId: job.orgId,
         projectId: job.projectId,
-        ticketId: job.ticketId,
+        subject: job.subject,
         runId: job.runId,
         jobId: job.id,
         stage: 'build',
@@ -141,8 +141,8 @@ describe('claimStageJob', () => {
 
 describe('queueStageJob', () => {
   function someWork(setup: ReturnType<typeof aSetup>) {
-    const { orgId, projectId, ticketId, runId, stage, baseRunId } = aQueuedJob(setup.ids);
-    return { orgId, projectId, ticketId, runId, stage, baseCommit, baseRunId };
+    const { orgId, projectId, subject, runId, stage, baseRunId } = aQueuedJob(setup.ids);
+    return { orgId, projectId, subject, runId, stage, baseCommit, baseRunId };
   }
 
   it('queues a stage’s first attempt, never leased, and records it', () => {
@@ -159,12 +159,12 @@ describe('queueStageJob', () => {
     });
     expect(event).toEqual({
       type: 'StageJobQueued',
-      version: 1,
+      version: 2,
       occurredAtEpochMs: startEpochMs,
       payload: {
         orgId: work.orgId,
         projectId: work.projectId,
-        ticketId: work.ticketId,
+        subject: work.subject,
         runId: work.runId,
         jobId: job.id,
         stage: 'build',
@@ -218,12 +218,12 @@ describe('abandonStageJob', () => {
     });
     expect(event).toEqual({
       type: 'StageJobAbandoned',
-      version: 1,
+      version: 2,
       occurredAtEpochMs: startEpochMs + 5_000,
       payload: {
         orgId: leased.orgId,
         projectId: leased.projectId,
-        ticketId: leased.ticketId,
+        subject: leased.subject,
         runId: leased.runId,
         jobId: leased.id,
         stage: 'build',
@@ -323,7 +323,7 @@ describe('the fenced writes', () => {
     expect(released.job).not.toHaveProperty('completedBy');
     expect(released.event).toMatchObject({
       type: 'StageJobReleased',
-      version: 1,
+      version: 2,
       occurredAtEpochMs: startEpochMs + 5_000,
       payload: { jobId: job.id, runnerId: setup.alice, fencingToken: 1, reason: 'runner_error' },
     });

@@ -1,6 +1,5 @@
 // What agents' tool calls store, in memory, for tests of this package and of the server.
 import {
-  agentTools,
   capabilityFor,
   parseCapabilityLifetime,
   parseCommitId,
@@ -162,7 +161,7 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
     id: jobId,
     orgId,
     projectId: project.id,
-    ticketId: ticket.id,
+    subject: { kind: 'ticket', ticketId: ticket.id },
     runId: RunId.generate(ids),
     stage: 'build',
     attempt: 1,
@@ -178,9 +177,9 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
     if (held === undefined) {
       throw new Error('Expected the job.');
     }
-    const { id, projectId, ticketId, runId, stage, attempt, baseCommit, baseRunId } = held;
+    const { id, projectId, subject, runId, stage, attempt, baseCommit, baseRunId } = held;
     jobs.add({
-      ...{ id, orgId, projectId, ticketId, runId, stage, attempt, baseCommit, baseRunId },
+      ...{ id, orgId, projectId, subject, runId, stage, attempt, baseCommit, baseRunId },
       queuedAtEpochMs: held.queuedAtEpochMs,
       status: 'queued',
       lease: { status: 'available', fencingToken: held.lease.fencingToken },
@@ -214,7 +213,6 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
       throw new Error('Expected a job to claim.');
     }
     const capability = capabilityFor(claimed.job, clock, {
-      tools: agentTools,
       lifetimeMs: parsed(parseCapabilityLifetime(600_000)),
     });
     return { job: claimed.job, capability };

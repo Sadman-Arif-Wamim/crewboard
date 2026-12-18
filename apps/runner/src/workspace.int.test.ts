@@ -56,7 +56,7 @@ function aJob(baseCommit: CommitId): WorkspaceJob {
     id: StageJobId.generate(ids),
     orgId,
     projectId,
-    ticketId: TicketId.generate(ids),
+    subjectId: TicketId.generate(ids),
     runId: RunId.generate(ids),
     baseCommit,
     baseRunId: null,
@@ -138,7 +138,7 @@ describe('workspaces with real git', () => {
     const start = await commitReadme('first');
     const baseRunId = RunId.generate(ids);
     const job = { ...aJob(start), baseRunId };
-    const branch = `crewboard/${job.ticketId}/${baseRunId}`;
+    const branch = `crewboard/${job.subjectId}/${baseRunId}`;
     await git.run(['-C', source, 'switch', '--quiet', '--create', branch], { signal });
     const built = await commitReadme('built');
     await git.run(['-C', source, 'switch', '--quiet', 'main'], { signal });

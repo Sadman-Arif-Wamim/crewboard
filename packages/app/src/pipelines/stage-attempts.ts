@@ -54,7 +54,13 @@ function failed(reason: StageFailureReason): StageVerdict {
   return { kind: 'failed', reason, retryable: !permanentFailures.has(reason) };
 }
 
-function verdictOfResult(result: StageJobResult, role: 'build' | 'qa'): StageVerdict {
+/**
+ * What a job's run is for: building a ticket's work, checking it, or planning a brief (ADR 0037),
+ * whose run changes no code and passes once it has proposed a plan.
+ */
+export type StageRole = 'build' | 'qa' | 'plan';
+
+function verdictOfResult(result: StageJobResult, role: StageRole): StageVerdict {
   if (result.outcome === 'succeeded') {
     // A build that changed nothing built nothing, whatever its runner called it.
     return role === 'build' && result.change === null
@@ -65,8 +71,8 @@ function verdictOfResult(result: StageJobResult, role: 'build' | 'qa'): StageVer
   return role === 'qa' && testsFailed ? { kind: 'returned' } : failed(result.reason);
 }
 
-/** What a job means for its ticket; undefined while it is still open. */
-export function stageVerdict(job: StageJob, role: 'build' | 'qa'): StageVerdict | undefined {
+/** What a job means for its ticket or brief; undefined while it is still open. */
+export function stageVerdict(job: StageJob, role: StageRole): StageVerdict | undefined {
   switch (job.status) {
     case 'queued':
     case 'leased':
@@ -146,7 +152,7 @@ export async function startAttempt(
     {
       orgId: input.orgId,
       projectId,
-      ticketId,
+      subject: { kind: 'ticket', ticketId },
       runId,
       stage,
       baseCommit: input.base.commit,

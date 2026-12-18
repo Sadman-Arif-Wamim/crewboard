@@ -1,4 +1,12 @@
-import { OrgId, ProjectId, RunId, RunnerId, StageJobId, TicketId } from '@crewboard/kernel';
+import {
+  BriefId,
+  OrgId,
+  ProjectId,
+  RunId,
+  RunnerId,
+  StageJobId,
+  TicketId,
+} from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -48,7 +56,7 @@ function aSetup(tools: readonly AgentTool[] = ['get_ticket', 'post_progress']) {
       id: StageJobId.generate(ids),
       orgId: OrgId.generate(ids),
       projectId: ProjectId.generate(ids),
-      ticketId: TicketId.generate(ids),
+      subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
       runId: RunId.generate(ids),
       stage: 'build',
       attempt: 1,
@@ -60,14 +68,14 @@ function aSetup(tools: readonly AgentTool[] = ['get_ticket', 'post_progress']) {
     },
     600_000,
   );
-  const capability = capabilityFor(job, clock, {
+  const capability = {
+    ...capabilityFor(job, clock, { lifetimeMs: parsed(parseCapabilityLifetime(lifetimeMs)) }),
     tools,
-    lifetimeMs: parsed(parseCapabilityLifetime(lifetimeMs)),
-  });
+  };
   const own: ToolCallResource = {
     orgId: job.orgId,
     projectId: job.projectId,
-    ticketId: job.ticketId,
+    subject: job.subject,
   };
   const decide = (
     tool = 'get_ticket',
@@ -99,7 +107,8 @@ describe('decideToolCall', () => {
   it('refuses another ticket, project or organization', () => {
     const { decide, own, ids } = aSetup();
     for (const other of [
-      { ticketId: TicketId.generate(ids) },
+      { subject: { kind: 'ticket', ticketId: TicketId.generate(ids) } } as const,
+      { subject: { kind: 'brief', briefId: BriefId.generate(ids) } } as const,
       { projectId: ProjectId.generate(ids) },
       { orgId: OrgId.generate(ids) },
     ]) {

@@ -33,7 +33,10 @@ export type PairingPollAnswer =
 export interface ClaimedJob {
   readonly id: string;
   readonly projectId: string;
-  readonly ticketId: string;
+  /** The ticket of a pipeline's job; null for a planner's job, which has a brief instead. */
+  readonly ticketId: string | null;
+  /** The brief a planner's job plans (ADR 0037); null for a ticket's job. */
+  readonly briefId: string | null;
   readonly runId: string;
   readonly stage: string;
   readonly attempt: number;
@@ -224,6 +227,7 @@ export function stageJobApi(
             id: data.job.id,
             projectId: data.job.project_id,
             ticketId: data.job.ticket_id,
+            briefId: data.job.brief_id,
             runId: data.job.run_id,
             stage: data.job.stage,
             attempt: data.job.attempt,

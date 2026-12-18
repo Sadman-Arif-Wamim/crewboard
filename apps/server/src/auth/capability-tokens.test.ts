@@ -1,6 +1,6 @@
 import { generateKeyPairSync, type KeyObject } from 'node:crypto';
 import { parseFencingToken, type RunCapability } from '@crewboard/domain';
-import { OrgId, ProjectId, RunId, StageJobId, TicketId } from '@crewboard/kernel';
+import { BriefId, OrgId, ProjectId, RunId, StageJobId, TicketId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -25,14 +25,14 @@ function aSetup() {
   const capability: RunCapability = {
     orgId: OrgId.generate(ids),
     projectId: ProjectId.generate(ids),
-    ticketId: TicketId.generate(ids),
+    subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
     runId: RunId.generate(ids),
     jobId: StageJobId.generate(ids),
     fencingToken: fencingToken.value,
     tools: ['get_ticket', 'post_progress'],
     expiresAtEpochMs: startEpochMs + 60_000,
   };
-  return { clock, capability, tokens: createCapabilityTokens({ privateKey, clock }) };
+  return { clock, ids, capability, tokens: createCapabilityTokens({ privateKey, clock }) };
 }
 
 const refused = { ok: false, error: { code: 'InvalidCapability' } };
@@ -49,13 +49,47 @@ describe('createCapabilityTokens', () => {
       exp: startEpochMs / 1_000 + 60,
       org_id: capability.orgId,
       project_id: capability.projectId,
-      ticket_id: capability.ticketId,
+      ticket_id: capability.subject.kind === 'ticket' ? capability.subject.ticketId : undefined,
       run_id: capability.runId,
       job_id: capability.jobId,
       fencing_token: 3,
       tools: ['get_ticket', 'post_progress'],
     });
     expect(await tokens.verify(token)).toEqual({ ok: true, value: capability });
+  });
+
+  it('carries a planner’s brief in place of a ticket', async () => {
+    const { tokens, capability, ids } = aSetup();
+    const planner: RunCapability = {
+      ...capability,
+      subject: { kind: 'brief', briefId: BriefId.generate(ids) },
+      tools: ['propose_plan'],
+    };
+    const token = await tokens.sign(planner);
+
+    expect(decodeJwt(token)).toMatchObject({
+      brief_id: planner.subject.kind === 'brief' ? planner.subject.briefId : '',
+      tools: ['propose_plan'],
+    });
+    expect(decodeJwt(token)).not.toHaveProperty('ticket_id');
+    expect(await tokens.verify(token)).toEqual({ ok: true, value: planner });
+  });
+
+  it('refuses claims naming both a ticket and a brief, or neither', async () => {
+    const { tokens, capability, ids } = aSetup();
+    const claims = decodeJwt(await tokens.sign(capability));
+    const sign = (payload: object) =>
+      new SignJWT({ ...payload })
+        .setProtectedHeader({ alg: 'EdDSA', typ: 'crewboard-run+jwt' })
+        .sign(privateKey);
+    const neither = Object.fromEntries(
+      Object.entries(claims).filter(([claim]) => claim !== 'ticket_id'),
+    );
+
+    expect(
+      await tokens.verify(await sign({ ...claims, brief_id: BriefId.generate(ids) })),
+    ).toMatchObject(refused);
+    expect(await tokens.verify(await sign(neither))).toMatchObject(refused);
   });
 
   it('still answers whose an expired token was, for the policy to refuse', async () => {

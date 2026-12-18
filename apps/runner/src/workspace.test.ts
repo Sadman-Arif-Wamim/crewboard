@@ -29,7 +29,7 @@ function aJob(): WorkspaceJob {
     id: StageJobId.generate(ids),
     orgId: OrgId.generate(ids),
     projectId: ProjectId.generate(ids),
-    ticketId: TicketId.generate(ids),
+    subjectId: TicketId.generate(ids),
     runId: RunId.generate(ids),
     baseCommit: baseCommit.value,
     baseRunId: null,
@@ -65,7 +65,7 @@ afterEach(async () => {
 describe('runBranch', () => {
   it('names a run’s branch after its ticket and run', () => {
     const job = aJob();
-    expect(runBranch(job.ticketId, job.runId)).toBe(`crewboard/${job.ticketId}/${job.runId}`);
+    expect(runBranch(job.subjectId, job.runId)).toBe(`crewboard/${job.subjectId}/${job.runId}`);
   });
 });
 
@@ -83,7 +83,7 @@ describe('createWorkspaces', () => {
     const gitDir = join(dataDir, 'repositories', job.orgId, `${job.projectId}.git`);
     expect(workspace).toEqual({
       path: join(dataDir, 'workspaces', job.id),
-      branch: runBranch(job.ticketId, job.runId),
+      branch: runBranch(job.subjectId, job.runId),
       gitDir: '/example/worktree-git-dir',
       pipelineCommit: job.baseCommit,
     });
@@ -123,8 +123,8 @@ describe('createWorkspaces', () => {
 
   it('removes the job’s worktree, its branch and its download, and only those', async () => {
     const job = aJob();
-    const branch = runBranch(job.ticketId, job.runId);
-    const other = runBranch(job.ticketId, RunId.generate(ids));
+    const branch = runBranch(job.subjectId, job.runId);
+    const other = runBranch(job.subjectId, RunId.generate(ids));
     const { git, calls } = aFakeGit((args) =>
       args.includes('for-each-ref') ? `${other}\n${branch}\n` : '',
     );
@@ -173,7 +173,7 @@ describe('createWorkspaces', () => {
 
   it('sweeps what a previous run left: workspaces, downloads, scratch and run branches', async () => {
     const job = aJob();
-    const leftover = runBranch(job.ticketId, job.runId);
+    const leftover = runBranch(job.subjectId, job.runId);
     const { git, calls } = aFakeGit((args) =>
       args.includes('for-each-ref') ? `${leftover}\n` : '',
     );

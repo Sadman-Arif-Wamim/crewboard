@@ -22,10 +22,12 @@ import {
   progressStoreIn,
   runnerStoreIn,
   stageJobStoreIn,
+  createBriefReader,
   createReviewReader,
   createTicketHistoryReader,
   createTicketReader,
   reviewStoreIn,
+  briefStoreIn,
   projectStoreIn,
   ticketStoreIn,
   blockerStoreIn,
@@ -170,6 +172,8 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         reviewReader: createReviewReader({ pool: lazyPool, eventStore }),
         // A diff takes one of the git slots bundles and runs' branches share.
         differ: createRunDiffer({ git, reposDir, limits: diffs, slots: gitSlots }),
+        briefStoreIn: (transaction) => briefStoreIn(transaction, eventStore),
+        briefReader: createBriefReader({ pool: lazyPool, eventStore }),
       },
     },
   );

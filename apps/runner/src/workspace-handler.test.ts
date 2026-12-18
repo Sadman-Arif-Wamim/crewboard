@@ -54,6 +54,7 @@ const job: ClaimedJob = {
   id: '01936d8a-0000-7000-8000-000000000010',
   projectId: '01936d8a-0000-7000-8000-000000000011',
   ticketId: '01936d8a-0000-7000-8000-000000000012',
+  briefId: null,
   runId: '01936d8a-0000-7000-8000-000000000013',
   stage: 'build',
   attempt: 1,

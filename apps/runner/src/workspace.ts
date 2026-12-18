@@ -9,14 +9,15 @@ import { access, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseCommitId, type CommitId } from '@crewboard/domain';
 import { GitFailed, pathInside, repositoryPath, type Git } from '@crewboard/git';
-import type { OrgId, ProjectId, RunId, StageJobId, TicketId } from '@crewboard/kernel';
+import type { BriefId, OrgId, ProjectId, RunId, StageJobId, TicketId } from '@crewboard/kernel';
 
 /** What a workspace is made from: a claimed job's IDs and base commit, all parsed. */
 export interface WorkspaceJob {
   readonly id: StageJobId;
   readonly orgId: OrgId;
   readonly projectId: ProjectId;
-  readonly ticketId: TicketId;
+  /** The job's ticket, or the brief a planner's job plans (ADR 0037). */
+  readonly subjectId: TicketId | BriefId;
   readonly runId: RunId;
   readonly baseCommit: CommitId;
   /** The ticket's earlier run whose branch holds `baseCommit`; null when `main` does. */
@@ -69,8 +70,8 @@ export interface Workspaces {
 const cachedMainRef = 'refs/crewboard/main';
 
 /** The branch a run's work goes on: `crewboard/<ticket>/<run>`. */
-export function runBranch(ticketId: TicketId, runId: RunId): string {
-  return `crewboard/${ticketId}/${runId}`;
+export function runBranch(subjectId: TicketId | BriefId, runId: RunId): string {
+  return `crewboard/${subjectId}/${runId}`;
 }
 
 /** A base commit missing from the bundle the server sent: the job cannot start. */
@@ -199,7 +200,7 @@ export function createWorkspaces(deps: {
     create: async (job, signal) => {
       const gitDir = cacheOf(job);
       const path = workspaceOf(job);
-      const branch = runBranch(job.ticketId, job.runId);
+      const branch = runBranch(job.subjectId, job.runId);
       await ensureCache(gitDir, signal);
       // Replaces the cache's view of main with the bundle's, whatever it held before.
       await git.run(
@@ -213,7 +214,7 @@ export function createWorkspaces(deps: {
           // Its commits only, no ref: the worktree made below is what keeps them.
           ...(job.baseRunId === null
             ? []
-            : [`refs/heads/${runBranch(job.ticketId, job.baseRunId)}`]),
+            : [`refs/heads/${runBranch(job.subjectId, job.baseRunId)}`]),
         ],
         { signal },
       );
@@ -252,7 +253,7 @@ export function createWorkspaces(deps: {
       const gitDir = cacheOf(job);
       await removeWorktree(gitDir, workspaceOf(job), signal);
       if (await exists(gitDir)) {
-        const branch = runBranch(job.ticketId, job.runId);
+        const branch = runBranch(job.subjectId, job.runId);
         const branches = await runBranches(gitDir, signal);
         await deleteBranches(
           gitDir,

@@ -1,11 +1,13 @@
 import type { AgentEventPayload } from '@crewboard/domain';
 import type { EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
+import { subjectJson } from '../stage-jobs/stage-job-rows.ts';
 import type { OrgTransaction } from '../transaction.ts';
 
 /**
  * Appends an event an agent's tool call caused, with its run as the actor. `extra` holds what the
- * type adds to the run's IDs.
+ * type adds to the run's IDs. Only `tool_call.decided` may be a planner's, from its version 2 on;
+ * the others are a ticket's tools', and their schemas refuse a brief.
  */
 export async function appendAgentEvent(
   transaction: OrgTransaction,
@@ -20,13 +22,13 @@ export async function appendAgentEvent(
   const { payload } = event;
   const appended = await eventStore.append(transaction, {
     type: event.type,
-    version: 1,
+    version: event.type === 'tool_call.decided' ? 2 : 1,
     actor: { kind: 'agent', runId: payload.runId },
     traceId: event.traceId,
     payload: {
       org_id: payload.orgId,
       project_id: payload.projectId,
-      ticket_id: payload.ticketId,
+      ...subjectJson(payload.subject),
       run_id: payload.runId,
       job_id: payload.jobId,
       fencing_token: payload.fencingToken,

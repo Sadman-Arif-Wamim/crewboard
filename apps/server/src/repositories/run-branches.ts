@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import {
   parseCommitId,
   runBranchName,
+  ticketIdOf,
   type CommitId,
   type LeasedStageJob,
   type StageJobWork,
@@ -173,9 +174,9 @@ function isTimeout(error: unknown): boolean {
   return error instanceof Error && error.name === 'TimeoutError';
 }
 
-/** The run branch of `job` as a full ref name. */
+/** The run branch of `job`, a ticket's, as a full ref name. A brief's job has no branch. */
 export function runBranchRef(job: StageJobWork): string {
-  return `refs/heads/${runBranchName(job.ticketId, job.runId)}`;
+  return `refs/heads/${runBranchName(ticketIdOf(job), job.runId)}`;
 }
 
 export function createRunBranches(deps: RunBranchDeps): RunBranches {

@@ -33,8 +33,9 @@ WHERE org_id = $1 AND id = $2 AND poll_secret_hash = $3
 RETURNING ${pairingColumns}`;
 
 /**
- * A page of runners, each with the job it holds a lease on at `$2`, the app's clock: one lateral
- * join, through the holder index, to the job expiring last and its ticket's title. `$3` is the
+ * A page of runners, each with the ticket's job it holds a lease on at `$2`, the app's clock: one
+ * lateral join, through the holder index, to the job expiring last and its ticket's title. A
+ * planner's job has no ticket to show, so it is left out (ADR 0037). `$3` is the
  * runner the page starts after, or null for the first page.
  */
 export const listRunnersSql = `SELECT r.id, r.org_id, r.name, r.approved_by, r.paired_at, r.last_seen_at,
@@ -44,7 +45,7 @@ FROM runners r
 LEFT JOIN LATERAL (
   SELECT id, project_id, ticket_id, stage, lease_expires_at FROM stage_jobs
   WHERE org_id = r.org_id AND holder_runner_id = r.id AND status = 'leased'
-    AND lease_expires_at > $2
+    AND lease_expires_at > $2 AND ticket_id IS NOT NULL
   ORDER BY lease_expires_at DESC
   LIMIT 1
 ) j ON true

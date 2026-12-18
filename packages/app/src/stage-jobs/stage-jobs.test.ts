@@ -7,7 +7,15 @@ import {
   type QueuedStageJob,
   type StageJobResult,
 } from '@crewboard/domain';
-import { OrgId, ProjectId, RunId, RunnerId, StageJobId, TicketId } from '@crewboard/kernel';
+import {
+  BriefId,
+  OrgId,
+  ProjectId,
+  RunId,
+  RunnerId,
+  StageJobId,
+  TicketId,
+} from '@crewboard/kernel';
 import {
   createManualCancellation,
   createManualClock,
@@ -90,7 +98,7 @@ function aSetup() {
       id: StageJobId.generate(ids),
       orgId: of,
       projectId: ProjectId.generate(ids),
-      ticketId: TicketId.generate(ids),
+      subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
       runId: RunId.generate(ids),
       stage: 'build',
       attempt: 1,
@@ -454,6 +462,74 @@ describe('completing with a commit', () => {
       outcome: 'succeeded',
       result: succeeded,
     });
+  });
+});
+
+describe('a planner’s job', () => {
+  const noChange: StageJobResult = {
+    outcome: 'succeeded',
+    change: null,
+    test: { status: 'not_configured' },
+  };
+
+  async function aClaimedPlannerJob() {
+    const setup = aSetup();
+    const queued = setup.aJob();
+    setup.jobs.add({
+      ...queued,
+      subject: { kind: 'brief', briefId: BriefId.generate(setup.ids) },
+      stage: 'plan',
+    });
+    const { job } = await claimedBy(setup, setup.alice);
+    const claim = { holder: setup.alice, fencingToken: job.lease.fencingToken };
+    return { setup, job, claim };
+  }
+
+  it('succeeds only once its run proposed a plan', async () => {
+    const { setup, job, claim } = await aClaimedPlannerJob();
+    const complete = () =>
+      completeJob(setup.deps, { jobId: job.id, claim, result: noChange, traceId }, signal);
+
+    expect(await complete()).toMatchObject({ ok: false, error: { code: 'PlanNotProposed' } });
+    setup.jobs.propose(job.id);
+    expect((await complete()).ok).toBe(true);
+    expect(setup.jobs.job(job.id)?.status).toBe('completed');
+  });
+
+  it('may fail without a plan', async () => {
+    const { setup, job, claim } = await aClaimedPlannerJob();
+    const result: StageJobResult = {
+      outcome: 'failed',
+      reason: 'agent_failed',
+      message: 'The agent stopped.',
+      change: null,
+      test: null,
+    };
+
+    expect(
+      (await completeJob(setup.deps, { jobId: job.id, claim, result, traceId }, signal)).ok,
+    ).toBe(true);
+  });
+
+  it('has no change, ticket or branch', async () => {
+    const { setup, job, claim } = await aClaimedPlannerJob();
+    setup.jobs.propose(job.id);
+    const wrongKind = { ok: false, error: { code: 'WrongJobKind' } };
+
+    expect(
+      await completeJob(setup.deps, { jobId: job.id, claim, result: succeeded, traceId }, signal),
+    ).toMatchObject(wrongKind);
+    expect(
+      await readJobTicket(
+        { ...setup.deps, reader: setup.jobs.reader },
+        { orgId: setup.orgId, jobId: job.id, claim },
+        signal,
+      ),
+    ).toMatchObject(wrongKind);
+    expect(
+      await pushRunBranch(setup.deps, { jobId: job.id, claim, bundlePath: 'run.bundle' }, signal),
+    ).toMatchObject(wrongKind);
+    expect(setup.branches.imported).toEqual([]);
   });
 });
 

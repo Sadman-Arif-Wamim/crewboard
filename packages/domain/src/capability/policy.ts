@@ -1,22 +1,20 @@
-import {
-  err,
-  ok,
-  type Clock,
-  type OrgId,
-  type ProjectId,
-  type Result,
-  type TicketId,
-} from '@crewboard/kernel';
+import { err, ok, type Clock, type OrgId, type ProjectId, type Result } from '@crewboard/kernel';
 import type { LeaseExpired } from '../lease/errors.ts';
-import type { LeasedStageJob, StageJob } from '../stage-job/stage-job.ts';
+import type { LeasedStageJob, StageJob, StageJobSubject } from '../stage-job/stage-job.ts';
 import type { RunCapability } from './capability.ts';
 import type { CapabilityExpired, StaleCapability, ToolNotAllowed, WrongTicket } from './errors.ts';
 
-/** The ticket a tool call reaches for. */
+/** The ticket or brief a tool call reaches for. */
 export interface ToolCallResource {
   readonly orgId: OrgId;
   readonly projectId: ProjectId;
-  readonly ticketId: TicketId;
+  readonly subject: StageJobSubject;
+}
+
+function sameSubject(a: StageJobSubject, b: StageJobSubject): boolean {
+  return a.kind === 'ticket'
+    ? b.kind === 'ticket' && a.ticketId === b.ticketId
+    : b.kind === 'brief' && a.briefId === b.briefId;
 }
 
 export interface ToolCall {
@@ -31,7 +29,8 @@ export type ToolCallRefusal =
 
 /**
  * Decides one tool call, the only place that does (ADR 0011): the capability must not have
- * expired, must allow the tool and name the ticket, and must come from the job's current lease.
+ * expired, must allow the tool and name its ticket or brief, and must come from the job's current
+ * lease. A ticket's capability never carries a planner's tools, nor a planner's a ticket's.
  * `job` is the capability's job as it is now; a tool that writes passes the one it has locked.
  * Answers that job, for the write to go on with.
  */
@@ -54,9 +53,12 @@ export function decideToolCall(
   if (
     resource.orgId !== capability.orgId ||
     resource.projectId !== capability.projectId ||
-    resource.ticketId !== capability.ticketId
+    !sameSubject(resource.subject, capability.subject)
   ) {
-    return err({ code: 'WrongTicket', message: 'The run’s capability is for another ticket.' });
+    return err({
+      code: 'WrongTicket',
+      message: `The run’s capability is for another ${capability.subject.kind}.`,
+    });
   }
   if (
     job?.status !== 'leased' ||

@@ -38,7 +38,10 @@ export async function decideAndRecord(
       resource: {
         orgId: capability.orgId,
         projectId: capability.projectId,
-        ticketId: call.ticketId ?? capability.ticketId,
+        subject:
+          call.ticketId === undefined
+            ? capability.subject
+            : { kind: 'ticket', ticketId: call.ticketId },
       },
     },
     job,

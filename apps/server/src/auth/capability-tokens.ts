@@ -2,8 +2,14 @@
 // token is a secret, so nothing here logs one or puts it in an error.
 import { createPublicKey, type KeyObject } from 'node:crypto';
 import type { CapabilityTokens, InvalidCapability } from '@crewboard/app';
-import { agentTools, parseFencingToken, type RunCapability } from '@crewboard/domain';
 import {
+  agentTools,
+  parseFencingToken,
+  type RunCapability,
+  type StageJobSubject,
+} from '@crewboard/domain';
+import {
+  BriefId,
   err,
   ok,
   OrgId,
@@ -38,13 +44,29 @@ function parsedBy<T>(parse: (input: unknown) => Result<T, unknown>) {
 const claimsSchema = z.object({
   org_id: parsedBy(OrgId.parse),
   project_id: parsedBy(ProjectId.parse),
-  ticket_id: parsedBy(TicketId.parse),
+  // A ticket's run carries ticket_id, a planner's brief_id (ADR 0037): exactly one of them.
+  ticket_id: parsedBy(TicketId.parse).optional(),
+  brief_id: parsedBy(BriefId.parse).optional(),
   run_id: parsedBy(RunId.parse),
   job_id: parsedBy(StageJobId.parse),
   fencing_token: parsedBy(parseFencingToken),
   tools: z.array(z.enum(agentTools)),
   exp: z.number().int(),
 });
+
+/** Whom the claims name: exactly one ticket or one brief, else nothing. */
+function subjectOf(claims: {
+  readonly ticket_id?: TicketId | undefined;
+  readonly brief_id?: BriefId | undefined;
+}): StageJobSubject | undefined {
+  if (claims.ticket_id !== undefined && claims.brief_id === undefined) {
+    return { kind: 'ticket', ticketId: claims.ticket_id };
+  }
+  if (claims.brief_id !== undefined && claims.ticket_id === undefined) {
+    return { kind: 'brief', briefId: claims.brief_id };
+  }
+  return undefined;
+}
 
 const invalid: InvalidCapability = {
   code: 'InvalidCapability',
@@ -62,7 +84,9 @@ export function createCapabilityTokens(deps: {
       new SignJWT({
         org_id: capability.orgId,
         project_id: capability.projectId,
-        ticket_id: capability.ticketId,
+        ...(capability.subject.kind === 'ticket'
+          ? { ticket_id: capability.subject.ticketId }
+          : { brief_id: capability.subject.briefId }),
         run_id: capability.runId,
         job_id: capability.jobId,
         fencing_token: capability.fencingToken,
@@ -101,10 +125,14 @@ export function createCapabilityTokens(deps: {
         return err(invalid);
       }
       const { data } = claims;
+      const subject = subjectOf(data);
+      if (subject === undefined) {
+        return err(invalid);
+      }
       return ok({
         orgId: data.org_id,
         projectId: data.project_id,
-        ticketId: data.ticket_id,
+        subject,
         runId: data.run_id,
         jobId: data.job_id,
         fencingToken: data.fencing_token,

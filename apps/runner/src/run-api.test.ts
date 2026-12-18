@@ -19,6 +19,7 @@ const job: ClaimedJob = {
   id: '01936d8a-0000-7000-8000-000000000010',
   projectId: '01936d8a-0000-7000-8000-000000000011',
   ticketId: '01936d8a-0000-7000-8000-000000000012',
+  briefId: null,
   runId: '01936d8a-0000-7000-8000-000000000013',
   stage: 'build',
   attempt: 1,
@@ -94,6 +95,21 @@ describe('runApi', () => {
     ).toEqual({ kind: 'revoked' });
     await expect(
       anApi(() => problem(500, 'Internal')).api.ticketOf(job, signal),
+    ).rejects.toBeInstanceOf(UnexpectedAnswer);
+  });
+
+  it('reads a planner’s brief with the fencing token, and takes a stale lease as lost', async () => {
+    const brief = { title: 'A greeting', text: 'script: plan-brief' };
+    const { api, sent } = anApi(() => json(200, brief));
+    expect(await api.briefOf(job, signal)).toEqual({ kind: 'brief', brief });
+    expect(sent[0]?.path).toBe(`/v1/orgs/${orgId}/stage-jobs/${job.id}/brief`);
+    expect(sent[0]?.headers.get('crewboard-fencing-token')).toBe('3');
+
+    expect(await anApi(() => problem(409, 'StaleLease')).api.briefOf(job, signal)).toEqual({
+      kind: 'lost',
+    });
+    await expect(
+      anApi(() => problem(500, 'Internal')).api.briefOf(job, signal),
     ).rejects.toBeInstanceOf(UnexpectedAnswer);
   });
 
