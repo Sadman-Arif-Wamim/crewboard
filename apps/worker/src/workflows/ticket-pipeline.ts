@@ -6,10 +6,13 @@ import type { PipelineRole, TicketPosition } from '@crewboard/app';
 import type { CommitId } from '@crewboard/domain';
 import {
   assertNever,
+  createIdGenerator,
   OrgId,
   ProjectId,
+  ReviewId,
   TicketId,
   UserId,
+  type IdGenerator,
   type Result,
   type RunId,
   type StageJobId,
@@ -19,9 +22,12 @@ import {
   ApplicationFailure,
   condition,
   defineSignal,
+  patched,
   proxyActivities,
   setHandler,
   TimeoutFailure,
+  uuid4,
+  workflowInfo,
 } from '@temporalio/workflow';
 import type {
   PipelineActivities,
@@ -51,7 +57,10 @@ export type TicketPipelineResult =
   /** Something else moved the ticket, so the pipeline left it alone; `code` is the refusal's. */
   | { readonly kind: 'stopped'; readonly code: string };
 
-/** A person's decision at a human stage, on the commit they looked at. */
+/**
+ * A person's decision at a human stage, on the commit they looked at. Only workflows started before
+ * review records (ADR 0036) wait for it; no route ever sent it.
+ */
 export interface StageDecision {
   readonly stage: string;
   /** Counts only while this is the ticket's latest work, so it can never pass newer work. */
@@ -61,6 +70,21 @@ export interface StageDecision {
 }
 
 export const decideStageSignal = defineSignal<[StageDecision]>('decideStage');
+
+/**
+ * A person's decision on a review the pipeline opened (ADR 0036), as the outbox delivers it: at
+ * least once. IDs only; a comment stays in Postgres, out of the workflow's history.
+ */
+export interface ReviewDecision {
+  readonly reviewId: string;
+  readonly decision: 'approved' | 'changes_requested';
+  readonly reviewerId: string;
+}
+
+export const reviewDecidedSignal = defineSignal<[ReviewDecision]>('reviewDecided');
+
+/** Human stages open a review record and wait for its decision (ADR 0036). */
+export const reviewRecordsPatch = 'review-records';
 
 /** How many times in a row QA may send a ticket back before a person has to look. */
 export const maxQaReturns = 3;
@@ -85,10 +109,11 @@ const boardRetry = {
 
 // A fault, such as Postgres being away, is retried for as long as it lasts: a ticket must not be
 // left in a stage its pipeline has finished. Refusals are thrown as non-retryable.
-const { enterTicketStage, finishTicket, blockTicket } = proxyActivities<PipelineActivities>({
-  startToCloseTimeout: '30 seconds',
-  retry: boardRetry,
-});
+const { enterTicketStage, finishTicket, blockTicket, openReview } =
+  proxyActivities<PipelineActivities>({
+    startToCloseTimeout: '30 seconds',
+    retry: boardRetry,
+  });
 const { giveUpMerge } = proxyActivities<PipelineActivities>({
   startToCloseTimeout: '5 minutes',
   retry: boardRetry,
@@ -132,6 +157,18 @@ function refusalOf(error: unknown): string | undefined {
   return type !== undefined && refusals.has(type) ? type : undefined;
 }
 
+/**
+ * IDs the workflow makes itself, UUIDv7s like every other: the workflow's start time, and randomness
+ * from Temporal's `uuid4`, which a replay repeats exactly.
+ */
+function workflowIds(): IdGenerator {
+  const startedAtEpochMs = workflowInfo().startTime.getTime();
+  return createIdGenerator(
+    { nowEpochMs: () => startedAtEpochMs },
+    { nextUint32: () => Number.parseInt(uuid4().replaceAll('-', '').slice(0, 8), 16) },
+  );
+}
+
 /** The pipeline the ticket starts with, and the commit its work starts from. */
 async function prepare(ticket: TicketRef) {
   const { orgId, projectId } = ticket;
@@ -167,6 +204,7 @@ async function runStage(
     readonly runId: RunId;
     readonly base: WorkBase;
     readonly returnedBy: StageJobId | null;
+    readonly changesRequestedIn?: ReviewId;
     readonly conflictedRun?: RunId;
   },
 ): Promise<StageReport> {
@@ -222,6 +260,23 @@ async function decisionOn(
 }
 
 /**
+ * Waits for a person's decision on the review, until the stage's deadline. Decisions on other
+ * reviews never count, so a late or repeated one cannot pass newer work.
+ */
+async function reviewDecisionOn(
+  stage: PlannedHumanStage,
+  reviewId: ReviewId,
+  decisions: ReadonlyMap<string, ReviewDecision>,
+): Promise<ReviewDecision> {
+  await condition(() => decisions.has(reviewId), stage.timeoutMs);
+  const decision = decisions.get(reviewId);
+  if (decision === undefined) {
+    throw new Blocked(`Nobody decided on the stage "${stage.name}" before its deadline.`);
+  }
+  return decision;
+}
+
+/**
  * Merges the approved work, with the stage's attempts. Once those are used up, the ticket is blocked,
  * unless an attempt that seemed to fail had already moved `main`.
  */
@@ -270,11 +325,16 @@ async function runMerge(
 async function runStages(
   ticket: TicketRef,
   decisions: StageDecision[],
+  reviews: ReadonlyMap<string, ReviewDecision>,
 ): Promise<TicketPipelineResult> {
   const { stages, baseCommit } = await prepare(ticket);
+  const ids = workflowIds();
   let at: TicketPosition = { status: 'Ready', runId: null };
   let base: WorkBase = { commit: baseCommit, runId: null };
+  /** Where the ticket's work left `main`: what a person's diff runs from. */
+  let workStart: CommitId = baseCommit;
   let returnedBy: StageJobId | null = null;
+  let changesRequestedIn: ReviewId | undefined;
   let sentBack = false;
   let qaReturns = 0;
   let approval: Approval | undefined;
@@ -297,6 +357,7 @@ async function runStages(
         }
         const report = await runStage(ticket, stage, {
           ...{ runId, base, returnedBy },
+          ...(changesRequestedIn === undefined ? {} : { changesRequestedIn }),
           ...(conflictedRun === undefined ? {} : { conflictedRun }),
         });
         if (report.kind === 'returned') {
@@ -308,6 +369,7 @@ async function runStages(
             );
           }
           returnedBy = report.jobId;
+          changesRequestedIn = undefined;
           sentBack = true;
           index = buildStageBefore(stages, index);
           break;
@@ -316,6 +378,7 @@ async function runStages(
           qaReturns = 0;
         }
         returnedBy = null;
+        changesRequestedIn = undefined;
         conflictedRun = undefined;
         base = report.commit === null ? base : { commit: report.commit, runId };
         index += 1;
@@ -323,6 +386,24 @@ async function runStages(
       }
       case 'human': {
         await enter('human');
+        if (patched(reviewRecordsPatch)) {
+          const reviewId = ReviewId.generate(ids);
+          await openReview({
+            ...{ ...ticket, reviewId, stage: stage.name },
+            ...{ runId: base.runId, commit: base.commit, baseCommit: workStart },
+          });
+          const { decision, reviewerId } = await reviewDecisionOn(stage, reviewId, reviews);
+          if (decision === 'changes_requested') {
+            approval = undefined;
+            sentBack = true;
+            changesRequestedIn = reviewId;
+            index = buildStageBefore(stages, index);
+            break;
+          }
+          approval = { commit: base.commit, reviewer: parsed(UserId.parse(reviewerId)) };
+          index += 1;
+          break;
+        }
         const { decision, reviewerId } = await decisionOn(stage, base.commit, decisions);
         if (decision === 'request_changes') {
           approval = undefined;
@@ -347,6 +428,7 @@ async function runStages(
         conflictedRun = base.runId ?? undefined;
         // `main` moved on, so the work is done again from the commit it conflicted with.
         base = { commit: merge.mainCommit, runId: null };
+        workStart = merge.mainCommit;
         approval = undefined;
         index = buildStageBefore(stages, index);
         break;
@@ -374,15 +456,22 @@ export async function ticketPipeline(input: TicketPipelineInput): Promise<Ticket
     traceId: input.traceId,
   };
   const decisions: StageDecision[] = [];
+  const reviews = new Map<string, ReviewDecision>();
   // A decision by nobody is dropped here, so it can never end the workflow later.
   setHandler(decideStageSignal, (decision) => {
     if (UserId.parse(decision.reviewerId).ok) {
       decisions.push(decision);
     }
   });
+  // The outbox may deliver a decision twice; the first one counts, and a review is decided once.
+  setHandler(reviewDecidedSignal, (decision) => {
+    if (UserId.parse(decision.reviewerId).ok && !reviews.has(decision.reviewId)) {
+      reviews.set(decision.reviewId, decision);
+    }
+  });
   try {
     try {
-      return await runStages(ticket, decisions);
+      return await runStages(ticket, decisions, reviews);
     } catch (error) {
       if (!(error instanceof Blocked)) {
         throw error;

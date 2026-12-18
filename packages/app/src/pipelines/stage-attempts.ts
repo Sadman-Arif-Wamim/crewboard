@@ -15,9 +15,11 @@ import {
   ok,
   type OrgId,
   type Result,
+  type ReviewId,
   type RunId,
   type StageJobId,
 } from '@crewboard/kernel';
+import { reviewNotes } from '../reviews/reviews.ts';
 import { ticketNotFound, type TicketNotFound } from '../tickets/ports.ts';
 import { inUseCaseSpan } from '../tracing.ts';
 import { positionOf, ticketMoved, type PipelineDeps, type PipelineTicket } from './move-ticket.ts';
@@ -161,19 +163,39 @@ export async function startAttempt(
   return ok({ kind: 'queued', jobId: job.id });
 }
 
-/** Queues a job for the next attempt at a stage, with what the job that sent the work back found. */
+/** What sent the work back to a build: a check's findings, or a person's request for changes. */
+export type SentBack =
+  | { readonly kind: 'job'; readonly jobId: StageJobId }
+  | { readonly kind: 'review'; readonly reviewId: ReviewId };
+
+/** What the agent is told of why the work came back. */
+async function notesOf(deps: PipelineDeps, sentBack: SentBack | null): Promise<string | null> {
+  if (sentBack === null) {
+    return null;
+  }
+  switch (sentBack.kind) {
+    case 'job': {
+      const job = await deps.store.findJob(sentBack.jobId);
+      return job === undefined ? null : stageNotes(job);
+    }
+    case 'review': {
+      const review = await deps.store.lockReview(sentBack.reviewId);
+      return review === undefined ? null : reviewNotes(review);
+    }
+    default:
+      return assertNever(sentBack);
+  }
+}
+
+/**
+ * Queues a job for the next attempt at a stage, with what sent the work back: the findings of the
+ * job that did, or the comment of the person who asked for changes.
+ */
 export function startStageAttempt(
   deps: PipelineDeps,
-  input: AttemptInput & {
-    /** The job that sent the work back, whose findings the agent is given. */
-    readonly returnedBy: StageJobId | null;
-  },
+  input: AttemptInput & { readonly returnedBy: SentBack | null },
 ): Promise<Result<StartedAttempt, TicketNotFound | TicketMoved>> {
   return inUseCaseSpan(deps.tracer, 'startStageAttempt', () =>
-    startAttempt(deps, input, async () => {
-      const job =
-        input.returnedBy === null ? undefined : await deps.store.findJob(input.returnedBy);
-      return job === undefined ? null : stageNotes(job);
-    }),
+    startAttempt(deps, input, () => notesOf(deps, input.returnedBy)),
   );
 }

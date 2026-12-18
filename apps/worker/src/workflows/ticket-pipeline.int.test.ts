@@ -18,6 +18,9 @@ import type { PlannedStage } from '../pipelines/planned-stages.ts';
 import type { PreparedPipeline } from '../pipelines/read-pipeline.ts';
 import {
   aPipelineTicket,
+  approveOn,
+  requestChangesOn,
+  type ScriptedDecision,
   built,
   buildStage,
   checked,
@@ -36,7 +39,7 @@ import {
   workflowsPath,
   workflowTimeline,
 } from '../test-support/temporal.ts';
-import { decideStageSignal, ticketPipeline, type StageDecision } from './ticket-pipeline.ts';
+import { reviewDecidedSignal, ticketPipeline, type ReviewDecision } from './ticket-pipeline.ts';
 
 const hourMs = 3_600_000;
 const weekMs = 7 * 24 * hourMs;
@@ -68,8 +71,8 @@ type Pipeline = ReturnType<typeof aPipelineTicket>;
 type Handle = WorkflowHandle<typeof ticketPipeline>;
 
 /**
- * Runs the pipeline to its end. `decisions` are all signalled as it starts, before any stage waits
- * for them: each counts once its stage and commit come up.
+ * Runs the pipeline to its end. Each of `decisions` is taken by the first review opened on its
+ * commit. `strays` are signalled as the workflow starts: decisions on no review it opened.
  */
 async function run(
   options: {
@@ -77,8 +80,9 @@ async function run(
     readonly results?: readonly (StageJobResult | 'silent')[];
     readonly pipeline?: () => Promise<PreparedPipeline>;
     readonly input?: Partial<Pipeline['input']>;
+    readonly strays?: readonly ReviewDecision[];
   },
-  decisions: readonly (Pick<StageDecision, 'commit' | 'decision'> & Partial<StageDecision>)[] = [],
+  decisions: readonly ScriptedDecision[] = [],
   before: (pipeline: Pipeline) => Promise<unknown> = () => Promise.resolve(),
 ) {
   const pipeline = aPipelineTicket({
@@ -86,6 +90,7 @@ async function run(
     board: aBoard(),
     stages: options.stages ?? [buildStage, qaStage, reviewStage],
     results: options.results ?? [],
+    decisions,
     ...(options.pipeline === undefined ? {} : { readPipeline: options.pipeline }),
   });
   await before(pipeline);
@@ -100,14 +105,11 @@ async function run(
   return worker.runUntil(async () => {
     const handle: Handle = await env.client.workflow.start(ticketPipeline, {
       taskQueue,
-      workflowId: uniqueTaskQueue(),
+      workflowId: pipeline.workflowId,
       args: [{ ...pipeline.input, ...options.input }],
     });
-    for (const decision of decisions) {
-      await handle.signal(decideStageSignal, {
-        ...{ stage: 'review', reviewerId: pipeline.reviewerId },
-        ...decision,
-      });
+    for (const stray of options.strays ?? []) {
+      await handle.signal(reviewDecidedSignal, stray);
     }
     const outcome: unknown = await handle.result().catch((error: unknown) => error);
     return { pipeline, outcome, timeline: await workflowTimeline(handle) };
@@ -120,9 +122,8 @@ async function run(
  */
 const shortStage = { ...buildStage, timeoutMs: 1_000 };
 
-const approve = (n: number) => ({ commit: commitOf(n), decision: 'approve' }) as const;
-const requestChanges = (n: number) =>
-  ({ commit: commitOf(n), decision: 'request_changes' }) as const;
+const approve = (n: number) => approveOn(commitOf(n));
+const requestChanges = (n: number, comment?: string) => requestChangesOn(commitOf(n), comment);
 
 describe('ticketPipeline', { timeout: 30_000 }, () => {
   it('builds, checks and waits for a person, then finishes the ticket on their approval', async () => {
@@ -138,6 +139,8 @@ describe('ticketPipeline', { timeout: 30_000 }, () => {
       'TicketSubmittedForQa',
       'StageJobQueued',
       'TicketPassedQa',
+      'ReviewOpened',
+      'ReviewDecided',
       'TicketApproved',
       'TicketDone',
     ]);
@@ -254,19 +257,44 @@ describe('ticketPipeline', { timeout: 30_000 }, () => {
     expect(timeline.firedTimersMs).toEqual([weekMs]);
   });
 
-  it('ignores a decision about other work, another stage, or by nobody', async () => {
-    const { outcome } = await run({ results: [built(commitOf(1)), checked] }, [
-      approve(9),
-      { ...approve(1), stage: 'release' },
-      { ...approve(1), reviewerId: 'not-a-user' },
+  it('closes the review of a ticket blocked at its deadline', async () => {
+    const { pipeline } = await run({ results: [built(commitOf(1)), checked] });
+
+    expect([...pipeline.reviews.values()].map((review) => review.status)).toEqual(['closed']);
+  });
+
+  it('opens a review of the work since it left main, on the run that made it', async () => {
+    const { pipeline } = await run({ results: [built(commitOf(1)), checked] }, [approve(1)]);
+
+    expect([...pipeline.reviews.values()]).toEqual([
+      expect.objectContaining({
+        ...{ stage: 'review', status: 'decided', runId: pipeline.attempts[0]?.runId },
+        ...{ commit: commitOf(1), baseCommit: commitOf(0xba5e) },
+      }),
     ]);
+  });
+
+  it('ignores a decision on another review, on other work, or by nobody', async () => {
+    const { outcome } = await run(
+      {
+        results: [built(commitOf(1)), checked],
+        strays: [
+          {
+            reviewId: '01900000-0000-7000-8000-000000000999',
+            decision: 'approved',
+            reviewerId: '01900000-0000-7000-8000-000000000998',
+          },
+        ],
+      },
+      [approve(9), { ...approve(1), reviewerId: 'not-a-user' }],
+    );
     expect(outcome).toMatchObject({ kind: 'blocked' });
   });
 
-  it('builds again when a person asks for changes, and an approval of the old work is void', async () => {
+  it('builds again with the person’s comment when they ask for changes', async () => {
     const { pipeline, outcome } = await run(
       { results: [built(commitOf(1)), checked, built(commitOf(2)), checked] },
-      [requestChanges(1), approve(1), approve(2)],
+      [requestChanges(1, 'Greet in French too.'), approve(2)],
     );
     expect(outcome).toEqual({ kind: 'done' });
     expect(pipeline.events).toContain('TicketChangesRequested');
@@ -275,6 +303,19 @@ describe('ticketPipeline', { timeout: 30_000 }, () => {
       'qa',
       'build',
       'qa',
+    ]);
+    const [, , rebuildJob] = [...pipeline.jobs.values()];
+    expect(rebuildJob && pipeline.attachments.get(rebuildJob.id)?.notes).toBe(
+      'A person reviewed the work and asked for changes:\n\nGreet in French too.',
+    );
+    const reviews = [...pipeline.reviews.values()];
+    expect(reviews.map((review) => review.commit)).toEqual([commitOf(1), commitOf(2)]);
+    const [, , rebuild, recheck] = pipeline.attempts;
+    expect(rebuild).toMatchObject({ returnedBy: null, changesRequestedIn: reviews[0]?.id });
+    expect(recheck?.changesRequestedIn).toBeUndefined();
+    expect(reviews.map((review) => review.baseCommit)).toEqual([
+      commitOf(0xba5e),
+      commitOf(0xba5e),
     ]);
   });
 

@@ -7,6 +7,7 @@ import {
   LeaseId,
   OrgId,
   ProjectId,
+  ReviewId,
   RunId,
   RunnerId,
   RunnerPairingId,
@@ -135,6 +136,17 @@ export async function aPopulatedOrganization(
      )
      VALUES ($1, $2, $3, $4, $5, 'merged', $5, now())`,
     [orgId, projectId, blockerId, RunId.generate(ids), exampleBaseCommit],
+  );
+  await owner.query(
+    `INSERT INTO ticket_reviews (
+       org_id, id, project_id, ticket_id, stage, work_commit, base_commit, opened_at, status,
+       decision, comment, decided_by, decided_at
+     )
+     VALUES (
+       $1, $2, $3, $4, 'review', $5, $5, now(), 'decided', 'changes_requested', 'Example comment.',
+       $6, now()
+     )`,
+    [orgId, ReviewId.generate(ids), projectId, ticketId, exampleBaseCommit, userId],
   );
   return { orgId, userId, projectId };
 }

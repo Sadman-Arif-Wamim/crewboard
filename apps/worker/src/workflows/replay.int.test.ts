@@ -17,6 +17,7 @@ import { bundleWorkflowCode, Worker, type WorkflowBundle } from '@temporalio/wor
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   aPipelineTicket,
+  approveOn,
   built,
   buildStage,
   checked,
@@ -37,15 +38,22 @@ import {
   uniqueTaskQueue,
   workflowsPath,
 } from '../test-support/temporal.ts';
-import { decideStageSignal, ticketPipeline } from './ticket-pipeline.ts';
+import { ticketPipeline } from './ticket-pipeline.ts';
 
 const changedWorkflowsPath = fileURLToPath(
   new URL('../test-support/changed-workflows/index.ts', import.meta.url),
 );
 const historyPath = (name: string) =>
   fileURLToPath(new URL(`./histories/${name}`, import.meta.url));
-/** The histories that must always replay: v1 is from before the merge stage, v2 has a conflict. */
-const committedHistories = ['ticket-pipeline-v1.json', 'ticket-pipeline-v2.json'] as const;
+/**
+ * The histories that must always replay: v1 is from before the merge stage, v2 has a conflict, and
+ * v3 has review records (ADR 0036).
+ */
+const committedHistories = [
+  'ticket-pipeline-v1.json',
+  'ticket-pipeline-v2.json',
+  'ticket-pipeline-v3.json',
+] as const;
 const recordTo = process.env['CREWBOARD_RECORD_HISTORY'];
 
 let workflowBundle: WorkflowBundle;
@@ -94,6 +102,7 @@ async function recordHistory(): Promise<History> {
         built(commitOf(3)),
         checked,
       ],
+      decisions: [approveOn(commitOf(2)), approveOn(commitOf(3))],
     });
     const taskQueue = uniqueTaskQueue();
     const worker = await Worker.create({
@@ -106,15 +115,9 @@ async function recordHistory(): Promise<History> {
     return await worker.runUntil(async () => {
       const handle = await env.client.workflow.start(ticketPipeline, {
         taskQueue,
-        workflowId: uniqueTaskQueue(),
+        workflowId: pipeline.workflowId,
         args: [pipeline.input],
       });
-      for (const commit of [commitOf(2), commitOf(3)]) {
-        await handle.signal(decideStageSignal, {
-          ...{ stage: 'review', commit, decision: 'approve' },
-          reviewerId: pipeline.reviewerId,
-        });
-      }
       expect(await handle.result()).toEqual({ kind: 'done' });
       return handle.fetchHistory();
     });

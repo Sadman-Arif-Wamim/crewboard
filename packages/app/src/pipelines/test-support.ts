@@ -1,13 +1,16 @@
 // An in-memory pipeline store, for tests of this package. It keeps what the use cases rely on from
-// Postgres: every save is a conditional update that throws when nothing matches.
+// Postgres: every save is a conditional update that throws when nothing matches, and a ticket has
+// at most one open review.
 import {
   TicketStatus,
+  type OpenReview,
   type OpenStageJob,
+  type Review,
   type StageJob,
   type Ticket,
   type TicketEvent,
 } from '@crewboard/domain';
-import type { ProjectId, RunId, StageJobId, TicketId } from '@crewboard/kernel';
+import type { ProjectId, ReviewId, RunId, StageJobId, TicketId } from '@crewboard/kernel';
 import type { MergeStore, RecordedMerge } from './merge-ports.ts';
 import type { PipelineStore, StageJobAttachments } from './ports.ts';
 
@@ -24,6 +27,7 @@ export interface InMemoryPipelines {
   readonly merges: Map<RunId, RecordedMerge>;
   /** Repositories another merge holds the lock of. */
   readonly lockedRepositories: Set<ProjectId>;
+  readonly reviews: Map<ReviewId, Review>;
 }
 
 function isOpen(job: StageJob): job is OpenStageJob {
@@ -39,10 +43,23 @@ export function createInMemoryPipelines(): InMemoryPipelines {
   const ticketEvents: TicketEvent[] = [];
   const merges = new Map<RunId, RecordedMerge>();
   const lockedRepositories = new Set<ProjectId>();
+  const reviews = new Map<ReviewId, Review>();
   const all = () => [...jobs.values()];
+  const openReviewOf = (ticketId: TicketId) =>
+    [...reviews.values()].find(
+      (review): review is OpenReview => review.ticketId === ticketId && review.status === 'open',
+    );
+  /** Replaces a review that was open, as the conditional update in Postgres does. */
+  const replaceOpen = (review: Review, eventType: string) => {
+    if (reviews.get(review.id)?.status !== 'open') {
+      throw new Error('No open review matched the conditional update.');
+    }
+    reviews.set(review.id, review);
+    events.push(eventType);
+  };
   return {
     ...{ tickets, jobs, blockerIds, attachments, events, ticketEvents },
-    ...{ merges, lockedRepositories },
+    ...{ merges, lockedRepositories, reviews },
     mergeStore: {
       tryLockRepository: (projectId) => Promise.resolve(!lockedRepositories.has(projectId)),
       findMerge: (runId) => Promise.resolve(merges.get(runId)),
@@ -109,6 +126,25 @@ export function createInMemoryPipelines(): InMemoryPipelines {
         events.push(event.type);
         return Promise.resolve();
       },
+      lockReview: (id) => Promise.resolve(reviews.get(id)),
+      lockOpenReview: (ticketId) => Promise.resolve(openReviewOf(ticketId)),
+      insertReview: (review, event) => {
+        if (reviews.has(review.id) || openReviewOf(review.ticketId) !== undefined) {
+          throw new Error('A ticket has at most one open review.');
+        }
+        reviews.set(review.id, review);
+        events.push(event.type);
+        return Promise.resolve();
+      },
+      saveDecision: (review, event) => {
+        replaceOpen(review, event.type);
+        return Promise.resolve({ eventSeq: events.length });
+      },
+      saveClosedReview: (review, event) => {
+        replaceOpen(review, event.type);
+        return Promise.resolve();
+      },
+      latestEventSeq: () => Promise.resolve(events.length),
       saveAbandoned: (job, event) => {
         const before = jobs.get(job.id);
         if (before === undefined || !isOpen(before)) {

@@ -107,8 +107,31 @@ export {
   type ReadinessReader,
 } from './pipelines/ready-tickets.ts';
 export {
+  reviewNotFound,
+  type RecordedDecision,
+  type ReviewedRun,
+  type ReviewNotFound,
+  type ReviewReader,
+  type ReviewSnapshot,
+  type ReviewStore,
+  type TicketNotInReview,
+} from './reviews/ports.ts';
+export {
+  decideTicketReview,
+  findTicketReview,
+  openTicketReview,
+  readTicketReview,
+  reviewNotes,
+  type DecidedReviewResult,
+  type DecideReviewDeps,
+  type DecideReviewFailure,
+  type DecideReviewInput,
+  type ReviewOpeningInput,
+} from './reviews/reviews.ts';
+export {
   stageVerdict,
   startStageAttempt,
+  type SentBack,
   type StageFailureReason,
   type StageVerdict,
   type StartedAttempt,

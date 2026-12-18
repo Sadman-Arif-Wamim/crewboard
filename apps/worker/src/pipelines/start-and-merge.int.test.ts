@@ -49,8 +49,9 @@ import {
   uniqueTaskQueue,
   workflowsPath,
 } from '../test-support/temporal.ts';
-import { decideStageSignal } from '../workflows/ticket-pipeline.ts';
+import { approveOpenReview } from '../test-support/reviews.ts';
 import { pipelineStarter } from './pipeline-starter.ts';
+import { reviewSignaller } from './review-signaller.ts';
 import { readPipeline } from './read-pipeline.ts';
 import { stageJobCompleter } from './stage-job-completer.ts';
 
@@ -217,10 +218,13 @@ async function aProject() {
     await statusBecomes(job.ticketId, 'InReview');
     return commit;
   };
+  /** A person approves `commit` through the server's use case; the outbox tells the workflow. */
   const approve = (ticketId: TicketId, commit: string) =>
-    client.workflow.getHandle(ticketId).signal(decideStageSignal, {
-      ...{ stage: 'review', commit, decision: 'approve', reviewerId: userId },
-    });
+    approveOpenReview(
+      { pool: db.app, eventStore, clock, tracer },
+      { orgId, projectId, ticketId, userId },
+      commitIdOf(commit),
+    );
   const mergeOf = async (ticketId: TicketId) =>
     commitIdOf(
       (
@@ -247,7 +251,7 @@ async function aProject() {
 /** Runs the worker's dispatcher loop with its pipeline consumers until `scenario` settles. */
 async function whileDispatching(scenario: () => Promise<void>): Promise<void> {
   const errors: Record<string, unknown>[] = [];
-  const consumers = [stageJobCompleter({ client }), starter()];
+  const consumers = [stageJobCompleter({ client }), starter(), reviewSignaller({ client })];
   const dispatcher = startOutboxDispatcher(
     {
       backlog: (options) => outboxBacklog(db.app, options),

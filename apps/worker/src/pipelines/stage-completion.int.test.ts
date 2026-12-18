@@ -42,7 +42,9 @@ import {
   uniqueTaskQueue,
   workflowsPath,
 } from '../test-support/temporal.ts';
-import { decideStageSignal, ticketPipeline } from '../workflows/ticket-pipeline.ts';
+import { approveOpenReview } from '../test-support/reviews.ts';
+import { ticketPipeline } from '../workflows/ticket-pipeline.ts';
+import { reviewSignaller } from './review-signaller.ts';
 import { stageJobCompleter } from './stage-job-completer.ts';
 
 // The Compose stack's Temporal server, which CI starts; set CREWBOARD_TEMPORAL_ADDRESS to use
@@ -159,7 +161,7 @@ async function aStartedTicket() {
   const stageBegan = async () => {
     firstStageEvent = Number((await handle.fetchHistory()).events?.at(-1)?.eventId ?? 0);
   };
-  return { orgId, userId, ticketId, runners, handle, status, completions, stageBegan };
+  return { orgId, projectId, userId, ticketId, runners, handle, status, completions, stageBegan };
 }
 
 function asRunner<T>(
@@ -218,7 +220,11 @@ async function whileDispatching<T>(scenario: () => Promise<T>): Promise<T> {
       backlog: (options) => outboxBacklog(db.app, options),
       deliverBatch: (orgId, batchSignal) =>
         deliverOutboxBatch(
-          { pool: db.app, catalogue: eventCatalogue, consumers: [stageJobCompleter({ client })] },
+          {
+            pool: db.app,
+            catalogue: eventCatalogue,
+            consumers: [stageJobCompleter({ client }), reviewSignaller({ client })],
+          },
           orgId,
           batchSignal,
         ),
@@ -255,10 +261,8 @@ describe('completing an agent stage', () => {
       await eventually(async () => {
         expect(await ticket.status()).toBe('InReview');
       });
-      await ticket.handle.signal(decideStageSignal, {
-        ...{ stage: 'review', commit: commitOf(1), decision: 'approve' },
-        reviewerId: ticket.userId,
-      });
+      // The person approves through the server's use case; only the outbox tells the workflow.
+      await approveOpenReview({ pool: db.app, eventStore, clock, tracer }, ticket, commitOf(1));
       return ticket.handle.result();
     });
 
@@ -287,11 +291,12 @@ describe('completing an agent stage', () => {
       orgId: ticket.orgId,
       consumer: stageJobCompleter({ client }),
       event,
-      // The stage's completion and the review step's, and never a second one for the stage.
+      // The stage's completion, the review step's and the review's opening, and never a second
+      // one for the stage.
       observe: async () => {
         await eventually(async () => {
           expect(await ticket.status()).toBe('InReview');
-          expect(await ticket.completions()).toBe(2);
+          expect(await ticket.completions()).toBe(3);
         });
         return ticket.completions();
       },

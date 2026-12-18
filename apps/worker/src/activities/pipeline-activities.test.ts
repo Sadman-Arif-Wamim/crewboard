@@ -1,5 +1,15 @@
 import { parseCommitId } from '@crewboard/domain';
-import { err, ok, OrgId, ProjectId, RunId, StageJobId, TicketId, UserId } from '@crewboard/kernel';
+import {
+  err,
+  ok,
+  OrgId,
+  ProjectId,
+  ReviewId,
+  RunId,
+  StageJobId,
+  TicketId,
+  UserId,
+} from '@crewboard/kernel';
 import { createSeededRandom } from '@crewboard/kernel/testing';
 import { CompleteAsyncError } from '@temporalio/activity';
 import { MockActivityEnvironment } from '@temporalio/testing';
@@ -49,7 +59,7 @@ function activities(steps: Partial<PipelineSteps>) {
     steps: {
       ...{ enterStage: unused, startStageAttempt: unused },
       ...{ finishTicket: unused, blockTicket: unused },
-      ...{ mergeTicket: unused, giveUpMerge: unused },
+      ...{ mergeTicket: unused, giveUpMerge: unused, openReview: unused },
       ...steps,
     },
   });
@@ -131,6 +141,23 @@ describe('mergeTicket', () => {
   });
 });
 
+describe('runAgentStage, after a person asked for changes', () => {
+  it('names the review, so the attempt’s agent gets the person’s comment', async () => {
+    const sent: unknown[] = [];
+    const reviewId = parsed(ReviewId.parse(id(7)));
+    const { runAgentStage } = activities({
+      startStageAttempt: (request) => {
+        sent.push(request);
+        return Promise.resolve(ok({ kind: 'queued', jobId }));
+      },
+    });
+    await expect(
+      mockEnvironment().run(runAgentStage, { ...stageRequest, changesRequestedIn: reviewId }),
+    ).rejects.toBeInstanceOf(CompleteAsyncError);
+    expect(sent).toEqual([expect.objectContaining({ changesRequestedIn: reviewId })]);
+  });
+});
+
 describe('every step', () => {
   it('fails a refusal as non-retryable, typed with its code', async () => {
     const refuse = () => Promise.resolve(err(moved));
@@ -141,6 +168,7 @@ describe('every step', () => {
       blockTicket: refuse,
       mergeTicket: refuse,
       giveUpMerge: refuse,
+      openReview: refuse,
     });
     const approvedBy = parsed(UserId.parse(id(6)));
     const env = mockEnvironment();
@@ -151,6 +179,10 @@ describe('every step', () => {
       env.run(refusing.blockTicket, { ...ticket, reason: 'Example.' }),
       env.run(refusing.mergeTicket, mergeRequest),
       env.run(refusing.giveUpMerge, { ...mergeRequest, reason: 'Example.' }),
+      env.run(refusing.openReview, {
+        ...{ ...ticket, reviewId: parsed(ReviewId.parse(id(7))), stage: 'review' },
+        ...{ runId: null, commit, baseCommit: commit },
+      }),
     ]) {
       await expect(attempt).rejects.toMatchObject({ type: 'TicketMoved', nonRetryable: true });
     }

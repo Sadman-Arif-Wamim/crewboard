@@ -9,6 +9,7 @@ import {
 import { assertNever, type StageJobId } from '@crewboard/kernel';
 import type { EventActor, EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
+import { reviewStoreIn } from '../reviews/review-store.ts';
 import { bytesField } from '../rows.ts';
 import {
   stageAttemptPayloadJson,
@@ -152,6 +153,8 @@ export function pipelineStoreIn(
   };
 
   return {
+    // A pipeline opens and closes its ticket's reviews in the same transaction as its moves.
+    ...reviewStoreIn(transaction, eventStore),
     lockTicket: async (projectId, ticketId) => {
       const found = await runner.query(
         `SELECT ${ticketColumns} FROM tickets

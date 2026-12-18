@@ -29,6 +29,7 @@ const scopedTables = [
   ['tickets', 'org_id'],
   ['ticket_blockers', 'org_id'],
   ['ticket_merges', 'org_id'],
+  ['ticket_reviews', 'org_id'],
   ['org_event_heads', 'org_id'],
   ['events', 'org_id'],
   ['outbox', 'org_id'],

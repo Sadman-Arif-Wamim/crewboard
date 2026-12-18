@@ -10,6 +10,7 @@ import type {
   TicketStatus,
 } from '@crewboard/domain';
 import type { DomainError, ProjectId, RunId, StageJobId, TicketId } from '@crewboard/kernel';
+import type { ReviewStore } from '../reviews/ports.ts';
 
 /** What a queued job carries beside its work, which only its store reads. */
 export interface StageJobAttachments {
@@ -30,9 +31,9 @@ export interface StageAttempt {
  * What a ticket's pipeline reads and writes, inside one transaction of the organization that owns
  * the ticket. Each use case locks the ticket first, so two deliveries of one step run one after
  * the other. Every save is a conditional update that throws when nothing matches, because the row
- * is locked.
+ * is locked. A pipeline opens and closes its ticket's reviews too.
  */
-export interface PipelineStore {
+export interface PipelineStore extends ReviewStore {
   /** The ticket, locked until the transaction ends; undefined if the project has none. */
   lockTicket(projectId: ProjectId, ticketId: TicketId): Promise<Ticket | undefined>;
   /** Those of the ticket's blockers that are not done. */
