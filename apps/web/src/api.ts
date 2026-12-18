@@ -31,6 +31,29 @@ export type TicketEvent = JsonOf<
   paths['/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/events']['get']['responses'][200]
 >['items'][number];
 
+export type ReviewSnapshot = JsonOf<
+  paths['/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/review']['get']['responses'][200]
+>;
+export type Review = ReviewSnapshot['review'];
+export type ReviewedRun = NonNullable<ReviewSnapshot['author']>;
+export type ReviewDiff = JsonOf<
+  paths['/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/reviews/{review_id}/diff']['get']['responses'][200]
+>;
+export type ReviewDiffFile = ReviewDiff['files'][number];
+
+/** Where a review is: its ticket's place, and the review's own ID. */
+export interface ReviewPlace {
+  readonly organizationId: string;
+  readonly projectId: string;
+  readonly ticketId: string;
+  readonly reviewId: string;
+}
+
+/** A person's decision, on exactly the commit the diff named. */
+export type ReviewChoice =
+  | { readonly kind: 'approve'; readonly commit: string }
+  | { readonly kind: 'request-changes'; readonly commit: string; readonly comment: string };
+
 export type PendingPairing = JsonOf<
   paths['/v1/orgs/{org_id}/runner-pairings']['get']['responses'][200]
 >['items'][number];
@@ -263,6 +286,83 @@ export function createApi(client: CrewboardClient) {
         throw new UnexpectedResponseError('Reading a ticket’s history', result.response.status);
       }
       return { events: result.data.items, nextCursor: result.data.next_cursor ?? undefined };
+    },
+
+    /**
+     * A ticket's latest review, with the runs that made and checked its work; null when it was
+     * never reviewed.
+     */
+    async ticketReview(
+      organizationId: string,
+      projectId: string,
+      ticketId: string,
+    ): Promise<ReviewSnapshot | null> {
+      const result = await client.GET(
+        '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/review',
+        {
+          params: { path: { org_id: organizationId, project_id: projectId, ticket_id: ticketId } },
+        },
+      );
+      if (result.response.status === 404) {
+        return null;
+      }
+      if (result.data === undefined) {
+        throw new UnexpectedResponseError('Reading a ticket’s review', result.response.status);
+      }
+      return result.data;
+    },
+
+    /**
+     * What a review's commit changed. Refused while the server is busy or the commits are gone;
+     * the text is untrusted and is only ever shown as text.
+     */
+    async reviewDiff(place: ReviewPlace): Promise<Answer<ReviewDiff>> {
+      const result = await client.GET(
+        '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/reviews/{review_id}/diff',
+        {
+          params: {
+            path: {
+              org_id: place.organizationId,
+              project_id: place.projectId,
+              ticket_id: place.ticketId,
+              review_id: place.reviewId,
+            },
+          },
+        },
+      );
+      return answer('Reading a review’s diff', result, [404, 409, 503]);
+    },
+
+    /**
+     * Records a decision under `idempotencyKey`. Sending the same key again answers what the
+     * first request did, so a retry after a lost answer never decides twice.
+     */
+    async decideReview(
+      place: ReviewPlace,
+      choice: ReviewChoice,
+      idempotencyKey: string,
+    ): Promise<Answer<Review>> {
+      const params = {
+        path: {
+          org_id: place.organizationId,
+          project_id: place.projectId,
+          ticket_id: place.ticketId,
+          review_id: place.reviewId,
+        },
+        header: { 'idempotency-key': idempotencyKey },
+      };
+      const result =
+        choice.kind === 'approve'
+          ? await client.POST(
+              '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/reviews/{review_id}/approve',
+              { params, body: { commit: choice.commit } },
+            )
+          : await client.POST(
+              '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/reviews/{review_id}/request-changes',
+              { params, body: { commit: choice.commit, comment: choice.comment } },
+            );
+      const decided = answer('Deciding on a review', result, [404, 409, 422]);
+      return decided.kind === 'ok' ? { kind: 'ok', value: decided.value.review } : decided;
     },
 
     async seeds(): Promise<readonly Seed[]> {

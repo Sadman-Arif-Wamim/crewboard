@@ -139,6 +139,12 @@ export function eventWords(event: TicketEvent, titleOf: (ticketId: string) => st
       return 'Attached a document';
     case 'review.requested':
       return 'Asked for a review';
+    case 'ticket.review_opened':
+      return 'Waiting for a person to review the change';
+    case 'ticket.review_decided':
+      return event.payload['decision'] === 'approved' ? 'Approved the change' : 'Asked for changes';
+    case 'ticket.review_closed':
+      return 'Review closed without a decision';
     default:
       return event.type;
   }
