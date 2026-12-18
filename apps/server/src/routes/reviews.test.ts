@@ -44,6 +44,7 @@ import {
   unavailableStageJobDeps,
   unavailableTicketDeps,
 } from '../auth/unavailable.ts';
+import { currentTraceId } from '../http/trace-id.ts';
 import type { RunDiff } from '../repositories/run-diffs.ts';
 import { buildServer } from '../server.ts';
 import { inMemoryIdempotentWrites } from '../test-support/writes.ts';
@@ -68,6 +69,10 @@ let server: FastifyInstance;
 let identities: InMemoryIdentityStore;
 let pipelines: InMemoryPipelines;
 let diffs: RunDiff[];
+/** Where the routes get the current trace ID; a test may use the server's own. */
+let traceIdOf: () => string;
+/** The trace ID each saved decision was given, in order. */
+let decisionTraces: string[];
 
 /** Reads the in-memory reviews as the Postgres reader does: a ticket's newest, or one by ID. */
 function readerOf(board: InMemoryPipelines): ReviewReader {
@@ -93,6 +98,8 @@ beforeEach(async () => {
   identities = createInMemoryIdentityStore();
   pipelines = createInMemoryPipelines();
   diffs = [];
+  traceIdOf = () => traceId;
+  decisionTraces = [];
   server = await buildServer(
     { logLevel: 'silent', requestTimeoutMs: 10_000 },
     {
@@ -103,7 +110,7 @@ beforeEach(async () => {
         ids,
         identityStore: identities,
         idempotentWrites: inMemoryIdempotentWrites(),
-        traceId: () => traceId,
+        traceId: () => traceIdOf(),
         tracer: createRecordingTracer(),
       },
       feed: unavailableFeedDeps(),
@@ -112,7 +119,13 @@ beforeEach(async () => {
       stageJobs: unavailableStageJobDeps(),
       tickets: {
         ...unavailableTicketDeps(),
-        reviewStoreIn: () => pipelines.store,
+        reviewStoreIn: () => ({
+          ...pipelines.store,
+          saveDecision: (review, event, decisionTrace) => {
+            decisionTraces.push(decisionTrace);
+            return pipelines.store.saveDecision(review, event, decisionTrace);
+          },
+        }),
         reviewReader: readerOf(pipelines),
         differ: {
           diff: () => Promise.resolve(diffs.shift() ?? { kind: 'diff', files: [] }),
@@ -301,8 +314,20 @@ describe('POST …/reviews/{review_id}/approve and request-changes', () => {
       },
     });
     expect(first.headers['crewboard-event-seq']).toBe(String(pipelines.events.length));
-    expect(replayed.body).toBe(first.body);
+    // Compared as JSON: the stored answer is jsonb, which does not keep the key order.
+    expect(replayed.json()).toEqual(first.json());
+    expect(replayed.statusCode).toBe(first.statusCode);
     expect(pipelines.events.filter((type) => type === 'ReviewDecided')).toHaveLength(1);
+  });
+
+  it('saves a decision with no active span, under a new valid trace ID', async () => {
+    traceIdOf = currentTraceId;
+    const setup = await anOpenReview();
+    const response = await decide(setup, setup.review.id, 'approve', { commit });
+
+    expect(response.statusCode).toBe(200);
+    // What the event store requires: 32 lowercase hex digits, not all zero.
+    expect(decisionTraces).toEqual([expect.stringMatching(/^(?!0{32})[0-9a-f]{32}$/)]);
   });
 
   it('refuses a decision on any other commit, and changes nothing', async () => {

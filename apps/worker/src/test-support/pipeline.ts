@@ -56,6 +56,9 @@ import {
 } from '../pipelines/planned-stages.ts';
 import { reviewDecidedSignal } from '../workflows/ticket-pipeline.ts';
 
+/** A valid W3C trace ID, as the event store requires: every event names one. */
+const exampleTraceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+
 /** The value of a result a test knows to be one. */
 export function parsed<T>(result: Result<T, unknown>): T {
   if (!result.ok) {
@@ -224,7 +227,7 @@ export function aPipelineTicket(options: {
           { clock, store, tracer },
           {
             ...{ projectId, ticketId: ticket.id, reviewId, commit: scripted.commit },
-            ...{ verdict, decidedBy: decidedBy.value, traceId: '' },
+            ...{ verdict, decidedBy: decidedBy.value, traceId: exampleTraceId },
           },
         ),
       );
@@ -274,7 +277,7 @@ export function aPipelineTicket(options: {
   });
   return {
     activities,
-    input: { orgId, projectId, ticketId: ticket.id, traceId: '4bf92f3577b34da6a3ce929d0e0e4736' },
+    input: { orgId, projectId, ticketId: ticket.id, traceId: exampleTraceId },
     workflowId,
     reviewerId,
     reviews: pipelines.reviews,
@@ -289,7 +292,7 @@ export function aPipelineTicket(options: {
       blockTicket(deps, {
         projectId,
         ticketId: ticket.id,
-        traceId: '',
+        traceId: exampleTraceId,
         reason: 'Stopped by hand.',
       }),
     reportJob,

@@ -216,7 +216,14 @@ describe('worker process', () => {
           ]),
         );
         expect(lines.find((line) => line['msg'] === 'the outbox dispatcher started')).toMatchObject(
-          { consumers: ['repository-provisioner', 'stage-job-completer', 'pipeline-starter'] },
+          {
+            consumers: [
+              'repository-provisioner',
+              'stage-job-completer',
+              'pipeline-starter',
+              'review-signaller',
+            ],
+          },
         );
         expect(lines.find((line) => line['msg'] === 'worker started')).toMatchObject({
           workflow_bundle: 'built from source',
