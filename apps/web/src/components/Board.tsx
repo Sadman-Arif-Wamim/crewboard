@@ -228,7 +228,10 @@ function Card({
   const { projectId } = projectRoute.useParams();
   const described = [`${id}-facts`, ...(card.run === undefined ? [] : [`${id}-run`])];
   return (
-    <article className="board-card" aria-labelledby={`${id}-title`}>
+    <article
+      className={card.needsYou ? 'board-card board-card-needs-you' : 'board-card'}
+      aria-labelledby={`${id}-title`}
+    >
       <h3 id={`${id}-title`} className="board-card-title">
         <Link
           ref={cardRef}
@@ -248,6 +251,7 @@ function Card({
           <span className="visually-hidden">Lane: </span>
           {card.lane}
         </span>
+        {card.needsYou ? <span className="board-needs-you">Needs your review</span> : null}
         {card.openBlockers === 0 ? null : (
           <span className="board-waits">Waits for {card.openBlockers}</span>
         )}

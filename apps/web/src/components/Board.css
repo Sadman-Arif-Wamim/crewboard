@@ -139,6 +139,21 @@
   font-size: 11.5px;
 }
 
+/* The board's one "needs you" accent: a ticket waiting for a person's review. The label says it
+   too, so colour is never the only signal. */
+.board-card-needs-you {
+  border-left: 3px solid var(--acc);
+}
+
+.board-needs-you {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--acc-bg);
+  color: var(--acc);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
 .board-waits {
   padding: 1px 6px;
   border-radius: 4px;
