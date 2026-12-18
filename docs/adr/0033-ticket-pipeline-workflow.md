@@ -4,6 +4,7 @@
 - Date: 2026-12-17
 - Amended by: [ADR 0034](0034-starting-ready-tickets.md), ready tickets start by themselves
 - Amended by: [ADR 0035](0035-merging-approved-work.md), a merge stage merges the approved commit, and no longer blocks the ticket
+- Amended by: [ADR 0036](0036-human-review-gate.md), a human stage opens a review record, and decisions arrive through the outbox
 
 ## Context
 
