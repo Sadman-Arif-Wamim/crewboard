@@ -3,6 +3,7 @@ export {
   gitCommandLineSettings,
   gitEnvironment,
   GitFailed,
+  GitOutputTooLarge,
   gitIdentity,
   gitNullPath,
   type Git,
