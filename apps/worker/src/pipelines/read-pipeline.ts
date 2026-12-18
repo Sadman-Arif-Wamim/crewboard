@@ -37,6 +37,29 @@ function invalid(problems: readonly PipelineProblem[]): PreparedPipeline {
   return { kind: 'invalid', reason: reason.slice(0, maxBlockReasonLength) };
 }
 
+/** The commit the project's `main` points to. Throws when git cannot read it. */
+export async function readMainCommit(
+  deps: { readonly git: Git; readonly reposDir: string },
+  request: PipelineRequest,
+  signal: AbortSignal,
+): Promise<CommitId> {
+  const gitDir = repositoryPath(deps.reposDir, request.orgId, request.projectId);
+  const main = parseCommitId(
+    (
+      await deps.git.run(
+        [`--git-dir=${gitDir}`, 'rev-parse', '--verify', 'refs/heads/main^{commit}'],
+        {
+          signal,
+        },
+      )
+    ).trim(),
+  );
+  if (!main.ok) {
+    throw new Error(main.error.message);
+  }
+  return main.value;
+}
+
 /** Throws when git cannot read the repository, for Temporal to try again. */
 export async function readPipeline(
   deps: { readonly git: Git; readonly reposDir: string },
@@ -46,13 +69,7 @@ export async function readPipeline(
   const gitDir = repositoryPath(deps.reposDir, request.orgId, request.projectId);
   const run = (...args: readonly string[]) =>
     deps.git.run([`--git-dir=${gitDir}`, ...args], { signal });
-  const main = parseCommitId(
-    (await run('rev-parse', '--verify', 'refs/heads/main^{commit}')).trim(),
-  );
-  if (!main.ok) {
-    throw new Error(main.error.message);
-  }
-  const baseCommit = main.value;
+  const baseCommit = await readMainCommit(deps, request, signal);
   // "<mode> <type> <object> <size>\t<path>", or nothing when the commit has no such file.
   const entry = (await run('ls-tree', '--long', baseCommit, '--', pipelineSpecPath)).trim();
   if (entry === '') {
