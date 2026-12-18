@@ -172,7 +172,7 @@ describe('ticket reviews', () => {
       ...{ projectId, ticketId, reviewId, commit: workCommit, decidedBy: userId, traceId },
       verdict: { kind: 'changes_requested', comment },
     };
-    expect(await decide(orgId, { ...input, commit: commitOf('0ther') })).toMatchObject({
+    expect(await decide(orgId, { ...input, commit: commitOf('07e4') })).toMatchObject({
       ok: false,
       error: { code: 'ReviewCommitMismatch' },
     });

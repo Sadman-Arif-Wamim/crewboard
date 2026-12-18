@@ -207,7 +207,9 @@ describe('the review gate against real Postgres', { timeout: 60_000 }, () => {
     const replayed = await post(`${alice.reviewUrl}/approve`, alice.cookie, key, { commit });
 
     expect(first.statusCode).toBe(200);
-    expect(replayed.body).toBe(first.body);
+    // Compared as JSON: the stored answer is jsonb, which does not keep the key order.
+    expect(replayed.json()).toEqual(first.json());
+    expect(replayed.statusCode).toBe(first.statusCode);
     expect(replayed.headers['crewboard-event-seq']).toBe(first.headers['crewboard-event-seq']);
     const events = await reviewEvents(alice.orgId);
     expect(events.map((event) => event.type)).toEqual([
