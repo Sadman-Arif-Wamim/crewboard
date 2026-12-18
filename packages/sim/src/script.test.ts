@@ -85,6 +85,11 @@ describe('parseScriptCatalogue', () => {
 
 describe('builtInScripts', () => {
   it('holds the scripts tests and the demo name', () => {
-    expect([...builtInScripts().keys()]).toEqual(['add-greeting', 'work-ticket', 'refuse']);
+    expect([...builtInScripts().keys()]).toEqual([
+      'add-greeting',
+      'work-ticket',
+      'plan-brief',
+      'refuse',
+    ]);
   });
 });
