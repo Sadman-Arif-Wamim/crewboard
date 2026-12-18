@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: [ADR 0032](0032-agent-stages-complete-asynchronously.md)
+- Amended by: [ADR 0032](0032-agent-stages-complete-asynchronously.md), [ADR 0037](0037-planner-runs-and-plan-approval.md)
 
 ## Context
 
@@ -50,3 +50,7 @@ ADR 0008 decided that runners hold pipeline stages through leases with fencing t
 - **A sweeper that expires leases.** Another process to run, where the next claim can decide expiry as it reads the row.
 - **Recording renewals as events.** They would make up most of the log and add nothing to the audit trail.
 - **Starting every job's token at 0.** A retry's job would hand out tokens the previous attempt already used.
+
+## Amendment, 2026-12-18: a job belongs to a ticket or a brief
+
+A planner's run (ADR 0037) is a stage job whose subject is a brief. `stage_jobs` gains `brief_id`, `ticket_id` may be null, and a check keeps exactly one of the two. The claim response says which with `kind`, `ticket_id` and `brief_id`, and the job events, now version 2, carry `ticket_id` or `brief_id`. The lease, fencing and completion are unchanged.

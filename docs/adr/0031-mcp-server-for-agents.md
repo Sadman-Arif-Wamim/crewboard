@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-17
+- Amended by: [ADR 0037](0037-planner-runs-and-plan-approval.md)
 
 ## Context
 
@@ -15,7 +16,7 @@ ADR 0005 gives agents the board's tools over MCP, and ADR 0011 gives each run a 
 - It speaks revision 2026-07-28, and the 2025 revisions that agents still use, through the SDK. There are no sessions and no streams: `GET` answers 405.
 - Each run may send 300 messages a minute, counted in each server's memory. Over that the answer is 429, with no event.
 
-**Five tools.** `get_ticket` and `list_dependencies` read. `post_progress`, `attach_artifact` and `request_review` write. `ask_human` comes with the inbox. A review request records the agent's summary for a person and moves nothing on the board.
+**Five tools for a ticket's run, one for a planner's.** `get_ticket` and `list_dependencies` read. `post_progress`, `attach_artifact` and `request_review` write. `ask_human` comes with the inbox. A review request records the agent's summary for a person and moves nothing on the board. A planner's run gets only `propose_plan` (ADR 0037). Each run lists only the tools its capability carries.
 
 **Every decision is an event.** The policy function of ADR 0011 decides each call, and `tool_call.decided` records the tool, whether it was allowed and, if not, why, with the run's agent as the actor. If the decision cannot be recorded, the call fails. For a write, the decision, the write and its own event are one transaction. A refusal is a tool error with a code and a sentence the agent can act on.
 
