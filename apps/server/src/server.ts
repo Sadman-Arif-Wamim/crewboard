@@ -22,6 +22,7 @@ import { problemJsonSchema } from './http/problems.ts';
 import { registerMcpRoute } from './mcp/route.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
+import { registerReviewRoutes } from './routes/reviews.ts';
 import { registerRunnerRoutes, type RunnerDeps } from './routes/runners.ts';
 import { registerStageJobRoutes, type StageJobRouteConfig } from './routes/stage-jobs.ts';
 import { registerSeedRoutes } from './routes/seeds.ts';
@@ -132,6 +133,7 @@ export async function buildServer(
   registerTicketRoutes(app, { ...deps.tickets, ...routeDeps });
   registerTicketBlockerRoutes(app, { ...deps.tickets, ...routeDeps });
   registerTicketHistoryRoutes(app, { ...deps.tickets, ...routeDeps });
+  registerReviewRoutes(app, { ...deps.tickets, ...routeDeps });
   registerRunnerRoutes(app, { ...deps.runners, ...routeDeps, random: deps.auth.random });
   registerStageJobRoutes(app, {
     ...deps.stageJobs,

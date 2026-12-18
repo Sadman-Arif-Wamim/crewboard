@@ -22,8 +22,10 @@ import {
   progressStoreIn,
   runnerStoreIn,
   stageJobStoreIn,
+  createReviewReader,
   createTicketHistoryReader,
   createTicketReader,
+  reviewStoreIn,
   projectStoreIn,
   ticketStoreIn,
   blockerStoreIn,
@@ -51,6 +53,7 @@ import {
   createRepositoryBundler,
 } from './repositories/bundles.ts';
 import { createGitSlots } from './repositories/git-slots.ts';
+import { createRunDiffer } from './repositories/run-diffs.ts';
 import { createRunBranches, maxRunBranchCommits } from './repositories/run-branches.ts';
 import { buildServer } from './server.ts';
 import { shutDown } from './shutdown.ts';
@@ -66,7 +69,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
     catalogue: eventCatalogue,
   });
   const feedHub = createFeedHub();
-  const { reposDir, bundles, maxBranchBytes } = config.repositories;
+  const { reposDir, bundles, maxBranchBytes, diffs } = config.repositories;
   // git never runs longer than a whole bundle build may.
   const git = createGit({ timeoutMs: bundles.buildTimeoutMs, host: process.env });
   const bundleTempDir = await createBundleTempDir();
@@ -163,6 +166,10 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
           eventStore,
           catalogue: eventCatalogue,
         }),
+        reviewStoreIn: (transaction) => reviewStoreIn(transaction, eventStore),
+        reviewReader: createReviewReader({ pool: lazyPool, eventStore }),
+        // A diff takes one of the git slots bundles and runs' branches share.
+        differ: createRunDiffer({ git, reposDir, limits: diffs, slots: gitSlots }),
       },
     },
   );

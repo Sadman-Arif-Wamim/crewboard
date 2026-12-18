@@ -7,6 +7,7 @@ import { createFeedHub } from '../feed/hub.ts';
 import type { FeedDeps } from '../feed/routes.ts';
 import { systemFeedTimers } from '../feed/timers.ts';
 import type { ProjectDeps } from '../routes/projects.ts';
+import type { ReviewDeps } from '../routes/reviews.ts';
 import type { RunnerDeps } from '../routes/runners.ts';
 import type { StageJobRouteConfig } from '../routes/stage-jobs.ts';
 import type { TicketDeps } from '../routes/tickets.ts';
@@ -88,9 +89,28 @@ export function unavailableProjectDeps(): ProjectDeps {
   };
 }
 
+/** Review dependencies that fail if used, for building the server without a database or git. */
+export function unavailableReviewDeps(): ReviewDeps {
+  const unavailable = () => Promise.reject(new Error('Review storage is not available here.'));
+  return {
+    reviewStoreIn: () => ({
+      lockTicket: unavailable,
+      lockReview: unavailable,
+      lockOpenReview: unavailable,
+      insertReview: unavailable,
+      saveDecision: unavailable,
+      saveClosedReview: unavailable,
+      latestEventSeq: unavailable,
+    }),
+    reviewReader: { latest: unavailable, find: unavailable },
+    differ: { diff: unavailable },
+  };
+}
+
 /** Ticket dependencies whose storage fails if used, for building the server without a database. */
 export function unavailableTicketDeps(): TicketDeps {
   return {
+    ...unavailableReviewDeps(),
     ticketStoreIn: () => ({
       create: () => Promise.reject(new Error('Ticket storage is not available here.')),
     }),
