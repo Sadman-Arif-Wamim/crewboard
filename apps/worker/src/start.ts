@@ -26,6 +26,10 @@ import {
   pipelineStepsInPostgres,
 } from './activities/pipeline-activities.ts';
 import {
+  createPlannerActivities,
+  plannerStepsInPostgres,
+} from './activities/planner-activities.ts';
+import {
   createRepositoryActivities,
   recordRepositoryInPostgres,
 } from './activities/repository-activities.ts';
@@ -36,7 +40,8 @@ import { startOutboxDispatcher, type RunningDispatcher } from './outbox-dispatch
 import { outboxLagReader } from './outbox-lag.ts';
 import { reviewSignaller } from './pipelines/review-signaller.ts';
 import { pipelineStarter } from './pipelines/pipeline-starter.ts';
-import { readPipeline } from './pipelines/read-pipeline.ts';
+import { plannerStarter } from './pipelines/planner-starter.ts';
+import { readMainCommit, readPipeline } from './pipelines/read-pipeline.ts';
 import { stageJobCompleter } from './pipelines/stage-job-completer.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
 import { createRepository, seedsDir } from './repositories/create-repository.ts';
@@ -215,6 +220,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     stageJobCompleter({ client }),
     pipelineStarter({ client, taskQueue, tracer }),
     reviewSignaller({ client }),
+    plannerStarter({ client, taskQueue }),
   ];
   const dispatcherRuns = outboxConsumers.length > 0;
 
@@ -238,6 +244,17 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
             main: projectMain({ git, reposDir: repositories.dir }),
           }),
           random: systemRandom,
+        }),
+        ...createPlannerActivities({
+          readMain: (request, signal) =>
+            readMainCommit({ git, reposDir: repositories.dir }, request, signal),
+          steps: plannerStepsInPostgres({
+            pool,
+            eventStore,
+            clock: systemClock,
+            ids: systemIdGenerator,
+            tracer,
+          }),
         }),
         ...createRepositoryActivities({
           createRepository: (request, signal) =>
