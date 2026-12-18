@@ -60,6 +60,7 @@ function columnsOf(...counts: number[]): readonly BoardColumn[] {
       lane: 'backend',
       openBlockers: 0,
       run: undefined,
+      needsYou: false,
     })),
   }));
 }
@@ -114,8 +115,18 @@ describe('boardColumns', () => {
         lane: 'docs',
         openBlockers: 0,
         run: undefined,
+        needsYou: false,
       },
     ]);
+  });
+
+  it('marks only the tickets that wait for a person’s review as needing you', () => {
+    const states = ['draft', 'ready', 'in_review', 'done', 'blocked'] as const;
+    const columns = boardColumns(states.map((status) => aTicket(status, { id: status })));
+    const needing = columns.flatMap((column) =>
+      column.cards.filter((card) => card.needsYou).map((card) => card.id),
+    );
+    expect(needing).toEqual(['in_review']);
   });
 
   it('counts only the blockers that are not done yet', () => {

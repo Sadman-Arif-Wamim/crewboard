@@ -13,6 +13,7 @@ import {
   ticketQuery,
   type LinkedTicket,
 } from '../ticket-detail.ts';
+import { ReviewSection } from './ReviewSection.tsx';
 import './TicketPanel.css';
 
 const workspace = getRouteApi('/_signed-in/_workspace');
@@ -173,6 +174,7 @@ function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
       ) : (
         <p className="panel-description">{ticket.description}</p>
       )}
+      <ReviewSection ticket={ticket} />
       <section className="panel-section" aria-labelledby="panel-dependencies">
         <h3 id="panel-dependencies" className="panel-section-title">
           Dependencies

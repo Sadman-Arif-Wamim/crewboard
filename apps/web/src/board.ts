@@ -45,6 +45,8 @@ export interface BoardCard {
   readonly openBlockers: number;
   /** The run working on it now, as the card names it, if one is. */
   readonly run: string | undefined;
+  /** It waits for a person's review: the board's one "needs you" accent. */
+  readonly needsYou: boolean;
 }
 
 export interface BoardColumn {
@@ -88,6 +90,7 @@ export function boardColumns(tickets: readonly Ticket[]): readonly BoardColumn[]
         lane: ticket.lane,
         openBlockers: openBlockersOf(ticket),
         run: runLabel(ticket),
+        needsYou: ticket.status === 'in_review',
       })),
   }));
 }

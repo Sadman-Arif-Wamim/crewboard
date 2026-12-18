@@ -84,6 +84,27 @@ export interface FakeRunner {
   readonly paired_at: string;
 }
 
+/** A ticket's review as the API sends it, with the diff the fake answers for it. */
+export interface FakeReview {
+  readonly id: string;
+  readonly ticket_id: string;
+  readonly stage: string;
+  status: 'open' | 'decided' | 'closed';
+  readonly run_id: string | null;
+  readonly commit: string;
+  readonly base_commit: string;
+  readonly opened_at: string;
+  decision: {
+    readonly kind: 'approved' | 'changes_requested';
+    readonly comment: string | null;
+    readonly decided_by: string;
+    readonly decided_at: string;
+  } | null;
+  readonly closed_at: string | null;
+  /** The files the diff lists, as the API sends them. */
+  readonly files: readonly Readonly<Record<string, unknown>>[];
+}
+
 export interface RecordedRequest {
   readonly method: string;
   readonly path: string;
@@ -114,6 +135,10 @@ interface FakeState {
   pairings: FakePairing[];
   /** The organization's paired runners, in the order they were paired. */
   runners: FakeRunner[];
+  /** Every ticket's reviews, oldest first; a ticket's latest is the last naming it. */
+  reviews: FakeReview[];
+  /** How long a decision takes to be answered, so a test can see the buttons pending. */
+  decisionDelayMs: number;
 }
 
 export interface FakeApi {
@@ -123,6 +148,12 @@ export interface FakeApi {
   lastSignUp: Readonly<Record<string, unknown>> | undefined;
   /** Each project creation as the board sent it: its body and its Idempotency-Key. */
   readonly projectCreations: { readonly body: unknown; readonly idempotencyKey: string }[];
+  /** Each decision as the board sent it: the review, its body and its Idempotency-Key. */
+  readonly decisions: {
+    readonly reviewId: string;
+    readonly body: unknown;
+    readonly idempotencyKey: string;
+  }[];
   /** The answers already given, by Idempotency-Key, replayed as the server does. */
   readonly answered: Map<string, FakeAnswer>;
   /**
@@ -444,6 +475,60 @@ function readTickets(
   });
 }
 
+const reviewPath =
+  /^\/v1\/orgs\/[^/]+\/projects\/[^/]+\/tickets\/([^/]+)\/(?:review|reviews\/([^/]+)\/(diff|approve|request-changes))$/;
+
+/** A review as the API sends it: everything but the diff's files. */
+function reviewOf(review: FakeReview): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(Object.entries(review).filter(([field]) => field !== 'files'));
+}
+
+/** A ticket's latest review, a review's diff, or a person's decision on one. */
+function answerReview(
+  api: FakeApi,
+  request: Request,
+  [, ticketId, reviewId, action]: RegExpExecArray,
+): FakeAnswer {
+  const { state } = api;
+  if (reviewId === undefined) {
+    const latest = state.reviews.filter((review) => review.ticket_id === ticketId).at(-1);
+    if (latest === undefined) {
+      return problem(404, 'ReviewNotFound', 'The ticket has no review.');
+    }
+    return json(200, { review: reviewOf(latest), author: null, checks: [] }, eventSeqHeader(state));
+  }
+  const found = state.reviews.find(
+    (review) => review.id === reviewId && review.ticket_id === ticketId,
+  );
+  if (found === undefined) {
+    return problem(404, 'ReviewNotFound', 'The ticket has no review with that ID.');
+  }
+  if (action === 'diff') {
+    return json(200, {
+      ...{ review_id: found.id, commit: found.commit, base_commit: found.base_commit },
+      ...{ complete: true, files: found.files },
+    });
+  }
+  const body = bodyOf(request);
+  const commit = textOf(body, 'commit');
+  const idempotencyKey = request.headers()['idempotency-key'] ?? '';
+  api.decisions.push({ reviewId, body, idempotencyKey });
+  if (commit !== found.commit) {
+    return problem(409, 'ReviewCommitMismatch', 'The review is of another commit.');
+  }
+  if (found.status !== 'open') {
+    return problem(409, 'ReviewClosed', 'The review is closed.');
+  }
+  found.status = 'decided';
+  found.decision = {
+    kind: action === 'approve' ? 'approved' : 'changes_requested',
+    comment: action === 'approve' ? null : (textOf(body, 'comment')?.trim() ?? null),
+    decided_by: state.person.id,
+    decided_at: '2027-01-15T08:05:00.000Z',
+  };
+  return json(200, { review: reviewOf(found) }, eventSeqHeader(state));
+}
+
 function createProject(api: FakeApi, request: Request): FakeAnswer {
   const body = bodyOf(request);
   const name = textOf(body, 'name') ?? '';
@@ -474,6 +559,23 @@ function answer(api: FakeApi, request: Request): FakeAnswer {
   const { state } = api;
   const path = new URL(request.url()).pathname;
   const route = `${request.method()} ${path}`;
+  const review = reviewPath.exec(path);
+  if (review !== null) {
+    if (!state.signedIn) {
+      return problem(401, 'Unauthenticated', 'Nobody is signed in.');
+    }
+    if (request.method() === 'GET') {
+      return answerReview(api, request, review);
+    }
+    const idempotencyKey = request.headers()['idempotency-key'] ?? '';
+    const replay = api.answered.get(idempotencyKey);
+    if (replay !== undefined) {
+      return replay;
+    }
+    const decided = answerReview(api, request, review);
+    api.answered.set(idempotencyKey, decided);
+    return decided;
+  }
   const tickets = request.method() === 'GET' ? ticketsPath.exec(path) : null;
   if (tickets !== null) {
     if (!state.signedIn) {
@@ -638,11 +740,14 @@ export async function aFakeApi(
       events: [],
       pairings: [],
       runners: [],
+      reviews: [],
+      decisionDelayMs: 0,
       ...overrides,
     },
     requests: [],
     lastSignUp: undefined,
     projectCreations: [],
+    decisions: [],
     answered: new Map(),
     holdFeed: () => {
       let release: () => void = () => undefined;
@@ -672,6 +777,9 @@ export async function aFakeApi(
         await feedGate;
         await route.fulfill(readFeed(api.state, request, feed[1] ?? ''));
         return;
+      }
+      if (request.method() === 'POST' && reviewPath.test(url.pathname)) {
+        await new Promise((resolve) => setTimeout(resolve, api.state.decisionDelayMs));
       }
       await route.fulfill(answer(api, request));
     },
