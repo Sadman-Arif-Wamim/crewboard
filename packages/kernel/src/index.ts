@@ -2,11 +2,13 @@ export type { Brand } from './brand.ts';
 export { domainError, type DomainError, type ModuleFailures } from './errors.ts';
 export {
   ArtifactId,
+  BriefId,
   ChallengeId,
   EventId,
   LeaseId,
   OrgId,
   PasskeyId,
+  PlanProposalId,
   ProjectId,
   ReviewId,
   RunId,

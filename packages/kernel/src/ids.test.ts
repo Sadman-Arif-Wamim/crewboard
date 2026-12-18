@@ -2,11 +2,13 @@ import fc from 'fast-check';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   ArtifactId,
+  BriefId,
   ChallengeId,
   EventId,
   LeaseId,
   OrgId,
   PasskeyId,
+  PlanProposalId,
   ProjectId,
   ReviewId,
   RunId,
@@ -54,6 +56,8 @@ const idKinds: readonly (readonly [string, IdKind<string>])[] = [
   ['ChallengeId', ChallengeId],
   ['ArtifactId', ArtifactId],
   ['ReviewId', ReviewId],
+  ['BriefId', BriefId],
+  ['PlanProposalId', PlanProposalId],
 ];
 
 describe('parseUuid', () => {
