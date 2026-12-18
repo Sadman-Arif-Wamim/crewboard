@@ -109,6 +109,14 @@ export const ArtifactId: IdKind<ArtifactId> = defineId('ArtifactId');
 export type ReviewId = Brand<string, 'ReviewId'>;
 export const ReviewId: IdKind<ReviewId> = defineId('ReviewId');
 
+/** Identifies one brief: what a person asked for, which a planner turns into a plan. */
+export type BriefId = Brand<string, 'BriefId'>;
+export const BriefId: IdKind<BriefId> = defineId('BriefId');
+
+/** Identifies one plan a planner proposed for a brief. */
+export type PlanProposalId = Brand<string, 'PlanProposalId'>;
+export const PlanProposalId: IdKind<PlanProposalId> = defineId('PlanProposalId');
+
 /** Identifies one event in an organization's event log. */
 export type EventId = Brand<string, 'EventId'>;
 export const EventId: IdKind<EventId> = defineId('EventId');
