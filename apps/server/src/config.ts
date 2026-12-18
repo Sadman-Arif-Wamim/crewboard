@@ -9,6 +9,7 @@ import {
 import { err, ok, type DomainError, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
 import type { BundleLimits } from './repositories/bundles.ts';
+import type { DiffLimits } from './repositories/run-diffs.ts';
 
 /** The server's configuration, parsed once from the environment at startup. */
 export interface ServerConfig {
@@ -62,6 +63,7 @@ export interface RepositoriesConfig {
   readonly bundles: BundleLimits;
   /** The largest bundle a runner may push for its run's branch. */
   readonly maxBranchBytes: number;
+  readonly diffs: DiffLimits;
 }
 
 /** How the server makes runs' capability tokens (ADR 0011). */
@@ -231,6 +233,16 @@ const environmentSchema = z.object({
     .min(1024 * 1024)
     .max(1024 * 1024 * 1024)
     .default(64 * 1024 * 1024),
+  // A review's diff is untrusted text the server computes with git (ADR 0036): one larger than
+  // this is answered with its file statistics only, and git is stopped after the timeout. Each
+  // diff takes one of the bundle builds' slots.
+  CREWBOARD_DIFF_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(16 * 1024)
+    .max(4 * 1024 * 1024)
+    .default(512 * 1024),
+  CREWBOARD_DIFF_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(10_000),
   CREWBOARD_WEB_ROOT: z
     .string()
     .refine(isAbsolute, 'Expected an absolute path to the board’s build folder, apps/web/dist.')
@@ -338,6 +350,10 @@ export function parseConfig(
         buildTimeoutMs: values.CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS,
       },
       maxBranchBytes: values.CREWBOARD_RUN_BRANCH_MAX_BYTES,
+      diffs: {
+        maxBytes: values.CREWBOARD_DIFF_MAX_BYTES,
+        timeoutMs: values.CREWBOARD_DIFF_TIMEOUT_MS,
+      },
     },
     ...(values.CREWBOARD_WEB_ROOT === undefined ? {} : { webRoot: values.CREWBOARD_WEB_ROOT }),
   });

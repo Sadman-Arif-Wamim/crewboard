@@ -57,6 +57,7 @@ describe('parseConfig', () => {
           reposDir,
           bundles: { maxConcurrentBuilds: 2, buildTimeoutMs: 60_000 },
           maxBranchBytes: 67_108_864,
+          diffs: { maxBytes: 524_288, timeoutMs: 10_000 },
         },
       },
     });
@@ -87,6 +88,8 @@ describe('parseConfig', () => {
       CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: '4',
       CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS: '90000',
       CREWBOARD_RUN_BRANCH_MAX_BYTES: '2097152',
+      CREWBOARD_DIFF_MAX_BYTES: '65536',
+      CREWBOARD_DIFF_TIMEOUT_MS: '5000',
       UNRELATED: 'ignored',
     });
     expect(config).toEqual({
@@ -121,6 +124,7 @@ describe('parseConfig', () => {
           reposDir,
           bundles: { maxConcurrentBuilds: 4, buildTimeoutMs: 90_000 },
           maxBranchBytes: 2_097_152,
+          diffs: { maxBytes: 65_536, timeoutMs: 5_000 },
         },
       },
     });
@@ -243,6 +247,22 @@ describe('parseConfig', () => {
     expect(issuesFor({ CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: '1' })).toEqual([]);
     expect(issuesFor({ CREWBOARD_RUN_BRANCH_MAX_BYTES: '1048575' })).toEqual([
       'CREWBOARD_RUN_BRANCH_MAX_BYTES',
+    ]);
+  });
+
+  it('keeps a review diff between 16 KiB and 4 MiB, given 1 to 120 seconds', () => {
+    const issuesFor = (environment: Record<string, string>) => {
+      const config = parseConfig({ ...required, ...environment });
+      return config.ok ? [] : config.error.issues.map((issue) => issue.variable);
+    };
+    expect(issuesFor({ CREWBOARD_DIFF_MAX_BYTES: '16383' })).toEqual(['CREWBOARD_DIFF_MAX_BYTES']);
+    expect(issuesFor({ CREWBOARD_DIFF_MAX_BYTES: '4194305' })).toEqual([
+      'CREWBOARD_DIFF_MAX_BYTES',
+    ]);
+    expect(issuesFor({ CREWBOARD_DIFF_MAX_BYTES: '4194304' })).toEqual([]);
+    expect(issuesFor({ CREWBOARD_DIFF_TIMEOUT_MS: '999' })).toEqual(['CREWBOARD_DIFF_TIMEOUT_MS']);
+    expect(issuesFor({ CREWBOARD_DIFF_TIMEOUT_MS: '120001' })).toEqual([
+      'CREWBOARD_DIFF_TIMEOUT_MS',
     ]);
   });
 
