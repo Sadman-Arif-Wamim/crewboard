@@ -4,7 +4,7 @@ import { TicketId, type Result } from '@crewboard/kernel';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { apiTicketStatus } from '../routes/ticket-body.ts';
-import { answerCall, type AgentCaller, type AgentToolDeps } from './tool-call.ts';
+import { answerCall, offers, type AgentCaller, type AgentToolDeps } from './tool-call.ts';
 
 /** An ID the kernel's parser accepts, so a tool never sees one that does not parse. */
 const ticketIdSchema = z
@@ -58,55 +58,61 @@ export function registerReadTools(
     ticketId: input.ticket_id === undefined ? undefined : valueOf(TicketId.parse(input.ticket_id)),
   });
 
-  server.registerTool(
-    'get_ticket',
-    {
-      title: 'Get the ticket',
-      description: 'Reads the ticket you are working on: what it asks for, its lane and status.',
-      inputSchema: readInput,
-      outputSchema: ticketOutput,
-      annotations: { readOnlyHint: true },
-    },
-    (input, context) =>
-      answerCall(
-        caller,
-        'get_ticket',
-        context,
-        () => readAgentTicket(readDeps, readOf(input), caller.signal),
-        ({ ticket, blockerIds }): z.input<typeof ticketOutput> => ({
-          id: ticket.id,
-          title: ticket.title,
-          description: ticket.description,
-          lane: ticket.lane,
-          status: apiTicketStatus[ticket.status],
-          waits_for: [...blockerIds],
-        }),
-      ),
-  );
+  // Listed only to a run whose capability carries it.
+  if (offers(caller, 'get_ticket')) {
+    server.registerTool(
+      'get_ticket',
+      {
+        title: 'Get the ticket',
+        description: 'Reads the ticket you are working on: what it asks for, its lane and status.',
+        inputSchema: readInput,
+        outputSchema: ticketOutput,
+        annotations: { readOnlyHint: true },
+      },
+      (input, context) =>
+        answerCall(
+          caller,
+          'get_ticket',
+          context,
+          () => readAgentTicket(readDeps, readOf(input), caller.signal),
+          ({ ticket, blockerIds }): z.input<typeof ticketOutput> => ({
+            id: ticket.id,
+            title: ticket.title,
+            description: ticket.description,
+            lane: ticket.lane,
+            status: apiTicketStatus[ticket.status],
+            waits_for: [...blockerIds],
+          }),
+        ),
+    );
+  }
 
-  server.registerTool(
-    'list_dependencies',
-    {
-      title: 'List dependencies',
-      description: 'Lists the tickets your ticket waits for, with their titles and status.',
-      inputSchema: readInput,
-      outputSchema: dependenciesOutput,
-      annotations: { readOnlyHint: true },
-    },
-    (input, context) =>
-      answerCall(
-        caller,
-        'list_dependencies',
-        context,
-        () => listAgentDependencies(readDeps, readOf(input), caller.signal),
-        (dependencies): z.input<typeof dependenciesOutput> => ({
-          dependencies: dependencies.map(({ id, title, lane, status }) => ({
-            id,
-            title,
-            lane,
-            status: apiTicketStatus[status],
-          })),
-        }),
-      ),
-  );
+  // Listed only to a run whose capability carries it.
+  if (offers(caller, 'list_dependencies')) {
+    server.registerTool(
+      'list_dependencies',
+      {
+        title: 'List dependencies',
+        description: 'Lists the tickets your ticket waits for, with their titles and status.',
+        inputSchema: readInput,
+        outputSchema: dependenciesOutput,
+        annotations: { readOnlyHint: true },
+      },
+      (input, context) =>
+        answerCall(
+          caller,
+          'list_dependencies',
+          context,
+          () => listAgentDependencies(readDeps, readOf(input), caller.signal),
+          (dependencies): z.input<typeof dependenciesOutput> => ({
+            dependencies: dependencies.map(({ id, title, lane, status }) => ({
+              id,
+              title,
+              lane,
+              status: apiTicketStatus[status],
+            })),
+          }),
+        ),
+    );
+  }
 }
