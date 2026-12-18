@@ -34,6 +34,7 @@ import { startHealthServer, type HealthServer } from './health.ts';
 import { coreLogLevel, createLogger, toTemporalLogger } from './logger.ts';
 import { startOutboxDispatcher, type RunningDispatcher } from './outbox-dispatcher.ts';
 import { outboxLagReader } from './outbox-lag.ts';
+import { reviewSignaller } from './pipelines/review-signaller.ts';
 import { pipelineStarter } from './pipelines/pipeline-starter.ts';
 import { readPipeline } from './pipelines/read-pipeline.ts';
 import { stageJobCompleter } from './pipelines/stage-job-completer.ts';
@@ -213,6 +214,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     repositoryProvisioner({ client, taskQueue, eventStore }),
     stageJobCompleter({ client }),
     pipelineStarter({ client, taskQueue, tracer }),
+    reviewSignaller({ client }),
   ];
   const dispatcherRuns = outboxConsumers.length > 0;
 

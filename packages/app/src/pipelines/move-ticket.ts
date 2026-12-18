@@ -32,6 +32,7 @@ import {
   type TicketId,
   type UserId,
 } from '@crewboard/kernel';
+import { closeOpenReview } from '../reviews/close-review.ts';
 import { ticketNotFound, type TicketNotFound } from '../tickets/ports.ts';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
 import type { PipelineStore, TicketMoved } from './ports.ts';
@@ -225,7 +226,7 @@ function reasonText(reason: string): string {
     .slice(0, maxBlockReasonLength);
 }
 
-/** Blocks a locked ticket for `reason`, and ends every job it still has open. */
+/** Blocks a locked ticket for `reason`, and ends every job and review it still has open. */
 export async function blockLockedTicket(
   deps: PipelineDeps,
   ticket: Ticket,
@@ -239,6 +240,7 @@ export async function blockLockedTicket(
     const { job, event } = abandonStageJob(open, deps.clock, 'superseded');
     await deps.store.saveAbandoned(job, event, input.traceId);
   }
+  await closeOpenReview(deps, ticket.id, input.traceId);
   await deps.store.saveTicket(blocked.value, ticket.status, input.traceId);
   return ok(positionOf(blocked.value.ticket));
 }

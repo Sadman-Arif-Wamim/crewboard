@@ -1,9 +1,12 @@
 // A ticket pipeline without Postgres or runners, for tests of its workflow: the real activities and
-// use cases over the in-memory store, with each stage job ended as its test scripts it. Temporal,
-// the task tokens and the retries are real.
+// use cases over the in-memory store, with each stage job ended as its test scripts it, and each
+// review decided as it scripts it. Temporal, the task tokens, the signals and the retries are real.
+import { randomUUID } from 'node:crypto';
 import {
   stageVerdict,
   blockTicket,
+  decideTicketReview,
+  openTicketReview,
   enterStage,
   finishTicket,
   giveUpMerge,
@@ -21,7 +24,9 @@ import {
   markReady,
   parseCommitId,
   parseLeaseDuration,
+  parseReviewComment,
   type CommitId,
+  type Review,
   type StageJob,
   type StageJobResult,
   type Ticket,
@@ -32,6 +37,7 @@ import {
   RunnerId,
   UserId,
   type Result,
+  type ReviewId,
   type StageJobId,
   type TicketId,
 } from '@crewboard/kernel';
@@ -48,6 +54,7 @@ import {
   stageReport,
   type PlannedStage,
 } from '../pipelines/planned-stages.ts';
+import { reviewDecidedSignal } from '../workflows/ticket-pipeline.ts';
 
 /** The value of a result a test knows to be one. */
 export function parsed<T>(result: Result<T, unknown>): T {
@@ -106,8 +113,30 @@ export interface TestBoard extends PipelineDeps {
   readonly tickets: Map<TicketId, Ticket>;
   readonly jobs: Map<StageJobId, StageJob>;
   readonly attachments: ReadonlyMap<StageJobId, StageJobAttachments>;
+  readonly reviews: ReadonlyMap<ReviewId, Review>;
   readonly events: readonly string[];
 }
+
+/**
+ * A person's decision, taken when a review of `commit` opens: recorded, then signalled as the
+ * outbox would. A `reviewerId` that is no person's is signalled without being recorded.
+ */
+export interface ScriptedDecision {
+  readonly commit: CommitId;
+  readonly decision: 'approved' | 'changes_requested';
+  readonly reviewerId?: string;
+  readonly comment?: string;
+}
+
+export const approveOn = (commit: CommitId): ScriptedDecision => ({ commit, decision: 'approved' });
+export const requestChangesOn = (
+  commit: CommitId,
+  comment = 'Example change.',
+): ScriptedDecision => ({
+  commit,
+  decision: 'changes_requested',
+  comment,
+});
 
 /** A ready ticket and the activities its pipeline calls; `results` end its jobs, in order. */
 export function aPipelineTicket(options: {
@@ -119,6 +148,8 @@ export function aPipelineTicket(options: {
   readonly readPipeline?: PipelineActivityDeps['readPipeline'];
   /** The project's main, for a pipeline with a merge stage. */
   readonly main?: MainBranch;
+  /** Taken in order, each by the first review that opens on its commit. */
+  readonly decisions?: readonly ScriptedDecision[];
 }) {
   const { client, stages, board: pipelines } = options;
   const { clock, ids, store, tracer } = pipelines;
@@ -129,6 +160,7 @@ export function aPipelineTicket(options: {
   };
   const [orgId, projectId] = [OrgId.generate(ids), ProjectId.generate(ids)];
   const reviewerId = UserId.generate(ids);
+  const defaultReviewer: string = reviewerId;
   const draft = createTicket(deps, {
     ...{ projectId, createdBy: reviewerId, title: 'Add a greeting', description: '' },
     lane: 'backend',
@@ -137,6 +169,9 @@ export function aPipelineTicket(options: {
   pipelines.tickets.set(ticket.id, ticket);
 
   const results = [...options.results];
+  const decisions = [...(options.decisions ?? [])];
+  /** The workflow the test starts, which each decision is signalled to. */
+  const workflowId = `ticket-${randomUUID()}`;
   const attempts: AgentStageRequest[] = [];
   const tokens = new Map<StageJobId, Uint8Array>();
 
@@ -172,6 +207,33 @@ export function aPipelineTicket(options: {
     await reportJob(jobId);
   };
 
+  /** Records the scripted decision on the review, then tells the workflow, as the outbox does. */
+  const decide = async (reviewId: ReviewId, scripted: ScriptedDecision): Promise<void> => {
+    const reviewerId = scripted.reviewerId ?? defaultReviewer;
+    const decidedBy = UserId.parse(reviewerId);
+    if (decidedBy.ok) {
+      const verdict =
+        scripted.decision === 'approved'
+          ? ({ kind: 'approved' } as const)
+          : ({
+              kind: 'changes_requested',
+              comment: parsed(parseReviewComment(scripted.comment ?? 'Example change.')),
+            } as const);
+      parsed(
+        await decideTicketReview(
+          { clock, store, tracer },
+          {
+            ...{ projectId, ticketId: ticket.id, reviewId, commit: scripted.commit },
+            ...{ verdict, decidedBy: decidedBy.value, traceId: '' },
+          },
+        ),
+      );
+    }
+    await client.workflow
+      .getHandle(workflowId)
+      .signal(reviewDecidedSignal, { reviewId, decision: scripted.decision, reviewerId });
+  };
+
   const activities = createPipelineActivities({
     readPipeline:
       options.readPipeline ??
@@ -183,6 +245,15 @@ export function aPipelineTicket(options: {
       blockTicket: (request) => blockTicket(deps, request),
       mergeTicket: (request, signal) => mergeTicket(deps, request, signal),
       giveUpMerge: (request, signal) => giveUpMerge(deps, request, signal),
+      openReview: async (request) => {
+        const opened = await openTicketReview(deps, request);
+        const index = decisions.findIndex((scripted) => scripted.commit === request.commit);
+        const [scripted] = index === -1 ? [] : decisions.splice(index, 1);
+        if (opened.ok && opened.value.status === 'open' && scripted !== undefined) {
+          await decide(opened.value.id, scripted);
+        }
+        return opened;
+      },
       startStageAttempt: async (request) => {
         attempts.push(request);
         const started = await startAttempt(deps, request);
@@ -204,7 +275,9 @@ export function aPipelineTicket(options: {
   return {
     activities,
     input: { orgId, projectId, ticketId: ticket.id, traceId: '4bf92f3577b34da6a3ce929d0e0e4736' },
+    workflowId,
     reviewerId,
+    reviews: pipelines.reviews,
     /** What each attempt at an agent stage was asked. */
     attempts,
     events: pipelines.events,

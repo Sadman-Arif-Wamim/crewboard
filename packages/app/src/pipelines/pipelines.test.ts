@@ -364,14 +364,17 @@ describe('startStageAttempt', () => {
     });
     const rebuild = parsed(await setup.enter(qa, 'build', true));
     const next = parsed(
-      await setup.start(runOf(rebuild), 'build', { base, returnedBy: checked.jobId }),
+      await setup.start(runOf(rebuild), 'build', {
+        base,
+        returnedBy: { kind: 'job', jobId: checked.jobId },
+      }),
     );
     expect(setup.jobs.get(next.jobId)).toMatchObject({ baseRunId: runOf(build) });
     expect(setup.attachments.get(next.jobId)?.notes).toBe(
       'The test command exited with code 1.\n\nnot ok 1 - greets',
     );
     const unknown = await setup.start(runOf(rebuild), 'build', {
-      returnedBy: StageJobId.generate(setup.ids),
+      returnedBy: { kind: 'job', jobId: StageJobId.generate(setup.ids) },
     });
     expect(setup.attachments.get(parsed(unknown).jobId)?.notes).toBeNull();
   });

@@ -5,6 +5,7 @@ import {
   finishTicket,
   giveUpMerge,
   mergeTicket,
+  openTicketReview,
   startAttemptAfterConflict,
   startStageAttempt,
   type ApprovedCommit,
@@ -15,6 +16,7 @@ import {
   type MoveFailure,
   type PipelineDeps,
   type PipelineRole,
+  type SentBack,
   type StartedAttempt,
   type TicketPosition,
   type Tracer,
@@ -26,7 +28,7 @@ import {
   type EventStore,
   type TransactionPool,
 } from '@crewboard/db';
-import type { CommitId } from '@crewboard/domain';
+import type { CommitId, Review } from '@crewboard/domain';
 import type {
   Clock,
   DomainError,
@@ -35,6 +37,7 @@ import type {
   ProjectId,
   Random,
   Result,
+  ReviewId,
   RunId,
   StageJobId,
   TicketId,
@@ -68,6 +71,11 @@ export interface AgentStageRequest extends TicketRef {
   readonly base: { readonly commit: CommitId; readonly runId: RunId | null };
   /** The job that sent the work back, if one did. */
   readonly returnedBy: StageJobId | null;
+  /**
+   * The review in which a person asked for these changes, if one did. Absent from what workflows
+   * scheduled before reviews were recorded (ADR 0036), so it stays optional.
+   */
+  readonly changesRequestedIn?: ReviewId;
   /** The run whose merge conflicted, when that is why the ticket is being built again. */
   readonly conflictedRun?: RunId;
 }
@@ -96,6 +104,17 @@ export interface BlockTicketRequest extends TicketRef {
   readonly reason: string;
 }
 
+/** The review a human stage opens, on the work as it stands (ADR 0036). */
+export interface OpenReviewRequest extends TicketRef {
+  readonly reviewId: ReviewId;
+  readonly stage: string;
+  /** The run whose branch holds `commit`; null when no run changed anything yet. */
+  readonly runId: RunId | null;
+  readonly commit: CommitId;
+  /** Where the ticket's work left `main`. */
+  readonly baseCommit: CommitId;
+}
+
 type Step<Request, Value, Failure> = (
   request: Request,
   signal: AbortSignal,
@@ -117,6 +136,17 @@ export interface PipelineSteps {
     DomainError<string>
   >;
   readonly blockTicket: Step<BlockTicketRequest, TicketPosition, DomainError<string>>;
+  readonly openReview: Step<OpenReviewRequest, Review, DomainError<string>>;
+}
+
+/** What sent the work back to this attempt: a check's job, or a person's review. */
+function sentBackOf(request: AgentStageRequest): SentBack | null {
+  if (request.returnedBy !== null) {
+    return { kind: 'job', jobId: request.returnedBy };
+  }
+  return request.changesRequestedIn === undefined
+    ? null
+    : { kind: 'review', reviewId: request.changesRequestedIn };
 }
 
 /** Queues a job with what sent the work back to it: a job's findings, or a merge's conflict. */
@@ -125,7 +155,7 @@ export function startAttempt(
   { conflictedRun, ...request }: AgentStageRequest & { readonly taskToken: Uint8Array },
 ) {
   return conflictedRun === undefined
-    ? startStageAttempt(deps, request)
+    ? startStageAttempt(deps, { ...request, returnedBy: sentBackOf(request) })
     : startAttemptAfterConflict(deps, { ...request, conflictedRun });
 }
 
@@ -171,6 +201,7 @@ export function pipelineStepsInPostgres(deps: {
     mergeTicket: step(mergeTicket),
     giveUpMerge: step(giveUpMerge),
     blockTicket: step(blockTicket),
+    openReview: step(openTicketReview),
   };
 }
 
@@ -311,6 +342,14 @@ export function createPipelineActivities({ readPipeline, steps, random }: Pipeli
       const report = await onceFree(random, (stop) => steps.giveUpMerge(request, stop));
       logMerge(request, report);
       return report;
+    },
+
+    /**
+     * Opens a review of the ticket's work for a person's decision (ADR 0036). The workflow chose its
+     * ID, so a retry opens the same one.
+     */
+    openReview: async (request: OpenReviewRequest): Promise<void> => {
+      accepted(await steps.openReview(request, signal()));
     },
 
     /** Stops the ticket, with the reason shown to people. */

@@ -4,8 +4,10 @@ import type {
   PasskeyRejected,
   ProjectKeyTaken,
   ProjectNotFound,
+  ReviewNotFound,
   SignInFailed,
   TicketNotFound,
+  TicketNotInReview,
 } from '@crewboard/app';
 import type * as domain from '@crewboard/domain';
 import type * as kernel from '@crewboard/kernel';
@@ -82,6 +84,8 @@ export type KnownDomainError =
   | ProjectNotFound
   | SignInFailed
   | TicketNotFound
+  | ReviewNotFound
+  | TicketNotInReview
   | domain.RunBranchMissing;
 
 /** `never` if any code has widened to `string`, which would leave the table below unchecked. */
@@ -158,6 +162,14 @@ const statusByCode = {
   ArtifactLimitReached: 409,
   InvalidReviewSummary: 422,
   ReviewAlreadyRequested: 409,
+  // A person's decision on a review (ADR 0036): only on the commit they saw, while it is open.
+  ReviewNotFound: 404,
+  TicketNotInReview: 409,
+  ReviewClosed: 409,
+  ReviewCommitMismatch: 409,
+  InvalidReviewComment: 422,
+  // The workflow names a review's stage, never a request, so a bad one reaching HTTP is a bug.
+  InvalidReviewStage: 500,
   // Like lease durations, capability lifetimes come from configuration, never from a request.
   InvalidCapabilityLifetime: 500,
 } as const satisfies Record<LiteralCodes<KnownDomainError['code']>, number>;
@@ -225,6 +237,10 @@ const serverStatusByCode = {
   // An agent's MCP request (ADR 0031), refused before any tool runs.
   InvalidCapability: 401,
   TooManyToolCalls: 429,
+  // A review's diff (ADR 0036): computed with git, capped in time and sharing the git slots.
+  ReviewDiffUnavailable: 409,
+  ReviewDiffBusy: 503,
+  ReviewDiffTimedOut: 503,
 } as const;
 
 export type ServerProblemCode = keyof typeof serverStatusByCode;

@@ -15,6 +15,7 @@ import type { PlannedStage } from '../pipelines/planned-stages.ts';
 import { ApprovedCommitMissing } from '../repositories/merge-commit.ts';
 import {
   aPipelineTicket,
+  approveOn,
   built,
   buildStage,
   commitOf,
@@ -28,7 +29,7 @@ import {
   uniqueTaskQueue,
   workflowsPath,
 } from '../test-support/temporal.ts';
-import { decideStageSignal, ticketPipeline } from './ticket-pipeline.ts';
+import { ticketPipeline } from './ticket-pipeline.ts';
 
 let env: TestWorkflowEnvironment;
 let workflowBundle: WorkflowBundle;
@@ -60,6 +61,7 @@ async function run(
       tracer: createRecordingTracer(),
     },
     ...{ results: [], ...options },
+    decisions: approvals.map(approveOn),
   });
   const taskQueue = uniqueTaskQueue();
   const worker = await Worker.create({
@@ -72,15 +74,9 @@ async function run(
   return worker.runUntil(async () => {
     const handle = await env.client.workflow.start(ticketPipeline, {
       taskQueue,
-      workflowId: uniqueTaskQueue(),
+      workflowId: pipeline.workflowId,
       args: [pipeline.input],
     });
-    for (const commit of approvals) {
-      await handle.signal(decideStageSignal, {
-        ...{ stage: 'review', commit, decision: 'approve' },
-        reviewerId: pipeline.reviewerId,
-      });
-    }
     return { pipeline, outcome: await handle.result() };
   });
 }
@@ -135,6 +131,11 @@ describe('the merge stage', { timeout: 30_000 }, () => {
     expect(second?.runId).not.toBe(first?.runId);
     const [, rebuild] = [...pipeline.jobs.values()];
     expect(rebuild && pipeline.attachments.get(rebuild.id)?.notes).toBe(conflicted.summary);
+    // The second review's diff runs from the main the work conflicted with.
+    expect([...pipeline.reviews.values()].map((review) => review.baseCommit)).toEqual([
+      commitOf(0xba5e),
+      conflicted.mainCommit,
+    ]);
   });
 
   it('waits for a person after a conflict, whoever approved the work before', async () => {
