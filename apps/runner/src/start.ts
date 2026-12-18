@@ -9,6 +9,7 @@ import { systemClock, systemRandom } from '@crewboard/kernel/system';
 import { createCrewboardClient } from '@crewboard/sdk';
 import { createUseCaseTracer, type Telemetry } from '@crewboard/telemetry';
 import { builtInAgentCommand, runAgentJob } from './agent-job.ts';
+import { runPlannerJob } from './planner-job.ts';
 import { pairingApi, repositoryApi, stageJobApi } from './api.ts';
 import { startClaimLoop } from './claim-loop.ts';
 import type { RunnerConfig } from './config.ts';
@@ -187,8 +188,13 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
         },
         {
           // One span per job, so the run's API calls and its agent's tool calls are one trace.
+          // A planner's job plans a brief; every other job works a ticket (ADR 0037).
           run: (job, workspace, signal) =>
-            tracer.inActiveSpan('runner.run_job', () => runAgentJob(run, job, workspace, signal)),
+            tracer.inActiveSpan('runner.run_job', () =>
+              job.briefId === null
+                ? runAgentJob(run, job, workspace, signal)
+                : runPlannerJob(run, job, workspace, signal),
+            ),
         },
       ),
       clock: systemClock,

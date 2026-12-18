@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { promptFor, runAgent, type AgentRunOptions } from './agent-session.ts';
+import { plannerPromptFor, promptFor, runAgent, type AgentRunOptions } from './agent-session.ts';
 import { createLogger } from './logger.ts';
 import { createProgressRecorder } from './progress.ts';
 import { allowlistedEnvironment } from './programs.ts';
@@ -66,6 +66,14 @@ describe('promptFor', () => {
       '<report>\nnot ok 1 - greets\n</report>',
     );
     expect(promptFor({ ...ticket, notes: null }, 'build')).not.toContain('<report>');
+  });
+});
+
+describe('plannerPromptFor', () => {
+  it('asks for a plan through propose_plan, with the brief in a block of its own', () => {
+    const prompt = plannerPromptFor({ title: 'A greeting', text: 'Greet people by name.' });
+    expect(prompt).toContain('propose_plan');
+    expect(prompt).toContain('<brief>\nTitle: A greeting\n\nGreet people by name.\n</brief>');
   });
 });
 
