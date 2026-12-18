@@ -10,7 +10,6 @@ import {
 } from '@crewboard/app';
 import { createRecordingTracer } from '@crewboard/app/testing';
 import {
-  agentTools,
   capabilityFor,
   eventCatalogue,
   parseCapabilityLifetime,
@@ -128,7 +127,6 @@ async function aRun() {
       [job.id],
     );
   const capability = capabilityFor(job, clock, {
-    tools: agentTools,
     lifetimeMs: parsed(parseCapabilityLifetime(600_000)),
   });
   const write = <T>(work: (deps: ReturnType<typeof writeDeps>) => Promise<T>) =>
@@ -293,7 +291,6 @@ describe('the tools that write', () => {
     expect(await ask(run.call)).toMatchObject({ error: { code: 'ReviewAlreadyRequested' } });
     await run.handBack();
     const next = capabilityFor(await run.claim(), clock, {
-      tools: agentTools,
       lifetimeMs: parsed(parseCapabilityLifetime(600_000)),
     });
     expect((await ask({ ...run.call, capability: next })).ok).toBe(true);

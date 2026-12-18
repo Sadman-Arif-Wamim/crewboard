@@ -11,3 +11,12 @@ export type StageJobNotClaimable = DomainError<'StageJobNotClaimable'>;
  * branch before it completes the job with its commit (ADR 0029).
  */
 export type RunBranchMissing = DomainError<'RunBranchMissing'>;
+
+/**
+ * The request is for the other kind of job: a ticket's work on a planner's job, such as reading
+ * its ticket or pushing its branch, or a planner's on a ticket's (HTTP 409).
+ */
+export type WrongJobKind = DomainError<'WrongJobKind'>;
+
+/** A planner's job may succeed only once its run proposed a plan (HTTP 409, ADR 0037). */
+export type PlanNotProposed = DomainError<'PlanNotProposed'>;

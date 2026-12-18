@@ -9,7 +9,7 @@ export type CapabilityExpired = DomainError<'CapabilityExpired'>;
 /** The capability does not allow this tool (HTTP 403). */
 export type ToolNotAllowed = DomainError<'ToolNotAllowed'>;
 
-/** The call reaches for another ticket than the capability's own (HTTP 403). */
+/** The call reaches for another ticket or brief than the capability's own (HTTP 403). */
 export type WrongTicket = DomainError<'WrongTicket'>;
 
 /**

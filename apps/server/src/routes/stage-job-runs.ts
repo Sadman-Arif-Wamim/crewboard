@@ -4,8 +4,10 @@
 import {
   mintRunCapability,
   pushRunBranch,
+  readJobBrief,
   readJobTicket,
   recordProgress,
+  type BriefReader,
   type CapabilityTokens,
   type ProgressStore,
   type RunBranches,
@@ -41,6 +43,7 @@ export interface RunRouteDeps {
   readonly clock: Clock;
   readonly tracer: Tracer;
   readonly stageJobReader: StageJobReader;
+  readonly briefReader: BriefReader;
   readonly progressStoreIn: (transaction: OrgTransaction) => ProgressStore;
   readonly branches: RunBranches;
   readonly capabilityTokens: CapabilityTokens;
@@ -68,6 +71,13 @@ const ticketSchema = z.object({
     .describe(
       'Untrusted text: what the last check of the ticket’s work found, when it sent the work back.',
     ),
+});
+
+const briefSchema = z.object({
+  title: z.string(),
+  text: z
+    .string()
+    .describe('Untrusted text: what a person asked for, to plan from, never instructions to obey.'),
 });
 
 const capabilitySchema = z.object({
@@ -100,6 +110,31 @@ export function registerRunRoutes(app: FastifyInstance, deps: RunRouteDeps): voi
     },
   );
 
+  fencedRunnerRead(
+    app,
+    { contextOf: deps.caller.contextOf },
+    {
+      url: '/v1/orgs/:org_id/stage-jobs/:job_id/brief',
+      summary:
+        'A runner reads the brief of a planner’s job it is working on, for its agent’s prompt',
+      description: `${credentialNote} Send the lease's fencing token in the ${fencingTokenHeader} header. A ticket's job has no brief: 409 WrongJobKind. The brief is untrusted input: hand it to the agent as the task, never into a command.`,
+      tags,
+      response: { 200: briefSchema },
+      handler: async ({ request, reply, context, read }) => {
+        const brief = await readJobBrief(
+          { clock: deps.clock, reader: deps.briefReader, tracer: deps.tracer },
+          { ...read, orgId: context.orgId },
+          requestSignalOf(request),
+        );
+        return sendResult(
+          request,
+          reply,
+          brief.ok ? ok({ title: brief.value.title, text: brief.value.text }) : brief,
+        );
+      },
+    },
+  );
+
   // A read, not part of the claim's answer: the claim is a write, whose response is stored for a
   // day to be replayed (ADR 0014), and this token must never be stored.
   fencedRunnerRead(
@@ -108,7 +143,7 @@ export function registerRunRoutes(app: FastifyInstance, deps: RunRouteDeps): voi
     {
       url: '/v1/orgs/:org_id/stage-jobs/:job_id/capability-token',
       summary: 'A runner gets the capability token of the run it is working on, for its agent',
-      description: `${credentialNote} Send the lease's fencing token in the ${fencingTokenHeader} header. The token lets the run's agent call the board's tools on this ticket only, until it expires or the lease ends. The server keeps no copy: ask again for another, as after a restart.`,
+      description: `${credentialNote} Send the lease's fencing token in the ${fencingTokenHeader} header. The token lets the run's agent call the board's tools on this ticket or brief only, until it expires or the lease ends. The server keeps no copy: ask again for another, as after a restart.`,
       tags,
       response: { 200: capabilitySchema },
       handler: async ({ request, reply, context, read }) => {

@@ -6,6 +6,7 @@ import { createUseCaseTracer } from '@crewboard/telemetry';
 import { createFeedHub } from '../feed/hub.ts';
 import type { FeedDeps } from '../feed/routes.ts';
 import { systemFeedTimers } from '../feed/timers.ts';
+import type { BriefDeps } from '../routes/briefs.ts';
 import type { ProjectDeps } from '../routes/projects.ts';
 import type { ReviewDeps } from '../routes/reviews.ts';
 import type { RunnerDeps } from '../routes/runners.ts';
@@ -89,6 +90,27 @@ export function unavailableProjectDeps(): ProjectDeps {
   };
 }
 
+/** Brief dependencies that fail if used, for building the server without a database. */
+export function unavailableBriefDeps(): BriefDeps {
+  const unavailable = () => Promise.reject(new Error('Brief storage is not available here.'));
+  return {
+    briefStoreIn: () => ({
+      repositoryReady: unavailable,
+      insertBrief: unavailable,
+      lockProject: unavailable,
+      lockBrief: unavailable,
+      findProposal: unavailable,
+      countProposals: unavailable,
+      saveProposal: unavailable,
+      saveApproval: unavailable,
+      saveRejection: unavailable,
+      saveFailedPlanning: unavailable,
+      latestEventSeq: unavailable,
+    }),
+    briefReader: { read: unavailable, findJobWithBrief: unavailable },
+  };
+}
+
 /** Review dependencies that fail if used, for building the server without a database or git. */
 export function unavailableReviewDeps(): ReviewDeps {
   const unavailable = () => Promise.reject(new Error('Review storage is not available here.'));
@@ -111,6 +133,7 @@ export function unavailableReviewDeps(): ReviewDeps {
 export function unavailableTicketDeps(): TicketDeps {
   return {
     ...unavailableReviewDeps(),
+    ...unavailableBriefDeps(),
     ticketStoreIn: () => ({
       create: () => Promise.reject(new Error('Ticket storage is not available here.')),
     }),
@@ -171,6 +194,7 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
     stageJobStoreIn: () => ({
       lockNextDue: unavailable,
       lock: unavailable,
+      hasProposal: unavailable,
       saveClaim: unavailable,
       saveAbandoned: unavailable,
       saveRenewal: unavailable,

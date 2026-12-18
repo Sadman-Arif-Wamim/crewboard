@@ -50,6 +50,8 @@ export interface InMemoryStageJobs {
   /** Adds a job, as the pipeline will once it creates them, with its ticket's text. */
   add(job: StageJob, ticket?: JobTicket): void;
   job(id: StageJobId): StageJob | undefined;
+  /** Records that the planner's run of the job proposed a plan. */
+  propose(id: StageJobId): void;
   /** Types of the events appended, in order. */
   readonly events: readonly string[];
 }
@@ -67,6 +69,7 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
   const jobs = new Map<StageJobId, StageJob>();
   const tickets = new Map<StageJobId, JobTicket>();
   const progress = new Map<StageJobId, ProgressEntry[]>();
+  const proposedBy = new Set<StageJobId>();
   const events: string[] = [];
 
   const save = (job: StageJob, matches: boolean, eventType?: string) => {
@@ -103,6 +106,7 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
               )[0],
           ),
         lock: (id) => Promise.resolve(ofOrg(id)),
+        hasProposal: (id) => Promise.resolve(proposedBy.has(id)),
         saveClaim: (job, previousToken, event) =>
           Promise.resolve(
             save(
@@ -139,9 +143,11 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
       },
       findJobWithTicket: (orgId, id) => {
         const job = jobs.get(id);
-        return Promise.resolve(
-          job?.orgId === orgId ? { job, ticket: tickets.get(id) ?? exampleJobTicket } : undefined,
-        );
+        if (job?.orgId !== orgId) {
+          return Promise.resolve(undefined);
+        }
+        const ticket = job.subject.kind === 'ticket' ? (tickets.get(id) ?? exampleJobTicket) : undefined;
+        return Promise.resolve({ job, ticket });
       },
     },
     progressFor: (orgId) => ({
@@ -168,6 +174,9 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
       }
     },
     job: (id) => jobs.get(id),
+    propose: (id) => {
+      proposedBy.add(id);
+    },
     get events() {
       return events;
     },

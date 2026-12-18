@@ -301,7 +301,7 @@ describe('startStageAttempt', () => {
     expect(setup.jobs.get(started.jobId)).toMatchObject({
       status: 'queued',
       ...{ runId, stage: 'build', attempt: 1, baseCommit: commit, baseRunId: null },
-      ...{ ticketId: setup.ticket.id, lease: { fencingToken: 0 } },
+      ...{ subject: { kind: 'ticket', ticketId: setup.ticket.id }, lease: { fencingToken: 0 } },
     });
     expect(setup.attachments.get(started.jobId)).toEqual({
       notes: null,

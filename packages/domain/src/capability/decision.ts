@@ -8,9 +8,9 @@ import {
   type Result,
   type RunId,
   type StageJobId,
-  type TicketId,
 } from '@crewboard/kernel';
 import type { FencingToken } from '../lease/lease.ts';
+import type { StageJobSubject } from '../stage-job/stage-job.ts';
 import type { AgentTool, RunCapability } from './capability.ts';
 import type { ToolCallRefusal } from './policy.ts';
 
@@ -29,16 +29,17 @@ export type ToolCallRefusalReason = (typeof toolCallRefusalReasons)[number];
 export interface AgentEventPayload {
   readonly orgId: OrgId;
   readonly projectId: ProjectId;
-  readonly ticketId: TicketId;
+  /** The run's ticket, or its brief for a planner's run. */
+  readonly subject: StageJobSubject;
   readonly runId: RunId;
   readonly jobId: StageJobId;
   readonly fencingToken: FencingToken;
 }
 
-/** Recorded for every tool call the policy decided. The ticket is the run's own. */
+/** Recorded for every tool call the policy decided. The ticket or brief is the run's own. */
 export interface ToolCallDecided {
   readonly type: 'ToolCallDecided';
-  readonly version: 1;
+  readonly version: 2;
   readonly occurredAtEpochMs: number;
   readonly payload: AgentEventPayload & { readonly tool: AgentTool } & (
       | { readonly decision: 'allowed'; readonly reason: null }
@@ -72,12 +73,12 @@ export function toolCallDecided(
 ): ToolCallDecided {
   return {
     type: 'ToolCallDecided',
-    version: 1,
+    version: 2,
     occurredAtEpochMs: clock.nowEpochMs(),
     payload: {
       orgId: capability.orgId,
       projectId: capability.projectId,
-      ticketId: capability.ticketId,
+      subject: capability.subject,
       runId: capability.runId,
       jobId: capability.jobId,
       fencingToken: capability.fencingToken,

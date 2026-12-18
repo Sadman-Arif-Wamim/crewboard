@@ -86,7 +86,12 @@ export type KnownDomainError =
   | TicketNotFound
   | ReviewNotFound
   | TicketNotInReview
-  | domain.RunBranchMissing;
+  | domain.RunBranchMissing
+  | domain.WrongJobKind
+  | domain.PlanNotProposed
+  | domain.BriefNotFound
+  | domain.PlanProposalNotFound
+  | domain.RepositoryNotReady;
 
 /** `never` if any code has widened to `string`, which would leave the table below unchecked. */
 type LiteralCodes<Code extends string> = string extends Code ? never : Code;
@@ -172,6 +177,19 @@ const statusByCode = {
   InvalidReviewStage: 500,
   // Like lease durations, capability lifetimes come from configuration, never from a request.
   InvalidCapabilityLifetime: 500,
+  // A runner asks for the other kind of job's work, such as a planner's job's ticket.
+  WrongJobKind: 409,
+  // Briefs and their plans (ADR 0037). A person decides on the latest proposal only, while the
+  // brief is open; a planner's run succeeds only once it proposed a plan.
+  InvalidBriefText: 422,
+  RepositoryNotReady: 409,
+  BriefNotFound: 404,
+  PlanProposalNotFound: 404,
+  InvalidPlan: 422,
+  BriefDecided: 409,
+  ProposalSuperseded: 409,
+  InvalidPlanRejectionReason: 422,
+  PlanNotProposed: 409,
 } as const satisfies Record<LiteralCodes<KnownDomainError['code']>, number>;
 
 function pathOf(request: FastifyRequest): string {

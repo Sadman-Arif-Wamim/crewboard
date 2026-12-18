@@ -3,7 +3,15 @@
 // that does the work, and removes the workspace however the job ends. The claim loop stays as it
 // is: this is the JobHandler it runs.
 import { parseCommitId } from '@crewboard/domain';
-import { ProjectId, RunId, StageJobId, TicketId, type OrgId, type Result } from '@crewboard/kernel';
+import {
+  BriefId,
+  ProjectId,
+  RunId,
+  StageJobId,
+  TicketId,
+  type OrgId,
+  type Result,
+} from '@crewboard/kernel';
 import type { ClaimedJob, RepositoryApi } from './api.ts';
 import { saveBundle } from './bundle-download.ts';
 import { failedRun } from './run-work.ts';
@@ -50,21 +58,27 @@ function parsed<T>(result: Result<T, unknown>): T | undefined {
 function workspaceJobOf(orgId: OrgId, job: ClaimedJob): WorkspaceJob | undefined {
   const id = parsed(StageJobId.parse(job.id));
   const projectId = parsed(ProjectId.parse(job.projectId));
-  const ticketId = parsed(TicketId.parse(job.ticketId));
+  // Exactly one: the server never sends a job with both or neither.
+  const subjectId =
+    job.ticketId !== null && job.briefId === null
+      ? parsed(TicketId.parse(job.ticketId))
+      : job.ticketId === null && job.briefId !== null
+        ? parsed(BriefId.parse(job.briefId))
+        : undefined;
   const runId = parsed(RunId.parse(job.runId));
   const baseCommit = parsed(parseCommitId(job.baseCommit));
   const baseRunId = job.baseRunId === null ? null : parsed(RunId.parse(job.baseRunId));
   if (
     id === undefined ||
     projectId === undefined ||
-    ticketId === undefined ||
+    subjectId === undefined ||
     runId === undefined ||
     baseCommit === undefined ||
     baseRunId === undefined
   ) {
     return undefined;
   }
-  return { id, orgId, projectId, ticketId, runId, baseCommit, baseRunId };
+  return { id, orgId, projectId, subjectId, runId, baseCommit, baseRunId };
 }
 
 export function inWorkspaces(deps: WorkspaceHandlerDeps, inner: WorkspaceJobHandler): JobHandler {

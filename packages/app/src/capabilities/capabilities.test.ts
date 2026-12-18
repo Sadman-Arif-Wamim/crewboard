@@ -1,5 +1,5 @@
 import {
-  agentTools,
+  ticketTools,
   parseCapabilityLifetime,
   parseCommitId,
   parseFencingToken,
@@ -71,7 +71,7 @@ async function aClaimedJob() {
     id: StageJobId.generate(ids),
     orgId,
     projectId: ProjectId.generate(ids),
-    ticketId: TicketId.generate(ids),
+    subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
     runId: RunId.generate(ids),
     stage: 'build',
     attempt: 1,
@@ -111,7 +111,7 @@ async function aClaimedJob() {
 }
 
 describe('mintRunCapability', () => {
-  it('gives the lease’s holder a token with the run’s claims and every agent tool', async () => {
+  it('gives the lease’s holder a token with the run’s claims and every ticket tool', async () => {
     const { mint, deps, job, tracer, jobs } = await aClaimedJob();
     const eventsBefore = [...jobs.events];
     const minted = parsed(await mint());
@@ -119,11 +119,11 @@ describe('mintRunCapability', () => {
     expect(parsed(await authenticateAgent(deps, minted.token))).toEqual({
       orgId: job.orgId,
       projectId: job.projectId,
-      ticketId: job.ticketId,
+      subject: job.subject,
       runId: job.runId,
       jobId: job.id,
       fencingToken: 1,
-      tools: agentTools,
+      tools: ticketTools,
       expiresAtEpochMs: startEpochMs + 3_600_000,
     });
     expect(jobs.events).toEqual(eventsBefore);

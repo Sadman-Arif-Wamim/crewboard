@@ -1,6 +1,8 @@
 import {
   ArtifactId,
+  BriefId,
   OrgId,
+  PlanProposalId,
   ProjectId,
   ReviewId,
   RunId,
@@ -11,9 +13,10 @@ import {
   type IdKind,
 } from '@crewboard/kernel';
 import { z } from 'zod';
-import { agentTools } from '../capability/capability.ts';
+import { agentTools, ticketTools } from '../capability/capability.ts';
 import { toolCallDecisions, toolCallRefusalReasons } from '../capability/decision.ts';
 import type { MembershipRole } from '../identity/sign-up.ts';
+import { maxPlanTickets } from '../plan/plan-draft.ts';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
 import { reviewDecisionKinds } from '../review/review.ts';
 import {
@@ -53,34 +56,82 @@ const ticketRunFields = { ...ticketFields, run_id: id(RunId) };
 /** A status change that starts a new run. */
 const ticketRunChange = z.strictObject(ticketRunFields);
 
+/** Which brief an event is about. */
+const briefFields = {
+  org_id: id(OrgId),
+  project_id: id(ProjectId),
+  brief_id: id(BriefId),
+};
+
 /**
- * Which attempt at which ticket's stage. Stage names follow the pipeline file's rule
+ * A payload of a job's event from version 2 on: the IDs of version 1 with its `ticket_id`, or the
+ * same IDs with a `brief_id` for a planner's job (ADR 0037). A ticket's payload is unchanged, so
+ * version 1 upcasts as it is.
+ */
+function ofTicketOrBrief<Shape extends z.ZodRawShape>(shape: Shape) {
+  return z
+    .strictObject({
+      ...shape,
+      ticket_id: id(TicketId).optional(),
+      brief_id: id(BriefId).optional(),
+    })
+    .superRefine((payload, context) => {
+      const named = [Reflect.get(payload, 'ticket_id'), Reflect.get(payload, 'brief_id')];
+      if (named.filter((subject) => subject !== undefined).length !== 1) {
+        context.addIssue({
+          code: 'custom',
+          path: ['ticket_id'],
+          message: 'must name a ticket or a brief, not both',
+        });
+      }
+    });
+}
+
+/**
+ * Which attempt at a stage, without whose it is. Stage names follow the pipeline file's rule
  * (pipeline-spec), repeated here because domain cannot import it.
  */
-const stageAttemptFields = {
-  ...ticketFields,
+const attemptFields = {
+  org_id: id(OrgId),
+  project_id: id(ProjectId),
   run_id: id(RunId),
   job_id: id(StageJobId),
   stage: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
   attempt: z.number().int().min(1),
 };
+/** Which attempt at which ticket's stage. */
+const stageAttemptFields = { ...attemptFields, ticket_id: id(TicketId) };
 
 /** Which runner worked on the attempt, with the lease's fencing token. */
-const stageJobFields = {
-  ...stageAttemptFields,
+const runnerFields = {
   runner_id: id(RunnerId),
   fencing_token: z.number().int().min(1),
 };
+const stageJobFields = { ...stageAttemptFields, ...runnerFields };
 
 /** Which run did something through the board's tools, with the fencing token it presented. */
-const agentFields = {
+const runFields = {
   org_id: id(OrgId),
   project_id: id(ProjectId),
-  ticket_id: id(TicketId),
   run_id: id(RunId),
   job_id: id(StageJobId),
   fencing_token: z.number().int().min(1),
 };
+const agentFields = { ...runFields, ticket_id: id(TicketId) };
+
+const releasedFields = { reason: z.enum(stageJobReleaseReasons) };
+const completedFields = { outcome: z.enum(stageJobOutcomes) };
+const abandonedFields = {
+  fencing_token: z.number().int().min(0),
+  reason: z.enum(stageJobAbandonReasons),
+};
+const toolCallFields = {
+  tool: z.enum(agentTools),
+  decision: z.enum(toolCallDecisions),
+  reason: z.enum(toolCallRefusalReasons).nullable(),
+};
+/** Version 1 of `tool_call.decided` knew only a ticket's tools. */
+const toolCallFieldsV1 = { ...toolCallFields, tool: z.enum(ticketTools) };
 
 const membershipRole = z.enum(['owner', 'admin', 'member']) satisfies z.ZodType<MembershipRole>;
 
@@ -162,31 +213,56 @@ export const eventCatalogue = {
   'runner.revoked': eventType(
     z.strictObject({ org_id: id(OrgId), runner_id: id(RunnerId), revoked_by: id(UserId) }),
   ),
-  'stage_job.queued': eventType(z.strictObject(stageAttemptFields)),
-  'stage_job.claimed': eventType(z.strictObject(stageJobFields)),
-  'stage_job.released': eventType(
-    z.strictObject({ ...stageJobFields, reason: z.enum(stageJobReleaseReasons) }),
+  // Version 2: a job works for a ticket or, as a planner's, for a brief (ADR 0037).
+  'stage_job.queued': eventType(z.strictObject(stageAttemptFields)).next(
+    ofTicketOrBrief(attemptFields),
+    (v1) => v1,
   ),
-  'stage_job.completed': eventType(
-    z.strictObject({ ...stageJobFields, outcome: z.enum(stageJobOutcomes) }),
+  'stage_job.claimed': eventType(z.strictObject(stageJobFields)).next(
+    ofTicketOrBrief({ ...attemptFields, ...runnerFields }),
+    (v1) => v1,
+  ),
+  'stage_job.released': eventType(z.strictObject({ ...stageJobFields, ...releasedFields })).next(
+    ofTicketOrBrief({ ...attemptFields, ...runnerFields, ...releasedFields }),
+    (v1) => v1,
+  ),
+  'stage_job.completed': eventType(z.strictObject({ ...stageJobFields, ...completedFields })).next(
+    ofTicketOrBrief({ ...attemptFields, ...runnerFields, ...completedFields }),
+    (v1) => v1,
   ),
   // The token is the last one granted for the job: 0 when no runner ever claimed it.
   'stage_job.abandoned': eventType(
-    z.strictObject({
-      ...stageAttemptFields,
-      fencing_token: z.number().int().min(0),
-      reason: z.enum(stageJobAbandonReasons),
-    }),
-  ),
-  // `reason` says why a refused call was refused, and is null for an allowed one.
-  'tool_call.decided': eventType(
-    z.strictObject({
-      ...agentFields,
-      tool: z.enum(agentTools),
-      decision: z.enum(toolCallDecisions),
-      reason: z.enum(toolCallRefusalReasons).nullable(),
-    }),
+    z.strictObject({ ...stageAttemptFields, ...abandonedFields }),
+  ).next(ofTicketOrBrief({ ...attemptFields, ...abandonedFields }), (v1) => v1),
+  // `reason` says why a refused call was refused, and is null for an allowed one. Version 2: a
+  // planner's run calls with a brief's IDs, and its tool may be `propose_plan`.
+  'tool_call.decided': eventType(z.strictObject({ ...agentFields, ...toolCallFieldsV1 })).next(
+    ofTicketOrBrief({ ...runFields, ...toolCallFields }),
+    (v1) => v1,
   ),
   'artifact.attached': eventType(z.strictObject({ ...agentFields, artifact_id: id(ArtifactId) })),
   'review.requested': eventType(z.strictObject(agentFields)),
+  // A brief's words and its plans stay in their rows; events hold IDs only (ADR 0037).
+  'brief.submitted': eventType(z.strictObject({ ...briefFields, submitted_by: id(UserId) })),
+  'plan.proposed': eventType(
+    z.strictObject({
+      ...briefFields,
+      proposal_id: id(PlanProposalId),
+      run_id: id(RunId),
+      job_id: id(StageJobId),
+    }),
+  ),
+  'plan.approved': eventType(
+    z.strictObject({
+      ...briefFields,
+      proposal_id: id(PlanProposalId),
+      approved_by: id(UserId),
+      ticket_ids: z.array(id(TicketId)).min(1).max(maxPlanTickets),
+    }),
+  ),
+  // Why the plan was rejected is a person's words, so it stays on the brief.
+  'plan.rejected': eventType(
+    z.strictObject({ ...briefFields, proposal_id: id(PlanProposalId), rejected_by: id(UserId) }),
+  ),
+  'brief.planning_failed': eventType(z.strictObject(briefFields)),
 } as const satisfies EventCatalogue;

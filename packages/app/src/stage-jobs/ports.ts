@@ -35,13 +35,13 @@ export interface StageJobReader {
   findJob(orgId: OrgId, id: StageJobId, signal: CancellationSignal): Promise<StageJob | undefined>;
   /**
    * The organization's job and its ticket, read from one snapshot; undefined if the
-   * organization has no such job.
+   * organization has no such job. A brief's job has no ticket.
    */
   findJobWithTicket(
     orgId: OrgId,
     id: StageJobId,
     signal: CancellationSignal,
-  ): Promise<{ readonly job: StageJob; readonly ticket: JobTicket } | undefined>;
+  ): Promise<{ readonly job: StageJob; readonly ticket: JobTicket | undefined } | undefined>;
 }
 
 /**
@@ -61,6 +61,8 @@ export interface StageJobStore {
   lockNextDue(nowEpochMs: number): Promise<StageJob | undefined>;
   /** The job, locked until the transaction ends; undefined if the organization has none. */
   lock(id: StageJobId): Promise<StageJob | undefined>;
+  /** Whether the planner's run of this job proposed a plan (ADR 0037). */
+  hasProposal(id: StageJobId): Promise<boolean>;
   /**
    * Stores the new lease, if the job still has the token it had when locked, and appends the
    * claim's event. Answers the event's seq.

@@ -59,7 +59,11 @@ describe('readAgentTicket', () => {
       error: { code: 'WrongTicket' },
     });
     expect(decisions()).toMatchObject([
-      { ticketId: run.ticket.id, decision: 'refused', reason: 'wrong_ticket' },
+      {
+        subject: { kind: 'ticket', ticketId: run.ticket.id },
+        decision: 'refused',
+        reason: 'wrong_ticket',
+      },
     ]);
   });
 

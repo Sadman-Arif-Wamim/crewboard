@@ -2,10 +2,11 @@
 // lease every third of the lease's duration, then complete it or give it back. With nothing to
 // claim it waits the idle interval; after failures it backs off exponentially. Every wait has
 // jitter, so runners started together do not claim in step.
-import type { StageJobReleaseReason } from '@crewboard/domain';
+import type { StageJobReleaseReason, StageJobResult } from '@crewboard/domain';
 import type { Clock, Random } from '@crewboard/kernel';
 import type { ClaimedJob, FencedAnswer, StageJobApi } from './api.ts';
 import type { JobHandler, JobResult } from './job-handler.ts';
+import { failedRun } from './run-work.ts';
 
 export interface ClaimLoopLog {
   info(details: Record<string, unknown>, message: string): void;
@@ -92,10 +93,30 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
     }
   };
 
+  /**
+   * Completes the job. A planner whose agent never proposed a plan has not succeeded, whatever its
+   * session said: the server refuses that success, and the job fails instead (ADR 0037).
+   */
+  async function completed(job: ClaimedJob, result: StageJobResult): Promise<FencedAnswer> {
+    const answer = await api.complete(job, result, unstoppable);
+    return answer.kind === 'lost' && answer.code === 'PlanNotProposed'
+      ? api.complete(
+          job,
+          failedRun('agent_failed', 'The planner finished without proposing a plan.'),
+          unstoppable,
+        )
+      : answer;
+  }
+
   async function work(job: ClaimedJob): Promise<JobEnd> {
     const startedAtMs = clock.nowEpochMs();
     log.info(
-      { job_id: job.id, ticket_id: job.ticketId, stage: job.stage, attempt: job.attempt },
+      {
+        job_id: job.id,
+        ...(job.briefId === null ? { ticket_id: job.ticketId } : { brief_id: job.briefId }),
+        stage: job.stage,
+        attempt: job.attempt,
+      },
       'claimed a job',
     );
     // Tells the handler to stop: the lease is lost, the credential stopped working, or the runner
@@ -166,7 +187,7 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
     const durationMs = clock.nowEpochMs() - startedAtMs;
     try {
       if (result.kind === 'finished') {
-        const end = settled(job, 'complete', await api.complete(job, result.result, unstoppable));
+        const end = settled(job, 'complete', await completed(job, result.result));
         log.info(
           {
             job_id: job.id,

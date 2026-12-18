@@ -11,12 +11,8 @@ import type { EventActor, EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
 import { reviewStoreIn } from '../reviews/review-store.ts';
 import { bytesField } from '../rows.ts';
-import {
-  stageAttemptPayloadJson,
-  stageJobColumns,
-  stageJobFrom,
-} from '../stage-jobs/stage-job-rows.ts';
-import { stageJobStoreIn } from '../stage-jobs/stage-job-store.ts';
+import { stageJobColumns, stageJobFrom } from '../stage-jobs/stage-job-rows.ts';
+import { insertQueuedJob, stageJobStoreIn } from '../stage-jobs/stage-job-store.ts';
 import { ticketColumns, ticketFrom, ticketIdField } from '../tickets/ticket-reader.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
 
@@ -212,21 +208,8 @@ export function pipelineStoreIn(
 
     findJob: (id: StageJobId) => oneJob('id = $2', [id]),
 
-    queueJob: async (job, event, attachments, traceId) => {
-      await runner.query(
-        `INSERT INTO stage_jobs (
-           id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, base_run_id,
-           queued_at, status, fencing_token, notes, task_token
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'queued', $11, $12, $13)`,
-        [
-          ...[job.id, orgId, job.projectId, job.ticketId, job.runId, job.stage, job.attempt],
-          ...[job.baseCommit, job.baseRunId, new Date(job.queuedAtEpochMs)],
-          ...[job.lease.fencingToken, attachments.notes, Buffer.from(attachments.taskToken)],
-        ],
-      );
-      await append('stage_job.queued', stageAttemptPayloadJson(event.payload), traceId);
-    },
+    queueJob: (job, event, attachments, traceId) =>
+      insertQueuedJob(transaction, eventStore, { job, event, attachments, traceId }),
 
     saveAbandoned: (job, event, traceId) => jobs.saveAbandoned(job, event, traceId),
   };

@@ -14,8 +14,10 @@ export {
 export {
   attachAgentArtifact,
   postAgentProgress,
+  proposeAgentPlan,
   requestAgentReview,
   type AgentWriteDeps,
+  type MadeProposal,
 } from './agent-tools/write-tools.ts';
 export {
   authenticateAgent,
@@ -129,10 +131,37 @@ export {
   type ReviewOpeningInput,
 } from './reviews/reviews.ts';
 export {
+  briefNotFound,
+  planProposalNotFound,
+  type BriefReader,
+  type BriefSnapshot,
+  type BriefStore,
+  type JobBrief,
+  type PlannerStore,
+  type RecordedBrief,
+} from './plans/ports.ts';
+export {
+  approveBriefPlan,
+  failBriefPlanning,
+  plannerStage,
+  readJobBrief,
+  readPlanBrief,
+  rejectBriefPlan,
+  startPlannerAttempt,
+  submitPlanBrief,
+  type BriefDeps,
+  type DecidedPlan,
+  type PlanDecisionFailure,
+  type PlanDecisionInput,
+  type PlannerDeps,
+  type StartedPlannerAttempt,
+} from './plans/plans.ts';
+export {
   stageVerdict,
   startStageAttempt,
   type SentBack,
   type StageFailureReason,
+  type StageRole,
   type StageVerdict,
   type StartedAttempt,
 } from './pipelines/stage-attempts.ts';

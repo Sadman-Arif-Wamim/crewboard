@@ -85,6 +85,7 @@ function aJob(): ClaimedJob {
     id: 'example-job',
     projectId: 'example-project',
     ticketId: 'example-ticket',
+    briefId: null,
     runId: 'example-run',
     stage: 'build',
     attempt: 1,

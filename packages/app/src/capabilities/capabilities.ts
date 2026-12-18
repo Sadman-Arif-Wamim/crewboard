@@ -1,5 +1,4 @@
 import {
-  agentTools,
   capabilityFor,
   checkStageJobWrite,
   type CapabilityLifetimeMs,
@@ -46,10 +45,7 @@ export function mintRunCapability(
     if (!leased.ok) {
       return leased;
     }
-    const capability = capabilityFor(leased.value, deps.clock, {
-      tools: agentTools,
-      lifetimeMs: deps.lifetimeMs,
-    });
+    const capability = capabilityFor(leased.value, deps.clock, { lifetimeMs: deps.lifetimeMs });
     return ok({
       token: await deps.tokens.sign(capability),
       expiresAtEpochMs: capability.expiresAtEpochMs,

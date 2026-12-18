@@ -5,11 +5,16 @@ import {
   admitProgress,
   attachArtifact,
   parseArtifactDraft,
+  parsePlanDraft,
   parseProgressBatch,
   parseReviewSummary,
+  proposePlan,
   requestReview,
   type AgentTool,
   type ArtifactLimitReached,
+  type BriefDecided,
+  type BriefNotFound,
+  type InvalidPlan,
   type InvalidArtifact,
   type InvalidProgress,
   type InvalidReviewSummary,
@@ -19,13 +24,16 @@ import {
   type ToolCallRefusal,
 } from '@crewboard/domain';
 import {
+  err,
   ok,
+  PlanProposalId,
   type ArtifactId,
   type CancellationSignal,
   type Clock,
   type IdGenerator,
   type Result,
 } from '@crewboard/kernel';
+import { briefNotFound, type BriefStore } from '../plans/ports.ts';
 import type { ProgressStore, StageJobStore } from '../stage-jobs/ports.ts';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
 import { decideAndRecord, type AgentCall } from './decide.ts';
@@ -141,6 +149,60 @@ export function requestAgentReview(
         }
         await deps.reviews.add(job, review.value.request, review.value.event, call.traceId);
         return ok(undefined);
+      },
+    ),
+  );
+}
+
+/** A proposal the planner made: its ID, and its place among the brief's proposals. */
+export interface MadeProposal {
+  readonly proposalId: PlanProposalId;
+  readonly number: number;
+}
+
+/**
+ * Proposes the planner's plan for its brief (ADR 0037). The plan is checked whole, and every
+ * problem goes back to the agent at once; a valid plan becomes the brief's latest proposal, the
+ * only one a person can approve. Only a planner's capability carries this tool.
+ */
+export function proposeAgentPlan(
+  deps: AgentWriteDeps & { readonly ids: IdGenerator; readonly briefs: BriefStore },
+  call: AgentCall & { readonly plan: unknown },
+  signal: CancellationSignal,
+): Promise<Result<MadeProposal, ToolCallRefusal | InvalidPlan | BriefDecided | BriefNotFound>> {
+  return inUseCaseSpan(deps.tracer, 'proposeAgentPlan', () =>
+    withAuthorizedJob<MadeProposal, InvalidPlan | BriefDecided | BriefNotFound>(
+      deps,
+      'propose_plan',
+      call,
+      signal,
+      async (job) => {
+        if (job.subject.kind !== 'brief') {
+          throw new Error('A ticket’s run was allowed to propose a plan.');
+        }
+        const plan = parsePlanDraft(call.plan);
+        if (!plan.ok) {
+          return plan;
+        }
+        // Locked after the job, the order every writer of a planner's job and brief keeps.
+        const brief = await deps.briefs.lockBrief(job.subject.briefId);
+        if (brief === undefined) {
+          return err(briefNotFound);
+        }
+        const number = (await deps.briefs.countProposals(brief.id)) + 1;
+        const proposed = proposePlan(deps, brief, {
+          id: PlanProposalId.generate(deps.ids),
+          number,
+          jobId: job.id,
+          runId: job.runId,
+          plan: plan.value,
+        });
+        if (!proposed.ok) {
+          return proposed;
+        }
+        const { proposal, event } = proposed.value;
+        await deps.briefs.saveProposal(proposed.value.brief, proposal, event, call.traceId);
+        return ok({ proposalId: proposal.id, number });
       },
     ),
   );

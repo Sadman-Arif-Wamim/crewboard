@@ -8,14 +8,13 @@ import {
   type Result,
   type RunId,
   type StageJobId,
-  type TicketId,
 } from '@crewboard/kernel';
 import type { FencingToken } from '../lease/lease.ts';
-import type { LeasedStageJob } from '../stage-job/stage-job.ts';
+import type { LeasedStageJob, StageJobSubject } from '../stage-job/stage-job.ts';
 import type { InvalidCapabilityLifetime } from './errors.ts';
 
-/** The board's tools an agent can be given (ADR 0005). */
-export const agentTools = [
+/** The board's tools an agent working on a ticket is given (ADR 0005). */
+export const ticketTools = [
   'get_ticket',
   'list_dependencies',
   'post_progress',
@@ -23,16 +22,27 @@ export const agentTools = [
   'request_review',
   'ask_human',
 ] as const;
+
+/** The board's tools a planner working on a brief is given: only proposing its plan (ADR 0037). */
+export const plannerTools = ['propose_plan'] as const;
+
+/** Every tool of the board an agent can be given (ADR 0005). */
+export const agentTools = [...ticketTools, ...plannerTools] as const;
 export type AgentTool = (typeof agentTools)[number];
 
+/** The tools a run's capability carries: a ticket's tools, or a planner's, never both. */
+export function toolsFor(subject: StageJobSubject): readonly AgentTool[] {
+  return subject.kind === 'ticket' ? ticketTools : plannerTools;
+}
+
 /**
- * What one run's agent may do (ADR 0011): these tools, on this ticket, until it expires or the
- * job's lease moves on. It names the job because each job has fencing tokens of its own.
+ * What one run's agent may do (ADR 0011): these tools, on this ticket or brief, until it expires
+ * or the job's lease moves on. It names the job because each job has fencing tokens of its own.
  */
 export interface RunCapability {
   readonly orgId: OrgId;
   readonly projectId: ProjectId;
-  readonly ticketId: TicketId;
+  readonly subject: StageJobSubject;
   readonly runId: RunId;
   readonly jobId: StageJobId;
   readonly fencingToken: FencingToken;
@@ -65,21 +75,24 @@ export function parseCapabilityLifetime(
   });
 }
 
-/** The capability of the run that holds the job's lease, lasting at most `lifetimeMs` from now. */
+/**
+ * The capability of the run that holds the job's lease, lasting at most `lifetimeMs` from now,
+ * with the tools of its kind of job.
+ */
 export function capabilityFor(
   job: LeasedStageJob,
   clock: Clock,
-  input: { readonly tools: readonly AgentTool[]; readonly lifetimeMs: CapabilityLifetimeMs },
+  input: { readonly lifetimeMs: CapabilityLifetimeMs },
 ): RunCapability {
   const endsAtEpochMs = clock.nowEpochMs() + input.lifetimeMs;
   return {
     orgId: job.orgId,
     projectId: job.projectId,
-    ticketId: job.ticketId,
+    subject: job.subject,
     runId: job.runId,
     jobId: job.id,
     fencingToken: job.lease.fencingToken,
-    tools: input.tools,
+    tools: toolsFor(job.subject),
     expiresAtEpochMs: endsAtEpochMs - (endsAtEpochMs % 1_000),
   };
 }

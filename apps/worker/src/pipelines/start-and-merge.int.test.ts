@@ -22,7 +22,12 @@ import {
   startupTimeoutMs,
   type TestPostgres,
 } from '@crewboard/db/testing';
-import { eventCatalogue, parseLeaseDuration, type LeasedStageJob } from '@crewboard/domain';
+import {
+  eventCatalogue,
+  parseLeaseDuration,
+  ticketIdOf,
+  type LeasedStageJob,
+} from '@crewboard/domain';
 import { ProjectId, RunnerId, TicketId } from '@crewboard/kernel';
 import {
   systemClock as clock,
@@ -215,7 +220,7 @@ async function aProject() {
       ),
     );
     expect(completed).toMatchObject({ ok: true });
-    await statusBecomes(job.ticketId, 'InReview');
+    await statusBecomes(ticketIdOf(job), 'InReview');
     return commit;
   };
   /** A person approves `commit` through the server's use case; the outbox tells the workflow. */
@@ -290,7 +295,7 @@ describe('starting and merging tickets', () => {
       let merge: string | undefined;
       for (const [index, ticket] of [first, second, third].entries()) {
         const job = await project.claim();
-        expect(job.ticketId).toBe(ticket);
+        expect(ticketIdOf(job)).toBe(ticket);
         if (merge !== undefined) {
           // Fails unless the commit the ticket starts from contains the merge before it.
           await project.repository.run('merge-base', '--is-ancestor', merge, job.baseCommit);

@@ -3,6 +3,7 @@
 import type {
   AgentArtifactStore,
   AgentReviewStore,
+  BriefStore,
   DependencyReader,
   ProgressStore,
   StageJobReader,
@@ -40,6 +41,8 @@ export interface AgentToolDeps extends AgentToolConfig {
   readonly idempotentWrites: IdempotentWrites;
   readonly stageJobStoreIn: (transaction: OrgTransaction) => StageJobStore;
   readonly progressStoreIn: (transaction: OrgTransaction) => ProgressStore;
+  /** A planner's brief, for its proposals (ADR 0037). */
+  readonly briefStoreIn: (transaction: OrgTransaction) => BriefStore;
 }
 
 /** The agent behind one request. Its token is not here: nothing past authentication needs it. */
@@ -49,6 +52,11 @@ export interface AgentCaller {
   /** Takes the caller's own token out of text it sent, so it is never stored or logged. */
   readonly redact: (text: string) => string;
   readonly log: { error(details: object, message: string): void };
+}
+
+/** Whether the caller's run may call `tool`: only those tools are listed to it. */
+export function offers(caller: AgentCaller, tool: string): boolean {
+  return (caller.capability.tools as readonly string[]).includes(tool);
 }
 
 /** An error the agent can act on: the code says what happened, the message what it means. */

@@ -1,5 +1,10 @@
 // The board's tools that only read (P1-29). Each asks the policy on the job as it is now.
-import type { AgentTool, LeasedStageJob, ToolCallRefusal } from '@crewboard/domain';
+import {
+  ticketIdOf,
+  type AgentTool,
+  type LeasedStageJob,
+  type ToolCallRefusal,
+} from '@crewboard/domain';
 import {
   ok,
   type CancellationSignal,
@@ -48,8 +53,9 @@ export function readAgentTicket(
 ): Promise<Result<FoundTicket, AgentReadFailure>> {
   return inUseCaseSpan(deps.tracer, 'readAgentTicket', async () => {
     const job = await authorized(deps, 'get_ticket', read, signal);
+    // Only a ticket's capability carries this tool, so the job is a ticket's.
     return job.ok
-      ? deps.tickets.get(job.value.orgId, job.value.projectId, job.value.ticketId, signal)
+      ? deps.tickets.get(job.value.orgId, job.value.projectId, ticketIdOf(job.value), signal)
       : job;
   });
 }
@@ -65,7 +71,9 @@ export function listAgentDependencies(
     if (!job.ok) {
       return job;
     }
-    const { orgId, projectId, ticketId } = job.value;
-    return ok(await deps.dependencies.dependenciesOf(orgId, projectId, ticketId, signal));
+    const { orgId, projectId } = job.value;
+    return ok(
+      await deps.dependencies.dependenciesOf(orgId, projectId, ticketIdOf(job.value), signal),
+    );
   });
 }

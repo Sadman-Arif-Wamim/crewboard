@@ -28,6 +28,7 @@ const aJob: ClaimedJob = {
   id: '01936d8a-0000-7000-8000-000000000010',
   projectId: '01936d8a-0000-7000-8000-000000000011',
   ticketId: '01936d8a-0000-7000-8000-000000000012',
+  briefId: null,
   runId: '01936d8a-0000-7000-8000-000000000013',
   stage: 'build',
   attempt: 1,
@@ -63,6 +64,7 @@ function deferred<T>() {
 function aLoop(script: {
   readonly claims?: Scripted<ClaimAnswer>[];
   readonly renewals?: Scripted<FencedAnswer>[];
+  readonly completions?: Scripted<FencedAnswer>[];
   readonly handler?: JobHandler;
 }) {
   const clock = createManualClock({ startEpochMs: Date.UTC(2027, 0, 15, 8) });
@@ -89,7 +91,7 @@ function aLoop(script: {
     },
     complete: (_job, result) => {
       calls.push(`complete ${result.outcome}`);
-      return Promise.resolve({ kind: 'done' });
+      return answer(script.completions, { kind: 'done' });
     },
   };
   const log = (level: string) => (_details: Record<string, unknown>, message: string) => {
@@ -220,6 +222,18 @@ describe('startClaimLoop', () => {
     const { loop, calls, logs } = aLoop({ claims: [{ kind: 'claimed', job: aJob }] });
     await expect.poll(() => calls).toEqual(['claim', 'complete failed', 'claim']);
     expect(logs).toContainEqual({ level: 'info', message: 'completed the job' });
+    await loop.stop();
+  });
+
+  it('fails a planner’s job whose success the server refuses for want of a plan', async () => {
+    const { loop, calls } = aLoop({
+      claims: [{ kind: 'claimed', job: { ...aJob, ticketId: null, briefId: aJob.ticketId } }],
+      completions: [{ kind: 'lost', code: 'PlanNotProposed' }],
+      handler: { run: () => Promise.resolve({ kind: 'finished', result: succeededRun }) },
+    });
+    await expect
+      .poll(() => calls)
+      .toEqual(['claim', 'complete succeeded', 'complete failed', 'claim']);
     await loop.stop();
   });
 

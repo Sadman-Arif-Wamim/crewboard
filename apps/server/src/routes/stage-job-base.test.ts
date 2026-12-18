@@ -18,6 +18,7 @@ import {
   parseLeaseDuration,
   parseRunnerName,
   runBranchName,
+  ticketIdOf,
   type QueuedStageJob,
 } from '@crewboard/domain';
 import { OrgId, ProjectId, RunId, RunnerId, StageJobId, TicketId, UserId } from '@crewboard/kernel';
@@ -82,7 +83,8 @@ async function aClaimedJob(baseRunId: RunId | null, notes: string | null) {
   );
   const job: QueuedStageJob = {
     ...{ id: StageJobId.generate(ids), orgId, projectId: ProjectId.generate(ids) },
-    ...{ ticketId: TicketId.generate(ids), runId: RunId.generate(ids), stage: 'build' },
+    ...{ subject: { kind: 'ticket', ticketId: TicketId.generate(ids) } as const },
+    ...{ runId: RunId.generate(ids), stage: 'build' },
     ...{ attempt: 1, baseCommit, baseRunId, queuedAtEpochMs: clock.nowEpochMs() },
     status: 'queued',
     lease: { status: 'available', fencingToken: parsed(parseFencingToken(0)) },
@@ -158,7 +160,7 @@ describe('the work a stage job starts from', () => {
     });
     expect((await read('repository')).statusCode).toBe(200);
     expect(requests).toMatchObject([
-      { baseCommit, baseBranch: runBranchName(job.ticketId, baseRunId) },
+      { baseCommit, baseBranch: runBranchName(ticketIdOf(job), baseRunId) },
     ]);
     expect((await read('ticket')).json()).toMatchObject({ notes: 'A test failed.' });
     await server.close();

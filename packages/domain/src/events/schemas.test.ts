@@ -42,6 +42,23 @@ const agent = {
   fencing_token: 3,
 };
 const decided = { ...agent, tool: 'get_ticket', decision: 'refused', reason: 'wrong_ticket' };
+const briefId = '01936d8a-0000-7000-8000-00000000000b';
+const proposalId = '01936d8a-0000-7000-8000-00000000000c';
+const brief = { org_id: orgId, project_id: projectId, brief_id: briefId };
+/** The same IDs as a ticket's, for a planner's job on a brief. */
+function forBrief<T extends { ticket_id: string }>(
+  payload: T,
+): Omit<T, 'ticket_id'> & { brief_id: string } {
+  const rest: Partial<T> = { ...payload };
+  delete rest.ticket_id;
+  return { ...(rest as Omit<T, 'ticket_id'>), brief_id: briefId };
+}
+const plannerCall = {
+  ...forBrief(decided),
+  tool: 'propose_plan',
+  decision: 'allowed',
+  reason: null,
+};
 const attached = { ...agent, artifact_id: '01936d8a-0000-7000-8000-000000000009' };
 const review = { ...ticket, review_id: '01936d8a-0000-7000-8000-00000000000a' };
 const opened = { ...review, run_id: stageJob.run_id, commit };
@@ -117,11 +134,36 @@ const valid = [
   ['tool_call.decided', { ...decided, decision: 'allowed', reason: null }],
   ['artifact.attached', attached],
   ['review.requested', agent],
+  ['stage_job.queued', forBrief(stageAttempt)],
+  ['stage_job.abandoned', forBrief(abandoned)],
+  ['stage_job.claimed', forBrief(stageJob)],
+  ['stage_job.released', forBrief({ ...stageJob, reason: 'shutdown' })],
+  ['stage_job.completed', forBrief({ ...stageJob, outcome: 'succeeded' })],
+  ['tool_call.decided', plannerCall],
+  ['tool_call.decided', { ...decided, tool: 'propose_plan' }],
+  ['brief.submitted', { ...brief, submitted_by: userId }],
+  [
+    'plan.proposed',
+    { ...brief, proposal_id: proposalId, run_id: stageJob.run_id, job_id: stageJob.job_id },
+  ],
+  [
+    'plan.approved',
+    { ...brief, proposal_id: proposalId, approved_by: userId, ticket_ids: [ticketId] },
+  ],
+  ['plan.rejected', { ...brief, proposal_id: proposalId, rejected_by: userId }],
+  ['brief.planning_failed', brief],
 ] as const;
 
+/** Writers always write the latest version (ADR 0010). */
+function latestOf(type: string): number {
+  return Object.hasOwn(eventCatalogue, type)
+    ? eventCatalogue[type as keyof typeof eventCatalogue].latestVersion
+    : 1;
+}
+
 describe('the catalogue event types', () => {
-  it.each(valid)('accept a %s payload at version 1', (type, payload) => {
-    expect(checkNewEvent(eventCatalogue, { type, version: 1, payload }).ok).toBe(true);
+  it.each(valid)('accept a %s payload at its latest version', (type, payload) => {
+    expect(checkNewEvent(eventCatalogue, { type, version: latestOf(type), payload }).ok).toBe(true);
   });
 
   it.each([
@@ -241,16 +283,51 @@ describe('the catalogue event types', () => {
     ['artifact.attached', { ...attached, name: 'Test report' }, 'payload'],
     ['review.requested', { ...agent, summary: 'Done.' }, 'payload'],
     ['review.requested', { ...agent, fencing_token: 0 }, 'payload.fencing_token'],
+    ['stage_job.claimed', { ...stageJob, brief_id: briefId }, 'payload.ticket_id'],
+    ['stage_job.claimed', { ...forBrief(stageJob), brief_id: 'x' }, 'payload.brief_id'],
+    ['stage_job.queued', { ...forBrief(stageAttempt), brief_id: undefined }, 'payload.ticket_id'],
+    ['tool_call.decided', { ...plannerCall, ticket_id: ticketId }, 'payload.ticket_id'],
+    ['artifact.attached', forBrief(attached), 'payload.ticket_id'],
+    [
+      'plan.approved',
+      { ...brief, proposal_id: proposalId, approved_by: userId, ticket_ids: [] },
+      'payload.ticket_ids',
+    ],
+    [
+      'plan.rejected',
+      { ...brief, proposal_id: proposalId, rejected_by: userId, reason: 'No' },
+      'payload',
+    ],
+    ['brief.submitted', { ...brief, submitted_by: userId, title: 'Notes' }, 'payload'],
   ])('refuse an invalid %s payload at %j', (type, payload, path) => {
-    expect(checkNewEvent(eventCatalogue, { type, version: 1, payload })).toMatchObject({
-      ok: false,
-      error: { code: 'InvalidEventPayload', path },
-    });
+    expect(checkNewEvent(eventCatalogue, { type, version: latestOf(type), payload })).toMatchObject(
+      {
+        ok: false,
+        error: { code: 'InvalidEventPayload', path },
+      },
+    );
   });
 
-  it('have no version past 1 yet', () => {
+  it('refuse a planner’s tool at version 1 of tool_call.decided', () => {
+    const upcast = eventCatalogue['tool_call.decided'].readVersion(1, {
+      ...decided,
+      tool: 'propose_plan',
+    });
+
+    expect(upcast).toMatchObject({ ok: false, error: { path: 'payload.tool' } });
+  });
+
+  it('have version 2 only for the events of jobs, which may be a brief’s', () => {
+    const second = [
+      'stage_job.queued',
+      'stage_job.claimed',
+      'stage_job.released',
+      'stage_job.completed',
+      'stage_job.abandoned',
+      'tool_call.decided',
+    ];
     for (const [type, versions] of Object.entries(eventCatalogue)) {
-      expect(versions.latestVersion, type).toBe(1);
+      expect(versions.latestVersion, type).toBe(second.includes(type) ? 2 : 1);
     }
   });
 });
