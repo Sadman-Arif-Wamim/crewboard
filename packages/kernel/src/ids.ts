@@ -105,6 +105,10 @@ export const ChallengeId: IdKind<ChallengeId> = defineId('ChallengeId');
 export type ArtifactId = Brand<string, 'ArtifactId'>;
 export const ArtifactId: IdKind<ArtifactId> = defineId('ArtifactId');
 
+/** Identifies one review a ticket's pipeline opened for a person's decision. */
+export type ReviewId = Brand<string, 'ReviewId'>;
+export const ReviewId: IdKind<ReviewId> = defineId('ReviewId');
+
 /** Identifies one event in an organization's event log. */
 export type EventId = Brand<string, 'EventId'>;
 export const EventId: IdKind<EventId> = defineId('EventId');
