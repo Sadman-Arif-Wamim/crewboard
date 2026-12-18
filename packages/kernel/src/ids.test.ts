@@ -8,6 +8,7 @@ import {
   OrgId,
   PasskeyId,
   ProjectId,
+  ReviewId,
   RunId,
   RunnerId,
   RunnerPairingId,
@@ -52,6 +53,7 @@ const idKinds: readonly (readonly [string, IdKind<string>])[] = [
   ['SessionId', SessionId],
   ['ChallengeId', ChallengeId],
   ['ArtifactId', ArtifactId],
+  ['ReviewId', ReviewId],
 ];
 
 describe('parseUuid', () => {

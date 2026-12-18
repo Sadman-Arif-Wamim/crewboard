@@ -2,6 +2,7 @@ import {
   ArtifactId,
   OrgId,
   ProjectId,
+  ReviewId,
   RunId,
   RunnerId,
   StageJobId,
@@ -14,6 +15,7 @@ import { agentTools } from '../capability/capability.ts';
 import { toolCallDecisions, toolCallRefusalReasons } from '../capability/decision.ts';
 import type { MembershipRole } from '../identity/sign-up.ts';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
+import { reviewDecisionKinds } from '../review/review.ts';
 import {
   stageJobAbandonReasons,
   stageJobOutcomes,
@@ -130,6 +132,27 @@ export const eventCatalogue = {
   // What conflicted quotes the repository's files, so it stays beside the merge. `run_id` is the
   // new build run.
   'ticket.merge_conflicted': eventType(ticketRunChange),
+  // A pipeline waits for a person's decision on exactly `commit`. `run_id` is the run whose branch
+  // holds it, null when no run changed anything yet.
+  'ticket.review_opened': eventType(
+    z.strictObject({
+      ...ticketFields,
+      review_id: id(ReviewId),
+      run_id: id(RunId).nullable(),
+      commit: commitId,
+    }),
+  ),
+  // A person's comment is their words, so it stays beside the review.
+  'ticket.review_decided': eventType(
+    z.strictObject({
+      ...ticketFields,
+      review_id: id(ReviewId),
+      commit: commitId,
+      decision: z.enum(reviewDecisionKinds),
+      decided_by: id(UserId),
+    }),
+  ),
+  'ticket.review_closed': eventType(z.strictObject({ ...ticketFields, review_id: id(ReviewId) })),
   // Why it was blocked is free text, so it stays on the ticket.
   'ticket.blocked': eventType(z.strictObject({ ...ticketFields, from: z.enum(TicketStatus) })),
   'ticket.unblocked': eventType(ticketChange),

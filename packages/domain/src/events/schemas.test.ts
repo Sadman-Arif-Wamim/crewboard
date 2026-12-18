@@ -43,6 +43,9 @@ const agent = {
 };
 const decided = { ...agent, tool: 'get_ticket', decision: 'refused', reason: 'wrong_ticket' };
 const attached = { ...agent, artifact_id: '01936d8a-0000-7000-8000-000000000009' };
+const review = { ...ticket, review_id: '01936d8a-0000-7000-8000-00000000000a' };
+const opened = { ...review, run_id: stageJob.run_id, commit };
+const reviewDecided = { ...review, commit, decision: 'approved', decided_by: userId };
 
 // The payloads the identity store writes at sign-up, the project store at creation, the
 // repository store when a project's repository is ready, and the ticket store at creation and
@@ -97,6 +100,11 @@ const valid = [
   ['ticket.approved', { ...ticket, approved_by: userId }],
   ['ticket.blocked', { ...ticket, from: 'InQa' }],
   ['ticket.merged', merged],
+  ['ticket.review_opened', opened],
+  ['ticket.review_opened', { ...opened, run_id: null }],
+  ['ticket.review_decided', reviewDecided],
+  ['ticket.review_decided', { ...reviewDecided, decision: 'changes_requested' }],
+  ['ticket.review_closed', review],
   ['stage_job.queued', stageAttempt],
   ['stage_job.abandoned', abandoned],
   ['stage_job.abandoned', { ...abandoned, reason: 'superseded' }],
@@ -209,6 +217,11 @@ describe('the catalogue event types', () => {
     ['ticket.merge_conflicted', { ...ticketRun, summary: 'a.txt' }, 'payload'],
     ['ticket.blocked', { ...ticket, from: 'in_qa' }, 'payload.from'],
     ['ticket.blocked', { ...ticket, from: 'InQa', reason: 'Tests fail' }, 'payload'],
+    ['ticket.review_opened', review, 'payload.run_id'],
+    ['ticket.review_opened', { ...opened, commit: 'HEAD' }, 'payload.commit'],
+    ['ticket.review_decided', { ...reviewDecided, decision: 'maybe' }, 'payload.decision'],
+    ['ticket.review_decided', { ...reviewDecided, comment: 'Rename it.' }, 'payload'],
+    ['ticket.review_closed', ticket, 'payload.review_id'],
     ['stage_job.queued', stageJob, 'payload'],
     ['stage_job.abandoned', { ...abandoned, fencing_token: -1 }, 'payload.fencing_token'],
     ['stage_job.abandoned', { ...abandoned, reason: 'bored' }, 'payload.reason'],
