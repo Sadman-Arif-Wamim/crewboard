@@ -27,6 +27,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sessionCookieName } from '../auth/cookies.ts';
 import {
+  unavailableBriefDeps,
   unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableRunnerDeps,
@@ -107,6 +108,7 @@ beforeAll(async () => {
         reviewReader: createReviewReader({ pool: app, eventStore }),
         // The diff against real git is in repositories/run-diffs.int.test.ts.
         differ: { diff: () => Promise.resolve({ kind: 'diff', files: [] }) },
+        ...unavailableBriefDeps(),
       },
     },
   );

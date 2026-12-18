@@ -34,7 +34,7 @@ export function aLeasedJob<C extends Clock>({
         id: StageJobId.generate(ids),
         orgId: OrgId.generate(ids),
         projectId: ProjectId.generate(ids),
-        ticketId: TicketId.generate(ids),
+        subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
         runId: RunId.generate(ids),
         stage: 'build',
         attempt: 1,
@@ -51,7 +51,7 @@ export function aLeasedJob<C extends Clock>({
   const runIds = {
     orgId: job.orgId,
     projectId: job.projectId,
-    ticketId: job.ticketId,
+    subject: job.subject,
     runId: job.runId,
     jobId: job.id,
     fencingToken: 5,

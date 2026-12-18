@@ -128,7 +128,7 @@ describe('createSimAgent', () => {
 
   it('fails clearly on an unknown script ID, listing the known ones', async () => {
     await expect(runPrompt('script: no-such-script')).rejects.toThrow(
-      'no script has the ID "no-such-script". Known scripts: add-greeting, refuse, work-ticket.',
+      'no script has the ID "no-such-script". Known scripts: add-greeting, plan-brief, refuse, work-ticket.',
     );
   });
 

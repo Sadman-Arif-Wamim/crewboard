@@ -4,6 +4,7 @@ import {
   completeJob,
   releaseJob,
   renewJobLease,
+  type BriefReader,
   type CapabilityTokens,
   type ProgressStore,
   type RunBranches,
@@ -17,6 +18,7 @@ import {
   parseStageJobResult,
   runBranchName,
   stageJobReleaseReasons,
+  ticketIdOf,
   type CapabilityLifetimeMs,
   type LeasedStageJob,
   type LeaseDurationMs,
@@ -80,6 +82,8 @@ export interface StageJobRouteDeps extends StageJobRouteConfig {
   readonly ids: IdGenerator;
   readonly tracer: Tracer;
   readonly traceId: () => string;
+  /** Planners' briefs, for the runner's fenced read (ADR 0037). */
+  readonly briefReader: BriefReader;
 }
 
 const tags = ['stage jobs'];
@@ -105,9 +109,15 @@ const claimedSchema = z.object({
   job: z.object({
     id: z.string(),
     project_id: z.string(),
-    ticket_id: z.string(),
+    kind: z
+      .enum(['ticket', 'brief'])
+      .describe(
+        'ticket: a stage of a ticket’s pipeline. brief: a planner’s run, which proposes a plan for the brief through the propose_plan tool and changes no code (ADR 0037).',
+      ),
+    ticket_id: z.string().nullable().describe('The ticket of a ticket’s job; null for a brief’s.'),
+    brief_id: z.string().nullable().describe('The brief of a planner’s job; null for a ticket’s.'),
     run_id: z.string(),
-    stage: z.string().describe('The stage of the ticket’s pipeline to run.'),
+    stage: z.string().describe('The stage to run, such as build, or plan for a brief.'),
     attempt: z.number().int().describe('1 for the stage’s first attempt.'),
     base_commit: z
       .string()
@@ -182,7 +192,9 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
           job: {
             id: job.id,
             project_id: job.projectId,
-            ticket_id: job.ticketId,
+            kind: job.subject.kind,
+            ticket_id: job.subject.kind === 'ticket' ? job.subject.ticketId : null,
+            brief_id: job.subject.kind === 'brief' ? job.subject.briefId : null,
             run_id: job.runId,
             stage: job.stage,
             attempt: job.attempt,
@@ -318,7 +330,8 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
             orgId: job.orgId,
             projectId: job.projectId,
             baseCommit: job.baseCommit,
-            baseBranch: job.baseRunId === null ? null : runBranchName(job.ticketId, job.baseRunId),
+            baseBranch:
+              job.baseRunId === null ? null : runBranchName(ticketIdOf(job), job.baseRunId),
           },
           signal,
         );
@@ -369,6 +382,7 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
     clock: deps.clock,
     tracer: deps.tracer,
     stageJobReader: deps.stageJobReader,
+    briefReader: deps.briefReader,
     progressStoreIn: deps.progressStoreIn,
     branches: deps.branches,
     capabilityTokens: deps.capabilityTokens,

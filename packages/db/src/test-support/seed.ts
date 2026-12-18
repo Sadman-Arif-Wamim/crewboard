@@ -4,8 +4,10 @@ import { createHash } from 'node:crypto';
 import { progressEntryBytes, type ProgressEntry } from '@crewboard/domain';
 import {
   ArtifactId,
+  BriefId,
   LeaseId,
   OrgId,
+  PlanProposalId,
   ProjectId,
   ReviewId,
   RunId,
@@ -36,8 +38,8 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
 /**
  * An organization with a member, a project with two tickets, one waiting for the other, an
  * idempotency record, a paired runner holding a stage job of the first ticket, with one progress
- * entry, an artifact and a request for a review, a merge of the other ticket, and a request to pair
- * another runner.
+ * entry, an artifact and a request for a review, a merge of the other ticket, a request to pair
+ * another runner, and a brief with a planner's job and its proposal.
  */
 export async function aPopulatedOrganization(
   owner: DatabasePool,
@@ -148,7 +150,139 @@ export async function aPopulatedOrganization(
      )`,
     [orgId, ReviewId.generate(ids), projectId, ticketId, exampleBaseCommit, userId],
   );
+  const briefId = await aBrief(owner, ids, { orgId, projectId, submittedBy: userId });
+  // Abandoned, so no claim in a test of this organization ever picks it up.
+  const plannerJobId = StageJobId.generate(ids);
+  await owner.query(
+    `INSERT INTO stage_jobs (
+       id, org_id, project_id, brief_id, run_id, stage, attempt, base_commit, queued_at, status,
+       fencing_token, abandoned_at, abandon_reason
+     )
+     VALUES ($1, $2, $3, $4, $5, 'plan', 1, $6, now(), 'abandoned', 1, now(), 'superseded')`,
+    [plannerJobId, orgId, projectId, briefId, RunId.generate(ids), exampleBaseCommit],
+  );
+  await aPlanProposal(owner, ids, { orgId, projectId, briefId, jobId: plannerJobId });
   return { orgId, userId, projectId };
+}
+
+/** A project of the organization whose repository is ready, as a worker records it. */
+export async function aReadyProject(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  orgId: OrgId,
+): Promise<ProjectId> {
+  const projectId = ProjectId.generate(ids);
+  await owner.query('INSERT INTO projects (id, org_id, key, name) VALUES ($1, $2, $3, $4)', [
+    projectId,
+    orgId,
+    'PLAN',
+    'Example Project',
+  ]);
+  await owner.query(
+    'INSERT INTO project_repositories (project_id, org_id, initial_commit, ready_at) VALUES ($1, $2, $3, now())',
+    [projectId, orgId, exampleBaseCommit],
+  );
+  return projectId;
+}
+
+/** A runner of the organization that `approvedBy` paired. Its credential hash is its ID's own. */
+export async function aPairedRunner(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  runner: { readonly orgId: OrgId; readonly approvedBy: UserId },
+): Promise<RunnerId> {
+  const runnerId = RunnerId.generate(ids);
+  await owner.query(
+    `INSERT INTO runners (id, org_id, name, credential_hash, approved_by, paired_at, last_seen_at)
+     VALUES ($1, $2, 'example-runner', $3, $4, now(), now())`,
+    [runnerId, runner.orgId, createHash('sha256').update(runnerId).digest(), runner.approvedBy],
+  );
+  return runnerId;
+}
+
+/** A brief a person submitted, still planning. */
+export async function aBrief(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  brief: { readonly orgId: OrgId; readonly projectId: ProjectId; readonly submittedBy: UserId },
+): Promise<BriefId> {
+  const id = BriefId.generate(ids);
+  await owner.query(
+    `INSERT INTO briefs (org_id, id, project_id, title, body, submitted_by, submitted_at, status)
+     VALUES ($1, $2, $3, 'Example brief', 'Build an example.', $4, now(), 'planning')`,
+    [brief.orgId, id, brief.projectId, brief.submittedBy],
+  );
+  return id;
+}
+
+/** A queued planner's job of the brief, starting from `exampleBaseCommit` with token 0. */
+export async function aQueuedPlannerJob(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  job: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly briefId: BriefId;
+    readonly queuedAtEpochMs: number;
+  },
+): Promise<StageJobId> {
+  const id = StageJobId.generate(ids);
+  await owner.query(
+    `INSERT INTO stage_jobs (
+       id, org_id, project_id, brief_id, run_id, stage, attempt, base_commit, queued_at, status,
+       fencing_token
+     )
+     VALUES ($1, $2, $3, $4, $5, 'plan', 1, $6, $7, 'queued', 0)`,
+    [
+      id,
+      job.orgId,
+      job.projectId,
+      job.briefId,
+      RunId.generate(ids),
+      exampleBaseCommit,
+      new Date(job.queuedAtEpochMs),
+    ],
+  );
+  return id;
+}
+
+/** The brief's next proposal, of one ticket, which becomes the brief's latest. */
+export async function aPlanProposal(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  proposal: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly briefId: BriefId;
+    readonly jobId: StageJobId;
+  },
+): Promise<PlanProposalId> {
+  const id = PlanProposalId.generate(ids);
+  const plan = {
+    tickets: [
+      { key: 'example', title: 'An example', description: '', lane: 'backend', blocked_by: [] },
+    ],
+  };
+  await owner.query(
+    `INSERT INTO plan_proposals (org_id, id, brief_id, project_id, number, job_id, run_id, plan, proposed_at)
+     SELECT $1, $2, $3, $4,
+       (SELECT count(*) + 1 FROM plan_proposals WHERE org_id = $1 AND brief_id = $3),
+       j.id, j.run_id, $6, now()
+     FROM stage_jobs AS j WHERE j.org_id = $1 AND j.id = $5`,
+    [
+      proposal.orgId,
+      id,
+      proposal.briefId,
+      proposal.projectId,
+      proposal.jobId,
+      JSON.stringify(plan),
+    ],
+  );
+  await owner.query(
+    "UPDATE briefs SET status = 'proposed', proposal_id = $3 WHERE org_id = $1 AND id = $2",
+    [proposal.orgId, proposal.briefId, id],
+  );
+  return id;
 }
 
 /**

@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { upcastEvent, type EventCatalogue } from './catalogue.ts';
 import exampleV1 from './golden-examples/example.member_joined/v1.json' with { type: 'json' };
 import exampleV2 from './golden-examples/example.member_joined/v2.json' with { type: 'json' };
+import stageJobAbandonedV1 from './golden-examples/stage_job.abandoned/v1.json' with { type: 'json' };
+import stageJobClaimedV1 from './golden-examples/stage_job.claimed/v1.json' with { type: 'json' };
+import stageJobCompletedV1 from './golden-examples/stage_job.completed/v1.json' with { type: 'json' };
+import stageJobQueuedV1 from './golden-examples/stage_job.queued/v1.json' with { type: 'json' };
+import stageJobReleasedV1 from './golden-examples/stage_job.released/v1.json' with { type: 'json' };
+import toolCallDecidedV1 from './golden-examples/tool_call.decided/v1.json' with { type: 'json' };
 import { eventCatalogue } from './schemas.ts';
 import { exampleCatalogue } from './test-support.ts';
 
@@ -11,7 +17,14 @@ import { exampleCatalogue } from './test-support.ts';
 
 type GoldenFixtures = Readonly<Record<string, Readonly<Record<number, unknown>>>>;
 
-const catalogueFixtures: GoldenFixtures = {};
+const catalogueFixtures: GoldenFixtures = {
+  'stage_job.queued': { 1: stageJobQueuedV1 },
+  'stage_job.claimed': { 1: stageJobClaimedV1 },
+  'stage_job.released': { 1: stageJobReleasedV1 },
+  'stage_job.completed': { 1: stageJobCompletedV1 },
+  'stage_job.abandoned': { 1: stageJobAbandonedV1 },
+  'tool_call.decided': { 1: toolCallDecidedV1 },
+};
 const exampleFixtures: GoldenFixtures = {
   'example.member_joined': { 1: exampleV1, 2: exampleV2 },
 };

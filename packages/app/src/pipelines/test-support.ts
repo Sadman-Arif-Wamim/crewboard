@@ -66,7 +66,7 @@ export function createInMemoryPipelines(): InMemoryPipelines {
       latestChange: (ticketId) =>
         Promise.resolve(
           all()
-            .filter((job) => job.ticketId === ticketId)
+            .filter((job) => job.subject.kind === 'ticket' && job.subject.ticketId === ticketId)
             .flatMap((job) =>
               job.status === 'completed' &&
               job.result?.outcome === 'succeeded' &&
@@ -116,7 +116,7 @@ export function createInMemoryPipelines(): InMemoryPipelines {
       lockOpenJobs: (ticketId) =>
         Promise.resolve(
           all()
-            .filter((job) => job.ticketId === ticketId)
+            .filter((job) => job.subject.kind === 'ticket' && job.subject.ticketId === ticketId)
             .filter(isOpen),
         ),
       findJob: (id) => Promise.resolve(jobs.get(id)),

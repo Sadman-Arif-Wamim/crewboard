@@ -6,7 +6,7 @@ export function agentEventPayload(job: LeasedStageJob): AgentEventPayload {
   return {
     orgId: job.orgId,
     projectId: job.projectId,
-    ticketId: job.ticketId,
+    subject: job.subject,
     runId: job.runId,
     jobId: job.id,
     fencingToken: job.lease.fencingToken,

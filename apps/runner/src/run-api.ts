@@ -22,6 +22,20 @@ export interface CapabilityApi {
   capabilityOf(job: ClaimedJob, signal: AbortSignal): Promise<CapabilityAnswer>;
 }
 
+/** What a planner's agent plans from: a person's brief, untrusted text (ADR 0037). */
+export interface PromptBrief {
+  readonly title: string;
+  readonly text: string;
+}
+
+/** Reads the brief of a planner's job. */
+export interface BriefApi {
+  briefOf(
+    job: ClaimedJob,
+    signal: AbortSignal,
+  ): Promise<{ readonly kind: 'brief'; readonly brief: PromptBrief } | LostLease>;
+}
+
 function problemOf(error: unknown): { readonly code?: string; readonly detail?: string } {
   if (typeof error !== 'object' || error === null) {
     return {};
@@ -47,7 +61,7 @@ export function runApi(
   orgId: OrgId,
   credential: string,
   newKey: () => string = randomUUID,
-): RunApi & CapabilityApi {
+): RunApi & CapabilityApi & BriefApi {
   const headers = { authorization: `Bearer ${credential}` };
   const write = (job: ClaimedJob) => ({
     path: { org_id: orgId, job_id: job.id },
@@ -79,6 +93,28 @@ export function runApi(
         response.status,
         problemOf(error).code,
       );
+    },
+
+    briefOf: async (job, signal) => {
+      const { data, error, response } = await client.GET(
+        '/v1/orgs/{org_id}/stage-jobs/{job_id}/brief',
+        {
+          params: {
+            path: { org_id: orgId, job_id: job.id },
+            header: { 'crewboard-fencing-token': job.fencingToken },
+          },
+          headers,
+          signal,
+        },
+      );
+      if (data !== undefined) {
+        return { kind: 'brief', brief: data };
+      }
+      const refused = lostOrRevoked(response.status);
+      if (refused !== undefined) {
+        return refused;
+      }
+      throw new UnexpectedAnswer('Reading the job’s brief', response.status, problemOf(error).code);
     },
 
     capabilityOf: async (job, signal) => {

@@ -26,6 +26,7 @@ import { sessionCookieName } from '../auth/cookies.ts';
 import {
   unavailableAuthDeps,
   unavailableFeedDeps,
+  unavailableBriefDeps,
   unavailableReviewDeps,
   unavailableRunnerDeps,
   unavailableStageJobDeps,
@@ -78,6 +79,7 @@ beforeEach(async () => {
         ticketReader: createInMemoryTicketReader(projects, tickets),
         ticketHistoryReader: history,
         ...unavailableReviewDeps(),
+        ...unavailableBriefDeps(),
       },
     },
   );

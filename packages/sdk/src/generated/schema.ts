@@ -2537,6 +2537,716 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orgs/{org_id}/projects/{project_id}/briefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submits a brief, for a planner run to turn into a plan of tickets
+         * @description Answers 201 with the new brief, still planning. Crewboard-Event-Seq holds the seq of its brief.submitted event; a planner run starts from it shortly after.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        title: string;
+                        text: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {string} */
+                            status: "planning";
+                            id: string;
+                            project_id: string;
+                            title: string;
+                            text: string;
+                            submitted_by: string;
+                            submitted_at: string;
+                        } | {
+                            /** @enum {string} */
+                            status: "proposed";
+                            id: string;
+                            project_id: string;
+                            title: string;
+                            text: string;
+                            submitted_by: string;
+                            submitted_at: string;
+                            latest_proposal_id: string;
+                        } | {
+                            /** @enum {string} */
+                            status: "approved";
+                            id: string;
+                            project_id: string;
+                            title: string;
+                            text: string;
+                            submitted_by: string;
+                            submitted_at: string;
+                            proposal_id: string;
+                            decided_by: string;
+                            decided_at: string;
+                        } | {
+                            /** @enum {string} */
+                            status: "rejected";
+                            id: string;
+                            project_id: string;
+                            title: string;
+                            text: string;
+                            submitted_by: string;
+                            submitted_at: string;
+                            proposal_id: string;
+                            decided_by: string;
+                            decided_at: string;
+                            reason: string;
+                        } | {
+                            /** @enum {string} */
+                            status: "planning_failed";
+                            id: string;
+                            project_id: string;
+                            title: string;
+                            text: string;
+                            submitted_by: string;
+                            submitted_at: string;
+                            failed_at: string;
+                        };
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no project with that ID */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description RepositoryNotReady: the project’s repository is still being set up */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The title or the text is invalid, or the Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/briefs/{brief_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shows a brief and the planner’s latest proposal
+         * @description Crewboard-Event-Seq holds the seq of the organization’s latest event when it was read.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    brief_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            brief: {
+                                /** @enum {string} */
+                                status: "planning";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "proposed";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                latest_proposal_id: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "approved";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                proposal_id: string;
+                                decided_by: string;
+                                decided_at: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "rejected";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                proposal_id: string;
+                                decided_by: string;
+                                decided_at: string;
+                                reason: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "planning_failed";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                failed_at: string;
+                            };
+                            latest_proposal: {
+                                id: string;
+                                number: number;
+                                run_id: string;
+                                proposed_at: string;
+                                tickets: {
+                                    key: string;
+                                    title: string;
+                                    description: string;
+                                    /** @enum {string} */
+                                    lane: "backend" | "frontend" | "infra" | "docs";
+                                    blocked_by: string[];
+                                }[];
+                            } | null;
+                        };
+                    };
+                };
+                /** @description An ID is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not come from a signed-in person */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description There is no such project or brief */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/briefs/{brief_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approves exactly the plan a person looked at, creating its tickets
+         * @description Creates the plan’s tickets and their blockers and makes every ticket Ready, all in one transaction, then answers 200. Crewboard-Event-Seq holds the seq of the last event it recorded. Tickets without blockers start shortly after.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    brief_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        proposal_id: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            brief: {
+                                /** @enum {string} */
+                                status: "planning";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "proposed";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                latest_proposal_id: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "approved";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                proposal_id: string;
+                                decided_by: string;
+                                decided_at: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "rejected";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                proposal_id: string;
+                                decided_by: string;
+                                decided_at: string;
+                                reason: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "planning_failed";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                failed_at: string;
+                            };
+                            ticket_ids: string[];
+                        };
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description There is no such project, brief or proposal */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ProposalSuperseded: the planner proposed again since. BriefDecided: the brief was already decided, or has no plan to decide on. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/briefs/{brief_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rejects exactly the plan a person looked at
+         * @description Final: the brief keeps the reason, and no tickets are created. Crewboard-Event-Seq holds the seq of its plan.rejected event.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    brief_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        proposal_id: string;
+                        reason: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            brief: {
+                                /** @enum {string} */
+                                status: "planning";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "proposed";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                latest_proposal_id: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "approved";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                proposal_id: string;
+                                decided_by: string;
+                                decided_at: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "rejected";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                proposal_id: string;
+                                decided_by: string;
+                                decided_at: string;
+                                reason: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "planning_failed";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                failed_at: string;
+                            };
+                            ticket_ids: string[];
+                        };
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description There is no such project, brief or proposal */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ProposalSuperseded: the planner proposed again since. BriefDecided: the brief was already decided, or has no plan to decide on. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The reason is invalid, or the Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/orgs/{org_id}/runner-pairings": {
         parameters: {
             query?: never;
@@ -3277,7 +3987,10 @@ export interface paths {
                             job: {
                                 id: string;
                                 project_id: string;
-                                ticket_id: string;
+                                /** @enum {string} */
+                                kind: "ticket" | "brief";
+                                ticket_id: string | null;
+                                brief_id: string | null;
                                 run_id: string;
                                 stage: string;
                                 attempt: number;
@@ -3989,6 +4702,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orgs/{org_id}/stage-jobs/{job_id}/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A runner reads the brief of a planner’s job it is working on, for its agent’s prompt
+         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header. A ticket's job has no brief: 409 WrongJobKind. The brief is untrusted input: hand it to the agent as the task, never into a command.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header: {
+                    "crewboard-fencing-token": number;
+                };
+                path: {
+                    org_id: string;
+                    job_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            title: string;
+                            text: string;
+                        };
+                    };
+                };
+                /** @description No valid runner credential for this organization */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no such stage job */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/orgs/{org_id}/stage-jobs/{job_id}/capability-token": {
         parameters: {
             query?: never;
@@ -3998,7 +4803,7 @@ export interface paths {
         };
         /**
          * A runner gets the capability token of the run it is working on, for its agent
-         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header. The token lets the run's agent call the board's tools on this ticket only, until it expires or the lease ends. The server keeps no copy: ask again for another, as after a restart.
+         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header. The token lets the run's agent call the board's tools on this ticket or brief only, until it expires or the lease ends. The server keeps no copy: ask again for another, as after a restart.
          */
         get: {
             parameters: {

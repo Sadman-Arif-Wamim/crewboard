@@ -26,12 +26,13 @@ import { problemResponse, sendProblem, sendResult, serverProblem } from '../http
 import { signedInUserOf } from '../http/request-context.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
 import { idCursor, parseIdCursor } from './id-cursor.ts';
+import type { BriefDeps } from './briefs.ts';
 import type { ReviewDeps } from './reviews.ts';
 import { eventSeqHeader } from './projects.ts';
 import { ticketBody, ticketSchema } from './ticket-body.ts';
 
 /** What the ticket routes need from the composition root, its reviews' routes included. */
-export interface TicketDeps extends ReviewDeps {
+export interface TicketDeps extends ReviewDeps, BriefDeps {
   /** Tickets inside a write route's transaction, which also records its idempotency key. */
   readonly ticketStoreIn: (transaction: OrgTransaction) => TicketStore;
   /** A project's blockers inside a write route's transaction, which also records its key. */

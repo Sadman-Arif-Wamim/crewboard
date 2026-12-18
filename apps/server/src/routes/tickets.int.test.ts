@@ -20,6 +20,7 @@ import { sessionCookieName } from '../auth/cookies.ts';
 import {
   unavailableAuthDeps,
   unavailableFeedDeps,
+  unavailableBriefDeps,
   unavailableReviewDeps,
   unavailableRunnerDeps,
   unavailableStageJobDeps,
@@ -86,6 +87,7 @@ beforeAll(async () => {
           catalogue: eventCatalogue,
         }),
         ...unavailableReviewDeps(),
+        ...unavailableBriefDeps(),
       },
     },
   );

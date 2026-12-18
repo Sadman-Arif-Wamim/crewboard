@@ -20,6 +20,7 @@ import {
   parseFencingToken,
   parseLeaseDuration,
   parseRunnerName,
+  ticketIdOf,
   type QueuedStageJob,
 } from '@crewboard/domain';
 import { OrgId, ProjectId, RunId, RunnerId, StageJobId, TicketId, UserId } from '@crewboard/kernel';
@@ -266,7 +267,7 @@ async function aStageJobServer(): Promise<StageJobServer> {
         id: StageJobId.generate(ids),
         orgId,
         projectId: ProjectId.generate(ids),
-        ticketId: TicketId.generate(ids),
+        subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
         runId: RunId.generate(ids),
         stage: 'build',
         attempt: 1,
@@ -355,7 +356,9 @@ describe('POST /v1/orgs/{org_id}/stage-jobs/claim', () => {
       job: {
         id: job.id,
         project_id: job.projectId,
-        ticket_id: job.ticketId,
+        kind: 'ticket',
+        ticket_id: ticketIdOf(job),
+        brief_id: null,
         run_id: job.runId,
         stage: 'build',
         attempt: 1,
@@ -568,7 +571,7 @@ describe('GET /v1/orgs/{org_id}/stage-jobs/{job_id}/capability-token', () => {
     expect(Date.parse(expiresAt)).toBe(clock.nowEpochMs() + 3_600_000);
     expect(await tokens.verify(token)).toMatchObject({
       ok: true,
-      value: { ticketId: job.ticketId, runId: job.runId, jobId: job.id, fencingToken: 1 },
+      value: { subject: job.subject, runId: job.runId, jobId: job.id, fencingToken: 1 },
     });
   });
 
@@ -841,7 +844,12 @@ describe('every runner read on a stage job', () => {
   }
 
   it('is one this contract knows how to call', async () => {
-    expect([...(await fencedReads())].sort()).toEqual(['capability-token', 'repository', 'ticket']);
+    expect([...(await fencedReads())].sort()).toEqual([
+      'brief',
+      'capability-token',
+      'repository',
+      'ticket',
+    ]);
   });
 
   it.each(['ticket', 'capability-token'] as const)(

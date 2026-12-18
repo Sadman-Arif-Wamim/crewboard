@@ -6,7 +6,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
 import { aLeasedJob } from '../stage-job/test-support.ts';
-import { agentTools, capabilityFor, parseCapabilityLifetime } from './capability.ts';
+import { capabilityFor, parseCapabilityLifetime } from './capability.ts';
 import { toolCallDecided } from './decision.ts';
 
 function aCapability() {
@@ -15,7 +15,7 @@ function aCapability() {
   if (!lifetimeMs.ok) {
     throw new Error('Expected a valid lifetime.');
   }
-  const capability = capabilityFor(job, clock, { tools: agentTools, lifetimeMs: lifetimeMs.value });
+  const capability = capabilityFor(job, clock, { lifetimeMs: lifetimeMs.value });
   return { capability, clock, runIds };
 }
 
@@ -30,7 +30,7 @@ describe('toolCallDecided', () => {
     const { capability, clock, runIds } = aCapability();
     expect(toolCallDecided(capability, 'get_ticket', ok('anything'), clock)).toEqual({
       type: 'ToolCallDecided',
-      version: 1,
+      version: 2,
       occurredAtEpochMs: clock.nowEpochMs(),
       payload: { ...runIds, tool: 'get_ticket', decision: 'allowed', reason: null },
     });

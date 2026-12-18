@@ -20,6 +20,7 @@ import { requestLogFields, responseLogFields } from './http/log-serializers.ts';
 import { registerRequestSignal } from './http/request-signal.ts';
 import { problemJsonSchema } from './http/problems.ts';
 import { registerMcpRoute } from './mcp/route.ts';
+import { registerBriefRoutes } from './routes/briefs.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
 import { registerReviewRoutes } from './routes/reviews.ts';
@@ -134,11 +135,13 @@ export async function buildServer(
   registerTicketBlockerRoutes(app, { ...deps.tickets, ...routeDeps });
   registerTicketHistoryRoutes(app, { ...deps.tickets, ...routeDeps });
   registerReviewRoutes(app, { ...deps.tickets, ...routeDeps });
+  registerBriefRoutes(app, { ...deps.tickets, ...routeDeps });
   registerRunnerRoutes(app, { ...deps.runners, ...routeDeps, random: deps.auth.random });
   registerStageJobRoutes(app, {
     ...deps.stageJobs,
     ...routeDeps,
     registry: deps.runners.registry,
+    briefReader: deps.tickets.briefReader,
   });
   registerMcpRoute(app, {
     ...deps.stageJobs.agentTools,
@@ -148,6 +151,7 @@ export async function buildServer(
     stageJobReader: deps.stageJobs.stageJobReader,
     stageJobStoreIn: deps.stageJobs.stageJobStoreIn,
     progressStoreIn: deps.stageJobs.progressStoreIn,
+    briefStoreIn: deps.tickets.briefStoreIn,
     capabilityTokens: deps.stageJobs.capabilityTokens,
     agentCallLimiter: deps.stageJobs.agentCallLimiter,
   });

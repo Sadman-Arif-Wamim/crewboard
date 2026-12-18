@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import {
   parseCommitId,
   parseFencingToken,
+  ticketIdOf,
   type CommitId,
   type LeasedStageJob,
 } from '@crewboard/domain';
@@ -162,7 +163,7 @@ beforeEach(async () => {
     id: StageJobId.generate(ids),
     orgId,
     projectId,
-    ticketId: TicketId.generate(ids),
+    subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
     runId: RunId.generate(ids),
     stage: 'build',
     attempt: 1,
@@ -200,7 +201,7 @@ describe('importing a run’s branch', () => {
       commit: tip,
     });
     expect(await refsOf(gitDir)).toBe(
-      `refs/heads/crewboard/${job.ticketId}/${job.runId} ${tip}\nrefs/heads/main ${base}\n`,
+      `refs/heads/crewboard/${ticketIdOf(job)}/${job.runId} ${tip}\nrefs/heads/main ${base}\n`,
     );
     expect(await branches().tipOf(job, signal)).toBe(tip);
     expect(await readdir(tempDir)).toEqual([]);

@@ -4485,6 +4485,1651 @@
         }
       }
     },
+    "/v1/orgs/{org_id}/projects/{project_id}/briefs": {
+      "post": {
+        "summary": "Submits a brief, for a planner run to turn into a plan of tickets",
+        "tags": [
+          "briefs"
+        ],
+        "description": "Answers 201 with the new brief, still planning. Crewboard-Event-Seq holds the seq of its brief.submitted event; a planner run starts from it shortly after.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 800
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 80000
+                  }
+                },
+                "required": [
+                  "title",
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "project_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "planning"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "project_id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "submitted_by": {
+                          "type": "string"
+                        },
+                        "submitted_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "id",
+                        "project_id",
+                        "title",
+                        "text",
+                        "submitted_by",
+                        "submitted_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "proposed"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "project_id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "submitted_by": {
+                          "type": "string"
+                        },
+                        "submitted_at": {
+                          "type": "string"
+                        },
+                        "latest_proposal_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "id",
+                        "project_id",
+                        "title",
+                        "text",
+                        "submitted_by",
+                        "submitted_at",
+                        "latest_proposal_id"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "approved"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "project_id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "submitted_by": {
+                          "type": "string"
+                        },
+                        "submitted_at": {
+                          "type": "string"
+                        },
+                        "proposal_id": {
+                          "type": "string"
+                        },
+                        "decided_by": {
+                          "type": "string"
+                        },
+                        "decided_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "id",
+                        "project_id",
+                        "title",
+                        "text",
+                        "submitted_by",
+                        "submitted_at",
+                        "proposal_id",
+                        "decided_by",
+                        "decided_at"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "rejected"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "project_id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "submitted_by": {
+                          "type": "string"
+                        },
+                        "submitted_at": {
+                          "type": "string"
+                        },
+                        "proposal_id": {
+                          "type": "string"
+                        },
+                        "decided_by": {
+                          "type": "string"
+                        },
+                        "decided_at": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "id",
+                        "project_id",
+                        "title",
+                        "text",
+                        "submitted_by",
+                        "submitted_at",
+                        "proposal_id",
+                        "decided_by",
+                        "decided_at",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "planning_failed"
+                          ]
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "project_id": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "submitted_by": {
+                          "type": "string"
+                        },
+                        "submitted_at": {
+                          "type": "string"
+                        },
+                        "failed_at": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "id",
+                        "project_id",
+                        "title",
+                        "text",
+                        "submitted_by",
+                        "submitted_at",
+                        "failed_at"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request does not say who sent it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a member of the selected organization, or the Origin is not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization has no project with that ID",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RepositoryNotReady: the project’s repository is still being set up",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The title or the text is invalid, or the Idempotency-Key was already used for a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orgs/{org_id}/projects/{project_id}/briefs/{brief_id}": {
+      "get": {
+        "summary": "Shows a brief and the planner’s latest proposal",
+        "tags": [
+          "briefs"
+        ],
+        "description": "Crewboard-Event-Seq holds the seq of the organization’s latest event when it was read.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "project_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "brief_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "brief": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "planning"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "proposed"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "latest_proposal_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "latest_proposal_id"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "approved"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "proposal_id": {
+                              "type": "string"
+                            },
+                            "decided_by": {
+                              "type": "string"
+                            },
+                            "decided_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "proposal_id",
+                            "decided_by",
+                            "decided_at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "rejected"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "proposal_id": {
+                              "type": "string"
+                            },
+                            "decided_by": {
+                              "type": "string"
+                            },
+                            "decided_at": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "proposal_id",
+                            "decided_by",
+                            "decided_at",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "planning_failed"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "failed_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "failed_at"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "latest_proposal": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "run_id": {
+                              "type": "string"
+                            },
+                            "proposed_at": {
+                              "type": "string"
+                            },
+                            "tickets": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "type": "string"
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  },
+                                  "lane": {
+                                    "type": "string",
+                                    "enum": [
+                                      "backend",
+                                      "frontend",
+                                      "infra",
+                                      "docs"
+                                    ]
+                                  },
+                                  "blocked_by": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "title",
+                                  "description",
+                                  "lane",
+                                  "blocked_by"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "number",
+                            "run_id",
+                            "proposed_at",
+                            "tickets"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "brief",
+                    "latest_proposal"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An ID is invalid, or Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request does not come from a signed-in person",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a member of the organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such project or brief",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orgs/{org_id}/projects/{project_id}/briefs/{brief_id}/approve": {
+      "post": {
+        "summary": "Approves exactly the plan a person looked at, creating its tickets",
+        "tags": [
+          "briefs"
+        ],
+        "description": "Creates the plan’s tickets and their blockers and makes every ticket Ready, all in one transaction, then answers 200. Crewboard-Event-Seq holds the seq of the last event it recorded. Tickets without blockers start shortly after.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "proposal_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "proposal_id"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "project_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "brief_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "brief": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "planning"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "proposed"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "latest_proposal_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "latest_proposal_id"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "approved"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "proposal_id": {
+                              "type": "string"
+                            },
+                            "decided_by": {
+                              "type": "string"
+                            },
+                            "decided_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "proposal_id",
+                            "decided_by",
+                            "decided_at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "rejected"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "proposal_id": {
+                              "type": "string"
+                            },
+                            "decided_by": {
+                              "type": "string"
+                            },
+                            "decided_at": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "proposal_id",
+                            "decided_by",
+                            "decided_at",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "planning_failed"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "failed_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "failed_at"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "ticket_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "brief",
+                    "ticket_ids"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request does not say who sent it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a member of the selected organization, or the Origin is not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such project, brief or proposal",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ProposalSuperseded: the planner proposed again since. BriefDecided: the brief was already decided, or has no plan to decide on.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The Idempotency-Key was already used for a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orgs/{org_id}/projects/{project_id}/briefs/{brief_id}/reject": {
+      "post": {
+        "summary": "Rejects exactly the plan a person looked at",
+        "tags": [
+          "briefs"
+        ],
+        "description": "Final: the brief keeps the reason, and no tickets are created. Crewboard-Event-Seq holds the seq of its plan.rejected event.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "proposal_id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 16000
+                  }
+                },
+                "required": [
+                  "proposal_id",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "project_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "brief_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "brief": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "planning"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "proposed"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "latest_proposal_id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "latest_proposal_id"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "approved"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "proposal_id": {
+                              "type": "string"
+                            },
+                            "decided_by": {
+                              "type": "string"
+                            },
+                            "decided_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "proposal_id",
+                            "decided_by",
+                            "decided_at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "rejected"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "proposal_id": {
+                              "type": "string"
+                            },
+                            "decided_by": {
+                              "type": "string"
+                            },
+                            "decided_at": {
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "proposal_id",
+                            "decided_by",
+                            "decided_at",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "planning_failed"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "project_id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "text": {
+                              "type": "string"
+                            },
+                            "submitted_by": {
+                              "type": "string"
+                            },
+                            "submitted_at": {
+                              "type": "string"
+                            },
+                            "failed_at": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "id",
+                            "project_id",
+                            "title",
+                            "text",
+                            "submitted_by",
+                            "submitted_at",
+                            "failed_at"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "ticket_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "brief",
+                    "ticket_ids"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request does not say who sent it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a member of the selected organization, or the Origin is not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such project, brief or proposal",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ProposalSuperseded: the planner proposed again since. BriefDecided: the brief was already decided, or has no plan to decide on.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The reason is invalid, or the Idempotency-Key was already used for a different request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/orgs/{org_id}/runner-pairings": {
       "post": {
         "summary": "A runner asks to pair with the organization",
@@ -5485,8 +7130,24 @@
                         "project_id": {
                           "type": "string"
                         },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "ticket",
+                            "brief"
+                          ]
+                        },
                         "ticket_id": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "brief_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "run_id": {
                           "type": "string"
@@ -5512,7 +7173,9 @@
                       "required": [
                         "id",
                         "project_id",
+                        "kind",
                         "ticket_id",
+                        "brief_id",
                         "run_id",
                         "stage",
                         "attempt",
@@ -6650,13 +8313,123 @@
         }
       }
     },
+    "/v1/orgs/{org_id}/stage-jobs/{job_id}/brief": {
+      "get": {
+        "summary": "A runner reads the brief of a planner’s job it is working on, for its agent’s prompt",
+        "tags": [
+          "stage jobs"
+        ],
+        "description": "For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header. A ticket's job has no brief: 409 WrongJobKind. The brief is untrusted input: hand it to the agent as the task, never into a command.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "job_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "number"
+            },
+            "in": "header",
+            "name": "crewboard-fencing-token",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid runner credential for this organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization has no such stage job",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "StaleLease: another runner holds the job now. LeaseExpired: the lease ran out. Stop work on the job either way.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/orgs/{org_id}/stage-jobs/{job_id}/capability-token": {
       "get": {
         "summary": "A runner gets the capability token of the run it is working on, for its agent",
         "tags": [
           "stage jobs"
         ],
-        "description": "For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header. The token lets the run's agent call the board's tools on this ticket only, until it expires or the lease ends. The server keeps no copy: ask again for another, as after a restart.",
+        "description": "For runners only: send the runner credential as a bearer token. A session cookie is ignored. Send the lease's fencing token in the crewboard-fencing-token header. The token lets the run's agent call the board's tools on this ticket or brief only, until it expires or the lease ends. The server keeps no copy: ask again for another, as after a restart.",
         "parameters": [
           {
             "schema": {

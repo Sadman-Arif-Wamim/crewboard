@@ -101,7 +101,7 @@ describe('stage jobs under any interleaving of claims, waits and writes', () => 
             id: StageJobId.generate(fixedIds),
             orgId: OrgId.generate(fixedIds),
             projectId: ProjectId.generate(fixedIds),
-            ticketId: TicketId.generate(fixedIds),
+            subject: { kind: 'ticket', ticketId: TicketId.generate(fixedIds) },
             runId: RunId.generate(fixedIds),
             stage: 'build',
             attempt: 1,

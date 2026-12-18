@@ -8,7 +8,7 @@ import { stageJobColumns, stageJobFrom } from './stage-job-rows.ts';
 
 const oneJobSql = `SELECT ${stageJobColumns} FROM stage_jobs WHERE org_id = $1 AND id = $2`;
 
-/** The text of the job's ticket, and the notes the job was queued with. The ticket always exists: the job's foreign key needs it. */
+/** The text of a ticket's job's ticket, and the notes the job was queued with. The ticket always exists: the job's foreign key needs it. */
 const jobTicketSql = `SELECT t.title, t.description, t.lane, j.notes
 FROM stage_jobs AS j
 JOIN tickets AS t ON t.org_id = j.org_id AND t.project_id = j.project_id AND t.id = j.ticket_id
@@ -61,6 +61,9 @@ export function createStageJobReader(deps: {
         const job = await findIn(query, orgId, id);
         if (job === undefined) {
           return undefined;
+        }
+        if (job.subject.kind === 'brief') {
+          return { job, ticket: undefined };
         }
         const [row] = (await query.query(jobTicketSql, [orgId, id])).rows;
         if (row === undefined) {

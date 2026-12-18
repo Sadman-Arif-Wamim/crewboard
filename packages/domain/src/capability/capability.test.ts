@@ -1,4 +1,12 @@
-import { OrgId, ProjectId, RunId, RunnerId, StageJobId, TicketId } from '@crewboard/kernel';
+import {
+  BriefId,
+  OrgId,
+  ProjectId,
+  RunId,
+  RunnerId,
+  StageJobId,
+  TicketId,
+} from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -7,12 +15,15 @@ import {
 import { describe, expect, it } from 'vitest';
 import { parseFencingToken, parseLeaseDuration } from '../lease/lease.ts';
 import { parseCommitId } from '../project/repository.ts';
-import { claimStageJob } from '../stage-job/stage-job.ts';
+import { claimStageJob, type StageJobSubject } from '../stage-job/stage-job.ts';
 import {
+  agentTools,
   capabilityFor,
   maxCapabilityLifetimeMs,
   minCapabilityLifetimeMs,
   parseCapabilityLifetime,
+  plannerTools,
+  ticketTools,
 } from './capability.ts';
 
 function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly ok: false }): T {
@@ -22,48 +33,69 @@ function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly
   return result.value;
 }
 
+function aLeasedJob(
+  subjectOf: (ids: ReturnType<typeof createSeededIdGenerator>) => StageJobSubject,
+) {
+  const clock = createManualClock({ startEpochMs: 1_800_000_000_250 });
+  const ids = createSeededIdGenerator(clock, createSeededRandom(13));
+  const work = {
+    id: StageJobId.generate(ids),
+    orgId: OrgId.generate(ids),
+    projectId: ProjectId.generate(ids),
+    subject: subjectOf(ids),
+    runId: RunId.generate(ids),
+    stage: 'build',
+    attempt: 1,
+    baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
+    baseRunId: null,
+    queuedAtEpochMs: clock.nowEpochMs(),
+  };
+  const { job } = parsed(
+    claimStageJob(
+      {
+        ...work,
+        status: 'queued',
+        lease: { status: 'available', fencingToken: parsed(parseFencingToken(4)) },
+      },
+      { clock, ids },
+      { runner: RunnerId.generate(ids), durationMs: parsed(parseLeaseDuration(30_000)) },
+    ),
+  );
+  return { clock, work, job };
+}
+
 describe('capabilityFor', () => {
   it('names the job, its ticket and its lease’s token, and expires in whole seconds', () => {
-    const clock = createManualClock({ startEpochMs: 1_800_000_000_250 });
-    const ids = createSeededIdGenerator(clock, createSeededRandom(13));
-    const work = {
-      id: StageJobId.generate(ids),
-      orgId: OrgId.generate(ids),
-      projectId: ProjectId.generate(ids),
+    const { clock, work, job } = aLeasedJob((ids) => ({
+      kind: 'ticket',
       ticketId: TicketId.generate(ids),
-      runId: RunId.generate(ids),
-      stage: 'build',
-      attempt: 1,
-      baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
-      baseRunId: null,
-      queuedAtEpochMs: clock.nowEpochMs(),
-    };
-    const { job } = parsed(
-      claimStageJob(
-        {
-          ...work,
-          status: 'queued',
-          lease: { status: 'available', fencingToken: parsed(parseFencingToken(4)) },
-        },
-        { clock, ids },
-        { runner: RunnerId.generate(ids), durationMs: parsed(parseLeaseDuration(30_000)) },
-      ),
-    );
+    }));
     expect(
-      capabilityFor(job, clock, {
-        tools: ['get_ticket', 'post_progress'],
-        lifetimeMs: parsed(parseCapabilityLifetime(60_000)),
-      }),
+      capabilityFor(job, clock, { lifetimeMs: parsed(parseCapabilityLifetime(60_000)) }),
     ).toEqual({
       orgId: work.orgId,
       projectId: work.projectId,
-      ticketId: work.ticketId,
+      subject: work.subject,
       runId: work.runId,
       jobId: work.id,
       fencingToken: 5,
-      tools: ['get_ticket', 'post_progress'],
+      tools: ticketTools,
       expiresAtEpochMs: 1_800_000_060_000,
     });
+  });
+
+  it('gives a planner’s run only propose_plan, and a ticket’s run never', () => {
+    const lifetimeMs = parsed(parseCapabilityLifetime(60_000));
+    const planner = aLeasedJob((ids) => ({ kind: 'brief', briefId: BriefId.generate(ids) }));
+    const ticket = aLeasedJob((ids) => ({ kind: 'ticket', ticketId: TicketId.generate(ids) }));
+
+    expect(capabilityFor(planner.job, planner.clock, { lifetimeMs }).tools).toEqual([
+      'propose_plan',
+    ]);
+    expect(capabilityFor(ticket.job, ticket.clock, { lifetimeMs }).tools).not.toContain(
+      'propose_plan',
+    );
+    expect(agentTools).toEqual([...ticketTools, ...plannerTools]);
   });
 });
 

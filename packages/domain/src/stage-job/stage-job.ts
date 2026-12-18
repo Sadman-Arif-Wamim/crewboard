@@ -1,6 +1,7 @@
 import {
   err,
   ok,
+  type BriefId,
   type Clock,
   type IdGenerator,
   type OrgId,
@@ -46,12 +47,20 @@ export type StageJobReleaseReason = (typeof stageJobReleaseReasons)[number];
 export const stageJobAbandonReasons = ['lease_expired', 'superseded'] as const;
 export type StageJobAbandonReason = (typeof stageJobAbandonReasons)[number];
 
-/** The work a stage job stands for: one attempt at one stage of a ticket's pipeline run. */
+/**
+ * Whom a stage job works for: a stage of a ticket's pipeline, or the planner of a brief, which
+ * turns it into a plan (ADR 0037). Both go through the same queue, leases and runners.
+ */
+export type StageJobSubject =
+  | { readonly kind: 'ticket'; readonly ticketId: TicketId }
+  | { readonly kind: 'brief'; readonly briefId: BriefId };
+
+/** The work a stage job stands for: one attempt at one stage of a ticket's or a brief's run. */
 export interface StageJobWork {
   readonly id: StageJobId;
   readonly orgId: OrgId;
   readonly projectId: ProjectId;
-  readonly ticketId: TicketId;
+  readonly subject: StageJobSubject;
   readonly runId: RunId;
   /** The stage's name in the pipeline file (pipeline-spec), such as `build`. */
   readonly stage: string;
@@ -64,7 +73,7 @@ export interface StageJobWork {
   readonly baseCommit: CommitId;
   /**
    * The run of the same ticket whose branch holds `baseCommit`, such as the build a QA job checks
-   * (ADR 0033); null when the commit is on the project's `main`.
+   * (ADR 0033); null when the commit is on the project's `main`, as it always is for a brief.
    */
   readonly baseRunId: RunId | null;
   readonly queuedAtEpochMs: number;
@@ -113,18 +122,18 @@ export type OpenStageJob = QueuedStageJob | LeasedStageJob;
 
 export type StageJob = OpenStageJob | CompletedStageJob | AbandonedStageJob;
 
-/** The IDs that say which attempt at which ticket's stage an event is about. */
+/** The IDs that say which attempt at which ticket's or brief's stage an event is about. */
 export interface StageAttemptPayload {
   readonly orgId: OrgId;
   readonly projectId: ProjectId;
-  readonly ticketId: TicketId;
+  readonly subject: StageJobSubject;
   readonly runId: RunId;
   readonly jobId: StageJobId;
   readonly stage: string;
   readonly attempt: number;
 }
 
-/** The IDs every event a runner causes carries: which runner worked on which ticket's stage. */
+/** The IDs every event a runner causes carries: which runner worked on which stage. */
 export interface StageJobEventPayload extends StageAttemptPayload {
   readonly runnerId: RunnerId;
   readonly fencingToken: FencingToken;
@@ -133,7 +142,7 @@ export interface StageJobEventPayload extends StageAttemptPayload {
 /** Recorded when the pipeline queues a job for a stage's attempt. */
 export interface StageJobQueued {
   readonly type: 'StageJobQueued';
-  readonly version: 1;
+  readonly version: 2;
   readonly occurredAtEpochMs: number;
   readonly payload: StageAttemptPayload;
 }
@@ -141,7 +150,7 @@ export interface StageJobQueued {
 /** Recorded when a job ends without a result, with the last fencing token granted for it. */
 export interface StageJobAbandoned {
   readonly type: 'StageJobAbandoned';
-  readonly version: 1;
+  readonly version: 2;
   readonly occurredAtEpochMs: number;
   readonly payload: StageAttemptPayload & {
     readonly fencingToken: FencingToken;
@@ -152,7 +161,7 @@ export interface StageJobAbandoned {
 /** Recorded when a runner claims a stage job, once per lease granted. */
 export interface StageJobClaimed {
   readonly type: 'StageJobClaimed';
-  readonly version: 1;
+  readonly version: 2;
   readonly occurredAtEpochMs: number;
   readonly payload: StageJobEventPayload;
 }
@@ -160,7 +169,7 @@ export interface StageJobClaimed {
 /** Recorded when a runner gives a stage job back unfinished. */
 export interface StageJobReleased {
   readonly type: 'StageJobReleased';
-  readonly version: 1;
+  readonly version: 2;
   readonly occurredAtEpochMs: number;
   readonly payload: StageJobEventPayload & { readonly reason: StageJobReleaseReason };
 }
@@ -168,7 +177,7 @@ export interface StageJobReleased {
 /** Recorded when a runner finishes a stage job. */
 export interface StageJobCompleted {
   readonly type: 'StageJobCompleted';
-  readonly version: 1;
+  readonly version: 2;
   readonly occurredAtEpochMs: number;
   readonly payload: StageJobEventPayload & { readonly outcome: StageJobOutcome };
 }
@@ -183,7 +192,7 @@ function attemptPayload(job: StageJobWork): StageAttemptPayload {
   return {
     orgId: job.orgId,
     projectId: job.projectId,
-    ticketId: job.ticketId,
+    subject: job.subject,
     runId: job.runId,
     jobId: job.id,
     stage: job.stage,
@@ -218,11 +227,22 @@ export function queueStageJob(
     job,
     event: {
       type: 'StageJobQueued',
-      version: 1,
+      version: 2,
       occurredAtEpochMs: nowEpochMs,
       payload: attemptPayload(job),
     },
   };
+}
+
+/**
+ * The ticket a job works for. Only for a job its caller knows to be a ticket's, such as one its
+ * ticket's pipeline queued: a brief's job here is a fault.
+ */
+export function ticketIdOf(job: { readonly subject: StageJobSubject }): TicketId {
+  if (job.subject.kind !== 'ticket') {
+    throw new Error('A brief’s stage job was taken for a ticket’s.');
+  }
+  return job.subject.ticketId;
 }
 
 /** Whether the job's runner let its lease run out: the job can only be abandoned now. */
@@ -251,7 +271,7 @@ export function abandonStageJob(
     },
     event: {
       type: 'StageJobAbandoned',
-      version: 1,
+      version: 2,
       occurredAtEpochMs: nowEpochMs,
       payload: { ...attemptPayload(job), fencingToken: lease.fencingToken, reason },
     },
@@ -278,7 +298,7 @@ export function claimStageJob(
     job: { ...job, status: 'leased', lease: lease.value },
     event: {
       type: 'StageJobClaimed',
-      version: 1,
+      version: 2,
       occurredAtEpochMs: deps.clock.nowEpochMs(),
       payload: eventPayload(job, lease.value),
     },
@@ -352,7 +372,7 @@ export function releaseStageJob(
     },
     event: {
       type: 'StageJobReleased',
-      version: 1,
+      version: 2,
       occurredAtEpochMs: clock.nowEpochMs(),
       payload: { ...eventPayload(work, lease), reason: input.reason },
     },
@@ -386,7 +406,7 @@ export function completeStageJob(
     },
     event: {
       type: 'StageJobCompleted',
-      version: 1,
+      version: 2,
       occurredAtEpochMs: nowEpochMs,
       payload: { ...eventPayload(work, lease), outcome: input.result.outcome },
     },

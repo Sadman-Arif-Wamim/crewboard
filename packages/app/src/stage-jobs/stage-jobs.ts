@@ -11,6 +11,7 @@ import {
   type LeaseDurationMs,
   type LeaseExpired,
   type LeasedStageJob,
+  type PlanNotProposed,
   type ProgressEntry,
   type ProgressLimitReached,
   type RunBranchMissing,
@@ -18,6 +19,7 @@ import {
   type StageJobResult,
   type StageJobReleaseReason,
   type StaleLease,
+  type WrongJobKind,
 } from '@crewboard/domain';
 import {
   err,
@@ -48,6 +50,11 @@ export interface StageJobDeps {
 
 /** Why a fenced write on a stage job was refused. */
 export type FencedWriteFailure = StageJobNotFound | StaleLease | LeaseExpired;
+
+const notATicketsJob: WrongJobKind = {
+  code: 'WrongJobKind',
+  message: 'This job plans a brief; it has no ticket and no run branch.',
+};
 
 /** A runner's write on a job it holds: which job, and the lease it presents. */
 export interface FencedWrite {
@@ -96,14 +103,17 @@ export function readJobTicket(
   deps: { readonly clock: Clock; readonly reader: StageJobReader; readonly tracer: Tracer },
   input: FencedWrite & { readonly orgId: OrgId },
   signal: CancellationSignal,
-): Promise<Result<JobTicket, FencedWriteFailure>> {
+): Promise<Result<JobTicket, FencedWriteFailure | WrongJobKind>> {
   return inUseCaseSpan(deps.tracer, 'readJobTicket', async () => {
     const found = await deps.reader.findJobWithTicket(input.orgId, input.jobId, signal);
     if (found === undefined) {
       return unknownJob();
     }
     const checked = checkStageJobWrite(found.job, deps.clock, input.claim);
-    return checked.ok ? ok(found.ticket) : checked;
+    if (!checked.ok) {
+      return checked;
+    }
+    return found.ticket === undefined ? err(notATicketsJob) : ok(found.ticket);
   });
 }
 
@@ -192,22 +202,53 @@ export function releaseJob(
   );
 }
 
+/** Why a completion was refused, beyond the lease. */
+export type CompletionFailure =
+  FencedWriteFailure | RunBranchMissing | WrongJobKind | PlanNotProposed;
+
+/** Checks a planner's result: no change, and success only once its run proposed a plan. */
+async function checkPlannerResult(
+  deps: StageJobDeps,
+  job: LeasedStageJob,
+  result: StageJobResult,
+): Promise<Result<undefined, WrongJobKind | PlanNotProposed>> {
+  if (result.change !== null) {
+    return err({ ...notATicketsJob, message: 'A planner’s run changes no code.' });
+  }
+  if (result.outcome === 'succeeded' && !(await deps.store.hasProposal(job.id))) {
+    return err({
+      code: 'PlanNotProposed',
+      message: 'The planner’s run proposed no plan, so it did not succeed.',
+    });
+  }
+  return ok(undefined);
+}
+
 /**
  * Finishes the job with the runner's result. A result with a commit is accepted only once the
- * run's branch points at that commit, so a job never completes with work the server lacks.
+ * run's branch points at that commit, so a job never completes with work the server lacks. A
+ * planner's job succeeds only once its run proposed a plan (ADR 0037).
  */
 export function completeJob(
   deps: StageJobDeps & { readonly branches: RunBranches },
   input: FencedWrite & { readonly result: StageJobResult; readonly traceId: string },
   signal: CancellationSignal,
-): Promise<Result<{ readonly eventSeq: number }, FencedWriteFailure | RunBranchMissing>> {
+): Promise<Result<{ readonly eventSeq: number }, CompletionFailure>> {
   return inUseCaseSpan(deps.tracer, 'completeJob', () =>
-    withFencedJob<{ readonly eventSeq: number }, FencedWriteFailure | RunBranchMissing>(
+    withFencedJob<{ readonly eventSeq: number }, CompletionFailure>(
       deps,
       input,
       async (job) => {
         const { change } = input.result;
-        if (change !== null && (await deps.branches.tipOf(job, signal)) !== change.commit) {
+        if (job.subject.kind === 'brief') {
+          const checked = await checkPlannerResult(deps, job, input.result);
+          if (!checked.ok) {
+            return checked;
+          }
+        } else if (
+          change !== null &&
+          (await deps.branches.tipOf(job, signal)) !== change.commit
+        ) {
           return err({
             code: 'RunBranchMissing',
             message: 'The run’s branch does not point at the result’s commit. Push it first.',
@@ -243,10 +284,12 @@ export function pushRunBranch(
   deps: StageJobDeps & { readonly branches: RunBranches },
   input: FencedWrite & { readonly bundlePath: string },
   signal: CancellationSignal,
-): Promise<Result<RunBranchImport, FencedWriteFailure>> {
+): Promise<Result<RunBranchImport, FencedWriteFailure | WrongJobKind>> {
   return inUseCaseSpan(deps.tracer, 'pushRunBranch', () =>
-    withFencedJob(deps, input, async (job) =>
-      ok(await deps.branches.importBundle(job, input.bundlePath, signal)),
+    withFencedJob<RunBranchImport, WrongJobKind>(deps, input, async (job) =>
+      job.subject.kind === 'ticket'
+        ? ok(await deps.branches.importBundle(job, input.bundlePath, signal))
+        : err(notATicketsJob),
     ),
   );
 }

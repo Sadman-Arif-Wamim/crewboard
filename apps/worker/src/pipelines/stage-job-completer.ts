@@ -5,6 +5,7 @@ import { stageVerdict } from '@crewboard/app';
 import { readStageAttempt, type OutboxConsumer } from '@crewboard/db';
 import { eventCatalogue } from '@crewboard/domain';
 import { ActivityNotFoundError, ApplicationFailure, type Client } from '@temporalio/client';
+import type { PlannerReport } from '../activities/planner-activities.ts';
 import { agentStageRole, stageFailedType, stageReport } from './planned-stages.ts';
 
 /** The job an event says has ended; undefined for every other event. */
@@ -46,7 +47,11 @@ export function stageJobCompleter(deps: { readonly client: Client }): OutboxCons
       if (taskToken === null) {
         return;
       }
-      const verdict = stageVerdict(job, agentStageRole(job.stage));
+      // A planner's job plans a brief, and passes once it proposed a plan (ADR 0037).
+      const verdict = stageVerdict(
+        job,
+        job.subject.kind === 'brief' ? 'plan' : agentStageRole(job.stage),
+      );
       if (verdict === undefined) {
         throw new Error('An event says a stage job ended, but it is still open.');
       }
@@ -62,7 +67,12 @@ export function stageJobCompleter(deps: { readonly client: Client }): OutboxCons
                   nonRetryable: !verdict.retryable,
                 }),
               )
-            : activity.complete(taskToken, stageReport(job.id, verdict)),
+            : activity.complete(
+                taskToken,
+                job.subject.kind === 'brief'
+                  ? ({ kind: 'planned' } satisfies PlannerReport)
+                  : stageReport(job.id, verdict),
+              ),
         );
       } catch (error) {
         if (error instanceof ActivityNotFoundError) {

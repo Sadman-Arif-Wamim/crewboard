@@ -9,9 +9,11 @@ import {
   type StageJobEventPayload,
   type StageJobOutcome,
   type StageJobResult,
+  type StageJobSubject,
   type StageJobWork,
 } from '@crewboard/domain';
 import {
+  BriefId,
   LeaseId,
   OrgId,
   ProjectId,
@@ -31,7 +33,7 @@ import {
 } from '../rows.ts';
 
 export const stageJobColumns =
-  'id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, base_run_id, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at, result, abandoned_at, abandon_reason';
+  'id, org_id, project_id, ticket_id, brief_id, run_id, stage, attempt, base_commit, base_run_id, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at, result, abandoned_at, abandon_reason';
 
 function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly ok: false }): T {
   if (!result.ok) {
@@ -61,6 +63,26 @@ function storedResultOf(row: unknown): StageJobResult | null {
   return stored === null ? null : stageJobResultFrom(stored);
 }
 
+/** Whom a stored job works for: the table's check keeps exactly one of the two set. */
+function subjectFrom(row: unknown): StageJobSubject {
+  const ticketId = nullableStringField(row, 'ticket_id');
+  return ticketId === null
+    ? { kind: 'brief', briefId: parsed(BriefId.parse(present(nullableStringField(row, 'brief_id')))) }
+    : { kind: 'ticket', ticketId: parsed(TicketId.parse(ticketId)) };
+}
+
+/** The columns that store whom a job works for, as values for `ticket_id, brief_id`. */
+export function subjectColumns(subject: StageJobSubject): readonly [string | null, string | null] {
+  return subject.kind === 'ticket' ? [subject.ticketId, null] : [null, subject.briefId];
+}
+
+/** Whom an event of a job is about, as stored: `ticket_id` or `brief_id` (ADR 0037). */
+export function subjectJson(subject: StageJobSubject): { [key: string]: JsonValue } {
+  return subject.kind === 'ticket'
+    ? { ticket_id: subject.ticketId }
+    : { brief_id: subject.briefId };
+}
+
 /** A job's state follows from its status; the table's checks keep the other columns whole. */
 export function stageJobFrom(row: unknown): StageJob {
   const baseRunId = nullableStringField(row, 'base_run_id');
@@ -68,7 +90,7 @@ export function stageJobFrom(row: unknown): StageJob {
     id: parsed(StageJobId.parse(stringField(row, 'id'))),
     orgId: parsed(OrgId.parse(stringField(row, 'org_id'))),
     projectId: parsed(ProjectId.parse(stringField(row, 'project_id'))),
-    ticketId: parsed(TicketId.parse(stringField(row, 'ticket_id'))),
+    subject: subjectFrom(row),
     runId: parsed(RunId.parse(stringField(row, 'run_id'))),
     stage: stringField(row, 'stage'),
     attempt: integerField(row, 'attempt'),
@@ -133,7 +155,7 @@ export function stageAttemptPayloadJson(payload: StageAttemptPayload): {
   return {
     org_id: payload.orgId,
     project_id: payload.projectId,
-    ticket_id: payload.ticketId,
+    ...subjectJson(payload.subject),
     run_id: payload.runId,
     job_id: payload.jobId,
     stage: payload.stage,

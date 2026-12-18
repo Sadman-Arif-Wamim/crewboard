@@ -1,5 +1,10 @@
 import type { StageJobStore } from '@crewboard/app';
-import type { LeaseClaim, StageJobEventPayload } from '@crewboard/domain';
+import type {
+  LeaseClaim,
+  QueuedStageJob,
+  StageJobEventPayload,
+  StageJobQueued,
+} from '@crewboard/domain';
 import type { EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
@@ -9,7 +14,51 @@ import {
   stageJobColumns,
   stageJobFrom,
   stageJobPayloadJson,
+  subjectColumns,
 } from './stage-job-rows.ts';
+
+/** The version every event of a job is written at: 2, when a job may be a brief's (ADR 0037). */
+const jobEventVersion = 2;
+
+/**
+ * Inserts a queued job, a ticket's or a brief's, with what its workflow attaches, and records it.
+ * Runs inside `transaction`, the transaction of the decision to queue it.
+ */
+export async function insertQueuedJob(
+  transaction: OrgTransaction,
+  eventStore: EventStore,
+  queued: {
+    readonly job: QueuedStageJob;
+    readonly event: StageJobQueued;
+    readonly attachments: { readonly notes: string | null; readonly taskToken: Uint8Array };
+    readonly traceId: string;
+  },
+): Promise<void> {
+  const { job, event, attachments, traceId } = queued;
+  await queryRunnerOf(transaction).query(
+    `INSERT INTO stage_jobs (
+       id, org_id, project_id, ticket_id, brief_id, run_id, stage, attempt, base_commit,
+       base_run_id, queued_at, status, fencing_token, notes, task_token
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'queued', $12, $13, $14)`,
+    [
+      ...[job.id, transaction.orgId, job.projectId, ...subjectColumns(job.subject)],
+      ...[job.runId, job.stage, job.attempt, job.baseCommit, job.baseRunId],
+      ...[new Date(job.queuedAtEpochMs), job.lease.fencingToken],
+      ...[attachments.notes, Buffer.from(attachments.taskToken)],
+    ],
+  );
+  const appended = await eventStore.append(transaction, {
+    type: 'stage_job.queued',
+    version: jobEventVersion,
+    actor: { kind: 'system', component: 'pipeline' },
+    traceId,
+    payload: stageAttemptPayloadJson(event.payload),
+  });
+  if (!appended.ok) {
+    throw new Error(appended.error.message);
+  }
+}
 
 /**
  * The one statement a claim looks for a job with: the organization's oldest job that is queued or
@@ -61,7 +110,7 @@ export function stageJobStoreIn(
   ) => {
     const appended = await eventStore.append(transaction, {
       type,
-      version: 1,
+      version: jobEventVersion,
       actor: { kind: 'runner', runnerId: payload.runnerId },
       traceId,
       payload: { ...stageJobPayloadJson(payload), ...extra },
@@ -86,6 +135,14 @@ export function stageJobStoreIn(
       );
       const [row] = found.rows;
       return row === undefined ? undefined : stageJobFrom(row);
+    },
+
+    hasProposal: async (id) => {
+      const found = await runner.query(
+        'SELECT 1 FROM plan_proposals WHERE org_id = $1 AND job_id = $2 LIMIT 1',
+        [orgId, id],
+      );
+      return found.rows.length > 0;
     },
 
     saveClaim: async (job, previousToken, event, traceId) => {
@@ -115,7 +172,7 @@ export function stageJobStoreIn(
       );
       const appended = await eventStore.append(transaction, {
         type: 'stage_job.abandoned',
-        version: 1,
+        version: jobEventVersion,
         actor: { kind: 'system', component: 'pipeline' },
         traceId,
         payload: {

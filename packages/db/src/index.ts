@@ -46,6 +46,8 @@ export type {
   MigrationPhase,
 } from './migrations/plan.ts';
 export { migrate, migrationsDirectory, type MigrateOptions } from './migrations/runner.ts';
+export { createBriefReader } from './plans/brief-reader.ts';
+export { briefStoreIn, plannerStoreIn } from './plans/brief-store.ts';
 export { createReviewReader } from './reviews/review-reader.ts';
 export { reviewStoreIn } from './reviews/review-store.ts';
 export {
