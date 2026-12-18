@@ -1,0 +1,101 @@
+.diff {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.diff-commits {
+  margin: 0;
+  color: var(--fg2);
+  font-size: 12px;
+}
+
+.diff-warning {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.diff-none {
+  margin: 0;
+  color: var(--fg3);
+  font-size: 12px;
+}
+
+.diff-files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.diff-file {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.diff-file-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--sunken);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.diff-file-name {
+  overflow-wrap: anywhere;
+}
+
+.diff-file-counts {
+  flex: 0 0 auto;
+  color: var(--fg2);
+}
+
+.diff-patch {
+  max-height: 420px;
+  margin: 0;
+  padding: 6px 0;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  /* Never wrapped: a wrapped line could read as two. */
+  white-space: pre;
+}
+
+.diff-patch:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: -2px;
+}
+
+.diff-line {
+  display: block;
+  padding: 0 10px;
+}
+
+.diff-line-header,
+.diff-line-note {
+  color: var(--fg3);
+}
+
+.diff-line-hunk {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.diff-line-added {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.diff-line-removed {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
