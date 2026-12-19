@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Page, Request, Route } from '@playwright/test';
+import { answerPlans, isPlanPath, noFakePlans, type FakePlans } from './fake-plans.ts';
 
 // Answers the board's API requests inside the browser, following the server's contract
 // (packages/sdk/openapi.json), so the browser tests need no database. Signatures are not
@@ -156,6 +157,8 @@ export interface FakeApi {
   }[];
   /** The answers already given, by Idempotency-Key, replayed as the server does. */
   readonly answered: Map<string, FakeAnswer>;
+  /** Briefs, plans, runs and their progress. */
+  readonly plans: FakePlans;
   /**
    * Holds every live feed request from now on, unanswered, until the returned function is
    * called. The requests are recorded as they arrive.
@@ -722,6 +725,25 @@ function answer(api: FakeApi, request: Request): FakeAnswer {
   }
 }
 
+/** A request about briefs or runs: signed in only, and each write answered once per key. */
+async function answerPlanRequest(api: FakeApi, request: Request): Promise<FakeAnswer> {
+  if (!api.state.signedIn) {
+    return problem(401, 'Unauthenticated', 'Nobody is signed in.');
+  }
+  if (request.method() !== 'POST') {
+    return answerPlans(api.plans, request, latestSeq(api.state));
+  }
+  const idempotencyKey = request.headers()['idempotency-key'] ?? '';
+  const replay = api.answered.get(idempotencyKey);
+  if (replay !== undefined) {
+    return replay;
+  }
+  await new Promise((resolve) => setTimeout(resolve, api.state.decisionDelayMs));
+  const answered = answerPlans(api.plans, request, latestSeq(api.state));
+  api.answered.set(idempotencyKey, answered);
+  return answered;
+}
+
 /** Installs the fake API on the page. By default nobody is signed in and nothing is registered. */
 export async function aFakeApi(
   page: Page,
@@ -749,6 +771,7 @@ export async function aFakeApi(
     projectCreations: [],
     decisions: [],
     answered: new Map(),
+    plans: noFakePlans(),
     holdFeed: () => {
       let release: () => void = () => undefined;
       feedGate = new Promise((resolve) => {
@@ -776,6 +799,10 @@ export async function aFakeApi(
       if (feed !== null) {
         await feedGate;
         await route.fulfill(readFeed(api.state, request, feed[1] ?? ''));
+        return;
+      }
+      if (isPlanPath(url.pathname)) {
+        await route.fulfill(await answerPlanRequest(api, request));
         return;
       }
       if (request.method() === 'POST' && reviewPath.test(url.pathname)) {

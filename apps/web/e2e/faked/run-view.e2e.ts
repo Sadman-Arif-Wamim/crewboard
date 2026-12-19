@@ -1,0 +1,97 @@
+import type { Page } from '@playwright/test';
+import { aFakeApi, aFakeProject, aFakeTicket } from '../support/fake-api.ts';
+import { aFakeRunJob, fakeMessages, type FakeRun } from '../support/fake-plans.ts';
+import { expect, test } from '../support/test.ts';
+
+const project = aFakeProject({ name: 'Greeting service', repository_status: 'ready' });
+const building = aFakeTicket(project, 'in_progress', { title: 'Add the greeting endpoint' });
+const runId = String(building['run_id']);
+const job = aFakeRunJob();
+const attack = '<img src=x onerror="window.pwned = true">';
+
+function aRun(): FakeRun {
+  return {
+    id: runId,
+    project_id: project.id,
+    subject: { kind: 'ticket', ticket_id: building.id },
+    jobs: [job],
+  };
+}
+
+async function aRunPage(page: Page, entries: number, options: { readonly ended?: boolean } = {}) {
+  const api = await aFakeApi(page, { signedIn: true, projects: [project], tickets: [building] });
+  api.plans.runs.push(aRun());
+  api.plans.progress.set(job.id, fakeMessages(entries, attack));
+  if (options.ended === true) {
+    api.plans.endedJobs.add(job.id);
+  }
+  return api;
+}
+
+const log = (page: Page) => page.getByRole('log', { name: 'Agent session' });
+
+test.describe('the run view', () => {
+  test('opens from a ticket that is being built', async ({ page }) => {
+    await aRunPage(page, 3);
+    await page.goto(`/projects/${project.id}/tickets/${building.id}`);
+
+    await page.getByRole('link', { name: 'Watch the run' }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`));
+    await expect(page.getByRole('heading', { name: `Run ${runId.slice(-8)}` })).toBeVisible();
+  });
+
+  test('shows the stage, the runner, the time since its lease and a safe link to the trace', async ({
+    page,
+  }) => {
+    await aRunPage(page, 3);
+    await page.goto(`/runs/${runId}`);
+
+    const facts = page.locator('.run-facts');
+    await expect(facts).toContainText('build');
+    await expect(facts).toContainText('Running');
+    await expect(facts).toContainText('example-runner');
+    await expect(facts).toContainText(/\d+ (s|min|h)/);
+    const trace = page.getByRole('link', { name: /Open the trace/ });
+    await expect(trace).toHaveAttribute(
+      'href',
+      'http://localhost:16686/trace/4bf92f3577b34da6a3ce929d0e0e4736',
+    );
+    await expect(trace).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(trace).toHaveAttribute('target', '_blank');
+  });
+
+  test('draws a 2,000-entry session in fewer than 100 rows, following its end', async ({
+    page,
+  }) => {
+    await aRunPage(page, 2_000, { ended: true });
+    await page.goto(`/runs/${runId}`);
+
+    await expect(page.getByRole('status').filter({ hasText: 'Ended' })).toBeVisible();
+    await expect(log(page).getByText(attack)).toBeVisible();
+    expect(await log(page).locator('.run-row').count()).toBeLessThan(100);
+
+    // Scrolling back to the start draws the first entries instead.
+    await log(page).evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await expect(log(page).getByText('Step 1', { exact: true })).toBeVisible();
+    expect(await log(page).locator('.run-row').count()).toBeLessThan(100);
+  });
+
+  test('shows what the agent wrote as text, never as markup', async ({ page }) => {
+    await aRunPage(page, 2, { ended: true });
+    await page.goto(`/runs/${runId}`);
+
+    await expect(log(page).getByText(attack)).toBeVisible();
+    await expect(log(page).locator('img')).toHaveCount(0);
+    expect(await page.evaluate(() => 'pwned' in window)).toBe(false);
+  });
+
+  test('says when the run does not exist', async ({ page }) => {
+    await aFakeApi(page, { signedIn: true, projects: [project] });
+    await page.goto('/runs/0193a000-0000-7000-8000-0000000000ff');
+
+    await expect(page.getByRole('heading', { name: 'This run doesn’t exist' })).toBeVisible();
+  });
+});
