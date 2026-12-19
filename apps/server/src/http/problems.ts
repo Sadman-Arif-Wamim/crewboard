@@ -5,6 +5,7 @@ import type {
   ProjectKeyTaken,
   ProjectNotFound,
   ReviewNotFound,
+  RunNotFound,
   SignInFailed,
   TicketNotFound,
   TicketNotInReview,
@@ -86,6 +87,7 @@ export type KnownDomainError =
   | TicketNotFound
   | ReviewNotFound
   | TicketNotInReview
+  | RunNotFound
   | domain.RunBranchMissing
   | domain.WrongJobKind
   | domain.PlanNotProposed
@@ -190,6 +192,8 @@ const statusByCode = {
   ProposalSuperseded: 409,
   InvalidPlanRejectionReason: 422,
   PlanNotProposed: 409,
+  // What members read about runs (ADR 0038).
+  RunNotFound: 404,
 } as const satisfies Record<LiteralCodes<KnownDomainError['code']>, number>;
 
 function pathOf(request: FastifyRequest): string {
