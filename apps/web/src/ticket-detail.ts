@@ -161,3 +161,27 @@ export function formatWhen(
     ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
   }).format(new Date(iso));
 }
+
+/** A run that worked the ticket, and the stage it first ran. */
+export interface TicketRun {
+  readonly id: string;
+  readonly stage: string | undefined;
+}
+
+/**
+ * The runs in the events loaded so far, newest first. Each links to the run view, which links every
+ * attempt to its trace.
+ */
+export function runsOf(events: readonly TicketEvent[]): readonly TicketRun[] {
+  const runs = new Map<string, TicketRun>();
+  for (const { type, payload } of events) {
+    if (type !== 'stage_job.queued') {
+      continue;
+    }
+    const { run_id: id, stage } = payload as Readonly<Record<string, unknown>>;
+    if (typeof id === 'string') {
+      runs.set(id, { id, stage: typeof stage === 'string' ? stage : undefined });
+    }
+  }
+  return [...runs.values()];
+}

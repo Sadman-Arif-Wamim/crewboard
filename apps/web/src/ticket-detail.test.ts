@@ -8,6 +8,7 @@ import {
   formatWhen,
   ticketHistoryQuery,
   ticketQuery,
+  runsOf,
 } from './ticket-detail.ts';
 
 const createdAt = '2027-01-15T08:00:00.000Z';
@@ -168,5 +169,24 @@ describe('formatWhen', () => {
     expect(formatWhen(createdAt, { locale: 'en-GB', timeZone: 'Asia/Tokyo' })).toBe(
       '15 Jan 2027, 17:00',
     );
+  });
+});
+
+describe('runsOf', () => {
+  const event = (type: string, payload: Record<string, unknown>) =>
+    ({ type, payload }) as unknown as TicketEvent;
+
+  it('lists each run queued in the history once, with its stage', () => {
+    expect(
+      runsOf([
+        event('stage_job.queued', { run_id: 'run-qa', stage: 'qa' }),
+        event('stage_job.completed', { run_id: 'run-build', stage: 'build' }),
+        event('stage_job.queued', { run_id: 'run-build', stage: 'build' }),
+        event('ticket.created', {}),
+      ]),
+    ).toEqual([
+      { id: 'run-qa', stage: 'qa' },
+      { id: 'run-build', stage: 'build' },
+    ]);
   });
 });
