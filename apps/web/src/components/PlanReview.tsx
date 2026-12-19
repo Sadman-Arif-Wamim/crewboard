@@ -24,7 +24,7 @@ export function PlanTickets({ proposal }: { readonly proposal: PlanProposal }) {
     <div className="plan-lanes">
       {planLanes(proposal).map(({ lane, tickets }) => (
         <section key={lane} className="plan-lane" aria-label={`${lane} lane`}>
-          <h4 className="plan-lane-title">{lane}</h4>
+          <h3 className="plan-lane-title">{lane}</h3>
           <ol className="plan-tickets">
             {tickets.map((ticket) => {
               const waitsFor = waitsForTitles(ticket, proposal);
