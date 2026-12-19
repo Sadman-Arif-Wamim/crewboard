@@ -54,6 +54,49 @@ export type ReviewChoice =
   | { readonly kind: 'approve'; readonly commit: string }
   | { readonly kind: 'request-changes'; readonly commit: string; readonly comment: string };
 
+export type BriefSnapshot = JsonOf<
+  paths['/v1/orgs/{org_id}/projects/{project_id}/briefs/{brief_id}']['get']['responses'][200]
+>;
+export type Brief = BriefSnapshot['brief'];
+export type PlanProposal = NonNullable<BriefSnapshot['latest_proposal']>;
+export type PlannedTicket = PlanProposal['tickets'][number];
+export type Run = JsonOf<paths['/v1/orgs/{org_id}/runs/{run_id}']['get']['responses'][200]>;
+export type RunJob = Run['jobs'][number];
+export type ProgressRecord = JsonOf<
+  paths['/v1/orgs/{org_id}/runs/{run_id}/jobs/{job_id}/progress']['get']['responses'][200]
+>['items'][number];
+export type ProgressEntry = ProgressRecord['entry'];
+
+/** Where a brief is: its project, and the brief's own ID. */
+export interface BriefPlace {
+  readonly organizationId: string;
+  readonly projectId: string;
+  readonly briefId: string;
+}
+
+/** What a person asks the planner for. */
+export interface NewBrief {
+  readonly title: string;
+  readonly text: string;
+}
+
+/** A person's decision, on exactly the proposal they were shown. */
+export type PlanChoice =
+  | { readonly kind: 'approve'; readonly proposalId: string }
+  | { readonly kind: 'reject'; readonly proposalId: string; readonly reason: string };
+
+/** A page of a project's briefs, newest first, and where the next, older one starts. */
+export interface BriefsPage {
+  readonly briefs: readonly Brief[];
+  readonly nextCursor: string | undefined;
+}
+
+/** Something read with the seq of the organization's event log it was read at. */
+export interface Read<T> {
+  readonly value: T;
+  readonly seq: number;
+}
+
 export type PendingPairing = JsonOf<
   paths['/v1/orgs/{org_id}/runner-pairings']['get']['responses'][200]
 >['items'][number];
@@ -124,6 +167,15 @@ function answer<T>(
     return { kind: 'refused', status: result.response.status, ...problemFields(result.error) };
   }
   throw new UnexpectedResponseError(operation, result.response.status);
+}
+
+/** The seq a read was made at, which the live feed resumes after. */
+function seqOf(operation: string, response: Response): number {
+  const seq = parseEventSeq(response.headers.get('crewboard-event-seq'));
+  if (seq === undefined) {
+    throw new Error(`${operation} answered without a valid Crewboard-Event-Seq.`);
+  }
+  return seq;
 }
 
 function ceremonyOptions(body: {
@@ -363,6 +415,109 @@ export function createApi(client: CrewboardClient) {
             );
       const decided = answer('Deciding on a review', result, [404, 409, 422]);
       return decided.kind === 'ok' ? { kind: 'ok', value: decided.value.review } : decided;
+    },
+
+    /** One page of a project's briefs, newest first; without a cursor, its newest. */
+    async briefs(
+      organizationId: string,
+      projectId: string,
+      cursor: string | undefined,
+    ): Promise<BriefsPage> {
+      const result = await client.GET('/v1/orgs/{org_id}/projects/{project_id}/briefs', {
+        params: {
+          path: { org_id: organizationId, project_id: projectId },
+          query: { limit: 10, ...(cursor === undefined ? {} : { cursor }) },
+        },
+      });
+      if (result.data === undefined) {
+        throw new UnexpectedResponseError('Listing briefs', result.response.status);
+      }
+      return { briefs: result.data.items, nextCursor: result.data.next_cursor ?? undefined };
+    },
+
+    /**
+     * A brief, the planner's latest proposal and its run, or null if the project has no such
+     * brief. Everything the planner wrote is untrusted and is only ever shown as text.
+     */
+    async brief(place: BriefPlace): Promise<Read<BriefSnapshot> | null> {
+      const result = await client.GET('/v1/orgs/{org_id}/projects/{project_id}/briefs/{brief_id}', {
+        params: {
+          path: {
+            org_id: place.organizationId,
+            project_id: place.projectId,
+            brief_id: place.briefId,
+          },
+        },
+      });
+      if (result.response.status === 404) {
+        return null;
+      }
+      if (result.data === undefined) {
+        throw new UnexpectedResponseError('Reading a brief', result.response.status);
+      }
+      return { value: result.data, seq: seqOf('Reading a brief', result.response) };
+    },
+
+    /** Submits a brief under `idempotencyKey`; the same key again answers the first request. */
+    async submitBrief(
+      organizationId: string,
+      projectId: string,
+      brief: NewBrief,
+      idempotencyKey: string,
+    ): Promise<Answer<Brief>> {
+      const result = await client.POST('/v1/orgs/{org_id}/projects/{project_id}/briefs', {
+        params: {
+          path: { org_id: organizationId, project_id: projectId },
+          header: { 'idempotency-key': idempotencyKey },
+        },
+        body: { title: brief.title, text: brief.text },
+      });
+      return answer('Submitting a brief', result, [404, 409, 422]);
+    },
+
+    /**
+     * Records a decision on exactly the proposal shown, under `idempotencyKey`. Sending the same
+     * key again answers what the first request did, so a retry never decides twice.
+     */
+    async decidePlan(
+      place: BriefPlace,
+      choice: PlanChoice,
+      idempotencyKey: string,
+    ): Promise<Answer<Brief>> {
+      const params = {
+        path: {
+          org_id: place.organizationId,
+          project_id: place.projectId,
+          brief_id: place.briefId,
+        },
+        header: { 'idempotency-key': idempotencyKey },
+      };
+      const result =
+        choice.kind === 'approve'
+          ? await client.POST('/v1/orgs/{org_id}/projects/{project_id}/briefs/{brief_id}/approve', {
+              params,
+              body: { proposal_id: choice.proposalId },
+            })
+          : await client.POST('/v1/orgs/{org_id}/projects/{project_id}/briefs/{brief_id}/reject', {
+              params,
+              body: { proposal_id: choice.proposalId, reason: choice.reason },
+            });
+      const decided = answer('Deciding on a plan', result, [404, 409, 422]);
+      return decided.kind === 'ok' ? { kind: 'ok', value: decided.value.brief } : decided;
+    },
+
+    /** A run and its jobs, or null if the organization has no such run. */
+    async run(organizationId: string, runId: string): Promise<Read<Run> | null> {
+      const result = await client.GET('/v1/orgs/{org_id}/runs/{run_id}', {
+        params: { path: { org_id: organizationId, run_id: runId } },
+      });
+      if (result.response.status === 404) {
+        return null;
+      }
+      if (result.data === undefined) {
+        throw new UnexpectedResponseError('Reading a run', result.response.status);
+      }
+      return { value: result.data, seq: seqOf('Reading a run', result.response) };
     },
 
     async seeds(): Promise<readonly Seed[]> {
