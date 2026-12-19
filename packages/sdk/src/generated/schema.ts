@@ -2544,7 +2544,146 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Lists a project’s briefs, newest first, a page at a time */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: ({
+                                /** @enum {string} */
+                                status: "planning";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "proposed";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                latest_proposal_id: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "approved";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                proposal_id: string;
+                                decided_by: string;
+                                decided_at: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "rejected";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                proposal_id: string;
+                                decided_by: string;
+                                decided_at: string;
+                                reason: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "planning_failed";
+                                id: string;
+                                project_id: string;
+                                title: string;
+                                text: string;
+                                submitted_by: string;
+                                submitted_at: string;
+                                failed_at: string;
+                            })[];
+                            next_cursor: string | null;
+                        };
+                    };
+                };
+                /** @description An ID, the limit or the cursor is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not come from a signed-in person */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description There is no such project */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         put?: never;
         /**
          * Submits a brief, for a planner run to turn into a plan of tickets
@@ -2817,6 +2956,7 @@ export interface paths {
                                     blocked_by: string[];
                                 }[];
                             } | null;
+                            planner_run_id: string | null;
                         };
                     };
                 };
@@ -3241,6 +3381,300 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shows a run: its jobs, who holds each lease, and where its traces open
+         * @description Crewboard-Event-Seq holds the seq of the organization’s latest event when it was read.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    run_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            project_id: string;
+                            subject: {
+                                /** @enum {string} */
+                                kind: "ticket";
+                                ticket_id: string;
+                            } | {
+                                /** @enum {string} */
+                                kind: "brief";
+                                brief_id: string;
+                            };
+                            jobs: ({
+                                /** @enum {string} */
+                                status: "queued";
+                                id: string;
+                                stage: string;
+                                attempt: number;
+                                queued_at: string;
+                                trace_url: string | null;
+                            } | {
+                                /** @enum {string} */
+                                status: "leased";
+                                id: string;
+                                stage: string;
+                                attempt: number;
+                                queued_at: string;
+                                trace_url: string | null;
+                                runner: {
+                                    id: string;
+                                    name: string;
+                                };
+                                leased_at: string | null;
+                                lease_expires_at: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "completed";
+                                id: string;
+                                stage: string;
+                                attempt: number;
+                                queued_at: string;
+                                trace_url: string | null;
+                                /** @enum {string} */
+                                outcome: "succeeded" | "failed";
+                                leased_at: string | null;
+                                completed_at: string;
+                            } | {
+                                /** @enum {string} */
+                                status: "abandoned";
+                                id: string;
+                                stage: string;
+                                attempt: number;
+                                queued_at: string;
+                                trace_url: string | null;
+                                /** @enum {string} */
+                                reason: "lease_expired" | "superseded";
+                                leased_at: string | null;
+                                abandoned_at: string;
+                            })[];
+                        };
+                    };
+                };
+                /** @description An ID or a parameter is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not come from a signed-in person */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no such run */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/runs/{run_id}/jobs/{job_id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists a job’s progress after an entry, a page at a time
+         * @description Entries are written by an agent: untrusted, show them only as text. For the live view, open the progress stream.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    after?: number;
+                    limit?: number;
+                };
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    run_id: string;
+                    job_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            items: {
+                                seq: number;
+                                recorded_at: string;
+                                entry: {
+                                    /** @enum {string} */
+                                    kind: "message";
+                                    text: string;
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "thought";
+                                    text: string;
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "tool_call";
+                                    id: string;
+                                    title: string;
+                                    /** @enum {string} */
+                                    tool: "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other";
+                                    /** @enum {string} */
+                                    status: "pending" | "in_progress" | "completed" | "failed";
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "plan";
+                                    entries: {
+                                        content: string;
+                                        /** @enum {string} */
+                                        status: "pending" | "in_progress" | "completed";
+                                        /** @enum {string} */
+                                        priority: "high" | "medium" | "low";
+                                    }[];
+                                };
+                            }[];
+                            last_seq: number;
+                            job_ended: boolean;
+                        };
+                    };
+                };
+                /** @description An ID or a parameter is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not come from a signed-in person */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no such run, or the run no such job */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5218,6 +5652,107 @@ export interface paths {
                 };
                 /** @description Nobody is signed in */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/runs/{run_id}/jobs/{job_id}/progress/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Streams a job’s progress, live, as server-sent events
+         * @description Each event's `id` is the entry's `seq` and its `data` is the entry as JSON, written by an agent: untrusted, show it only as text. Starts after `Last-Event-ID`, else after `after`, else at the job's first entry. Once the job has ended and every entry is sent, an `event: done` arrives and the stream closes. Only members may read it. A comment line arrives at least every heartbeat interval.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    after?: string;
+                };
+                header?: {
+                    "last-event-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    run_id: string;
+                    job_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A stream of server-sent events */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                /** @description An ID or the start position is invalid */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Nobody is signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The signed-in person is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no such run, or the run no such job */
+                404: {
                     headers: {
                         [name: string]: unknown;
                     };

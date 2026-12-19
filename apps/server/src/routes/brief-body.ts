@@ -70,6 +70,10 @@ export const proposalSchema = z.object({
 export const briefSnapshotSchema = z.object({
   brief: briefSchema,
   latest_proposal: proposalSchema.nullable().describe('Null until the planner proposes.'),
+  planner_run_id: z
+    .string()
+    .nullable()
+    .describe('The planner’s run, to watch its progress; null until its first job is queued.'),
 });
 
 export function briefBody(brief: Brief): z.infer<typeof briefSchema> {
@@ -129,5 +133,6 @@ export function briefSnapshotBody(snapshot: BriefSnapshot): z.infer<typeof brief
     brief: briefBody(snapshot.brief),
     latest_proposal:
       snapshot.latestProposal === undefined ? null : proposalBody(snapshot.latestProposal),
+    planner_run_id: snapshot.plannerRunId ?? null,
   };
 }

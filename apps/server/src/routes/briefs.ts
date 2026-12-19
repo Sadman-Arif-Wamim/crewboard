@@ -4,6 +4,9 @@
 // these routes: a runner's credential or an agent's token is refused with 401.
 import {
   approveBriefPlan,
+  defaultPageSize,
+  listPlanBriefs,
+  maxPageSize,
   readPlanBrief,
   rejectBriefPlan,
   submitPlanBrief,
@@ -15,6 +18,7 @@ import { maxBriefTextLength, maxNameLength, maxPlanRejectionReasonLength } from 
 import {
   BriefId,
   map,
+  ok,
   PlanProposalId,
   ProjectId,
   type Clock,
@@ -35,6 +39,7 @@ import { signedInUserOf } from '../http/request-context.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
 import type { Tracer } from '@crewboard/app';
 import { briefBody, briefSchema, briefSnapshotBody, briefSnapshotSchema } from './brief-body.ts';
+import { idCursor, parseIdCursor } from './id-cursor.ts';
 import { eventSeqHeader } from './projects.ts';
 
 /** Briefs' storage, from the composition root. */
@@ -127,6 +132,86 @@ export function registerBriefRoutes(app: FastifyInstance, deps: BriefRouteDeps):
       );
     },
   });
+
+  router.get(
+    `${projectPath}/briefs`,
+    {
+      schema: {
+        summary: 'Lists a project’s briefs, newest first, a page at a time',
+        tags,
+        params: z.object({ org_id: z.string(), project_id: z.string() }),
+        headers: z.looseObject({ 'crewboard-org-id': pathRouteOrganizationHeader }),
+        querystring: z.object({
+          limit: z.coerce
+            .number()
+            .int()
+            .min(1)
+            .max(maxPageSize)
+            .default(defaultPageSize)
+            .describe('How many briefs the page holds at most.'),
+          cursor: z
+            .string()
+            .max(200)
+            .optional()
+            .describe(
+              'The next_cursor of the previous page, unchanged. Leave it out for the first.',
+            ),
+        }),
+        response: {
+          200: z
+            .object({
+              items: z.array(briefSchema).describe('Newest first.'),
+              next_cursor: z
+                .string()
+                .nullable()
+                .describe('Where the next, older page starts; null on the last page.'),
+            })
+            .describe(
+              'A page. Crewboard-Event-Seq holds the seq of the organization’s latest event when it was read.',
+            ),
+          400: problemResponse(
+            'An ID, the limit or the cursor is invalid, or Crewboard-Org-Id names another organization',
+          ),
+          401: problemResponse('The request does not come from a signed-in person'),
+          403: problemResponse('The caller is not a member of the organization'),
+          404: problemResponse('There is no such project'),
+        },
+      },
+    },
+    async (request, reply) => {
+      const signal = requestSignalOf(request);
+      const context = await deps.writeDeps.requestContextOf(request, signal, 'path');
+      if (!context.ok) {
+        return sendProblem(
+          reply,
+          serverProblem(request, context.error.code, context.error.message),
+        );
+      }
+      const projectId = ProjectId.parse(request.params.project_id);
+      if (!projectId.ok) {
+        return sendResult(request, reply, projectId);
+      }
+      const { cursor, limit } = request.query;
+      const beforeId = cursor === undefined ? ok(undefined) : parseIdCursor(BriefId, cursor);
+      if (!beforeId.ok) {
+        return sendProblem(reply, serverProblem(request, 'InvalidCursor', beforeId.error.message));
+      }
+      const page = await listPlanBriefs(
+        { reader: deps.briefReader, tracer: deps.tracer },
+        { orgId: context.value.orgId, projectId: projectId.value, beforeId: beforeId.value, limit },
+        signal,
+      );
+      if (!page.ok) {
+        return sendResult(request, reply, page);
+      }
+      reply.header(eventSeqHeader, String(page.value.eventSeq));
+      return {
+        items: page.value.briefs.map(briefBody),
+        next_cursor:
+          page.value.nextBeforeId === undefined ? null : idCursor(page.value.nextBeforeId),
+      };
+    },
+  );
 
   router.get(
     `${projectPath}/briefs/:brief_id`,
