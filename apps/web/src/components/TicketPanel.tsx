@@ -12,6 +12,7 @@ import {
   ticketHistoryQuery,
   ticketQuery,
   type LinkedTicket,
+  runsOf,
 } from '../ticket-detail.ts';
 import { ReviewSection } from './ReviewSection.tsx';
 import './TicketPanel.css';
@@ -113,8 +114,26 @@ function History({ ticket, boardTickets }: { ticket: Ticket; boardTickets: reado
     );
   }
   const events = history.data.pages.flatMap((page) => page.events);
+  const runs = runsOf(events);
   return (
     <>
+      {runs.length === 0 ? null : (
+        <div>
+          <h4 className="panel-label">Runs</h4>
+          <ul className="panel-link-list">
+            {runs.map((run) => (
+              <li key={run.id}>
+                <Link className="panel-link" to="/runs/$runId" params={{ runId: run.id }}>
+                  <span className="panel-link-title">
+                    {run.stage === undefined ? 'A run' : `The ${run.stage} run`}
+                  </span>
+                  <span className="mono">{run.id.slice(-8)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {events.length === 0 ? (
         <p className="panel-none">Nothing has happened to it yet.</p>
       ) : (
