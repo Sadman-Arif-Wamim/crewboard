@@ -235,43 +235,36 @@ export function completeJob(
   signal: CancellationSignal,
 ): Promise<Result<{ readonly eventSeq: number }, CompletionFailure>> {
   return inUseCaseSpan(deps.tracer, 'completeJob', () =>
-    withFencedJob<{ readonly eventSeq: number }, CompletionFailure>(
-      deps,
-      input,
-      async (job) => {
-        const { change } = input.result;
-        if (job.subject.kind === 'brief') {
-          const checked = await checkPlannerResult(deps, job, input.result);
-          if (!checked.ok) {
-            return checked;
-          }
-        } else if (
-          change !== null &&
-          (await deps.branches.tipOf(job, signal)) !== change.commit
-        ) {
-          return err({
-            code: 'RunBranchMissing',
-            message: 'The run’s branch does not point at the result’s commit. Push it first.',
-          });
+    withFencedJob<{ readonly eventSeq: number }, CompletionFailure>(deps, input, async (job) => {
+      const { change } = input.result;
+      if (job.subject.kind === 'brief') {
+        const checked = await checkPlannerResult(deps, job, input.result);
+        if (!checked.ok) {
+          return checked;
         }
-        const completed = completeStageJob(job, deps.clock, {
-          ...input.claim,
-          result: input.result,
+      } else if (change !== null && (await deps.branches.tipOf(job, signal)) !== change.commit) {
+        return err({
+          code: 'RunBranchMissing',
+          message: 'The run’s branch does not point at the result’s commit. Push it first.',
         });
-        if (!completed.ok) {
-          return completed;
-        }
-        return ok(
-          await deps.store.saveCompletion(
-            completed.value.job,
-            input.claim,
-            deps.clock.nowEpochMs(),
-            completed.value.event,
-            input.traceId,
-          ),
-        );
-      },
-    ),
+      }
+      const completed = completeStageJob(job, deps.clock, {
+        ...input.claim,
+        result: input.result,
+      });
+      if (!completed.ok) {
+        return completed;
+      }
+      return ok(
+        await deps.store.saveCompletion(
+          completed.value.job,
+          input.claim,
+          deps.clock.nowEpochMs(),
+          completed.value.event,
+          input.traceId,
+        ),
+      );
+    }),
   );
 }
 

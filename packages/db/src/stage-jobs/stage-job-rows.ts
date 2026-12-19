@@ -67,7 +67,10 @@ function storedResultOf(row: unknown): StageJobResult | null {
 function subjectFrom(row: unknown): StageJobSubject {
   const ticketId = nullableStringField(row, 'ticket_id');
   return ticketId === null
-    ? { kind: 'brief', briefId: parsed(BriefId.parse(present(nullableStringField(row, 'brief_id')))) }
+    ? {
+        kind: 'brief',
+        briefId: parsed(BriefId.parse(present(nullableStringField(row, 'brief_id')))),
+      }
     : { kind: 'ticket', ticketId: parsed(TicketId.parse(ticketId)) };
 }
 
