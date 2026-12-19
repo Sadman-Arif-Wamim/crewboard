@@ -44,10 +44,10 @@ export interface FeedResponse {
   removeListener(event: 'drain', listener: () => void): unknown;
 }
 
-export interface EventStreamDeps {
-  readonly events: FeedEvents;
+/** What every resumable stream shares: access checks, read slots, limits and timers. */
+export interface StreamDeps {
   /**
-   * Whether the client may still see the organization's events: its session still signs in a
+   * Whether the client may still see what the stream sends: its session still signs in a
    * member. Asked before every batch is sent and on every heartbeat; rejects only on an
    * infrastructure fault.
    */
@@ -64,6 +64,32 @@ export interface EventStreamDeps {
   readonly log: FeedLog;
 }
 
+export interface EventStreamDeps extends StreamDeps {
+  readonly events: FeedEvents;
+}
+
+/**
+ * What a stream reads and how it sends it. Items are numbered by a `seq` that only grows, so the
+ * stream resumes after the last one it sent.
+ */
+export interface StreamSource<Item> {
+  /** The most items one read takes. */
+  readonly batchSize: number;
+  /**
+   * Up to `batchSize` items after `afterSeq`, in order. `ended` says that nothing will ever follow
+   * the last item there is, read in the same snapshot as the items.
+   */
+  read(
+    afterSeq: number,
+    signal: AbortSignal,
+  ): Promise<{ readonly items: readonly Item[]; readonly ended: boolean }>;
+  /** One server-sent event for the item, its ID the item's `seq`. */
+  frame(item: Item): string;
+  seqOf(item: Item): number;
+  /** The log lines of this kind of stream, which operators alert on. */
+  readonly messages: { readonly closed: string; readonly readFailed: string };
+}
+
 export interface EventStreamOptions {
   readonly orgId: OrgId;
   /** The stream sends events after this sequence number. */
@@ -76,6 +102,9 @@ export interface EventStreamOptions {
   readonly onClose: () => void;
 }
 
+/** A resumable stream's options: those of the live feed, less the organization. */
+export type StreamOptions = Omit<EventStreamOptions, 'orgId'>;
+
 /** Headers that keep proxies from buffering or caching the stream (ADR 0023). */
 export const eventStreamHeaders = {
   'content-type': 'text/event-stream',
@@ -86,8 +115,16 @@ export const eventStreamHeaders = {
 /** A comment line: clients ignore it, and it keeps proxies from closing an idle connection. */
 export const heartbeatFrame = ':\n\n';
 
+/** The last frame of a stream whose source ended: everything there will ever be was sent. */
+export const doneFrame = 'event: done\ndata: {}\n\n';
+
 type CloseReason =
-  'client disconnected' | 'access ended' | 'server closing' | 'read failed' | 'slow client';
+  | 'client disconnected'
+  | 'access ended'
+  | 'server closing'
+  | 'read failed'
+  | 'slow client'
+  | 'finished';
 
 /** One pass of reading and sending; a heartbeat's checks access even with nothing to send. */
 type Round = 'read' | 'read and check';
@@ -155,19 +192,50 @@ function drained(response: FeedResponse, signal: AbortSignal): Promise<boolean> 
   });
 }
 
-/**
- * Starts a live feed on a hijacked response and returns it as a hub subscriber. Each wake reads
- * the events after the last one sent, checks the client is still authorized, and sends them; a
- * wake during a read makes it read again, so no notification is lost and at most one read runs.
- * A heartbeat sends a comment, checks access even when there is nothing to send, and catches up
- * on any notification that was missed. Once the client holds `maxBufferedBytes` unsent, the
- * stream waits for it to read, and closes it if it does not within `drainTimeoutMs`.
- */
+/** The live feed's own log lines (ADR 0023): operators alert on them. */
+const feedMessages = {
+  closed: 'live feed closed',
+  readFailed: 'the live feed could not read events',
+};
+
+/** Starts the live feed of an organization's events on a hijacked response (ADR 0023). */
 export function startEventStream(
   deps: EventStreamDeps,
   options: EventStreamOptions,
 ): FeedSubscriber {
-  const { orgId, response } = options;
+  const { orgId } = options;
+  return startResumableStream(
+    deps,
+    {
+      batchSize: feedBatchSize,
+      read: async (afterSeq, signal) => ({
+        items: await deps.events.read(orgId, afterSeq, feedBatchSize, signal),
+        // The event log never ends.
+        ended: false,
+      }),
+      frame: (event) => eventFrame(orgId, event),
+      seqOf: (event) => event.seq,
+      messages: feedMessages,
+    },
+    options,
+  );
+}
+
+/**
+ * Starts a resumable stream on a hijacked response and returns it as a hub subscriber. Each wake
+ * reads the items after the last one sent, checks the client is still authorized, and sends them;
+ * a wake during a read makes it read again, so no notification is lost and at most one read runs.
+ * A heartbeat sends a comment, checks access even when there is nothing to send, and catches up
+ * on any notification that was missed. Once the client holds `maxBufferedBytes` unsent, the
+ * stream waits for it to read, and closes it if it does not within `drainTimeoutMs`. Once the
+ * source has ended and every item is sent, the stream sends `event: done` and closes.
+ */
+export function startResumableStream<Item>(
+  deps: StreamDeps,
+  source: StreamSource<Item>,
+  options: StreamOptions,
+): FeedSubscriber {
+  const { response } = options;
   const { limits } = deps;
   const stopping = new AbortController();
   const lifetime = AbortSignal.any([options.signal, stopping.signal]);
@@ -197,13 +265,13 @@ export function startEventStream(
     if (reason === 'slow client') {
       // Ending would wait to flush what the client is not reading; destroying frees it now.
       response.destroy();
-      deps.log.warn(details, 'live feed closed');
+      deps.log.warn(details, source.messages.closed);
       return;
     }
     if (!response.writableEnded) {
       response.end();
     }
-    deps.log.info(details, 'live feed closed');
+    deps.log.info(details, source.messages.closed);
   }
 
   /**
@@ -222,33 +290,35 @@ export function startEventStream(
     return !isClosed();
   }
 
-  /** Sends every event after the last one sent; returns false once the stream has closed. */
+  /** Sends every item after the last one sent; returns false once the stream has closed. */
   async function sendAll(round: Round): Promise<boolean> {
     for (let mustCheck = round === 'read and check'; ; mustCheck = false) {
-      const batch = await io((signal) =>
-        deps.events.read(orgId, stream.afterSeq, feedBatchSize, signal),
-      );
+      const batch = await io((signal) => source.read(stream.afterSeq, signal));
       if (isClosed()) {
         return false;
       }
-      if (batch.length === 0 && !mustCheck) {
+      if (batch.items.length === 0 && !batch.ended && !mustCheck) {
         return true;
       }
       if (!(await io(deps.isAuthorized))) {
         close('access ended');
         return false;
       }
-      for (const event of batch) {
+      for (const item of batch.items) {
         if (isClosed()) {
           return false;
         }
-        response.write(eventFrame(orgId, event));
-        stream.afterSeq = event.seq;
+        response.write(source.frame(item));
+        stream.afterSeq = source.seqOf(item);
         if (!(await hasRoom())) {
           return false;
         }
       }
-      if (batch.length < feedBatchSize) {
+      if (batch.items.length < source.batchSize) {
+        if (batch.ended && !isClosed()) {
+          response.write(doneFrame);
+          close('finished');
+        }
         return !isClosed();
       }
     }
@@ -287,7 +357,7 @@ export function startEventStream(
         run(round).catch((error: unknown) => {
           // An abort after close() is the stream ending, not a failure.
           if (!isClosed()) {
-            deps.log.error({ err: error }, 'the live feed could not read events');
+            deps.log.error({ err: error }, source.messages.readFailed);
             close('read failed');
           }
         });
