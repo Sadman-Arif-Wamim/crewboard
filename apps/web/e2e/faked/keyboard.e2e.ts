@@ -7,6 +7,7 @@ import {
   aFakeTicket,
   exampleOrganizations,
 } from '../support/fake-api.ts';
+import { aFakeRunJob, fakeMessages } from '../support/fake-plans.ts';
 import { expect, expectVisibleFocus, organizationSwitcher, tabTo, test } from '../support/test.ts';
 
 test.describe('with the keyboard alone', () => {
@@ -138,9 +139,10 @@ test.describe('with the keyboard alone', () => {
     await press('ArrowLeft', titles.building);
     await press('ArrowUp', titles.building);
 
-    // The board is one Tab stop, and it remembers the card focus was on.
+    // The board is one Tab stop, and it remembers the card focus was on. Before it come the
+    // project's briefs, here only the button to start one.
     await page.keyboard.press('Shift+Tab');
-    await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'New brief' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(card(titles.building)).toBeFocused();
 
@@ -154,6 +156,45 @@ test.describe('with the keyboard alone', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(card(titles.building)).toBeFocused();
+  });
+
+  test('opens the new-brief dialog and closes it with Escape, back on its button', async ({
+    page,
+  }) => {
+    const project = aFakeProject({ name: 'Greeting service', repository_status: 'ready' });
+    await aFakeApi(page, { signedIn: true, projects: [project] });
+    await page.goto(`/projects/${project.id}`);
+    await expect(page.getByRole('heading', { name: 'Greeting service board' })).toBeFocused();
+    await tabTo(page, 'New brief');
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'New brief' });
+    await expect(dialog.getByLabel('Title')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('button', { name: 'New brief' })).toBeFocused();
+  });
+
+  test('reaches a run’s session log and scrolls it from the keyboard', async ({ page }) => {
+    const project = aFakeProject({ name: 'Greeting service', repository_status: 'ready' });
+    const api = await aFakeApi(page, { signedIn: true, projects: [project] });
+    const runId = '0193c000-0000-7000-8000-00000000d001';
+    const job = aFakeRunJob();
+    api.plans.runs.push({
+      id: runId,
+      project_id: project.id,
+      subject: { kind: 'ticket', ticket_id: '0193a000-0000-7000-9000-0000000000ff' },
+      jobs: [job],
+    });
+    api.plans.progress.set(job.id, fakeMessages(300));
+    api.plans.endedJobs.add(job.id);
+    await page.goto(`/runs/${runId}`);
+    const log = page.getByRole('log', { name: 'Agent session' });
+    await expect(log).toContainText('Step 300');
+
+    await tabTo(page, 'Agent session');
+    await expect(log).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(log.getByText('Step 1', { exact: true })).toBeVisible();
   });
 
   test('creates an account', async ({ page }) => {

@@ -14,9 +14,11 @@ import { chooseOrganization } from './organization.ts';
 import { projectsQuery } from './projects.ts';
 import { AgentsPage } from './pages/AgentsPage.tsx';
 import { BoardPage } from './pages/BoardPage.tsx';
+import { BriefPage } from './pages/BriefPage.tsx';
 import { ChooseOrganizationPage } from './pages/ChooseOrganizationPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPages.tsx';
 import { ProjectPage } from './pages/ProjectPage.tsx';
+import { RunPage } from './pages/RunPage.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
 import { destinationOf, safeRedirectPath } from './redirect.ts';
 
@@ -132,6 +134,20 @@ const ticketRoute = createRoute({
   component: TicketPanel,
 });
 
+/** A brief and its plan, a page of its own so a person can come back to decide. */
+const briefRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: '/projects/$projectId/briefs/$briefId',
+  component: BriefPage,
+});
+
+/** A run's jobs and live session, for a ticket's run or a brief's planner. */
+const runRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: '/runs/$runId',
+  component: RunPage,
+});
+
 const agentsRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: '/agents',
@@ -146,6 +162,8 @@ const routeTree = rootRoute.addChildren([
       indexRoute,
       boardRoute,
       projectRoute.addChildren([ticketRoute]),
+      briefRoute,
+      runRoute,
       agentsRoute,
     ]),
   ]),

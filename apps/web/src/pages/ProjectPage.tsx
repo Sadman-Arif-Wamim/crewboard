@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Outlet, getRouteApi, useRouteContext } from '@tanstack/react-router';
 import { Board } from '../components/Board.tsx';
+import { BriefsSection } from '../components/BriefsSection.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
 import { BoardIcon } from '../components/icons.tsx';
@@ -56,7 +57,14 @@ export function ProjectPage() {
         )}
       </div>
       {isSettingUp(project) ? null : (
-        <Board organizationId={organization.id} projectId={projectId} projectName={project.name} />
+        <>
+          <BriefsSection organizationId={organization.id} projectId={projectId} />
+          <Board
+            organizationId={organization.id}
+            projectId={projectId}
+            projectName={project.name}
+          />
+        </>
       )}
       {/* A ticket's panel, when the URL names one. */}
       <Outlet />

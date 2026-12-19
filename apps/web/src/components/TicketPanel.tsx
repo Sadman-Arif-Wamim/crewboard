@@ -174,6 +174,13 @@ function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
       ) : (
         <p className="panel-description">{ticket.description}</p>
       )}
+      {ticket.status === 'in_progress' || ticket.status === 'in_qa' ? (
+        <p>
+          <Link className="panel-link" to="/runs/$runId" params={{ runId: ticket.run_id }}>
+            Watch the run
+          </Link>
+        </p>
+      ) : null}
       <ReviewSection ticket={ticket} />
       <section className="panel-section" aria-labelledby="panel-dependencies">
         <h3 id="panel-dependencies" className="panel-section-title">

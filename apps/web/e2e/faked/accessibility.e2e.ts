@@ -9,6 +9,7 @@ import {
   aFakeTicket,
   exampleOrganizations,
 } from '../support/fake-api.ts';
+import { aFakeBrief, aFakeRunJob, fakeMessages } from '../support/fake-plans.ts';
 import { expect, test } from '../support/test.ts';
 
 async function expectNoAxeViolations(page: Page): Promise<void> {
@@ -181,6 +182,56 @@ for (const colorScheme of ['light', 'dark'] as const) {
       });
       await page.goto(`/projects/${project.id}/tickets/${ticket.id}`);
       await expect(page.getByRole('dialog')).toContainText('Now waits for');
+      await expectNoAxeViolations(page);
+    });
+
+    test('a brief with its plan and the planner’s session', async ({ page }) => {
+      const project = aFakeProject({ name: 'Greeting service', repository_status: 'ready' });
+      const api = await aFakeApi(page, { signedIn: true, projects: [project] });
+      const brief = aFakeBrief(project.id, {
+        status: 'proposed',
+        latest_proposal_id: 'proposal-1',
+      });
+      const runId = '0193c000-0000-7000-8000-00000000a001';
+      const job = aFakeRunJob({ stage: 'plan' });
+      api.plans.briefs.push(brief);
+      api.plans.plannerRuns.set(brief.id, runId);
+      api.plans.runs.push({
+        id: runId,
+        project_id: project.id,
+        subject: { kind: 'brief', brief_id: brief.id },
+        jobs: [job],
+      });
+      api.plans.progress.set(job.id, fakeMessages(30));
+      api.plans.endedJobs.add(job.id);
+      api.plans.proposals.set(brief.id, {
+        id: 'proposal-1',
+        number: 1,
+        run_id: runId,
+        proposed_at: '2027-01-15T08:30:00.000Z',
+        tickets: [
+          {
+            key: 'api',
+            title: 'Add the endpoint',
+            description: '',
+            lane: 'backend',
+            blocked_by: [],
+          },
+          { key: 'page', title: 'Show it', description: '', lane: 'frontend', blocked_by: ['api'] },
+        ],
+      });
+      await page.goto(`/projects/${project.id}/briefs/${brief.id}`);
+      await expect(page.getByText('Waits for: Add the endpoint')).toBeVisible();
+      await expect(page.getByRole('log', { name: 'Planner session' })).toContainText('Step 30');
+      await expectNoAxeViolations(page);
+
+      await page.getByRole('button', { name: 'Reject plan' }).click();
+      await page.getByRole('button', { name: 'Send rejection' }).click();
+      await expect(page.getByText('Say why, so the next brief can do better.')).toBeVisible();
+      await expectNoAxeViolations(page);
+
+      await page.getByRole('link', { name: 'Open the planner run' }).click();
+      await expect(page.getByRole('log', { name: 'Agent session' })).toContainText('Step 30');
       await expectNoAxeViolations(page);
     });
 
