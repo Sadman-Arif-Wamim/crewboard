@@ -336,7 +336,8 @@ describe('starting and merging tickets', () => {
 
       await project.approve(two, secondWork);
       const rebuild = await project.claim();
-      expect(rebuild).toMatchObject({ ticketId: two, stage: 'build', baseCommit: main });
+      expect(ticketIdOf(rebuild)).toBe(two);
+      expect(rebuild).toMatchObject({ stage: 'build', baseCommit: main });
       expect(rebuild.runId).not.toBe(secondJob.runId);
       expect(await project.notesOf(rebuild)).toContain('- a.txt');
       expect(await project.repository.run('rev-parse', 'main')).toBe(main);
