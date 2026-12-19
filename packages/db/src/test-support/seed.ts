@@ -321,15 +321,17 @@ export async function aQueuedStageJob(
     readonly baseCommit?: string;
     /** The run it belongs to; a new run unless given. */
     readonly runId?: RunId;
+    /** The trace it was queued in; none unless given. */
+    readonly traceparent?: string;
   },
 ): Promise<StageJobId> {
   const id = StageJobId.generate(ids);
   await owner.query(
     `INSERT INTO stage_jobs (
        id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status,
-       fencing_token
+       fencing_token, traceparent
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $10, $9, $7, 'queued', $8)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $10, $9, $7, 'queued', $8, $11)`,
     [
       id,
       job.orgId,
@@ -341,6 +343,7 @@ export async function aQueuedStageJob(
       job.fencingToken ?? 0,
       job.baseCommit ?? exampleBaseCommit,
       job.attempt ?? 1,
+      job.traceparent ?? null,
     ],
   );
   return id;

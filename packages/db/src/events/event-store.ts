@@ -103,6 +103,8 @@ export interface EventStore {
   ): Promise<readonly ReadEvent[]>;
   /** The sequence number of the organization's latest event, or 0 if it has none yet. */
   lastSeq(transaction: OrgTransaction): Promise<number>;
+  /** The W3C traceparent of the active span, if it belongs to the trace `traceId`; else null. */
+  traceparentFor(traceId: string): string | null;
 }
 
 /** The default largest batch `readEvents` returns. */
@@ -115,6 +117,8 @@ export interface EventStoreDeps {
   readonly catalogue: EventCatalogue;
   /** The largest batch `readEvents` returns. Defaults to `defaultMaxReadBatch`. */
   readonly maxReadBatch?: number;
+  /** The W3C traceparent of the active span, if any. Left out, no trace context is stored. */
+  readonly traceparent?: () => string | undefined;
 }
 
 const typePattern = /^[a-z][a-z0-9]*(?:[._][a-z0-9]+)*$/;
@@ -285,7 +289,7 @@ WITH inserted AS (
   VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7::jsonb, $8, $9::jsonb, $10, $11)
   RETURNING id, org_id
 ), queued AS (
-  INSERT INTO outbox (event_id, org_id) SELECT id, org_id FROM inserted
+  INSERT INTO outbox (event_id, org_id, traceparent) SELECT id, org_id, $12 FROM inserted
 )
 UPDATE org_event_heads SET last_seq = $3, last_hash = $11
 WHERE org_id = $2
@@ -303,7 +307,12 @@ LIMIT $3`;
 export function createEventStore(deps: EventStoreDeps): EventStore {
   const maxReadBatch = deps.maxReadBatch ?? defaultMaxReadBatch;
   checkPositiveInteger('maxReadBatch', maxReadBatch);
+  const traceparentFor = (traceId: string): string | null => {
+    const traceparent = deps.traceparent?.();
+    return traceparent?.split('-')[1] === traceId ? traceparent : null;
+  };
   return {
+    traceparentFor,
     append: async (transaction, event) => {
       const checked = checkEvent(deps.catalogue, event);
       if (!checked.ok) {
@@ -341,6 +350,7 @@ export function createEventStore(deps: EventStoreDeps): EventStore {
         JSON.stringify(envelope.payload),
         Buffer.from(head.hash),
         Buffer.from(hash),
+        traceparentFor(event.traceId),
       ]);
       if (written.rows.length !== 1) {
         throw new Error('Expected the append to move the event head exactly once.');

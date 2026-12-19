@@ -45,6 +45,42 @@ function isDropped(key: string): boolean {
   return droppedKeys.has(key) || droppedPrefixes.some((prefix) => key.startsWith(prefix));
 }
 
+/**
+ * An exception's message and stack, which can quote what an agent or a person wrote. Its type and
+ * the span's status code stay, so failures can still be found.
+ */
+const droppedEventKeys: ReadonlySet<string> = new Set([
+  'exception.message',
+  'exception.stacktrace',
+]);
+
+/**
+ * Temporal's interceptors copy the whole of a workflow's info onto its spans, such as the last
+ * failure and the memo, so only these of their attributes are kept, with crewboard's own.
+ */
+const temporalKeys: ReadonlySet<string> = new Set([
+  'temporalWorkflowId',
+  'temporalRunId',
+  'temporalActivityId',
+  // The interceptors' name for a workflow's run ID.
+  'run_id',
+]);
+
+function temporalAttributes(attributes: Attributes): Attributes {
+  return Object.fromEntries(
+    Object.entries(attributes).filter(
+      ([key]) => temporalKeys.has(key) || key.startsWith('crewboard.'),
+    ),
+  );
+}
+
+function sanitizeEvent(event: ReadableSpan['events'][number]): ReadableSpan['events'][number] {
+  const attributes = Object.entries(sanitizeAttributes(event.attributes ?? {})).filter(
+    ([key]) => !droppedEventKeys.has(key),
+  );
+  return { ...event, attributes: Object.fromEntries(attributes) };
+}
+
 /** Returns the attributes without any that may hold sensitive data, and URLs without queries. */
 export function sanitizeAttributes(attributes: Attributes): Attributes {
   const kept: Attributes = {};
@@ -65,10 +101,13 @@ function sanitizeSpan(span: ReadableSpan): ReadableSpan {
     ...(span.parentSpanContext === undefined ? {} : { parentSpanContext: span.parentSpanContext }),
     startTime: span.startTime,
     endTime: span.endTime,
-    status: span.status,
-    attributes: sanitizeAttributes(span.attributes),
+    // A status message is an exception's message by another name.
+    status: { code: span.status.code },
+    attributes: span.instrumentationScope.name.startsWith('@temporalio/')
+      ? temporalAttributes(span.attributes)
+      : sanitizeAttributes(span.attributes),
     links: span.links,
-    events: span.events,
+    events: span.events.map(sanitizeEvent),
     duration: span.duration,
     ended: span.ended,
     resource: span.resource,

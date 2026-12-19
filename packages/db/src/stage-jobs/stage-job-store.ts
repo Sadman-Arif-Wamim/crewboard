@@ -5,8 +5,10 @@ import type {
   StageJobEventPayload,
   StageJobQueued,
 } from '@crewboard/domain';
+import type { StageJobId } from '@crewboard/kernel';
 import type { EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
+import { nullableStringField } from '../rows.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
 import { stageJobResultJson } from './stage-job-results.ts';
 import {
@@ -38,14 +40,15 @@ export async function insertQueuedJob(
   await queryRunnerOf(transaction).query(
     `INSERT INTO stage_jobs (
        id, org_id, project_id, ticket_id, brief_id, run_id, stage, attempt, base_commit,
-       base_run_id, queued_at, status, fencing_token, notes, task_token, trace_id
+       base_run_id, queued_at, status, fencing_token, notes, task_token, trace_id, traceparent
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'queued', $12, $13, $14, $15)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'queued', $12, $13, $14, $15, $16)`,
     [
       ...[job.id, transaction.orgId, job.projectId, ...subjectColumns(job.subject)],
       ...[job.runId, job.stage, job.attempt, job.baseCommit, job.baseRunId],
       ...[new Date(job.queuedAtEpochMs), job.lease.fencingToken],
       ...[attachments.notes, Buffer.from(attachments.taskToken), traceId],
+      eventStore.traceparentFor(traceId),
     ],
   );
   const appended = await eventStore.append(transaction, {
@@ -82,6 +85,18 @@ const heldBy =
  * route, which also stores its idempotency record. Each statement names the organization as well
  * as leaving it to row-level security, and every time is a parameter from the app's clock.
  */
+/** The trace the job was queued in, for its runner to continue; null if none was stored. */
+export async function readJobTraceparent(
+  transaction: OrgTransaction,
+  jobId: StageJobId,
+): Promise<string | null> {
+  const found = await queryRunnerOf(transaction).query(
+    'SELECT traceparent FROM stage_jobs WHERE org_id = $1 AND id = $2',
+    [transaction.orgId, jobId],
+  );
+  return nullableStringField(found.rows[0], 'traceparent');
+}
+
 export function stageJobStoreIn(
   transaction: OrgTransaction,
   eventStore: EventStore,

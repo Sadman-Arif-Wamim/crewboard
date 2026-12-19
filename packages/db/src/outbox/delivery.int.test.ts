@@ -114,6 +114,41 @@ const effects = (orgId: OrgId): Promise<number[]> =>
   seqs('SELECT seq FROM example_consumer_effects WHERE org_id = $1 ORDER BY seq', orgId);
 
 describe('deliverOutboxBatch', () => {
+  it('delivers an event inside the trace that wrote it', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const traceparent = `00-${traceId}-00f067aa0ba902b7-01`;
+    const traced = createEventStore({
+      clock,
+      ids,
+      catalogue: testCatalogue,
+      traceparent: () => traceparent,
+    });
+    await withOrgTransaction(
+      postgres.app,
+      orgId,
+      async (transaction) => {
+        const appended = await traced.append(transaction, {
+          ...{ type: 'example.recorded', version: 1, traceId, payload: { n: 1 } },
+          actor: { kind: 'system', component: 'test' },
+        });
+        expect(appended.ok).toBe(true);
+      },
+      { signal: signal() },
+    );
+    const entered: string[] = [];
+
+    await deliverAll(orgId, {
+      ...deps(recordingConsumer()),
+      inTrace: (given, work) => {
+        entered.push(given);
+        return work();
+      },
+    });
+
+    expect(entered).toEqual([traceparent]);
+    expect(await undelivered(orgId)).toEqual([]);
+  });
+
   it('delivers in seq order, even when events share a transaction and a timestamp', async () => {
     const [orgA, orgB] = [
       await anOrganization(postgres.owner, ids),

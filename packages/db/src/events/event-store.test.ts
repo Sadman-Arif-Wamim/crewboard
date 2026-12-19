@@ -1,3 +1,4 @@
+import { eventCatalogue } from '@crewboard/domain';
 import { OrgId, UserId, type IdGenerator } from '@crewboard/kernel';
 import {
   createManualClock,
@@ -121,5 +122,25 @@ describe('readEvents refuses a bad batch before reading', () => {
     expect(() => createEventStore({ clock, ids, catalogue: testCatalogue, maxReadBatch })).toThrow(
       RangeError,
     );
+  });
+});
+
+describe('traceparentFor', () => {
+  const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+  const traceparent = `00-${traceId}-00f067aa0ba902b7-01`;
+  const storeWith = (current: string | undefined) => {
+    const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
+    return createEventStore({
+      clock,
+      ids: createSeededIdGenerator(clock, createSeededRandom(39)),
+      catalogue: eventCatalogue,
+      traceparent: () => current,
+    });
+  };
+
+  it('answers the active span’s context only for its own trace', () => {
+    expect(storeWith(traceparent).traceparentFor(traceId)).toBe(traceparent);
+    expect(storeWith(traceparent).traceparentFor('0af7651916cd43dd8448eb211c80319c')).toBeNull();
+    expect(storeWith(undefined).traceparentFor(traceId)).toBeNull();
   });
 });
