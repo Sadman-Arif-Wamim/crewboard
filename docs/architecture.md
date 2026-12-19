@@ -66,11 +66,12 @@ Temporal runs in the Compose stack, and the worker connects to it.
 - Runners claim stage jobs through leases with fencing tokens, so a runner that wakes up late can never overwrite newer work ([ADR 0008](adr/0008-leases-with-fencing-tokens), [ADR 0027](adr/0027-stage-jobs-and-the-runner-claim-protocol)). Every write after a claim sends the lease's token, and a stale one is refused with nothing changed.
 - Runners drive agents over ACP, and the server offers agents the board's tools over MCP ([ADR 0005](adr/0005-acp-and-mcp-for-agents), [ADR 0031](adr/0031-mcp-server-for-agents)). At `/v1/orgs/{org_id}/mcp` an agent reads its ticket and the tickets it waits for, posts progress, attaches text documents and asks for a review. Every call's decision is an event, and every write is fenced by the run's lease.
 - Each run gets a capability token ([ADR 0011](adr/0011-capability-tokens-for-agents)): a short-lived signed token naming its ticket, its allowed tools and its lease. One policy function decides every tool call from it, and a new lease makes it useless. The runner fetches it once it holds the job, and the server never stores it ([ADR 0030](adr/0030-delivering-capability-tokens)). It passes the token to the agent when their session starts, and keeps it out of what the agent says back.
+- Members watch a run live ([ADR 0038](adr/0038-members-read-run-progress)): its jobs, the runner holding each, and its agent's session entry by entry, streamed as server-sent events with the live feed's limits. Everything an agent wrote is shown only as text.
 - A merge queue for agent pull requests <Badge type="info" text="Planned" /> ([ADR 0013](adr/0013-merge-queue-for-agent-pull-requests)).
 
 ## Observability
 
-The server and the worker export OpenTelemetry traces over OTLP, and the Compose stack runs Jaeger to view them. A run's API calls and its agent's tool calls are one trace ([ADR 0031](adr/0031-mcp-server-for-agents)). Linking that trace to its ticket on the board <Badge type="info" text="Planned" /> comes later.
+The server and the worker export OpenTelemetry traces over OTLP, and the Compose stack runs Jaeger to view them. A run's API calls and its agent's tool calls are one trace ([ADR 0031](adr/0031-mcp-server-for-agents)). With `CREWBOARD_TRACE_URL_TEMPLATE` set, the board's run view links each job to its trace ([ADR 0038](adr/0038-members-read-run-progress)).
 
 ## Further reading
 

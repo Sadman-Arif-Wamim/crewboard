@@ -4,6 +4,7 @@
 - Date: 2026-12-11
 - Amends: [ADR 0003](0003-postgres-event-log-and-outbox.md)
 - Amended: 2026-12-16, the web client resumes with `after` and schedules its own reconnects
+- Amended: 2026-12-19, a job's progress streams through the same limits ([ADR 0038](0038-members-read-run-progress.md))
 
 ## Context
 
