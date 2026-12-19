@@ -21,6 +21,7 @@ import {
   aPlanProposal,
   aPopulatedOrganization,
   aQueuedPlannerJob,
+  aReadyProject,
 } from '../test-support/seed.ts';
 import {
   startMigratedPostgres,
@@ -357,6 +358,16 @@ describe('createBriefReader', () => {
         ...{ orgId, projectId, briefId },
         queuedAtEpochMs: clock.nowEpochMs(),
       });
+    }
+    // Newer briefs of other projects: with only one project, filtering on project_id would remove
+    // nothing, and the smaller primary key would serve the page as well.
+    for (const key of ['OTHERA', 'OTHERB', 'OTHERC', 'OTHERD', 'OTHERE']) {
+      const otherProjectId = await aReadyProject(postgres.owner, ids, orgId, key);
+      for (let index = 0; index < 300; index += 1) {
+        await aBrief(postgres.owner, ids, {
+          ...{ orgId, projectId: otherProjectId, submittedBy: userId },
+        });
+      }
     }
     await postgres.owner.query('ANALYZE briefs');
     await postgres.owner.query('ANALYZE stage_jobs');

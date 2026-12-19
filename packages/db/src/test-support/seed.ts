@@ -170,12 +170,14 @@ export async function aReadyProject(
   owner: DatabasePool,
   ids: IdGenerator,
   orgId: OrgId,
+  // Unique in the organization, so give each further project its own.
+  key = 'PLAN',
 ): Promise<ProjectId> {
   const projectId = ProjectId.generate(ids);
   await owner.query('INSERT INTO projects (id, org_id, key, name) VALUES ($1, $2, $3, $4)', [
     projectId,
     orgId,
-    'PLAN',
+    key,
     'Example Project',
   ]);
   await owner.query(
