@@ -146,7 +146,8 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
         if (job?.orgId !== orgId) {
           return Promise.resolve(undefined);
         }
-        const ticket = job.subject.kind === 'ticket' ? (tickets.get(id) ?? exampleJobTicket) : undefined;
+        const ticket =
+          job.subject.kind === 'ticket' ? (tickets.get(id) ?? exampleJobTicket) : undefined;
         return Promise.resolve({ job, ticket });
       },
     },
