@@ -93,6 +93,7 @@ function aJob(): ClaimedJob {
     baseRunId: null,
     fencingToken: 1,
     leaseDurationMs: 30_000,
+    traceparent: null,
   };
 }
 

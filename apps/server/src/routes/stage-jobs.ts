@@ -24,7 +24,8 @@ import {
   type LeasedStageJob,
   type LeaseDurationMs,
 } from '@crewboard/domain';
-import { assertNever, type Clock, type IdGenerator } from '@crewboard/kernel';
+import { assertNever, type Clock, type IdGenerator, type StageJobId } from '@crewboard/kernel';
+import { inRemoteTrace } from '@crewboard/telemetry';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { runnerContextOf } from '../auth/runner-credentials.ts';
@@ -53,6 +54,11 @@ import { registerRunRoutes } from './stage-job-runs.ts';
 export interface StageJobRouteConfig {
   /** Stage jobs inside a runner's write transaction, which also records its key. */
   readonly stageJobStoreIn: (transaction: OrgTransaction) => StageJobStore;
+  /** The trace a claimed job was queued in, for its runner to continue (ADR 0039). */
+  readonly jobTraceparentIn: (
+    transaction: OrgTransaction,
+    jobId: StageJobId,
+  ) => Promise<string | null>;
   /** From CREWBOARD_LEASE_DURATION_MS. */
   readonly leaseDurationMs: LeaseDurationMs;
   /** Reads a job outside any write, to check a repository fetch. */
@@ -138,6 +144,12 @@ const claimedSchema = z.object({
       .describe(
         'The ticket’s earlier run whose branch, crewboard/<ticket_id>/<base_run_id>, holds base_commit; null when main does.',
       ),
+    traceparent: z
+      .string()
+      .nullable()
+      .describe(
+        'The W3C traceparent of the trace the job was queued in. Send it as the traceparent header on the job’s calls, and give it to the agent, so they join that trace.',
+      ),
   }),
   lease: leaseSchema,
 });
@@ -193,6 +205,20 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
         return { status: 204 };
       }
       const { job } = claimed;
+      const traceparent = await deps.jobTraceparentIn(transaction, job.id);
+      if (traceparent !== null) {
+        // The claim's request cannot know which job it gets, so the job's trace records it here.
+        await inRemoteTrace({ traceparent }, () =>
+          deps.tracer.inActiveSpan('stage_job.claimed', (span) => {
+            span.setAttribute('crewboard.run.id', job.runId);
+            span.setAttribute(
+              job.subject.kind === 'ticket' ? 'crewboard.ticket.id' : 'crewboard.brief.id',
+              job.subject.kind === 'ticket' ? job.subject.ticketId : job.subject.briefId,
+            );
+            return Promise.resolve();
+          }),
+        );
+      }
       return {
         status: 200,
         headers: { [eventSeqHeader]: String(claimed.eventSeq) },
@@ -208,6 +234,7 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
             attempt: job.attempt,
             base_commit: job.baseCommit,
             base_run_id: job.baseRunId,
+            traceparent,
           },
           lease: leaseJson(job, deps.leaseDurationMs),
         },

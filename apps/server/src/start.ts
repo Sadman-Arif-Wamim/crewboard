@@ -22,6 +22,7 @@ import {
   progressStoreIn,
   runnerStoreIn,
   stageJobStoreIn,
+  readJobTraceparent,
   createBriefReader,
   createRunReader,
   createReviewReader,
@@ -40,7 +41,7 @@ import { eventCatalogue } from '@crewboard/domain';
 import { createGit } from '@crewboard/git';
 import { assertNever } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
-import { createUseCaseTracer, type Telemetry } from '@crewboard/telemetry';
+import { createUseCaseTracer, type Telemetry, currentTraceCarrier } from '@crewboard/telemetry';
 import { createCapabilityTokens } from './auth/capability-tokens.ts';
 import type { ServerConfig } from './config.ts';
 import { createFeedHub } from './feed/hub.ts';
@@ -70,6 +71,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
     clock: systemClock,
     ids: systemIdGenerator,
     catalogue: eventCatalogue,
+    traceparent: () => currentTraceCarrier().traceparent,
   });
   const feedHub = createFeedHub();
   const progressHub = createFeedHub();
@@ -125,6 +127,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
       },
       stageJobs: {
         stageJobStoreIn: (transaction) => stageJobStoreIn(transaction, eventStore),
+        jobTraceparentIn: readJobTraceparent,
         leaseDurationMs: config.leaseDurationMs,
         stageJobReader: createStageJobReader({ pool: lazyPool }),
         bundler: createRepositoryBundler({

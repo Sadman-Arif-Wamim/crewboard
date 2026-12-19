@@ -47,6 +47,8 @@ export interface ClaimedJob {
   readonly fencingToken: number;
   /** How long each claim or renewal lasts; the runner renews every third of it. */
   readonly leaseDurationMs: number;
+  /** The trace the job was queued in, which its run continues (ADR 0039); null if unknown. */
+  readonly traceparent: string | null;
 }
 
 export type ClaimAnswer =
@@ -235,6 +237,7 @@ export function stageJobApi(
             baseRunId: data.job.base_run_id,
             fencingToken: data.lease.fencing_token,
             leaseDurationMs: data.lease.lease_duration_ms,
+            traceparent: data.job.traceparent,
           },
         };
       }

@@ -22,6 +22,8 @@ export interface ClaimLoopDeps {
   /** Resolves after `durationMs`; rejects as soon as `signal` aborts. */
   readonly sleep: (durationMs: number, signal: AbortSignal) => Promise<void>;
   readonly log: ClaimLoopLog;
+  /** Runs everything done for a claimed job, such as in the job's trace. */
+  readonly inJob?: <T>(job: ClaimedJob, work: () => Promise<T>) => Promise<T>;
 }
 
 export interface ClaimLoopOptions {
@@ -107,6 +109,8 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
         )
       : answer;
   }
+
+  const inJob: NonNullable<ClaimLoopDeps['inJob']> = deps.inJob ?? ((_job, run) => run());
 
   async function work(job: ClaimedJob): Promise<JobEnd> {
     const startedAtMs = clock.nowEpochMs();
@@ -237,7 +241,7 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
           await wait(jittered(options.idlePollMs, random));
           break;
         case 'claimed':
-          if ((await work(answer.job)) === 'revoked') {
+          if ((await inJob(answer.job, () => work(answer.job))) === 'revoked') {
             return 'revoked';
           }
           break;

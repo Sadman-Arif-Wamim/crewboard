@@ -81,6 +81,14 @@ it('records an agent’s calls in the trace of its run', async () => {
   expect(new Set(run.tools.events.map((event) => event.traceId))).toEqual(new Set([runTraceId]));
   const spans = recording.spans();
   expect(spans.length).toBeGreaterThan(0);
+  const toolSpans = spans.filter((span) => span.name === 'mcp.tool');
+  expect(toolSpans.map((span) => span.attributes['crewboard.tool'])).toEqual(
+    endpoint.decisions().map(([tool]) => tool),
+  );
+  for (const span of toolSpans) {
+    expect(span.spanContext().traceId).toBe(runTraceId);
+    expect(span.attributes['crewboard.run.id']).toEqual(expect.any(String));
+  }
   const attributes = JSON.stringify(
     spans.map((span) => [span.name, span.attributes, span.events, span.status]),
   );

@@ -12,6 +12,7 @@ import { builtInAgentCommand, runAgentJob } from './agent-job.ts';
 import { runPlannerJob } from './planner-job.ts';
 import { pairingApi, repositoryApi, stageJobApi } from './api.ts';
 import { startClaimLoop } from './claim-loop.ts';
+import { inJobTrace, tracedFetch } from './job-trace.ts';
 import type { RunnerConfig } from './config.ts';
 import {
   credentialFileName,
@@ -158,9 +159,10 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
   const git = createGit({ timeoutMs: repositoryTimeoutMs, host: process.env });
   const workspaces = createWorkspaces({ git, dataDir: config.dataDir });
   logger.info(await workspaces.sweep(stopping.signal), 'removed what earlier runs left');
-  const client = createCrewboardClient({ baseUrl: config.serverUrl });
+  const client = createCrewboardClient({ baseUrl: config.serverUrl, fetch: tracedFetch() });
   const downloads = createCrewboardClient({
     baseUrl: config.serverUrl,
+    fetch: tracedFetch(),
     timeoutMs: repositoryTimeoutMs,
   });
   const run = {
@@ -187,20 +189,18 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
           log: logger,
         },
         {
-          // One span per job, so the run's API calls and its agent's tool calls are one trace.
           // A planner's job plans a brief; every other job works a ticket (ADR 0037).
           run: (job, workspace, signal) =>
-            tracer.inActiveSpan('runner.run_job', () =>
-              job.briefId === null
-                ? runAgentJob(run, job, workspace, signal)
-                : runPlannerJob(run, job, workspace, signal),
-            ),
+            job.briefId === null
+              ? runAgentJob(run, job, workspace, signal)
+              : runPlannerJob(run, job, workspace, signal),
         },
       ),
       clock: systemClock,
       random: systemRandom,
       sleep: abortableSleep,
       log: logger,
+      inJob: inJobTrace(tracer),
     },
     config.claims,
   );

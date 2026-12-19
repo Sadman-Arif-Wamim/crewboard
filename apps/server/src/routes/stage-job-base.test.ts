@@ -110,6 +110,7 @@ async function aClaimedJob(baseRunId: RunId | null, notes: string | null) {
       },
       stageJobs: {
         ...unavailableStageJobDeps(),
+        jobTraceparentIn: () => Promise.resolve(null),
         stageJobStoreIn: (transaction) => jobs.storeFor(transaction.orgId),
         leaseDurationMs: parsed(parseLeaseDuration(30_000)),
         stageJobReader: jobs.reader,

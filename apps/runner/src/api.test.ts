@@ -67,6 +67,7 @@ const job: ClaimedJob = {
   baseRunId: null,
   fencingToken: 3,
   leaseDurationMs: 30_000,
+  traceparent: null,
 };
 
 let keys = 0;
@@ -87,6 +88,7 @@ describe('stageJobApi', () => {
           attempt: 1,
           base_commit: job.baseCommit,
           base_run_id: null,
+          traceparent: null,
         },
         lease: {
           fencing_token: 3,

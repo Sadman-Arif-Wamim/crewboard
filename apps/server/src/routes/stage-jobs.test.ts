@@ -164,6 +164,9 @@ interface StageJobServer {
   ): Promise<LightMyRequestResponse>;
 }
 
+/** The trace the next claimed job says it was queued in. */
+let jobTraceparent: string | null = null;
+
 async function aStageJobServer(): Promise<StageJobServer> {
   const runners = createInMemoryRunners();
   const jobs = createInMemoryStageJobs();
@@ -216,6 +219,7 @@ async function aStageJobServer(): Promise<StageJobServer> {
       },
       stageJobs: {
         ...unavailableStageJobDeps(),
+        jobTraceparentIn: () => Promise.resolve(jobTraceparent),
         stageJobStoreIn: (transaction) => jobs.storeFor(transaction.orgId),
         leaseDurationMs: parsed(parseLeaseDuration(30_000)),
         stageJobReader: jobs.reader,
@@ -370,6 +374,18 @@ describe('POST /v1/orgs/{org_id}/stage-jobs/claim', () => {
         lease_duration_ms: 30_000,
       },
     });
+  });
+
+  it('answers the trace the job was queued in, for the runner to continue', async () => {
+    jobTraceparent = `00-${traceId}-00f067aa0ba902b7-01`;
+    try {
+      aJob();
+      expect((await runnerWrite(alice, 'claim')).json()).toMatchObject({
+        job: { traceparent: jobTraceparent },
+      });
+    } finally {
+      jobTraceparent = null;
+    }
   });
 
   it('replays the same claim for a retried key, instead of claiming twice', async () => {

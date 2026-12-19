@@ -8269,6 +8269,12 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "traceparent": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "required": [
@@ -8281,7 +8287,8 @@
                         "stage",
                         "attempt",
                         "base_commit",
-                        "base_run_id"
+                        "base_run_id",
+                        "traceparent"
                       ],
                       "additionalProperties": false
                     },

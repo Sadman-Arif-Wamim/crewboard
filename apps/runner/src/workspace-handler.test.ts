@@ -62,6 +62,7 @@ const job: ClaimedJob = {
   baseRunId: null,
   fencingToken: 3,
   leaseDurationMs: 30_000,
+  traceparent: null,
 };
 
 const workspace: Workspace = {

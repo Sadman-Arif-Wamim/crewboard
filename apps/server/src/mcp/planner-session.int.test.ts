@@ -29,6 +29,7 @@ import {
   plannerStoreIn,
   progressStoreIn,
   stageJobStoreIn,
+  readJobTraceparent,
   toolCallLogIn,
   withOrgTransaction,
   type DatabasePool,
@@ -128,6 +129,7 @@ beforeAll(async () => {
       runners: unavailableRunnerDeps(),
       stageJobs: {
         ...unavailableStageJobDeps(),
+        jobTraceparentIn: readJobTraceparent,
         stageJobStoreIn: (transaction) => stageJobStoreIn(transaction, eventStore),
         stageJobReader: createStageJobReader({ pool: app }),
         progressStoreIn,

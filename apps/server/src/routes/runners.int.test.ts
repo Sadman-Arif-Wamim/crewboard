@@ -10,6 +10,7 @@ import {
   progressStoreIn,
   runnerStoreIn,
   stageJobStoreIn,
+  readJobTraceparent,
   type DatabasePool,
 } from '@crewboard/db';
 import { aQueuedStageJob } from '@crewboard/db/testing';
@@ -109,6 +110,7 @@ beforeAll(async () => {
       },
       stageJobs: {
         ...unavailableStageJobDeps(),
+        jobTraceparentIn: readJobTraceparent,
         stageJobStoreIn: (transaction) => stageJobStoreIn(transaction, eventStore),
         leaseDurationMs: leaseDurationMs(),
         stageJobReader: createStageJobReader({ pool: app }),
