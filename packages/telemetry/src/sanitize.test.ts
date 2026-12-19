@@ -155,6 +155,54 @@ describe('sanitizingExporter', () => {
     expect(exported?.endTime).toEqual(span.endTime);
   });
 
+  it('keeps an exception’s type and the status code, never its message or stack', async () => {
+    const recording = createRecordingExporter();
+    const span: ReadableSpan = {
+      ...exampleSpan(),
+      status: { code: SpanStatusCode.ERROR, message: 'agent wrote example-secret' },
+      events: [
+        {
+          name: 'exception',
+          time: [1, 1],
+          attributes: {
+            'exception.type': 'ApplicationFailure',
+            'exception.message': 'agent wrote example-secret',
+            'exception.stacktrace': 'Error: agent wrote example-secret',
+          },
+        },
+      ],
+    };
+    await new Promise((resolve) => {
+      sanitizingExporter(recording.exporter).export([span], resolve);
+    });
+
+    const [exported] = recording.spans();
+    expect(exported?.status).toEqual({ code: SpanStatusCode.ERROR });
+    expect(exported?.events[0]?.attributes).toEqual({ 'exception.type': 'ApplicationFailure' });
+    expect(JSON.stringify(exported?.events)).not.toContain('example-secret');
+  });
+
+  it('keeps only IDs of the attributes on Temporal’s spans', async () => {
+    const recording = createRecordingExporter();
+    const span: ReadableSpan = {
+      ...exampleSpan(),
+      instrumentationScope: { name: '@temporalio/interceptor-workflow' },
+      attributes: {
+        temporalWorkflowId: 'example-ticket',
+        'crewboard.run.id': 'example-run',
+        lastFailure: 'agent wrote example-secret',
+      },
+    };
+    await new Promise((resolve) => {
+      sanitizingExporter(recording.exporter).export([span], resolve);
+    });
+
+    expect(recording.spans()[0]?.attributes).toEqual({
+      temporalWorkflowId: 'example-ticket',
+      'crewboard.run.id': 'example-run',
+    });
+  });
+
   it('flushes and shuts down the exporter it wraps', async () => {
     const calls: string[] = [];
     const exporter = sanitizingExporter({

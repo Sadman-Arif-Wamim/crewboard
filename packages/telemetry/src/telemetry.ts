@@ -3,12 +3,14 @@ import { PrometheusExporter, PrometheusSerializer } from '@opentelemetry/exporte
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
-import { resourceFromAttributes } from '@opentelemetry/resources';
+import { resourceFromAttributes, type Resource } from '@opentelemetry/resources';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import {
+  BatchSpanProcessor,
   ParentBasedSampler,
   TraceIdRatioBasedSampler,
   type SpanExporter,
+  type SpanProcessor,
 } from '@opentelemetry/sdk-trace';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
 import type { TelemetryConfig } from './config.ts';
@@ -36,6 +38,12 @@ export interface TelemetryOptions {
 export interface Telemetry {
   /** Exports the spans still buffered, then stops recording. */
   shutdown(): Promise<void>;
+  /**
+   * Where the SDK sends its spans, sanitized, and what they say of the process. For spans made
+   * outside the SDK, such as those Temporal's workflows record in their sandbox.
+   */
+  readonly spanProcessor: SpanProcessor;
+  readonly resource: Resource;
   /**
    * Reads every metric and returns them in Prometheus text format, for the process's own HTTP
    * server to serve at `/metrics`; telemetry opens no port. Rejects if any metric failed to read.
@@ -75,21 +83,24 @@ export function startTelemetry(options: TelemetryOptions): Telemetry {
   const metricsReader = new PrometheusExporter({ preventServerStart: true });
   const serializer = new PrometheusSerializer();
 
+  const spanProcessor = new BatchSpanProcessor({ exporter: sanitizingExporter(exporter) });
+  const resource = resourceFromAttributes({
+    [ATTR_SERVICE_NAME]: options.serviceName,
+    [ATTR_SERVICE_VERSION]: options.serviceVersion,
+    [ATTR_DEPLOYMENT_ENVIRONMENT_NAME]: config.environment,
+  });
+
   // Every component is given explicitly. Left out, the SDK would build it from OTEL_* variables:
   // resource detectors that record the host name and OS user, extra propagators, and metric and
   // log exporters nobody configured.
   const sdk = new NodeSDK({
-    resource: resourceFromAttributes({
-      [ATTR_SERVICE_NAME]: options.serviceName,
-      [ATTR_SERVICE_VERSION]: options.serviceVersion,
-      [ATTR_DEPLOYMENT_ENVIRONMENT_NAME]: config.environment,
-    }),
+    resource,
     autoDetectResources: false,
     textMapPropagator: new W3CTraceContextPropagator(),
     sampler: new ParentBasedSampler({
       root: new TraceIdRatioBasedSampler(config.traceSampleRatio),
     }),
-    traceExporter: sanitizingExporter(exporter),
+    spanProcessors: [spanProcessor],
     metricReaders: [metricsReader],
     logRecordProcessors: [],
     instrumentations: [
@@ -107,6 +118,8 @@ export function startTelemetry(options: TelemetryOptions): Telemetry {
   sdk.start();
   return {
     shutdown: () => sdk.shutdown(),
+    spanProcessor,
+    resource,
     metricsText: async () => {
       const { resourceMetrics, errors } = await metricsReader.collect();
       if (errors.length > 0) {

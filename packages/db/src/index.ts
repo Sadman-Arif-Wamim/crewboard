@@ -84,7 +84,7 @@ export { pairingCodes } from './runners/secrets.ts';
 export { progressStoreIn } from './stage-jobs/progress-store.ts';
 export { createRunReader } from './runs/run-reader.ts';
 export { createStageJobReader } from './stage-jobs/stage-job-reader.ts';
-export { stageJobStoreIn } from './stage-jobs/stage-job-store.ts';
+export { readJobTraceparent, stageJobStoreIn } from './stage-jobs/stage-job-store.ts';
 export { createTicketHistoryReader } from './tickets/ticket-history-reader.ts';
 export { createTicketReader } from './tickets/ticket-reader.ts';
 export { blockerStoreIn } from './tickets/blocker-store.ts';

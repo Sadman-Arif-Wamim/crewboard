@@ -2,7 +2,7 @@ import type { EventCatalogue } from '@crewboard/domain';
 import { OrgId, type EventId } from '@crewboard/kernel';
 import { readEvent, type ReadEvent } from '../events/event-store.ts';
 import { queryOnce, type Pingable } from '../pool.ts';
-import { booleanField, dateField, numberField, stringField } from '../rows.ts';
+import { booleanField, dateField, numberField, stringField, nullableStringField } from '../rows.ts';
 import {
   queryRunnerOf,
   withOrgTransaction,
@@ -30,6 +30,11 @@ export interface OutboxDeliveryDeps {
   readonly catalogue: EventCatalogue;
   /** Every event goes to each of these, in this order. */
   readonly consumers: readonly OutboxConsumer[];
+  /**
+   * Runs `work` as part of the trace that wrote the event, so what its consumers start belongs to
+   * it (ADR 0039). Left out, they run in the caller's context.
+   */
+  readonly inTrace?: <T>(traceparent: string, work: () => Promise<T>) => Promise<T>;
   /** The most events one batch delivers. Defaults to 100. */
   readonly batchSize?: number;
   /** The longest any one statement may run, consumers' included. Defaults to 5 seconds. */
@@ -66,7 +71,7 @@ const claimSql = 'SELECT pg_try_advisory_xact_lock($1, hashtext($2::text)) AS cl
 
 /** Exported for the integration test, which prints its query plan. */
 export const undeliveredSql = `
-SELECT e.id, e.seq, e.type, e.version, e.occurred_at, e.actor, e.trace_id, e.payload
+SELECT e.id, e.seq, e.type, e.version, e.occurred_at, e.actor, e.trace_id, e.payload, o.traceparent
 FROM outbox AS o
 JOIN events AS e ON e.id = o.event_id
 WHERE o.org_id = $1 AND o.delivered_at IS NULL
@@ -135,10 +140,16 @@ export async function deliverOutboxBatch(
         return { kind: 'busy' };
       }
       const rows = await runner.query(undeliveredSql, [orgId, batchSize]);
-      const events = rows.rows.map((row) => readEvent(deps.catalogue, row));
+      const queued = rows.rows.map((row) => ({
+        event: readEvent(deps.catalogue, row),
+        traceparent: nullableStringField(row, 'traceparent'),
+      }));
       let count = 0;
-      for (const event of events) {
-        const failure = await deliverOne(runner, transaction, deps.consumers, event, signal);
+      for (const { event, traceparent } of queued) {
+        const deliver = () => deliverOne(runner, transaction, deps.consumers, event, signal);
+        const failure = await (traceparent === null || deps.inTrace === undefined
+          ? deliver()
+          : deps.inTrace(traceparent, deliver));
         if (failure !== undefined) {
           return { kind: 'failed', count, eventId: event.id, seq: event.seq, ...failure };
         }
