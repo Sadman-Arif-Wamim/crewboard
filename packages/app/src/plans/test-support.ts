@@ -146,7 +146,29 @@ export function createInMemoryBriefs(): InMemoryBriefs {
         return Promise.resolve(err(briefNotFound));
       }
       const latestProposal = (proposals.get(briefId) ?? []).at(-1);
-      return Promise.resolve(ok({ brief, latestProposal, eventSeq: events.length }));
+      const plannerRunId = [...jobs.values()]
+        .filter(
+          (job) =>
+            jobOrgs.get(job.id) === orgId &&
+            job.subject.kind === 'brief' &&
+            job.subject.briefId === briefId,
+        )
+        .toSorted((left, right) => left.queuedAtEpochMs - right.queuedAtEpochMs)
+        .at(-1)?.runId;
+      return Promise.resolve(ok({ brief, latestProposal, plannerRunId, eventSeq: events.length }));
+    },
+    list: (orgId, projectId, page) => {
+      if (projects.get(projectId)?.orgId !== orgId) {
+        return Promise.resolve(err(projectNotFound));
+      }
+      const newestFirst = [...briefs.values()]
+        .filter((entry) => entry.orgId === orgId && entry.brief.projectId === projectId)
+        .map(({ brief }) => brief)
+        .filter((brief) => page.beforeId === undefined || brief.id < page.beforeId)
+        .toSorted((left, right) => (left.id < right.id ? 1 : -1));
+      return Promise.resolve(
+        ok({ briefs: newestFirst.slice(0, page.limit), eventSeq: events.length }),
+      );
     },
     findJobWithBrief: (orgId, jobId) => {
       const job = jobs.get(jobId);

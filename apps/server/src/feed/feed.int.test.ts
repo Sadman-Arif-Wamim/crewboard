@@ -66,6 +66,7 @@ beforeAll(async () => {
   app = pool(databaseUrl);
   superuser = pool(superuserUrl);
   const hub = createFeedHub();
+  const progressHub = createFeedHub();
   server = await buildServer(
     { logLevel: 'silent', requestTimeoutMs: 10_000 },
     {
@@ -80,7 +81,7 @@ beforeAll(async () => {
       },
       projects: unavailableProjectDeps(),
       runners: unavailableRunnerDeps(),
-      stageJobs: unavailableStageJobDeps(),
+      stageJobs: { ...unavailableStageJobDeps(), progressHub },
       tickets: unavailableTicketDeps(),
     },
   );
@@ -88,6 +89,7 @@ beforeAll(async () => {
     connectionString: databaseUrl,
     applicationName: listenerName,
     hub,
+    progressHub,
     random: systemRandom,
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
   });

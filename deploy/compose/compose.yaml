@@ -213,6 +213,8 @@ services:
       CREWBOARD_CAPABILITY_PRIVATE_KEY: ${CREWBOARD_CAPABILITY_PRIVATE_KEY:-}
       CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
       CREWBOARD_ENVIRONMENT: development
+      # The board links each run to its trace in this stack's Jaeger UI (ADR 0038).
+      CREWBOARD_TRACE_URL_TEMPLATE: http://localhost:${CREWBOARD_JAEGER_UI_PORT:-16686}/trace/{trace_id}
     # exec replaces the shell, so node is still PID 1 and gets SIGTERM itself.
     command:
       - sh

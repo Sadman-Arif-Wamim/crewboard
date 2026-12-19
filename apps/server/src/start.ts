@@ -23,6 +23,7 @@ import {
   runnerStoreIn,
   stageJobStoreIn,
   createBriefReader,
+  createRunReader,
   createReviewReader,
   createTicketHistoryReader,
   createTicketReader,
@@ -71,6 +72,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
     catalogue: eventCatalogue,
   });
   const feedHub = createFeedHub();
+  const progressHub = createFeedHub();
   const { reposDir, bundles, maxBranchBytes, diffs } = config.repositories;
   // git never runs longer than a whole bundle build may.
   const git = createGit({ timeoutMs: bundles.buildTimeoutMs, host: process.env });
@@ -158,6 +160,9 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         agentCallLimiter: createRateLimiter({ clock: systemClock, ...agentCallLimit }),
         maxBranchBytes,
         tempDir: bundleTempDir,
+        runReader: createRunReader({ pool: lazyPool, eventStore }),
+        traceUrlTemplate: config.traceUrlTemplate,
+        progressHub,
       },
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
@@ -258,6 +263,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
     connectionString: databaseUrl,
     applicationName: 'crewboard-server-feed',
     hub: feedHub,
+    progressHub,
     random: systemRandom,
     log: app.log,
   });

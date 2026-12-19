@@ -1,6 +1,8 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   createListenConnection,
+  outboxChannel,
+  progressChannel,
   startOutboxNotifications,
   withOrgTransaction,
   type EventStore,
@@ -30,15 +32,18 @@ export function createFeedEvents(pool: TransactionPool, eventStore: EventStore):
 }
 
 /**
- * Starts the server's one listening connection, however many feeds are open (ADR 0023), and
- * feeds its notifications to the hub. A reconnect wakes every feed, to catch events written while
- * the connection was away.
+ * Starts the server's one listening connection, however many streams are open (ADR 0023), and
+ * feeds its notifications to the hubs. An outbox notification wakes the organization's live feeds
+ * and its progress streams, which learn from it that a job ended; a progress notification wakes
+ * only its progress streams (ADR 0038). A reconnect wakes every stream, to catch up on what was
+ * written while the connection was away.
  */
 export function startFeedNotifications(deps: {
   /** A `postgres://` URL. It contains a password: never log it. */
   readonly connectionString: string;
   readonly applicationName: string;
   readonly hub: FeedHub;
+  readonly progressHub: FeedHub;
   readonly random: Random;
   readonly log: OutboxNotificationsLog;
 }): RunningNotifications {
@@ -48,11 +53,16 @@ export function startFeedNotifications(deps: {
         connectionString: deps.connectionString,
         applicationName: deps.applicationName,
       }),
-    onNotification: (orgId) => {
-      deps.hub.wake(orgId);
+    channels: [outboxChannel, progressChannel],
+    onNotification: (orgId, channel) => {
+      if (channel === outboxChannel) {
+        deps.hub.wake(orgId);
+      }
+      deps.progressHub.wake(orgId);
     },
     onListening: () => {
       deps.hub.wakeAll();
+      deps.progressHub.wakeAll();
     },
     random: deps.random,
     sleep: (durationMs, signal) => sleep(durationMs, undefined, { signal }),

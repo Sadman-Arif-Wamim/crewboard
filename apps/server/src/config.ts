@@ -38,6 +38,39 @@ export interface ServerConfig {
   readonly repositories: RepositoriesConfig;
   /** The folder holding the board's production build. Without it the server serves no pages. */
   readonly webRoot?: string;
+  /**
+   * Where a run's trace can be opened, such as Jaeger's UI, with `{trace_id}` where the trace ID
+   * goes (ADR 0038). Without it, the board links to no trace.
+   */
+  readonly traceUrlTemplate?: string;
+}
+
+/** Where the trace ID goes in `CREWBOARD_TRACE_URL_TEMPLATE`. */
+export const traceIdPlaceholder = '{trace_id}';
+
+/** A run's trace link from the template: undefined without a template or a trace. */
+export function traceUrlOf(template: string | undefined, traceId: string | null): string | null {
+  return template === undefined || traceId === null
+    ? null
+    : template.replace(traceIdPlaceholder, traceId);
+}
+
+/**
+ * Why a trace URL template cannot be used, or undefined if it can: an http or https URL, once its
+ * one `{trace_id}` is filled in. The value is never part of the message.
+ */
+function traceTemplateProblem(template: string): string | undefined {
+  if (template.split(traceIdPlaceholder).length !== 2) {
+    return `Expected exactly one ${traceIdPlaceholder} where the trace ID goes.`;
+  }
+  const filled = template.replace(traceIdPlaceholder, '0'.repeat(32));
+  if (!URL.canParse(filled)) {
+    return 'Expected a URL.';
+  }
+  const { protocol } = new URL(filled);
+  return protocol === 'http:' || protocol === 'https:'
+    ? undefined
+    : 'Expected an http or https URL.';
 }
 
 /** Where passkeys are used: the relying party and the browser origins allowed to use them. */
@@ -247,6 +280,17 @@ const environmentSchema = z.object({
     .string()
     .refine(isAbsolute, 'Expected an absolute path to the board’s build folder, apps/web/dist.')
     .optional(),
+  // Such as http://localhost:16686/trace/{trace_id} for the Compose stack's Jaeger.
+  CREWBOARD_TRACE_URL_TEMPLATE: z
+    .string()
+    .max(2_000)
+    .superRefine((template, context) => {
+      const problem = traceTemplateProblem(template);
+      if (problem !== undefined) {
+        context.addIssue({ code: 'custom', message: problem });
+      }
+    })
+    .optional(),
 });
 
 /** Browsers treat http://localhost as a secure context, so passkeys work there without TLS. */
@@ -356,5 +400,8 @@ export function parseConfig(
       },
     },
     ...(values.CREWBOARD_WEB_ROOT === undefined ? {} : { webRoot: values.CREWBOARD_WEB_ROOT }),
+    ...(values.CREWBOARD_TRACE_URL_TEMPLATE === undefined
+      ? {}
+      : { traceUrlTemplate: values.CREWBOARD_TRACE_URL_TEMPLATE }),
   });
 }

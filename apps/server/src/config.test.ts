@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { newCapabilityKey } from './capability-key-cli.ts';
-import { parseConfig } from './config.ts';
+import { parseConfig, traceUrlOf } from './config.ts';
 
 const databaseUrl = 'postgres://example-user:example-password@db.example.com:5432/crewboard';
 
@@ -383,6 +383,45 @@ describe('parseConfig', () => {
           message: 'Expected an absolute path to the board’s build folder, apps/web/dist.',
         },
       ]);
+    });
+  });
+
+  describe('where a run’s trace opens', () => {
+    it('reads a template with one place for the trace ID, and none when unset', () => {
+      const template = 'http://localhost:16686/trace/{trace_id}';
+      const config = parseConfig({ ...required, CREWBOARD_TRACE_URL_TEMPLATE: template });
+      expect(config.ok ? config.value.traceUrlTemplate : undefined).toBe(template);
+      const unset = parseConfig(required);
+      expect(unset.ok && !('traceUrlTemplate' in unset.value)).toBe(true);
+    });
+
+    it.each([
+      [
+        'no place for the trace ID',
+        'http://localhost:16686/trace/',
+        'Expected exactly one {trace_id} where the trace ID goes.',
+      ],
+      [
+        'two places',
+        'https://traces.example.com/{trace_id}/{trace_id}',
+        'Expected exactly one {trace_id} where the trace ID goes.',
+      ],
+      ['a value that is not a URL', 'jaeger {trace_id}', 'Expected a URL.'],
+      ['another scheme', 'javascript:alert(1)//{trace_id}', 'Expected an http or https URL.'],
+    ])('refuses %s, without repeating it', (_name, template, message) => {
+      const config = parseConfig({ ...required, CREWBOARD_TRACE_URL_TEMPLATE: template });
+      expect(config.ok ? [] : config.error.issues).toEqual([
+        { variable: 'CREWBOARD_TRACE_URL_TEMPLATE', message },
+      ]);
+    });
+
+    it('fills in a job’s trace, and links to none without a template or a trace', () => {
+      const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+      expect(traceUrlOf('https://traces.example.com/t/{trace_id}?x=1', traceId)).toBe(
+        `https://traces.example.com/t/${traceId}?x=1`,
+      );
+      expect(traceUrlOf(undefined, traceId)).toBeNull();
+      expect(traceUrlOf('https://traces.example.com/{trace_id}', null)).toBeNull();
     });
   });
 });

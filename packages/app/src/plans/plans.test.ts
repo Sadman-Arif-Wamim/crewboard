@@ -28,11 +28,14 @@ import {
 import { describe, expect, it } from 'vitest';
 import { createInMemoryAgentTools } from '../agent-tools/test-support.ts';
 import { proposeAgentPlan } from '../agent-tools/write-tools.ts';
+import { maxPageSize } from '../paging.ts';
+import { projectNotFound } from '../projects/repository-ports.ts';
 import { createInMemoryStageJobs } from '../stage-jobs/test-support.ts';
 import { createRecordingTracer } from '../testing.ts';
 import {
   approveBriefPlan,
   failBriefPlanning,
+  listPlanBriefs,
   readJobBrief,
   readPlanBrief,
   rejectBriefPlan,
@@ -407,6 +410,80 @@ describe('reading', () => {
     );
 
     expect(read.latestProposal?.id).toBe(proposalId);
+  });
+
+  it('names the planner’s run once its first job is queued, and none before', async () => {
+    const setup = aSetup();
+    const brief = await setup.submit();
+    const readBrief = async () =>
+      value(
+        await readPlanBrief(
+          { reader: setup.briefs.reader, tracer: setup.deps.tracer },
+          { orgId: setup.orgId, projectId: setup.projectId, briefId: brief.id },
+          signal,
+        ),
+      );
+    expect((await readBrief()).plannerRunId).toBeUndefined();
+
+    const { runId } = await setup.claimPlannerJob(brief.id);
+
+    expect((await readBrief()).plannerRunId).toBe(runId);
+  });
+
+  it('lists a project’s briefs newest first, a page at a time', async () => {
+    const setup = aSetup();
+    const submitted = [];
+    for (let index = 0; index < 3; index += 1) {
+      submitted.push(await setup.submit());
+      setup.clock.advanceMs(1);
+    }
+    const [oldest, middle, newest] = submitted;
+    const list = (beforeId: BriefId | undefined) =>
+      listPlanBriefs(
+        { reader: setup.briefs.reader, tracer: setup.deps.tracer },
+        { orgId: setup.orgId, projectId: setup.projectId, beforeId, limit: 2 },
+        signal,
+      );
+
+    const first = value(await list(undefined));
+    expect(first.briefs.map((brief) => brief.id)).toEqual([newest?.id, middle?.id]);
+    expect(first.nextBeforeId).toBe(middle?.id);
+    expect(first.eventSeq).toBe(setup.briefs.events.length);
+    const second = value(await list(first.nextBeforeId));
+    expect(second.briefs.map((brief) => brief.id)).toEqual([oldest?.id]);
+    expect(second).not.toHaveProperty('nextBeforeId');
+    expect(setup.deps.tracer.spans.at(-1)?.name).toBe('app.listPlanBriefs');
+  });
+
+  it('refuses to list the briefs of another organization’s project', async () => {
+    const setup = aSetup();
+    await setup.submit();
+
+    expect(
+      await listPlanBriefs(
+        { reader: setup.briefs.reader, tracer: setup.deps.tracer },
+        {
+          orgId: OrgId.generate(setup.ids),
+          projectId: setup.projectId,
+          beforeId: undefined,
+          limit: 2,
+        },
+        signal,
+      ),
+    ).toEqual({ ok: false, error: projectNotFound });
+  });
+
+  it('refuses a page size out of range, as a bug', async () => {
+    const setup = aSetup();
+    const list = (limit: number) =>
+      listPlanBriefs(
+        { reader: setup.briefs.reader, tracer: setup.deps.tracer },
+        { orgId: setup.orgId, projectId: setup.projectId, beforeId: undefined, limit },
+        signal,
+      );
+
+    await expect(list(0)).rejects.toThrow(RangeError);
+    await expect(list(maxPageSize + 1)).rejects.toThrow(RangeError);
   });
 
   it('gives the holder of a planner’s job its brief, and refuses a stale claim', async () => {

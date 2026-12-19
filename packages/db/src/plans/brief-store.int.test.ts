@@ -1,6 +1,7 @@
 import {
   approveBriefPlan,
   failBriefPlanning,
+  projectNotFound,
   rejectBriefPlan,
   startPlannerAttempt,
   submitPlanBrief,
@@ -26,8 +27,9 @@ import {
   startupTimeoutMs,
   type TestPostgres,
 } from '../test-support/postgres.ts';
-import { withOrgTransaction } from '../transaction.ts';
-import { createBriefReader } from './brief-reader.ts';
+import { stringField } from '../rows.ts';
+import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
+import { briefPageSql, createBriefReader, plannerRunSql } from './brief-reader.ts';
 import { briefStoreIn, plannerStoreIn } from './brief-store.ts';
 
 const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
@@ -212,18 +214,20 @@ describe('briefStoreIn', () => {
   });
 });
 
+const baseCommit = parseCommitId('ab'.repeat(20));
+if (!baseCommit.ok) {
+  throw new Error('Expected a commit ID.');
+}
+
+const plannerDeps = (transaction: Parameters<typeof plannerStoreIn>[0]) => ({
+  ...{ clock, ids, tracer: createRecordingTracer() },
+  store: plannerStoreIn(transaction, eventStore),
+});
+
 describe('plannerStoreIn', () => {
   it('queues a planner’s job, then records that planning failed', async () => {
     const { orgId, userId, projectId } = await aPopulatedOrganization(postgres.owner, ids);
     const briefId = await aBrief(postgres.owner, ids, { orgId, projectId, submittedBy: userId });
-    const baseCommit = parseCommitId('ab'.repeat(20));
-    if (!baseCommit.ok) {
-      throw new Error('Expected a commit ID.');
-    }
-    const plannerDeps = (transaction: Parameters<typeof plannerStoreIn>[0]) => ({
-      ...{ clock, ids, tracer: createRecordingTracer() },
-      store: plannerStoreIn(transaction, eventStore),
-    });
 
     const started = await withOrgTransaction(
       postgres.app,
@@ -258,4 +262,125 @@ describe('plannerStoreIn', () => {
     );
     expect(failed).toEqual({ ok: true, value: { status: 'planning_failed' } });
   });
+});
+
+describe('createBriefReader', () => {
+  const reader = () => createBriefReader({ pool: postgres.app, eventStore });
+
+  it('names the run of the brief’s latest planner job, and records the trace that queued it', async () => {
+    const { orgId, userId, projectId } = await aPopulatedOrganization(postgres.owner, ids);
+    const briefId = await aBrief(postgres.owner, ids, { orgId, projectId, submittedBy: userId });
+    const read = async () => {
+      const snapshot = await reader().read(orgId, projectId, briefId, options().signal);
+      if (!snapshot.ok) {
+        throw new Error(snapshot.error.message);
+      }
+      return snapshot.value;
+    };
+    expect((await read()).plannerRunId).toBeUndefined();
+
+    const runId = RunId.generate(ids);
+    await withOrgTransaction(
+      postgres.app,
+      orgId,
+      (transaction) =>
+        startPlannerAttempt(plannerDeps(transaction), {
+          ...{ orgId, projectId, briefId, runId, baseCommit: baseCommit.value },
+          ...{ taskToken: new Uint8Array([1, 2]), traceId },
+        }),
+      options(),
+    );
+
+    expect((await read()).plannerRunId).toBe(runId);
+    const stored = await postgres.owner.query<{ trace_id: string | null }>(
+      'SELECT trace_id FROM stage_jobs WHERE org_id = $1 AND run_id = $2',
+      [orgId, runId],
+    );
+    expect(stored.rows).toEqual([{ trace_id: traceId }]);
+  });
+
+  it('lists a project’s briefs newest first, a page at a time, and refuses another org’s project', async () => {
+    const { orgId, userId, projectId } = await aPopulatedOrganization(postgres.owner, ids);
+    const before = await reader().list(
+      orgId,
+      projectId,
+      { beforeId: undefined, limit: 100 },
+      options().signal,
+    );
+    const seeded = before.ok ? before.value.briefs.map((brief) => brief.id) : [];
+    const submitted: BriefId[] = [];
+    for (let index = 0; index < 3; index += 1) {
+      clock.advanceMs(1);
+      submitted.push(await aBrief(postgres.owner, ids, { orgId, projectId, submittedBy: userId }));
+    }
+    const newestFirst = [...submitted].reverse();
+
+    const first = await reader().list(
+      orgId,
+      projectId,
+      { beforeId: undefined, limit: 2 },
+      options().signal,
+    );
+    expect(first).toMatchObject({ ok: true });
+    expect(first.ok ? first.value.briefs.map((brief) => brief.id) : []).toEqual(
+      newestFirst.slice(0, 2),
+    );
+    const second = await reader().list(
+      orgId,
+      projectId,
+      { beforeId: newestFirst[1], limit: 10 },
+      options().signal,
+    );
+    expect(second.ok ? second.value.briefs.map((brief) => brief.id) : []).toEqual([
+      newestFirst[2],
+      ...seeded,
+    ]);
+
+    const other = await aPopulatedOrganization(postgres.owner, ids);
+    expect(
+      await reader().list(
+        other.orgId,
+        projectId,
+        { beforeId: undefined, limit: 2 },
+        options().signal,
+      ),
+    ).toEqual({ ok: false, error: projectNotFound });
+  });
+
+  it('reads a page of briefs and a planner’s run through their indexes', async () => {
+    const { orgId, userId, projectId } = await aPopulatedOrganization(postgres.owner, ids);
+    // Enough briefs and planner jobs that the planner prefers the indexes.
+    let briefId: BriefId | undefined;
+    for (let index = 0; index < 300; index += 1) {
+      briefId = await aBrief(postgres.owner, ids, { orgId, projectId, submittedBy: userId });
+      await aQueuedPlannerJob(postgres.owner, ids, {
+        ...{ orgId, projectId, briefId },
+        queuedAtEpochMs: clock.nowEpochMs(),
+      });
+    }
+    await postgres.owner.query('ANALYZE briefs');
+    await postgres.owner.query('ANALYZE stage_jobs');
+
+    const explain = (sql: string, values: readonly unknown[]) =>
+      withOrgTransaction(
+        postgres.app,
+        orgId,
+        async (transaction) => {
+          const plan = await queryRunnerOf(transaction).query(
+            `EXPLAIN (ANALYZE, BUFFERS) ${sql}`,
+            values,
+          );
+          return plan.rows.map((row) => stringField(row, 'QUERY PLAN')).join('\n');
+        },
+        { ...options(), access: 'snapshot' },
+      );
+    const page = await explain(briefPageSql, [orgId, projectId, null, 51]);
+    const planner = await explain(plannerRunSql, [orgId, briefId]);
+    process.stdout.write(
+      `\n--- EXPLAIN (ANALYZE, BUFFERS) of the first page of a project's briefs, as crewboard_app, limit 51 ---\n${page}\n` +
+        `--- EXPLAIN (ANALYZE, BUFFERS) of a brief's planner run, as crewboard_app ---\n${planner}\n---\n`,
+    );
+    expect(page).toContain('briefs_project_idx');
+    expect(planner).toContain('stage_jobs_brief_idx');
+  }, 120_000);
 });
