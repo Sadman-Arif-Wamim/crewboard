@@ -62,9 +62,11 @@ export {
 export {
   createListenConnection,
   outboxChannel,
+  progressChannel,
   startOutboxNotifications,
   type ListenConnection,
   type ListenHandlers,
+  type NotificationChannel,
   type OutboxNotificationsDeps,
   type OutboxNotificationsLog,
   type OutboxNotificationsOptions,
@@ -80,6 +82,7 @@ export { createRunnerRegistry } from './runners/runner-registry.ts';
 export { runnerStoreIn } from './runners/runner-store.ts';
 export { pairingCodes } from './runners/secrets.ts';
 export { progressStoreIn } from './stage-jobs/progress-store.ts';
+export { createRunReader } from './runs/run-reader.ts';
 export { createStageJobReader } from './stage-jobs/stage-job-reader.ts';
 export { stageJobStoreIn } from './stage-jobs/stage-job-store.ts';
 export { createTicketHistoryReader } from './tickets/ticket-history-reader.ts';

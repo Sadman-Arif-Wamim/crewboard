@@ -40,6 +40,7 @@ import {
   type TicketId,
   type UserId,
 } from '@crewboard/kernel';
+import { checkPageSize, pageOf } from '../paging.ts';
 import { projectNotFound, type ProjectNotFound } from '../projects/repository-ports.ts';
 import { unknownJob, type FencedWrite, type FencedWriteFailure } from '../stage-jobs/stage-jobs.ts';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
@@ -235,6 +236,46 @@ export function readPlanBrief(
   return inUseCaseSpan(deps.tracer, 'readPlanBrief', () =>
     deps.reader.read(input.orgId, input.projectId, input.briefId, signal),
   );
+}
+
+/** One page of a project's briefs, newest first. */
+export interface BriefPage {
+  readonly briefs: readonly Brief[];
+  /** The ID the next, older page starts before; absent on the last page. */
+  readonly nextBeforeId?: BriefId;
+  /** The organization's event log position the page was read at. */
+  readonly eventSeq: number;
+}
+
+/** One page of a project's briefs, newest first, for a member of its organization. */
+export function listPlanBriefs(
+  deps: { readonly reader: BriefReader; readonly tracer: Tracer },
+  input: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly beforeId: BriefId | undefined;
+    readonly limit: number;
+  },
+  signal: CancellationSignal,
+): Promise<Result<BriefPage, ProjectNotFound>> {
+  return inUseCaseSpan(deps.tracer, 'listPlanBriefs', async () => {
+    checkPageSize(input.limit);
+    const read = await deps.reader.list(
+      input.orgId,
+      input.projectId,
+      { beforeId: input.beforeId, limit: input.limit + 1 },
+      signal,
+    );
+    if (!read.ok) {
+      return read;
+    }
+    const { items, nextAfterId } = pageOf(read.value.briefs, input.limit);
+    return ok({
+      briefs: items,
+      ...(nextAfterId === undefined ? {} : { nextBeforeId: nextAfterId }),
+      eventSeq: read.value.eventSeq,
+    });
+  });
 }
 
 const notAPlannersJob: WrongJobKind = {

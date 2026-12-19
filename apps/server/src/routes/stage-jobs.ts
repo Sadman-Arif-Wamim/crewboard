@@ -12,6 +12,7 @@ import {
   type StageJobReader,
   type StageJobStore,
   type Tracer,
+  type RunReader,
 } from '@crewboard/app';
 import type { OrgTransaction } from '@crewboard/db';
 import {
@@ -34,6 +35,7 @@ import {
   fencingTokenHeader,
 } from '../http/fenced-write.ts';
 import { resultResponse, writeRoute, type WriteDeps } from '../http/idempotency.ts';
+import type { FeedHub } from '../feed/hub.ts';
 import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import type { RateLimiter } from '../http/rate-limit.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
@@ -73,6 +75,12 @@ export interface StageJobRouteConfig {
   readonly maxBranchBytes: number;
   /** The server's own temporary folder, where a pushed bundle waits while it is checked. */
   readonly tempDir: string;
+  /** Runs read for members, in pages and live (ADR 0038). */
+  readonly runReader: RunReader;
+  /** From CREWBOARD_TRACE_URL_TEMPLATE; without it, runs link to no trace. */
+  readonly traceUrlTemplate: string | undefined;
+  /** Fed by the server's one listening connection (start.ts), to wake progress streams. */
+  readonly progressHub: FeedHub;
 }
 
 export interface StageJobRouteDeps extends StageJobRouteConfig {

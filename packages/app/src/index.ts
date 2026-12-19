@@ -133,6 +133,8 @@ export {
 export {
   briefNotFound,
   planProposalNotFound,
+  type BriefListSnapshot,
+  type BriefPageRequest,
   type BriefReader,
   type BriefSnapshot,
   type BriefStore,
@@ -143,6 +145,7 @@ export {
 export {
   approveBriefPlan,
   failBriefPlanning,
+  listPlanBriefs,
   plannerStage,
   readJobBrief,
   readPlanBrief,
@@ -150,12 +153,25 @@ export {
   startPlannerAttempt,
   submitPlanBrief,
   type BriefDeps,
+  type BriefPage,
   type DecidedPlan,
   type PlanDecisionFailure,
   type PlanDecisionInput,
   type PlannerDeps,
   type StartedPlannerAttempt,
 } from './plans/plans.ts';
+export {
+  runJobNotFound,
+  runNotFound,
+  type ProgressPage,
+  type ProgressPageRequest,
+  type ProgressRecord,
+  type RunJob,
+  type RunNotFound,
+  type RunReader,
+  type RunSnapshot,
+} from './runs/ports.ts';
+export { maxProgressPageSize, readRun, readRunProgress, type RunReadDeps } from './runs/runs.ts';
 export {
   stageVerdict,
   startStageAttempt,

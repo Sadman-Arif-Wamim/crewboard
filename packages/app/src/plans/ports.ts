@@ -24,6 +24,7 @@ import type {
   PlanProposalId,
   ProjectId,
   Result,
+  RunId,
   StageJobId,
 } from '@crewboard/kernel';
 import type { PipelineStore } from '../pipelines/ports.ts';
@@ -88,7 +89,23 @@ export interface BriefSnapshot {
   readonly brief: Brief;
   /** Undefined until the planner proposes. */
   readonly latestProposal: PlanProposal | undefined;
+  /** The run of the brief's planner, once its first job is queued (ADR 0037); undefined before. */
+  readonly plannerRunId: RunId | undefined;
   /** The `seq` of the organization's latest event in the same snapshot. */
+  readonly eventSeq: number;
+}
+
+/** Where a page of a project's briefs starts, and how long it is. */
+export interface BriefPageRequest {
+  /** The page starts at the brief submitted just before this one; without it, at the newest. */
+  readonly beforeId: BriefId | undefined;
+  readonly limit: number;
+}
+
+/** A project's briefs read in one snapshot, with the organization's event log position in it. */
+export interface BriefListSnapshot {
+  /** Newest first. Brief IDs are UUIDv7, so ID order is the order they were submitted in. */
+  readonly briefs: readonly Brief[];
   readonly eventSeq: number;
 }
 
@@ -106,6 +123,13 @@ export interface BriefReader {
     briefId: BriefId,
     signal: CancellationSignal,
   ): Promise<Result<BriefSnapshot, ProjectNotFound | BriefNotFound>>;
+  /** A page of the project's briefs, newest first. */
+  list(
+    orgId: OrgId,
+    projectId: ProjectId,
+    page: BriefPageRequest,
+    signal: CancellationSignal,
+  ): Promise<Result<BriefListSnapshot, ProjectNotFound>>;
   /**
    * The organization's job and, for a planner's job, its brief, from one snapshot; undefined if
    * the organization has no such job. A ticket's job has no brief.

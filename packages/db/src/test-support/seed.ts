@@ -185,6 +185,21 @@ export async function aReadyProject(
   return projectId;
 }
 
+/** A draft ticket of the project, in the backend lane. */
+export async function aTicket(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  ticket: { readonly orgId: OrgId; readonly projectId: ProjectId },
+): Promise<TicketId> {
+  const id = TicketId.generate(ids);
+  await owner.query(
+    `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at)
+     VALUES ($1, $2, $3, 'An example ticket', '', 'backend', now())`,
+    [id, ticket.orgId, ticket.projectId],
+  );
+  return id;
+}
+
 /** A runner of the organization that `approvedBy` paired. Its credential hash is its ID's own. */
 export async function aPairedRunner(
   owner: DatabasePool,
@@ -302,6 +317,8 @@ export async function aQueuedStageJob(
     readonly attempt?: number;
     readonly fencingToken?: number;
     readonly baseCommit?: string;
+    /** The run it belongs to; a new run unless given. */
+    readonly runId?: RunId;
   },
 ): Promise<StageJobId> {
   const id = StageJobId.generate(ids);
@@ -316,7 +333,7 @@ export async function aQueuedStageJob(
       job.orgId,
       job.projectId,
       job.ticketId,
-      RunId.generate(ids),
+      job.runId ?? RunId.generate(ids),
       job.stage ?? 'build',
       new Date(job.queuedAtEpochMs),
       job.fencingToken ?? 0,
@@ -325,4 +342,52 @@ export async function aQueuedStageJob(
     ],
   );
   return id;
+}
+
+/**
+ * `count` queued build jobs of the ticket, each in a run of its own, in one statement: enough
+ * rows for the planner to prefer an index, for tests that print a query's plan.
+ */
+export async function manyQueuedStageJobs(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  jobs: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly ticketId: TicketId;
+    readonly count: number;
+  },
+): Promise<void> {
+  const jobIds = Array.from({ length: jobs.count }, () => StageJobId.generate(ids));
+  const runIds = Array.from({ length: jobs.count }, () => RunId.generate(ids));
+  await owner.query(
+    `INSERT INTO stage_jobs (
+       id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status,
+       fencing_token
+     )
+     SELECT seeded.id, $1, $2, $3, seeded.run_id, 'build', 1, $6, now(), 'queued', 0
+     FROM unnest($4::uuid[], $5::uuid[]) AS seeded (id, run_id)`,
+    [jobs.orgId, jobs.projectId, jobs.ticketId, jobIds, runIds, exampleBaseCommit],
+  );
+}
+
+/** `count` progress messages of the job after its last, in one statement, with token 1. */
+export async function manyProgressEntries(
+  owner: DatabasePool,
+  progress: { readonly orgId: OrgId; readonly jobId: StageJobId; readonly count: number },
+): Promise<void> {
+  const entry: ProgressEntry = { kind: 'message', text: 'An example step.' };
+  await owner.query(
+    `INSERT INTO stage_job_progress (org_id, job_id, seq, fencing_token, kind, body, bytes, recorded_at)
+     SELECT $1, $2, last.seq + n, 1, 'message', $4, $5, now()
+     FROM generate_series(1, $3::integer) AS n,
+       (SELECT coalesce(max(seq), 0) AS seq FROM stage_job_progress WHERE org_id = $1 AND job_id = $2) AS last`,
+    [
+      progress.orgId,
+      progress.jobId,
+      progress.count,
+      JSON.stringify(entry),
+      progressEntryBytes(entry),
+    ],
+  );
 }

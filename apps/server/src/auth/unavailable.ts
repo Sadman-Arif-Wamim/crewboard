@@ -107,7 +107,7 @@ export function unavailableBriefDeps(): BriefDeps {
       saveFailedPlanning: unavailable,
       latestEventSeq: unavailable,
     }),
-    briefReader: { read: unavailable, findJobWithBrief: unavailable },
+    briefReader: { read: unavailable, list: unavailable, findJobWithBrief: unavailable },
   };
 }
 
@@ -219,5 +219,8 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
     agentCallLimiter: { tryTake: () => true },
     maxBranchBytes: 1024 * 1024,
     tempDir: '/unavailable',
+    runReader: { read: unavailable, readProgress: unavailable },
+    traceUrlTemplate: undefined,
+    progressHub: createFeedHub(),
   };
 }
