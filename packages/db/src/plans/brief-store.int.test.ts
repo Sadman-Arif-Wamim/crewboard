@@ -152,6 +152,12 @@ describe('briefStoreIn', () => {
 
   it('leaves nothing behind when the approval’s transaction fails after it', async () => {
     const { brief, first } = await aProposedBrief();
+    // The populated organization's project already holds the seed's tickets.
+    const projectTickets = () =>
+      count(brief.orgId, 'SELECT count(*) FROM tickets WHERE org_id = $1 AND project_id = $2', [
+        brief.projectId,
+      ]);
+    const ticketsBefore = await projectTickets();
     const failing = withOrgTransaction(
       postgres.app,
       brief.orgId,
@@ -166,12 +172,11 @@ describe('briefStoreIn', () => {
     );
 
     await expect(failing).rejects.toThrow('The idempotency record failed.');
+    expect(await projectTickets()).toBe(ticketsBefore);
     expect(
-      await count(
-        brief.orgId,
-        'SELECT count(*) FROM tickets WHERE org_id = $1 AND project_id = $2',
-        [brief.projectId],
-      ),
+      await count(brief.orgId, 'SELECT count(*) FROM events WHERE org_id = $1 AND type = $2', [
+        'plan.approved',
+      ]),
     ).toBe(0);
     expect(
       await count(
