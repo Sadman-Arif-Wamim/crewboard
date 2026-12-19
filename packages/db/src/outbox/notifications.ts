@@ -5,6 +5,12 @@ import { retryDelayMs } from '../startup.ts';
 /** The channel migration 0006 notifies on, with the organization's ID as the payload. */
 export const outboxChannel = 'crewboard_outbox';
 
+/** The channel migration 0025 notifies on when a runner reports progress (ADR 0038). */
+export const progressChannel = 'crewboard_progress';
+
+/** The channels a listener may listen on: each notifies with an organization's ID only. */
+export type NotificationChannel = typeof outboxChannel | typeof progressChannel;
+
 /** What a listening connection reports, for as long as it lives. */
 export interface ListenHandlers {
   readonly notification: (channel: string, payload: string | undefined) => void;
@@ -63,10 +69,12 @@ export interface OutboxNotificationsDeps {
   /** A new connection, not yet connected, each time the listener connects. */
   readonly connect: () => ListenConnection;
   /**
-   * Called for each notification. The ID is only a hint that the organization has new events:
-   * anything that acts on it checks for itself what is there and who may see it.
+   * Called for each notification. The ID is only a hint that the organization has something new
+   * on that channel: anything that acts on it checks for itself what is there and who may see it.
    */
-  readonly onNotification: (orgId: OrgId) => void;
+  readonly onNotification: (orgId: OrgId, channel: NotificationChannel) => void;
+  /** The channels to listen on. Defaults to the outbox's alone. */
+  readonly channels?: readonly NotificationChannel[];
   /** Called after every connect, so the caller can catch up on what it missed while away. */
   readonly onListening: () => void;
   /** Spreads reconnects out, so several listeners do not retry in step. */
@@ -100,6 +108,7 @@ export function startOutboxNotifications(
     initialDelayMs: options.initialRetryDelayMs ?? 1_000,
     maxDelayMs: options.maxRetryDelayMs ?? 30_000,
   };
+  const channels: readonly NotificationChannel[] = deps.channels ?? [outboxChannel];
   const stopping = new AbortController();
   // A function, not `signal.aborted` inline: stop() changes it while the loop awaits, which
   // narrowing cannot see.
@@ -123,9 +132,10 @@ export function startOutboxNotifications(
       connection.handle({
         notification: (channel, payload) => {
           const orgId = OrgId.parse(payload);
+          const listened = channels.find((candidate) => candidate === channel);
           // Anyone may notify any channel, so a payload that is not an organization ID is ignored.
-          if (channel === outboxChannel && orgId.ok) {
-            deps.onNotification(orgId.value);
+          if (listened !== undefined && orgId.ok) {
+            deps.onNotification(orgId.value, listened);
           }
         },
         error: resolve,
@@ -135,7 +145,10 @@ export function startOutboxNotifications(
       });
     });
     await connection.connect();
-    await connection.query(`LISTEN ${outboxChannel}`);
+    for (const channel of channels) {
+      // Channel names are constants of this module, never input.
+      await connection.query(`LISTEN ${channel}`);
+    }
     if (isStopping()) {
       return undefined;
     }

@@ -38,14 +38,14 @@ export async function insertQueuedJob(
   await queryRunnerOf(transaction).query(
     `INSERT INTO stage_jobs (
        id, org_id, project_id, ticket_id, brief_id, run_id, stage, attempt, base_commit,
-       base_run_id, queued_at, status, fencing_token, notes, task_token
+       base_run_id, queued_at, status, fencing_token, notes, task_token, trace_id
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'queued', $12, $13, $14)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'queued', $12, $13, $14, $15)`,
     [
       ...[job.id, transaction.orgId, job.projectId, ...subjectColumns(job.subject)],
       ...[job.runId, job.stage, job.attempt, job.baseCommit, job.baseRunId],
       ...[new Date(job.queuedAtEpochMs), job.lease.fencingToken],
-      ...[attachments.notes, Buffer.from(attachments.taskToken)],
+      ...[attachments.notes, Buffer.from(attachments.taskToken), traceId],
     ],
   );
   const appended = await eventStore.append(transaction, {
@@ -148,7 +148,7 @@ export function stageJobStoreIn(
     saveClaim: async (job, previousToken, event, traceId) => {
       await update(
         `UPDATE stage_jobs SET status = 'leased', fencing_token = $4, lease_id = $5,
-           holder_runner_id = $6, lease_expires_at = $7
+           holder_runner_id = $6, lease_expires_at = $7, leased_at = $8
          WHERE org_id = $1 AND id = $2 AND fencing_token = $3 AND status = 'queued'`,
         [
           orgId,
@@ -158,6 +158,7 @@ export function stageJobStoreIn(
           job.lease.leaseId,
           job.lease.holder,
           new Date(job.lease.expiresAtEpochMs),
+          new Date(event.occurredAtEpochMs),
         ],
       );
       return append('stage_job.claimed', event.payload, {}, traceId);
