@@ -193,7 +193,10 @@ describe('createRunReader', () => {
     expect(first.entries[0]?.recordedAtEpochMs).toBe(clock.nowEpochMs());
     expect(first.jobEnded).toBe(false);
 
-    await inOrg(orgId, (deps) =>
+    const commit = parsed(parseCommitId('ba5e'.padEnd(40, '1')));
+    // A result with a commit is accepted only once the run's branch points at it.
+    branches.setTip(jobId, commit);
+    const completed = await inOrg(orgId, (deps) =>
       completeJob(
         deps,
         {
@@ -201,7 +204,7 @@ describe('createRunReader', () => {
           result: {
             outcome: 'succeeded',
             change: {
-              commit: parsed(parseCommitId('ba5e'.padEnd(40, '1'))),
+              commit,
               diff: { filesChanged: 1, insertions: 1, deletions: 0 },
             },
             test: { status: 'passed', durationMs: 10, outputTail: '' },
@@ -211,6 +214,7 @@ describe('createRunReader', () => {
         signal,
       ),
     );
+    parsed(completed);
     const rest = parsed(
       await reader().readProgress(orgId, runId, jobId, { afterSeq: 2, limit: 2 }, signal),
     );
