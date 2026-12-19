@@ -15,6 +15,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { bundleWorkflowCode, Worker, type WorkflowBundle } from '@temporalio/worker';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { workflowInterceptorModules } from '../tracing.ts';
 import {
   aPipelineTicket,
   approveOn,
@@ -60,7 +61,12 @@ let workflowBundle: WorkflowBundle;
 
 beforeAll(async () => {
   quietRuntime();
-  workflowBundle = await bundleWorkflowCode({ workflowsPath, logger: silentLogger });
+  workflowBundle = await bundleWorkflowCode({
+    workflowsPath,
+    // As the worker's image bundles them, so recorded histories replay under the interceptors.
+    workflowInterceptorModules: [...workflowInterceptorModules],
+    logger: silentLogger,
+  });
 }, 180_000);
 
 /**

@@ -18,7 +18,13 @@ import {
 import { eventCatalogue } from '@crewboard/domain';
 import { assertNever } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
-import { createUseCaseTracer, registerGauge, type Telemetry } from '@crewboard/telemetry';
+import {
+  createUseCaseTracer,
+  currentTraceCarrier,
+  inRemoteTrace,
+  registerGauge,
+  type Telemetry,
+} from '@crewboard/telemetry';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
 import {
@@ -49,6 +55,7 @@ import { projectMain } from './repositories/merge-commit.ts';
 import { createGit } from '@crewboard/git';
 import { checkRepositoriesDir } from './repositories/repos-dir.ts';
 import { repositoryProvisioner } from './repositories/repository-provisioner.ts';
+import { tracingClientInterceptors, workerTracing } from './tracing.ts';
 import { workflowSource } from './workflow-source.ts';
 
 /** Time beyond the activities' grace period for the worker to wind down and the connection to close. */
@@ -203,12 +210,17 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     await pool.end();
     process.exit(1);
   }
-  const client = new Client({ connection: clientConnection, namespace: temporalNamespace });
+  const client = new Client({
+    connection: clientConnection,
+    namespace: temporalNamespace,
+    interceptors: tracingClientInterceptors(),
+  });
 
   const eventStore = createEventStore({
     clock: systemClock,
     ids: systemIdGenerator,
     catalogue: eventCatalogue,
+    traceparent: () => currentTraceCarrier().traceparent,
   });
   const tracer = createUseCaseTracer();
   /**
@@ -231,6 +243,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
       namespace: temporalNamespace,
       taskQueue,
       ...workflowSource(workflowBundlePath),
+      ...workerTracing(telemetry, workflowBundlePath !== undefined),
       activities: {
         ...createPipelineActivities({
           readPipeline: (request, signal) =>
@@ -293,7 +306,12 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
         backlog: (options) => outboxBacklog(pool, options),
         deliverBatch: (orgId, signal) =>
           deliverOutboxBatch(
-            { pool, catalogue: eventCatalogue, consumers: outboxConsumers },
+            {
+              pool,
+              catalogue: eventCatalogue,
+              consumers: outboxConsumers,
+              inTrace: (traceparent, work) => inRemoteTrace({ traceparent }, work),
+            },
             orgId,
             signal,
           ),
