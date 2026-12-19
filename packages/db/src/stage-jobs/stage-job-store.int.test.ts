@@ -177,6 +177,35 @@ describe('claiming', () => {
     });
   });
 
+  it('records when the lease was granted, and keeps it once the job is released', async () => {
+    const org = await anOrganizationWithRunners();
+    const job = await org.aJob();
+    clock.advanceMs(2_000);
+    const claimedAt = new Date(clock.nowEpochMs());
+    const leasedAt = async () =>
+      (
+        await postgres.owner.query<{ leased_at: Date | null }>(
+          'SELECT leased_at FROM stage_jobs WHERE id = $1',
+          [job],
+        )
+      ).rows[0]?.leased_at;
+    expect(await leasedAt()).toBeNull();
+
+    await claim(org.orgId, org.alice);
+    expect(await leasedAt()).toEqual(claimedAt);
+
+    clock.advanceMs(1_000);
+    await inOrg(org.orgId, (deps) =>
+      releaseJob(deps, {
+        jobId: job,
+        claim: { holder: org.alice, fencingToken: parsed(parseFencingToken(1)) },
+        reason: 'shutdown',
+        traceId,
+      }),
+    );
+    expect(await leasedAt()).toEqual(claimedAt);
+  });
+
   it('never gives one job to two runners claiming at once', async () => {
     const org = await anOrganizationWithRunners();
     await org.aJob();

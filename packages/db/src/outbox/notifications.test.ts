@@ -3,9 +3,11 @@ import { createSeededRandom } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
 import {
   outboxChannel,
+  progressChannel,
   startOutboxNotifications,
   type ListenConnection,
   type ListenHandlers,
+  type NotificationChannel,
 } from './notifications.ts';
 
 const parsedOrgId = OrgId.parse('01936d8a-0000-7000-8000-00000000000a');
@@ -84,8 +86,9 @@ interface LogLine {
   readonly message: string;
 }
 
-function aListener(connections: FakeConnection[]) {
+function aListener(connections: FakeConnection[], channels?: readonly NotificationChannel[]) {
   const notified: OrgId[] = [];
+  const channelsNotified: NotificationChannel[] = [];
   const listening = aQueue<undefined>();
   const sleeps = aQueue<{ readonly durationMs: number; wake(): void }>();
   const logs: LogLine[] = [];
@@ -99,7 +102,11 @@ function aListener(connections: FakeConnection[]) {
       }
       return next.connection;
     },
-    onNotification: (orgId) => notified.push(orgId),
+    onNotification: (orgId, channel) => {
+      notified.push(orgId);
+      channelsNotified.push(channel);
+    },
+    ...(channels === undefined ? {} : { channels }),
     onListening: () => {
       listening.push(undefined);
     },
@@ -121,7 +128,10 @@ function aListener(connections: FakeConnection[]) {
       error: (details, message) => logs.push({ level: 'error', details, message }),
     },
   });
-  return { notifications, notified, listening, sleeps, logs, connects: () => connects };
+  return {
+    ...{ notifications, notified, channelsNotified, listening, sleeps, logs },
+    connects: () => connects,
+  };
 }
 
 describe('startOutboxNotifications', () => {
@@ -139,6 +149,35 @@ describe('startOutboxNotifications', () => {
 
     await notifications.stop();
     expect(first.state.ended).toBe(true);
+  });
+
+  it('listens on every channel it is given, and says which one each notification came on', async () => {
+    const first = aConnection();
+    const { notifications, notified, channelsNotified, listening } = aListener(
+      [first],
+      [outboxChannel, progressChannel],
+    );
+
+    await listening.next();
+    expect(first.state.queries).toEqual([`LISTEN ${outboxChannel}`, `LISTEN ${progressChannel}`]);
+    first.notify(progressChannel, orgA);
+    first.notify(outboxChannel, orgA);
+    first.notify('another_channel', orgA);
+    expect(notified).toEqual([orgA, orgA]);
+    expect(channelsNotified).toEqual([progressChannel, outboxChannel]);
+
+    await notifications.stop();
+  });
+
+  it('ignores progress notifications unless it listens for them', async () => {
+    const first = aConnection();
+    const { notifications, notified, listening } = aListener([first]);
+
+    await listening.next();
+    first.notify(progressChannel, orgA);
+    expect(notified).toEqual([]);
+
+    await notifications.stop();
   });
 
   it('replaces a lost connection at once, logging the loss once, and catches up after', async () => {
