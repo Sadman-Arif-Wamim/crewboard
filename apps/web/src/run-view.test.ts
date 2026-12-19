@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import type { ProgressEntry, ProgressRecord, RunJob } from './api.ts';
+import { durationWords, isJobOpen, jobWords, progressRows, safeTraceUrl } from './run-view.ts';
+
+const base = {
+  id: 'job-1',
+  stage: 'build',
+  attempt: 1,
+  queued_at: '2026-12-19T10:00:00.000Z',
+  trace_url: null,
+};
+const leasedAt = '2026-12-19T10:00:05.000Z';
+const leasedAtMs = Date.parse(leasedAt);
+
+describe('durationWords', () => {
+  it.each([
+    [0, '0 s'],
+    [59_999, '59 s'],
+    [192_000, '3 min 12 s'],
+    [7_500_000, '2 h 5 min'],
+    [-5_000, '0 s'],
+  ])('says %i ms as %s', (ms, words) => {
+    expect(durationWords(ms)).toBe(words);
+  });
+});
+
+describe('jobWords', () => {
+  it('says a queued job waits for a runner, with no time yet', () => {
+    const job: RunJob = { status: 'queued', ...base };
+    expect(jobWords(job, leasedAtMs + 60_000)).toEqual({
+      state: 'Queued',
+      holder: 'Waiting for a runner',
+      elapsed: undefined,
+    });
+    expect(isJobOpen(job)).toBe(true);
+  });
+
+  it('names the runner holding the job, and how long since its lease, by the given clock', () => {
+    const job: RunJob = {
+      status: 'leased',
+      ...base,
+      runner: { id: 'runner-1', name: '<b>example-runner</b>' },
+      leased_at: leasedAt,
+      lease_expires_at: '2026-12-19T10:05:05.000Z',
+    };
+    expect(jobWords(job, leasedAtMs + 75_000)).toEqual({
+      state: 'Running',
+      holder: '<b>example-runner</b>',
+      elapsed: '1 min 15 s',
+    });
+  });
+
+  it('measures an ended job up to when it ended', () => {
+    const completed: RunJob = {
+      status: 'completed',
+      ...base,
+      outcome: 'failed',
+      leased_at: leasedAt,
+      completed_at: '2026-12-19T10:00:35.000Z',
+    };
+    expect(jobWords(completed, leasedAtMs + 999_000)).toEqual({
+      state: 'Failed',
+      holder: 'Finished',
+      elapsed: '30 s',
+    });
+    expect(isJobOpen(completed)).toBe(false);
+
+    const abandoned: RunJob = {
+      status: 'abandoned',
+      ...base,
+      reason: 'lease_expired',
+      leased_at: null,
+      abandoned_at: '2026-12-19T10:10:00.000Z',
+    };
+    expect(jobWords(abandoned, 0)).toEqual({
+      state: 'Abandoned',
+      holder: 'Its runner stopped answering',
+      elapsed: undefined,
+    });
+  });
+});
+
+describe('safeTraceUrl', () => {
+  it('links only to http and https URLs', () => {
+    expect(safeTraceUrl('http://localhost:16686/trace/abc')).toBe(
+      'http://localhost:16686/trace/abc',
+    );
+    expect(safeTraceUrl('https://traces.example.com/t/abc')).toBe(
+      'https://traces.example.com/t/abc',
+    );
+    expect(safeTraceUrl('javascript:alert(1)')).toBeUndefined();
+    expect(safeTraceUrl('not a url')).toBeUndefined();
+    expect(safeTraceUrl(null)).toBeUndefined();
+  });
+});
+
+describe('progressRows', () => {
+  const at = (seq: number, entry: ProgressEntry): ProgressRecord => ({
+    seq,
+    recorded_at: '2026-12-19T10:00:00.000Z',
+    entry,
+  });
+
+  it('keeps each entry in order, and a tool call in its first place at its latest status', () => {
+    const rows = progressRows([
+      at(1, { kind: 'message', text: '<img src=x onerror=alert(1)>' }),
+      at(2, {
+        kind: 'tool_call',
+        id: 'call-1',
+        title: 'Run tests',
+        tool: 'execute',
+        status: 'pending',
+      }),
+      at(3, { kind: 'thought', text: 'Waiting.' }),
+      at(4, { kind: 'tool_call', id: 'call-1', title: '', tool: 'execute', status: 'completed' }),
+      at(5, {
+        kind: 'tool_call',
+        id: 'call-2',
+        title: 'Read a file',
+        tool: 'read',
+        status: 'failed',
+      }),
+      at(6, {
+        kind: 'plan',
+        entries: [{ content: 'Ship it', status: 'pending', priority: 'low' }],
+      }),
+    ]);
+
+    expect(rows).toEqual([
+      { key: '1', kind: 'message', text: '<img src=x onerror=alert(1)>' },
+      { key: '2', kind: 'tool_call', title: 'Run tests', tool: 'execute', status: 'completed' },
+      { key: '3', kind: 'thought', text: 'Waiting.' },
+      { key: '5', kind: 'tool_call', title: 'Read a file', tool: 'read', status: 'failed' },
+      {
+        key: '6',
+        kind: 'plan',
+        entries: [{ content: 'Ship it', status: 'pending', priority: 'low' }],
+      },
+    ]);
+  });
+
+  it('folds 2,000 entries into rows quickly', () => {
+    const records = Array.from({ length: 2_000 }, (_, n) =>
+      at(n + 1, {
+        kind: 'tool_call',
+        id: `call-${String(n % 500)}`,
+        title: 'x',
+        tool: 'read',
+        status: 'completed',
+      }),
+    );
+    expect(progressRows(records)).toHaveLength(500);
+  });
+});

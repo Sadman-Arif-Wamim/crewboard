@@ -1,0 +1,202 @@
+/* The run view and a job's session: panels of 1px lines and 10px corners, without shadows. */
+.run-page {
+  max-width: 960px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.run-section {
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.run-section p {
+  margin: 0;
+}
+
+.run-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.run-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.run-facts dt {
+  color: var(--fg3);
+}
+
+.run-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.run-attempts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-attempt {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.run-attempt[aria-pressed='true'] {
+  border-color: var(--acc);
+  background: var(--acc-bg);
+  color: var(--acc);
+}
+
+.run-link {
+  color: var(--acc);
+}
+
+.run-none {
+  color: var(--fg3);
+}
+
+.run-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.run-progress-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg2);
+}
+
+.run-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fg3);
+}
+
+.run-dot-live {
+  background: var(--ok);
+}
+
+.run-dot-reconnecting {
+  background: var(--warn);
+}
+
+.run-log {
+  position: relative;
+  height: min(60vh, 560px);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--sunken);
+  contain: strict;
+}
+
+.run-log:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+.run-log-space {
+  position: relative;
+  width: 100%;
+}
+
+.run-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.run-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.run-thought {
+  color: var(--fg3);
+  font-style: italic;
+}
+
+.run-tool {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.run-tool-status {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--fg2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.run-tool-in_progress {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.run-tool-completed {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.run-tool-failed {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.run-tool-kind {
+  flex: none;
+  color: var(--fg3);
+  font-size: 12px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.run-plan-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.run-plan-entries {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.run-plan-completed {
+  color: var(--fg3);
+  text-decoration: line-through;
+}

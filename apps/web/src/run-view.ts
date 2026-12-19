@@ -1,0 +1,171 @@
+// What the run view shows (ADR 0038): each job's stage, who holds it and for how long, its trace,
+// and its session as the agent reported it. Everything the agent wrote is untrusted: these
+// functions only arrange it, and the page shows it as text.
+import { queryOptions } from '@tanstack/react-query';
+import type { Api, ProgressEntry, ProgressRecord, Run, RunJob } from './api.ts';
+
+export function runQueryKey(organizationId: string, runId: string) {
+  return ['run', organizationId, runId] as const;
+}
+
+/** A run and its jobs, with the seq it was read at. */
+export function runQuery(api: Api, organizationId: string, runId: string) {
+  return queryOptions({
+    queryKey: runQueryKey(organizationId, runId),
+    queryFn: () => api.run(organizationId, runId),
+  });
+}
+
+/** The run's newest job: the attempt being made, or the last one made. */
+export function latestJob(run: Run): RunJob | undefined {
+  return run.jobs.at(-1);
+}
+
+/** Whether a job may still report progress. */
+export function isJobOpen(job: RunJob): boolean {
+  return job.status === 'queued' || job.status === 'leased';
+}
+
+/** A duration for people: "45 s", "3 min 12 s", "2 h 5 min". */
+export function durationWords(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1_000));
+  if (seconds < 60) {
+    return `${String(seconds)} s`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    return `${String(minutes)} min ${String(seconds % 60)} s`;
+  }
+  return `${String(Math.floor(minutes / 60))} h ${String(minutes % 60)} min`;
+}
+
+export interface JobWords {
+  /** Its state, in a few words. */
+  readonly state: string;
+  /** Who holds or held it, or what it waits for. */
+  readonly holder: string;
+  /** How long it has run or ran, from its lease; undefined before it was leased. */
+  readonly elapsed: string | undefined;
+}
+
+/** A job as the run view describes it, at `nowEpochMs`. */
+export function jobWords(job: RunJob, nowEpochMs: number): JobWords {
+  const since = (leasedAt: string | null, until: number) =>
+    leasedAt === null ? undefined : durationWords(until - Date.parse(leasedAt));
+  switch (job.status) {
+    case 'queued':
+      return { state: 'Queued', holder: 'Waiting for a runner', elapsed: undefined };
+    case 'leased':
+      return {
+        state: 'Running',
+        holder: job.runner.name,
+        elapsed: since(job.leased_at, nowEpochMs),
+      };
+    case 'completed':
+      return {
+        state: outcomeWords[job.outcome],
+        holder: 'Finished',
+        elapsed: since(job.leased_at, Date.parse(job.completed_at)),
+      };
+    case 'abandoned':
+      return {
+        state: 'Abandoned',
+        holder: abandonedWords[job.reason],
+        elapsed: since(job.leased_at, Date.parse(job.abandoned_at)),
+      };
+  }
+}
+
+const outcomeWords: Record<Extract<RunJob, { status: 'completed' }>['outcome'], string> = {
+  succeeded: 'Succeeded',
+  failed: 'Failed',
+};
+
+const abandonedWords: Record<Extract<RunJob, { status: 'abandoned' }>['reason'], string> = {
+  lease_expired: 'Its runner stopped answering',
+  superseded: 'Another attempt replaced it',
+};
+
+/** The trace link, only when it is an http or https URL; anything else is no link at all. */
+export function safeTraceUrl(url: string | null): string | undefined {
+  if (url === null) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+type ToolCall = Extract<ProgressEntry, { kind: 'tool_call' }>;
+
+/** One line of a session: an entry, or a tool call at its latest report. */
+export type ProgressRow =
+  | { readonly key: string; readonly kind: 'message' | 'thought'; readonly text: string }
+  | {
+      readonly key: string;
+      readonly kind: 'tool_call';
+      readonly title: string;
+      readonly tool: ToolCall['tool'];
+      readonly status: ToolCall['status'];
+    }
+  | {
+      readonly key: string;
+      readonly kind: 'plan';
+      readonly entries: Extract<ProgressEntry, { kind: 'plan' }>['entries'];
+    };
+
+/**
+ * A session's lines in order. A tool call is reported again as it runs, under the same ID: it
+ * keeps the place of its first report and shows its latest status, and its latest title unless
+ * that is empty.
+ */
+export function progressRows(records: readonly ProgressRecord[]): readonly ProgressRow[] {
+  const rows: ProgressRow[] = [];
+  const toolRowAt = new Map<string, number>();
+  for (const { seq, entry } of records) {
+    const key = String(seq);
+    switch (entry.kind) {
+      case 'message':
+      case 'thought':
+        rows.push({ key, kind: entry.kind, text: entry.text });
+        break;
+      case 'tool_call': {
+        const at = toolRowAt.get(entry.id);
+        const earlier = at === undefined ? undefined : rows[at];
+        if (at !== undefined && earlier?.kind === 'tool_call') {
+          rows[at] = {
+            ...earlier,
+            title: entry.title === '' ? earlier.title : entry.title,
+            tool: entry.tool,
+            status: entry.status,
+          };
+        } else {
+          toolRowAt.set(entry.id, rows.length);
+          rows.push({
+            key,
+            kind: 'tool_call',
+            title: entry.title,
+            tool: entry.tool,
+            status: entry.status,
+          });
+        }
+        break;
+      }
+      case 'plan':
+        rows.push({ key, kind: 'plan', entries: entry.entries });
+        break;
+    }
+  }
+  return rows;
+}
+
+/** A tool call's status, in words. */
+export const toolStatusWords: Record<ToolCall['status'], string> = {
+  pending: 'Pending',
+  in_progress: 'Running',
+  completed: 'Done',
+  failed: 'Failed',
+};
