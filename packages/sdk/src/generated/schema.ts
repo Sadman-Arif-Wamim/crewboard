@@ -4430,6 +4430,7 @@ export interface paths {
                                 attempt: number;
                                 base_commit: string;
                                 base_run_id: string | null;
+                                traceparent: string | null;
                             };
                             lease: {
                                 fencing_token: number;

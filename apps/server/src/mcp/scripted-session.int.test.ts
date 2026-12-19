@@ -17,6 +17,7 @@ import {
   createToolCallLog,
   progressStoreIn,
   stageJobStoreIn,
+  readJobTraceparent,
   toolCallLogIn,
   withOrgTransaction,
   type DatabasePool,
@@ -26,7 +27,14 @@ import { eventCatalogue, parseCapabilityLifetime, parseLeaseDuration } from '@cr
 import { ProjectId, RunnerId, TicketId, type Result } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { playSession } from '@crewboard/sim/testing';
-import { createUseCaseTracer } from '@crewboard/telemetry';
+import {
+  createUseCaseTracer,
+  currentTraceCarrier,
+  inRemoteTrace,
+  startTelemetry,
+  type Telemetry,
+} from '@crewboard/telemetry';
+import { createRecordingExporter } from '@crewboard/telemetry/testing';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createCapabilityTokens } from '../auth/capability-tokens.ts';
@@ -63,6 +71,8 @@ const tokens = createCapabilityTokens({
 let app: DatabasePool;
 let superuser: DatabasePool;
 let server: FastifyInstance;
+let telemetry: Telemetry;
+const recording = createRecordingExporter();
 let address: string;
 
 function parsed<T>(result: Result<T, unknown>): T {
@@ -73,6 +83,13 @@ function parsed<T>(result: Result<T, unknown>): T {
 }
 
 beforeAll(async () => {
+  // Registered process-wide, so once for the file; spans are read after it shuts down.
+  telemetry = startTelemetry({
+    serviceName: 'crewboard-server',
+    serviceVersion: '0.0.0',
+    config: { otlpEndpoint: 'http://127.0.0.1:4318', environment: 'test', traceSampleRatio: 1 },
+    spanExporter: recording.exporter,
+  });
   const pool = (connectionString: string): DatabasePool =>
     createPool({
       connectionString,
@@ -99,6 +116,7 @@ beforeAll(async () => {
       runners: unavailableRunnerDeps(),
       stageJobs: {
         ...unavailableStageJobDeps(),
+        jobTraceparentIn: readJobTraceparent,
         stageJobStoreIn: (transaction) => stageJobStoreIn(transaction, eventStore),
         stageJobReader: createStageJobReader({ pool: app }),
         progressStoreIn,
@@ -127,7 +145,7 @@ afterAll(async () => {
 });
 
 /** A job of a new organization that a runner has claimed, and its run's token. */
-async function aClaimedJob() {
+async function aClaimedJob(traceparent?: string) {
   const { orgId, userId } = await aSignedUpPerson(
     createIdentityStore({ pool: app, eventStore, clock }),
   );
@@ -154,6 +172,7 @@ async function aClaimedJob() {
     projectId,
     ticketId,
     queuedAtEpochMs: clock.nowEpochMs(),
+    ...(traceparent === undefined ? {} : { traceparent }),
   });
   const signal = AbortSignal.timeout(10_000);
   const claimed = await withOrgTransaction(
@@ -245,4 +264,43 @@ it('lets a scripted agent work its ticket, recording every call', async () => {
     [jobId],
   );
   expect(counts.rows).toEqual([{ progress: 1, artifacts: 1, reviews: 1 }]);
+}, 60_000);
+
+it('records a runner’s and its agent’s spans in the stage’s trace', async () => {
+  const stageTraceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+  const { orgId, jobId, token } = await aClaimedJob(`00-${stageTraceId}-00f067aa0ba902b7-01`);
+  const traceparent = await withOrgTransaction(
+    app,
+    orgId,
+    (transaction) => readJobTraceparent(transaction, jobId),
+    { signal: AbortSignal.timeout(10_000) },
+  );
+
+  // As the runner does with a claimed job: one span in the job's trace, whose context the agent
+  // is given. The runner's own tests check that it does this.
+  await inRemoteTrace({ traceparent }, () =>
+    createUseCaseTracer('@crewboard/runner').inActiveSpan('runner.run_job', () =>
+      playSession({
+        prompt: 'script: work-ticket',
+        cwd: join('/', 'workspace', 'example'),
+        mcpServers: [
+          {
+            type: 'http',
+            name: 'crewboard',
+            url: `${address}/v1/orgs/${orgId}/mcp`,
+            headers: [{ name: 'Authorization', value: `Bearer ${token}` }],
+          },
+        ],
+        meta: { ...currentTraceCarrier() },
+      }),
+    ),
+  );
+  await telemetry.shutdown();
+
+  const inStage = recording
+    .spans()
+    .filter((span) => span.spanContext().traceId === stageTraceId)
+    .map((span) => span.name);
+  expect(inStage).toContain('runner.run_job');
+  expect(inStage.filter((name) => name === 'mcp.tool')).toHaveLength(5);
 }, 60_000);

@@ -136,6 +136,7 @@ export async function anAgentEndpoint(parts: AgentEndpointParts) {
       runners: unavailableRunnerDeps(),
       stageJobs: {
         ...unavailableStageJobDeps(),
+        jobTraceparentIn: () => Promise.resolve(null),
         stageJobStoreIn: (transaction) => run.jobs.storeFor(transaction.orgId),
         stageJobReader: run.jobs.reader,
         progressStoreIn: (transaction) => run.jobs.progressFor(transaction.orgId),

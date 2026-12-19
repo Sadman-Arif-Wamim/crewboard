@@ -15,7 +15,7 @@ import type {
 import type { IdempotentWrites, OrgTransaction } from '@crewboard/db';
 import type { AgentTool, RunCapability } from '@crewboard/domain';
 import type { Clock, DomainError, IdGenerator, Result } from '@crewboard/kernel';
-import { inRemoteTrace } from '@crewboard/telemetry';
+import { createUseCaseTracer, inRemoteTrace } from '@crewboard/telemetry';
 import type { CallToolResult, ServerContext } from '@modelcontextprotocol/server';
 
 /** What agents' tool calls need from the composition root, beside what other routes use. */
@@ -72,6 +72,8 @@ function toolAnswer(value: Record<string, unknown>): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
 }
 
+const toolTracer = createUseCaseTracer('@crewboard/server');
+
 /**
  * Runs one call inside the trace its `_meta` names, and answers its result. An exception is logged
  * here and told to the agent as a plain failure: left to the SDK, its message would reach the agent.
@@ -83,16 +85,27 @@ export function answerCall<T>(
   call: () => Promise<Result<T, DomainError<string>>>,
   toJson: (value: T) => Record<string, unknown>,
 ): Promise<CallToolResult> {
-  return inRemoteTrace(context.mcpReq._meta ?? {}, async () => {
-    try {
-      const result = await call();
-      return result.ok ? toolAnswer(toJson(result.value)) : toolError(result.error);
-    } catch (error) {
-      caller.log.error({ err: error, tool, run_id: caller.capability.runId }, 'a tool call failed');
-      return toolError({
-        code: 'ToolCallFailed',
-        message: 'crewboard could not run the tool. Nothing was changed; try again.',
-      });
-    }
-  });
+  const { runId, subject } = caller.capability;
+  return inRemoteTrace(context.mcpReq._meta ?? {}, () =>
+    toolTracer.inActiveSpan('mcp.tool', async (span) => {
+      // The tool's name is one of crewboard's own; nothing the agent wrote goes on the span.
+      span.setAttribute('crewboard.tool', tool);
+      span.setAttribute('crewboard.run.id', runId);
+      span.setAttribute(
+        subject.kind === 'ticket' ? 'crewboard.ticket.id' : 'crewboard.brief.id',
+        subject.kind === 'ticket' ? subject.ticketId : subject.briefId,
+      );
+      try {
+        const result = await call();
+        return result.ok ? toolAnswer(toJson(result.value)) : toolError(result.error);
+      } catch (error) {
+        span.recordException(error);
+        caller.log.error({ err: error, tool, run_id: runId }, 'a tool call failed');
+        return toolError({
+          code: 'ToolCallFailed',
+          message: 'crewboard could not run the tool. Nothing was changed; try again.',
+        });
+      }
+    }),
+  );
 }

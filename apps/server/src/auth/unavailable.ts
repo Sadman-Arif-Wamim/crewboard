@@ -191,6 +191,7 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
     throw new Error(capabilityLifetimeMs.error.message);
   }
   return {
+    jobTraceparentIn: () => Promise.resolve(null),
     stageJobStoreIn: () => ({
       lockNextDue: unavailable,
       lock: unavailable,
