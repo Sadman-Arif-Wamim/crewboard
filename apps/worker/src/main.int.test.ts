@@ -222,6 +222,7 @@ describe('worker process', () => {
               'stage-job-completer',
               'pipeline-starter',
               'review-signaller',
+              'planner-starter',
             ],
           },
         );
