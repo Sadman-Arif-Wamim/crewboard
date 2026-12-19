@@ -25,6 +25,7 @@ import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
 import { registerReviewRoutes } from './routes/reviews.ts';
 import { registerRunnerRoutes, type RunnerDeps } from './routes/runners.ts';
+import { registerRunRoutes } from './routes/runs.ts';
 import { registerStageJobRoutes, type StageJobRouteConfig } from './routes/stage-jobs.ts';
 import { registerSeedRoutes } from './routes/seeds.ts';
 import { registerTicketBlockerRoutes } from './routes/ticket-blockers.ts';
@@ -136,6 +137,11 @@ export async function buildServer(
   registerTicketHistoryRoutes(app, { ...deps.tickets, ...routeDeps });
   registerReviewRoutes(app, { ...deps.tickets, ...routeDeps });
   registerBriefRoutes(app, { ...deps.tickets, ...routeDeps });
+  registerRunRoutes(app, {
+    ...routeDeps,
+    runReader: deps.stageJobs.runReader,
+    traceUrlTemplate: deps.stageJobs.traceUrlTemplate,
+  });
   registerRunnerRoutes(app, { ...deps.runners, ...routeDeps, random: deps.auth.random });
   registerStageJobRoutes(app, {
     ...deps.stageJobs,
@@ -160,6 +166,8 @@ export async function buildServer(
   });
   registerFeedRoutes(app, {
     ...deps.feed,
+    runs: deps.stageJobs.runReader,
+    progressHub: deps.stageJobs.progressHub,
     sessions: { clock: deps.auth.clock, store: deps.auth.identityStore, tracer: deps.auth.tracer },
     random: deps.auth.random,
     ioTimeoutMs: options.requestTimeoutMs,

@@ -1,4 +1,4 @@
-import { checkMember, resolveMember, type SessionDeps } from '@crewboard/app';
+import { checkMember, resolveMember, type RunReader, type SessionDeps } from '@crewboard/app';
 import { OrgId, type Random } from '@crewboard/kernel';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -9,6 +9,7 @@ import { domainProblem, problemResponse, sendProblem, serverProblem } from '../h
 import { requestSignalOf } from '../http/request-signal.ts';
 import type { FeedHub } from './hub.ts';
 import { feedStart } from './position.ts';
+import { registerProgressStreamRoute } from './progress-stream.ts';
 import { createReadLimiter } from './read-limiter.ts';
 import { startEventStream, type FeedEvents } from './stream.ts';
 import type { FeedTimers } from './timers.ts';
@@ -23,6 +24,10 @@ export interface FeedDeps {
 }
 
 export interface FeedRouteDeps extends FeedDeps {
+  /** Jobs' progress, for their streams. */
+  readonly runs: RunReader;
+  /** Jobs' progress streams, woken by the progress and outbox channels (ADR 0038). */
+  readonly progressHub: FeedHub;
   readonly sessions: SessionDeps;
   readonly random: Random;
   /** The longest one read or authorization check may take. */
@@ -31,12 +36,16 @@ export interface FeedRouteDeps extends FeedDeps {
 
 const seqText = z.string().max(32);
 
-/** Registers `GET /v1/orgs/{org_id}/events/stream`, the live feed (ADR 0023). */
+/**
+ * Registers `GET /v1/orgs/{org_id}/events/stream`, the live feed (ADR 0023), and the progress
+ * streams of jobs (ADR 0038), which share its read slots.
+ */
 export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDeps): void {
   // Streams never finish on their own, so they are ended before the server waits for requests
   // to drain. Clients reconnect with Last-Event-ID and lose nothing.
   app.addHook('preClose', (done) => {
     deps.hub.closeAll();
+    deps.progressHub.closeAll();
     done();
   });
   // One for the server: together, its streams use at most this many pool connections.
@@ -46,6 +55,16 @@ export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDeps): v
     // A read or check that waits longer for a slot than it may take to run is starved.
     slowWaitMs: deps.ioTimeoutMs,
     log: app.log,
+  });
+  registerProgressStreamRoute(app, {
+    hub: deps.progressHub,
+    runs: deps.runs,
+    limits: deps.limits,
+    timers: deps.timers,
+    sessions: deps.sessions,
+    random: deps.random,
+    ioTimeoutMs: deps.ioTimeoutMs,
+    reads,
   });
 
   app.withTypeProvider<ZodTypeProvider>().get(

@@ -4,7 +4,13 @@
 // here through the same use case. Runs against the migrated Compose stack.
 import { generateKeyPairSync } from 'node:crypto';
 import { join } from 'node:path';
-import { claimNextJob, completeJob, mintRunCapability, startPlannerAttempt } from '@crewboard/app';
+import {
+  claimNextJob,
+  completeJob,
+  mintRunCapability,
+  recordProgress,
+  startPlannerAttempt,
+} from '@crewboard/app';
 import { createRecordingTracer } from '@crewboard/app/testing';
 import {
   agentArtifactStoreIn,
@@ -16,6 +22,7 @@ import {
   createIdempotentWrites,
   createIdentityStore,
   createPool,
+  createRunReader,
   createStageJobReader,
   createTicketReader,
   createToolCallLog,
@@ -125,6 +132,8 @@ beforeAll(async () => {
         stageJobReader: createStageJobReader({ pool: app }),
         progressStoreIn,
         capabilityTokens: tokens,
+        runReader: createRunReader({ pool: app, eventStore }),
+        traceUrlTemplate: 'http://localhost:16686/trace/{trace_id}',
         agentTools: {
           log: createToolCallLog({ pool: app, eventStore }),
           dependencyReader: createDependencyReader({ pool: app }),
@@ -400,3 +409,73 @@ it('takes a brief to a proposal and an approval, which makes the plan’s ticket
   );
   expect(completed.ok).toBe(true);
 }, 120_000);
+
+it('shows members the planner’s run and its progress, and nobody else', async () => {
+  const person = await aSignedUpPerson(createIdentityStore({ pool: app, eventStore, clock }));
+  const outsider = await aSignedUpPerson(createIdentityStore({ pool: app, eventStore, clock }));
+  const orgId = parsed(OrgId.parse(person.orgId));
+  const projectId = await aReadyProject(superuser, ids, orgId);
+  const runnerId = await aPairedRunner(superuser, ids, { orgId, approvedBy: person.userId });
+  const projectUrl = `/v1/orgs/${orgId}/projects/${projectId}`;
+  const submitted = await post(`${projectUrl}/briefs`, person, {
+    title: 'A greeting',
+    text: 'Greet people by name.',
+  });
+  const briefId = parsed(BriefId.parse(submitted.json<{ id: string }>().id));
+  const { job, claim } = await aClaimedPlannerJob(orgId, projectId, briefId, runnerId);
+  await withOrgTransaction(
+    app,
+    orgId,
+    (transaction) =>
+      recordProgress(
+        {
+          clock,
+          tracer,
+          store: stageJobStoreIn(transaction, eventStore),
+          progress: progressStoreIn(transaction),
+        },
+        {
+          jobId: job.id,
+          claim,
+          entries: [{ kind: 'message', text: '<script>alert(1)</script> Reading the brief.' }],
+        },
+      ),
+    { signal: AbortSignal.timeout(10_000) },
+  );
+  const read = (url: string, cookie: string) =>
+    server.inject({ url, headers: { cookie: `${sessionCookieName}=${cookie}` } });
+
+  const brief = await read(`${projectUrl}/briefs/${briefId}`, person.cookie);
+  expect(brief.json()).toMatchObject({ planner_run_id: job.runId });
+  const listed = await read(`${projectUrl}/briefs`, person.cookie);
+  expect(listed.json()).toMatchObject({ items: [{ id: briefId, status: 'planning' }] });
+
+  const runUrl = `/v1/orgs/${orgId}/runs/${job.runId}`;
+  const run = await read(runUrl, person.cookie);
+  expect(run.statusCode).toBe(200);
+  expect(run.json()).toMatchObject({
+    subject: { kind: 'brief', brief_id: briefId },
+    jobs: [
+      {
+        id: job.id,
+        status: 'leased',
+        stage: 'plan',
+        runner: { id: runnerId, name: 'example-runner' },
+        trace_url: `http://localhost:16686/trace/${traceId}`,
+      },
+    ],
+  });
+  const progress = await read(`${runUrl}/jobs/${job.id}/progress`, person.cookie);
+  expect(progress.json()).toMatchObject({
+    items: [
+      { seq: 1, entry: { kind: 'message', text: '<script>alert(1)</script> Reading the brief.' } },
+    ],
+    last_seq: 1,
+    job_ended: false,
+  });
+
+  // Row-level security as well as membership: another organization's member sees nothing.
+  expect((await read(runUrl, outsider.cookie)).statusCode).toBe(403);
+  const theirs = await read(`/v1/orgs/${outsider.orgId}/runs/${job.runId}`, outsider.cookie);
+  expect(theirs.statusCode).toBe(404);
+}, 60_000);
