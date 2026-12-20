@@ -40,6 +40,22 @@ export function timeLeft(expiresAt: string, nowEpochMs: number): string {
   return minutes === 1 ? 'Less than a minute left' : `${String(minutes)} min left`;
 }
 
+/** How long a runner's lease still runs, as a timer: minutes and seconds. */
+export function leaseLeft(expiresAt: string, nowEpochMs: number): string {
+  const seconds = Math.ceil((Date.parse(expiresAt) - nowEpochMs) / 1000);
+  if (seconds <= 0) {
+    return 'Expired';
+  }
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${two(Math.floor(seconds / 60))}:${two(seconds % 60)}`;
+}
+
+/** How many of the runners are at work, such as `1 of 3`. */
+export function workingWords(runners: readonly Runner[]): string {
+  const working = runners.filter((runner) => runner.status === 'working').length;
+  return `${String(working)} of ${String(runners.length)}`;
+}
+
 /** When a runner was last in touch, for a person. */
 export function lastSeen(lastSeenAt: string, nowEpochMs: number): string {
   const agoMs = Math.max(0, nowEpochMs - Date.parse(lastSeenAt));

@@ -4,9 +4,18 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PendingPairing, Runner } from '../api.ts';
 import { ApproveRunnerDialog } from '../components/ApproveRunnerDialog.tsx';
 import { RevokeRunnerDialog } from '../components/RevokeRunnerDialog.tsx';
+import { Skeleton } from '../components/Skeleton.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
 import { TopBar } from '../components/TopBar.tsx';
-import { lastSeen, pendingPairingsQuery, runnersQuery, statusLabel, timeLeft } from '../runners.ts';
+import {
+  lastSeen,
+  leaseLeft,
+  pendingPairingsQuery,
+  runnersQuery,
+  statusLabel,
+  timeLeft,
+  workingWords,
+} from '../runners.ts';
 import './AgentsPage.css';
 
 const workspace = getRouteApi('/_signed-in/_workspace');
@@ -66,9 +75,24 @@ export function AgentsPage() {
       <StepHeading className="visually-hidden">Agents and runs</StepHeading>
       <TopBar page="Agents and runs" />
       <div className="agents-page">
-        <p className="visually-hidden" role="status">
+        {/* Always in the page, so screen readers notice it change; seen once it says something. */}
+        <p className={announcement === '' ? 'visually-hidden' : 'agents-confirmed'} role="status">
           {announcement}
         </p>
+        <dl className="agents-metrics">
+          <div className="agents-metric">
+            <dt>Runners working</dt>
+            <dd>{runners.data === undefined ? '—' : workingWords(runners.data)}</dd>
+          </div>
+          <div
+            className={
+              (pending.data?.length ?? 0) > 0 ? 'agents-metric agents-waiting' : 'agents-metric'
+            }
+          >
+            <dt>Waiting for approval</dt>
+            <dd>{pending.data?.length ?? '—'}</dd>
+          </div>
+        </dl>
         <section className="agents-section" aria-labelledby="pair-title">
           <h2 id="pair-title" className="agents-title">
             Pair a runner
@@ -93,13 +117,13 @@ export function AgentsPage() {
               Requests couldn’t be loaded. They will be read again in a few seconds.
             </p>
           ) : pending.data === undefined ? (
-            <p className="agents-text">Loading…</p>
+            <Skeleton label="Loading…" />
           ) : pending.data.length === 0 ? (
             <p className="agents-text">No runner is waiting.</p>
           ) : (
             <ul className="agents-pending">
               {pending.data.map((pairing) => (
-                <li key={pairing.id} className="agents-pending-item">
+                <li key={pairing.id} className="agents-pending-item agents-waiting">
                   <span className="agents-name">{pairing.name}</span>
                   <span className="agents-muted">{timeLeft(pairing.expires_at, now)}</span>
                   <button
@@ -127,72 +151,80 @@ export function AgentsPage() {
               Runners couldn’t be loaded. They will be read again shortly.
             </p>
           ) : runners.data === undefined ? (
-            <p className="agents-text">Loading…</p>
+            <Skeleton label="Loading…" />
           ) : runners.data.length === 0 ? (
             <p className="agents-text">No runners are paired yet.</p>
           ) : (
-            <table className="agents-table">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Working on</th>
-                  <th scope="col">Last seen</th>
-                  <th scope="col">
-                    <span className="visually-hidden">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {runners.data.map((runner) => (
-                  <tr key={runner.id}>
-                    <th scope="row" className="agents-name">
-                      {runner.name}
+            <div className="agents-scroll">
+              <table className="agents-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Working on</th>
+                    <th scope="col">Lease</th>
+                    <th scope="col">Last seen</th>
+                    <th scope="col">
+                      <span className="visually-hidden">Actions</span>
                     </th>
-                    <td>
-                      <span className={`agents-status agents-status-${runner.status}`}>
-                        {statusLabel(runner.status)}
-                      </span>
-                    </td>
-                    <td>
-                      {runner.current_job === null ? (
-                        <span className="agents-none">Nothing</span>
-                      ) : (
-                        <>
-                          <Link
-                            to="/projects/$projectId/tickets/$ticketId"
-                            params={{
-                              projectId: runner.current_job.project_id,
-                              ticketId: runner.current_job.ticket_id,
-                            }}
-                          >
-                            {runner.current_job.ticket_title}
-                          </Link>
-                          <span className="agents-stage"> · {runner.current_job.stage}</span>
-                        </>
-                      )}
-                    </td>
-                    <td>
-                      <time dateTime={runner.last_seen_at}>
-                        {lastSeen(runner.last_seen_at, now)}
-                      </time>
-                    </td>
-                    <td className="agents-actions">
-                      <button
-                        type="button"
-                        className="agents-button agents-button-danger"
-                        aria-label={`Revoke ${runner.name}`}
-                        onClick={() => {
-                          setRevoking(runner);
-                        }}
-                      >
-                        Revoke…
-                      </button>
-                    </td>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {runners.data.map((runner) => (
+                    <tr key={runner.id}>
+                      <th scope="row" className="agents-name">
+                        {runner.name}
+                      </th>
+                      <td>
+                        <span className={`agents-status agents-status-${runner.status}`}>
+                          {statusLabel(runner.status)}
+                        </span>
+                      </td>
+                      <td>
+                        {runner.current_job === null ? (
+                          <span className="agents-none">Nothing</span>
+                        ) : (
+                          <>
+                            <Link
+                              to="/projects/$projectId/tickets/$ticketId"
+                              params={{
+                                projectId: runner.current_job.project_id,
+                                ticketId: runner.current_job.ticket_id,
+                              }}
+                            >
+                              {runner.current_job.ticket_title}
+                            </Link>
+                            <span className="agents-stage"> · {runner.current_job.stage}</span>
+                          </>
+                        )}
+                      </td>
+                      <td className="mono">
+                        {runner.current_job === null
+                          ? '—'
+                          : leaseLeft(runner.current_job.lease_expires_at, now)}
+                      </td>
+                      <td>
+                        <time dateTime={runner.last_seen_at}>
+                          {lastSeen(runner.last_seen_at, now)}
+                        </time>
+                      </td>
+                      <td className="agents-actions">
+                        <button
+                          type="button"
+                          className="agents-button agents-button-danger"
+                          aria-label={`Revoke ${runner.name}`}
+                          onClick={() => {
+                            setRevoking(runner);
+                          }}
+                        >
+                          Revoke…
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
       </div>
