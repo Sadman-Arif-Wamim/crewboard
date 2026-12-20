@@ -13,7 +13,7 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: var(--text-base);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
@@ -94,4 +94,14 @@ input::placeholder {
 .tone-warn {
   background: var(--warn-bg);
   color: var(--warn);
+}
+
+/* Motion is decoration: nothing moves for people who ask for less of it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
 }

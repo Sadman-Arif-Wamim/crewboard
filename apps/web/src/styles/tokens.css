@@ -1,5 +1,6 @@
-/* Colour tokens from the approved design (design notes, Direction A). Every text and background
-   pair meets 4.5:1 contrast in both themes. */
+/* Every colour, font, radius, spacing, shadow and duration the board uses (Direction A), so a
+   theme is a set of these values. Components only refer to them (tokens.test.ts). Every text and
+   background pair meets 4.5:1 contrast in both themes. */
 :root {
   color-scheme: light;
   --bg: #f7f7f8;
@@ -20,9 +21,52 @@
   --bad-bg: #fcebeb;
   --info: #05679a;
   --info-bg: #e5f2fa;
+  /* Behind a dialog. */
+  --scrim: rgb(14 14 17 / 45%);
+
+  /* Direction A draws 1px lines and no shadows. */
+  --shadow-card: none;
+  --shadow-card-hover: none;
+  --shadow-overlay: none;
 
   --font-sans: Inter, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 11.5px;
+  --text-md: 12px;
+  --text-base: 13px;
+  --text-lg: 14px;
+  --text-xl: 20px;
+  --text-2xl: 22px;
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-control: 8px;
+  --radius-card: 10px;
+  --radius-dialog: 14px;
+  --radius-pill: 999px;
+  --radius-round: 50%;
+
+  /* Named for their size in the default theme. */
+  --space-1: 1px;
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-14: 14px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-40: 40px;
+
+  --motion-move: 260ms;
+  --motion-pulse: 1.4s;
+  --motion-easing: cubic-bezier(0.2, 0, 0, 1);
 }
 
 :root.dark {
@@ -45,4 +89,9 @@
   --bad-bg: #3b1717;
   --info: #69c6f2;
   --info-bg: #102a3b;
+  --scrim: rgb(14 14 17 / 60%);
+
+  --shadow-card: none;
+  --shadow-card-hover: none;
+  --shadow-overlay: none;
 }
