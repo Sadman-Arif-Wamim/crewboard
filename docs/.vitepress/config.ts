@@ -30,6 +30,7 @@ export default defineConfig({
         items: [
           { text: 'Introduction', link: '/' },
           { text: 'Quickstart', link: '/quickstart' },
+          { text: 'Demo script', link: '/demo' },
         ],
       },
       {
@@ -46,7 +47,10 @@ export default defineConfig({
       },
       {
         text: 'Devlog',
-        items: [{ text: 'Phase 0: foundation', link: '/devlog/phase-0' }],
+        items: [
+          { text: 'Phase 1: a working slice', link: '/devlog/phase-1' },
+          { text: 'Phase 0: foundation', link: '/devlog/phase-0' },
+        ],
       },
     ],
     search: { provider: 'local' },

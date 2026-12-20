@@ -8,7 +8,7 @@ The platform never calls a model itself and needs no API key. You bring the agen
 
 ## Status
 
-Phase 0, the foundation, is in progress. Today you can run the server and the board, create an account with a passkey and sign in. Tickets, pipelines and agents are not usable yet. The [architecture overview](architecture) marks what exists and what is planned.
+Phase 1, a working slice, is built: a one-paragraph brief becomes a plan a person approves, simulated agents build and check each ticket, and every approved change is merged into a local git repository. Real agents are not supported yet in any tested way, and agents and tests run without container isolation, so it is not ready for real use. The [demo script](demo) shows the whole path, and the [architecture overview](architecture) marks what exists and what is planned.
 
 ## Why
 
@@ -26,6 +26,7 @@ Coding agents can do real work, but running several at once falls apart: there i
 ## Where to go next
 
 - [Quickstart](quickstart): run crewboard on your machine and sign in.
+- [Demo script](demo): from a brief to merged commits.
 - [Architecture overview](architecture): how the pieces fit together.
 - [Engineering standards](engineering-standards): the rules every change follows.
 - [Decision records](adr/): every significant design decision and the reasons behind it.
