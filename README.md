@@ -6,7 +6,7 @@ An open-source, self-hosted platform where AI agents and people plan, build and 
 
 ## Status
 
-Phase 0 (foundation) is in progress. Nothing here is usable yet.
+Phase 1, a working slice, is built: a one-paragraph brief becomes a plan a person approves, simulated agents build and check each ticket, and every approved change is merged into a local git repository. Real agents are not supported yet in any tested way, and agents and tests run without container isolation, so it is not ready for real use. The [demo script](docs/demo.md) shows the whole path.
 
 ## Documentation
 
