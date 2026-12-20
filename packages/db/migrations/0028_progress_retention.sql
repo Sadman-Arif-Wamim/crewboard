@@ -84,7 +84,7 @@ BEGIN
     SELECT entry.org_id, entry.job_id, entry.seq
     FROM public.stage_job_progress AS entry
     WHERE (entry.org_id, entry.job_id) IN (
-      SELECT unnest.org_id, unnest.id FROM pg_catalog.unnest(picked_orgs, picked_jobs) AS unnest(org_id, id)
+      SELECT unnest.org_id, unnest.id FROM ROWS FROM (pg_catalog.unnest(picked_orgs), pg_catalog.unnest(picked_jobs)) AS unnest(org_id, id)
     )
     LIMIT max_rows
   ) AS doomed
@@ -95,7 +95,7 @@ BEGIN
 
   UPDATE public.stage_jobs AS job
   SET progress_pruned_at = cleared_at
-  FROM pg_catalog.unnest(picked_orgs, picked_jobs) AS picked(org_id, id)
+  FROM ROWS FROM (pg_catalog.unnest(picked_orgs), pg_catalog.unnest(picked_jobs)) AS picked(org_id, id)
   WHERE job.org_id = picked.org_id
     AND job.id = picked.id
     AND NOT EXISTS (
