@@ -10,6 +10,7 @@ import {
   runnersQueryKey,
 } from '../runners.ts';
 import './RunnerDialogs.css';
+import { Spinner } from './Spinner.tsx';
 
 /**
  * A modal dialog that approves a runner once the person types the code from its log. The page
@@ -170,6 +171,7 @@ export function ApproveRunnerDialog({
             Cancel
           </button>
           <button type="submit" className="runner-primary" disabled={approve.isPending}>
+            {approve.isPending ? <Spinner /> : null}
             {approve.isPending ? 'Approving…' : 'Approve runner'}
           </button>
         </div>

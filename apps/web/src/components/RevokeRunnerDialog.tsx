@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import type { Runner } from '../api.ts';
 import { runnersQueryKey } from '../runners.ts';
 import './RunnerDialogs.css';
+import { Spinner } from './Spinner.tsx';
 
 /** A modal dialog that asks before revoking a runner, since it cannot be undone. */
 export function RevokeRunnerDialog({
@@ -97,6 +98,7 @@ export function RevokeRunnerDialog({
             Cancel
           </button>
           <button type="submit" className="runner-danger" disabled={revoke.isPending}>
+            {revoke.isPending ? <Spinner /> : null}
             {revoke.isPending ? 'Revoking…' : 'Revoke runner'}
           </button>
         </div>

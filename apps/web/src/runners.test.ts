@@ -6,6 +6,7 @@ import {
   refusalOfApprove,
   statusLabel,
   timeLeft,
+  leaseLeft,
 } from './runners.ts';
 
 const now = Date.parse('2027-01-15T08:00:00.000Z');
@@ -104,5 +105,13 @@ describe('refusalOfApprove', () => {
       onCode: false,
       message: 'The runner couldn’t be approved. Try again.',
     });
+  });
+});
+
+describe('leaseLeft', () => {
+  it('counts down in minutes and seconds', () => {
+    const now = Date.parse('2026-12-19T12:00:00.000Z');
+    expect(leaseLeft('2026-12-19T12:04:12.000Z', now)).toBe('04:12');
+    expect(leaseLeft('2026-12-19T12:00:00.000Z', now)).toBe('Expired');
   });
 });
