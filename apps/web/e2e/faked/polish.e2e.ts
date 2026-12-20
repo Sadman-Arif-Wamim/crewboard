@@ -26,20 +26,25 @@ async function holdBack(page: Page, path: RegExp): Promise<() => void> {
   };
 }
 
-/** Counts the animations the page starts from scripts. */
-async function countAnimations(page: Page): Promise<() => Promise<number>> {
+/**
+ * Records the ticket ID of every card the page animates from a script. Answers undefined if the
+ * recorder never got installed, so "no animation" can't pass by mistake.
+ */
+async function recordAnimations(page: Page): Promise<() => Promise<unknown>> {
+  // An init script may run before the document has its root element, so it touches only
+  // `window` and the prototype.
   await page.addInitScript(() => {
+    const animated: (string | undefined)[] = [];
+    Object.assign(window, { animatedTickets: animated });
     // Called below with the element as `this`.
     // eslint-disable-next-line @typescript-eslint/unbound-method
     const animate = Element.prototype.animate;
-    document.documentElement.dataset['animations'] = '0';
     Element.prototype.animate = function (...args) {
-      const root = document.documentElement;
-      root.dataset['animations'] = String(Number(root.dataset['animations'] ?? '0') + 1);
+      animated.push(this.querySelector<HTMLElement>('[data-ticket-id]')?.dataset['ticketId']);
       return animate.apply(this, args);
     };
   });
-  return async () => Number(await page.locator('html').getAttribute('data-animations'));
+  return () => page.evaluate((): unknown => Reflect.get(window, 'animatedTickets'));
 }
 
 test('asks no other server for anything, fonts included', async ({ page, baseURL }) => {
@@ -60,7 +65,7 @@ test('asks no other server for anything, fonts included', async ({ page, baseURL
 for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   test(`a card changing column, with motion preference ${reducedMotion}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion });
-    const animations = await countAnimations(page);
+    const animatedTickets = await recordAnimations(page);
     const ticket = aFakeTicket(project, 'in_progress', { title: 'Add a health endpoint' });
     const api = await aFakeApi(page, {
       signedIn: true,
@@ -81,9 +86,9 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     // The focus moves with the card, whether or not it glides.
     await expect(card).toBeFocused();
     if (reducedMotion === 'reduce') {
-      expect(await animations()).toBe(0);
+      expect(await animatedTickets()).toEqual([]);
     } else {
-      await expect.poll(animations).toBeGreaterThan(0);
+      await expect.poll(animatedTickets).toContain(ticket.id);
     }
   });
 }
