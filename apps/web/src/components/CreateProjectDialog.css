@@ -5,40 +5,40 @@
   max-height: calc(100vh - 32px);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--panel);
   color: var(--fg);
 }
 
 .project-dialog::backdrop {
-  background: rgb(14 14 17 / 45%);
+  background: var(--scrim);
 }
 
 .project-form {
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 20px;
+  gap: var(--space-16);
+  padding: var(--space-20);
 }
 
 .project-dialog-title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
 .project-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
   font-weight: 500;
 }
 
 .project-input {
   height: 36px;
-  padding: 0 10px;
+  padding: 0 var(--space-10);
   border: 1px solid var(--line2);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--bg);
   color: var(--fg);
   font: inherit;
@@ -55,20 +55,20 @@
 
 .project-hint {
   color: var(--fg3);
-  font-size: 12px;
+  font-size: var(--text-md);
   font-weight: 400;
 }
 
 .project-field-error {
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 
 .project-alert {
   margin: 0;
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-control);
   background: var(--bad-bg);
   color: var(--bad);
 }
@@ -76,7 +76,7 @@
 .project-starting-points {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   border: 0;
@@ -84,17 +84,17 @@
 
 .project-starting-points legend {
   padding: 0;
-  margin-bottom: 6px;
+  margin-bottom: var(--space-6);
   font-weight: 500;
 }
 
 .project-starting-point {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: var(--space-10);
+  padding: var(--space-10) var(--space-12);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 
@@ -108,14 +108,14 @@
 }
 
 .project-starting-point input {
-  margin: 2px 0 0;
+  margin: var(--space-2) 0 0;
   accent-color: var(--acc);
 }
 
 .project-starting-point-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
 }
 
 .project-starting-point-title {
@@ -125,14 +125,14 @@
 .project-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .project-primary,
 .project-secondary {
   height: 36px;
-  padding: 0 14px;
-  border-radius: 8px;
+  padding: 0 var(--space-14);
+  border-radius: var(--radius-control);
   font-weight: 500;
 }
 
@@ -154,4 +154,10 @@
 
 .project-secondary:hover {
   background: var(--sunken);
+}
+
+.project-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
 }

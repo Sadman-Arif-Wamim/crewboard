@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
+import { Spinner } from './Spinner.tsx';
 import { Link, useRouteContext } from '@tanstack/react-router';
 import { useId, useRef, useState } from 'react';
 import type { Brief, BriefPlace, PlanChoice, PlanProposal } from '../api.ts';
@@ -126,7 +127,7 @@ export function PlanDecision({
             >
               {pending?.kind === 'approve' ? (
                 <>
-                  <span className="review-spinner" aria-hidden="true" />
+                  <Spinner />
                   Approving…
                 </>
               ) : (
@@ -185,7 +186,7 @@ export function PlanDecision({
               <button type="submit" className="review-button" disabled={decide.isPending}>
                 {pending?.kind === 'reject' ? (
                   <>
-                    <span className="review-spinner" aria-hidden="true" />
+                    <Spinner />
                     Rejecting…
                   </>
                 ) : (

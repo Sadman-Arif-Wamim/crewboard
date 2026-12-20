@@ -12,6 +12,7 @@ import {
 } from '../briefs.ts';
 import './Briefs.css';
 import './CreateProjectDialog.css';
+import { Spinner } from './Spinner.tsx';
 
 /**
  * A modal dialog that asks the planner for a plan. The same brief, sent again after a failure,
@@ -171,6 +172,7 @@ export function BriefDialog({
             Cancel
           </button>
           <button type="submit" className="project-primary" disabled={submit.isPending}>
+            {submit.isPending ? <Spinner /> : null}
             {submit.isPending ? 'Submitting…' : 'Submit brief'}
           </button>
         </div>

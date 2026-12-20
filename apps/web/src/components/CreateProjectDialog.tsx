@@ -14,6 +14,7 @@ import {
   type ProjectFieldErrors,
 } from '../projects.ts';
 import './CreateProjectDialog.css';
+import { Spinner } from './Spinner.tsx';
 
 /** The starting point's radio value for an empty repository; any other value names a seed. */
 const emptyRepository = '';
@@ -232,6 +233,7 @@ export function CreateProjectDialog({
             Cancel
           </button>
           <button type="submit" className="project-primary" disabled={create.isPending}>
+            {create.isPending ? <Spinner /> : null}
             {create.isPending ? 'Creating…' : 'Create project'}
           </button>
         </div>

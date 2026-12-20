@@ -5,6 +5,7 @@ import type { Run } from '../api.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { JobFacts } from '../components/JobFacts.tsx';
 import { RunProgress } from '../components/RunProgress.tsx';
+import { Skeleton } from '../components/Skeleton.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
 import { TopBar } from '../components/TopBar.tsx';
 import { BoardIcon } from '../components/icons.tsx';
@@ -31,7 +32,14 @@ export function RunPage() {
   const shortId = runId.slice(-8);
 
   if (run.isPending) {
-    return <TopBar page={`Run ${shortId}`} />;
+    return (
+      <>
+        <TopBar page={`Run ${shortId}`} />
+        <div className="run-page">
+          <Skeleton label="Loading the run…" />
+        </div>
+      </>
+    );
   }
   if (run.isError || run.data === null) {
     return (
