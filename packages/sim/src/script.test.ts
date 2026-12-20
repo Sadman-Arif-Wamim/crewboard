@@ -90,6 +90,12 @@ describe('builtInScripts', () => {
       'work-ticket',
       'plan-brief',
       'refuse',
+      'demo-plan',
+      'demo-farewell',
+      'demo-names',
+      'demo-conversation',
+      'demo-command',
+      'demo-readme',
     ]);
   });
 });

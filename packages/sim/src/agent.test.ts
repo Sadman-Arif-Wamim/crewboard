@@ -1,5 +1,6 @@
 // The simulated agent, driven by an in-memory ACP client: the official library's ClientApp,
 // connected to the agent with no transport between them.
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   client,
@@ -12,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { createSimAgent, simAgentInfo, chunksOf } from './agent.ts';
 import { builtInScripts } from './built-in-scripts.ts';
 import { parseScriptCatalogue, type ScriptCatalogue } from './script.ts';
+import { playSession } from './testing.ts';
 import { createSeededRandom } from '@crewboard/kernel/testing';
 
 const cwd = join('/', 'workspace', 'example');
@@ -128,7 +130,7 @@ describe('createSimAgent', () => {
 
   it('fails clearly on an unknown script ID, listing the known ones', async () => {
     await expect(runPrompt('script: no-such-script')).rejects.toThrow(
-      'no script has the ID "no-such-script". Known scripts: add-greeting, plan-brief, refuse, work-ticket.',
+      'no script has the ID "no-such-script". Known scripts: add-greeting, demo-command, demo-conversation, demo-farewell, demo-names, demo-plan, demo-readme, plan-brief, refuse, work-ticket.',
     );
   });
 
@@ -161,6 +163,37 @@ describe('createSimAgent', () => {
     const turn = await runPrompt('script: say-hello', { scripts });
     expect(textOf(turn, 'agent_message_chunk')).toBe('Hello.');
     expect(turn.stopReason).toBe('max_tokens');
+  });
+});
+
+describe('a script with variants', () => {
+  const parsed = parseScriptCatalogue([
+    {
+      id: 'vary',
+      steps: [{ kind: 'write_file', path: 'out.txt', content: 'later' }],
+      first_attempt: [{ kind: 'write_file', path: 'out.txt', content: 'first' }],
+      qa: [{ kind: 'write_file', path: 'out.txt', content: 'qa' }],
+      end: 'end_turn',
+    },
+  ]);
+
+  it.each([
+    ['build', 1, 'first'],
+    ['build', 2, 'later'],
+    ['qa', 1, 'qa'],
+    [undefined, undefined, 'later'],
+  ])('plays for stage %s, attempt %s, its own steps', async (stage, attempt, content) => {
+    if (!parsed.ok) {
+      throw new Error(parsed.error.message);
+    }
+    const played = await playSession({
+      prompt: 'script: vary',
+      cwd: join(tmpdir(), 'crewboard-sim-variants'),
+      mcpServers: [],
+      meta: { 'crewboard/stage': stage, 'crewboard/attempt': attempt },
+      scripts: parsed.value,
+    });
+    expect(played.writes.map((write) => write.content)).toEqual([content]);
   });
 });
 
