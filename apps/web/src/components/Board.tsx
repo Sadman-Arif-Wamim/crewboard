@@ -15,6 +15,8 @@ import {
 import './Board.css';
 import { EmptyState } from './EmptyState.tsx';
 import { BoardIcon } from './icons.tsx';
+import { Skeleton } from './Skeleton.tsx';
+import { useCardMotion } from './use-card-motion.ts';
 import { useLiveBoard } from './use-live-board.ts';
 
 const projectRoute = getRouteApi('/_signed-in/_workspace/projects/$projectId');
@@ -82,7 +84,7 @@ function BoardBody({
     );
   }
   if (tickets.data === undefined) {
-    return <p className="board-message">Loading tickets…</p>;
+    return <Skeleton shape="board" label="Loading tickets…" />;
   }
   if (tickets.data.length === 0) {
     return (
@@ -102,6 +104,9 @@ function Columns({ columns }: { readonly columns: readonly BoardColumn[] }) {
   const hintId = useId();
   const cards = useRef(new Map<string, HTMLElement>());
   const [activeId, setActiveId] = useState<string>();
+  const focused = useRef<string>(undefined);
+  const container = useRef<HTMLDivElement>(null);
+  useCardMotion({ columns, container, cards, focused });
   // A card that left the board, or none chosen yet, gives the Tab stop to the first card.
   const active =
     (activeId === undefined ? undefined : positionOf(columns, activeId)) ?? firstCard(columns);
@@ -139,7 +144,26 @@ function Columns({ columns }: { readonly columns: readonly BoardColumn[] }) {
         and last card of a column.
       </p>
       {/* Keys bubble up from the cards; the box itself is not interactive. */}
-      <div className="board-columns" onKeyDown={onKeyDown}>
+      <div
+        ref={container}
+        className="board-columns"
+        onKeyDown={onKeyDown}
+        onFocus={(event) => {
+          focused.current =
+            event.target instanceof HTMLElement ? event.target.dataset['ticketId'] : undefined;
+        }}
+        onBlur={(event) => {
+          const left: Element = event.target;
+          // A card moving to another column is removed; only a focus that really left is forgotten.
+          if (event.relatedTarget === null) {
+            queueMicrotask(() => {
+              if (left.isConnected) {
+                focused.current = undefined;
+              }
+            });
+          }
+        }}
+      >
         {columns.map((column) => (
           <Column
             key={column.status}
