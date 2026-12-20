@@ -1,3 +1,4 @@
+export { inCallerTrace } from './caller-trace.ts';
 export {
   parseTelemetryConfig,
   type InvalidTelemetryConfig,

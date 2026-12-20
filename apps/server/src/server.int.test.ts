@@ -312,9 +312,13 @@ describe('server against real Postgres', () => {
       .map((line) => JSON.parse(line) as Record<string, unknown>)
       .filter((line) => line['request_id'] === requestId);
     expect(requestLines.length).toBeGreaterThanOrEqual(2);
+    // An unknown caller's trace is linked, never continued (ADR 0041).
+    const requestTraceId = String(requestLines[0]?.['trace_id']);
+    expect(requestTraceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(requestTraceId).not.toBe(readyTraceId);
     for (const line of requestLines) {
       expect(line).toMatchObject({
-        trace_id: readyTraceId,
+        trace_id: requestTraceId,
         span_id: expect.any(String) as unknown,
       });
     }
@@ -326,7 +330,7 @@ describe('server against real Postgres', () => {
       `http://127.0.0.1:${jaegerUiPort}/api/v3/traces/${traceId}`;
     const spans = await vi.waitFor(
       async () => {
-        const found = await fetch(traceUrl(readyTraceId), { signal: AbortSignal.timeout(5_000) });
+        const found = await fetch(traceUrl(requestTraceId), { signal: AbortSignal.timeout(5_000) });
         expect(found.status).toBe(200);
         const exported = otlpSpans(await found.json());
         expect(exported.map((span) => span.name)).toContain('GET /readyz');
@@ -346,6 +350,7 @@ describe('server against real Postgres', () => {
       'url.path': '/readyz',
       'http.response.status_code': 200,
     });
+    expect(requestSpan?.linkedTraceIds).toEqual([readyTraceId]);
     const databaseSpans = spans.filter(
       (span) => span.attributes['db.system.name'] === 'postgresql',
     );
@@ -386,6 +391,7 @@ describe('server against real Postgres', () => {
 interface ExportedSpan {
   readonly name: string;
   readonly attributes: Readonly<Record<string, unknown>>;
+  readonly linkedTraceIds: readonly unknown[];
   /** The attributes of the resource that sent the span. */
   readonly resource: Readonly<Record<string, unknown>>;
 }
@@ -443,7 +449,16 @@ function otlpSpans(body: unknown): readonly ExportedSpan[] {
       return asArray(resourceSpans['scopeSpans']).flatMap((scopeSpans) =>
         asArray(isRecord(scopeSpans) ? scopeSpans['spans'] : undefined).flatMap((span) =>
           isRecord(span) && typeof span['name'] === 'string'
-            ? [{ name: span['name'], attributes: attributesOf(span), resource }]
+            ? [
+                {
+                  name: span['name'],
+                  attributes: attributesOf(span),
+                  linkedTraceIds: asArray(span['links']).map((link) =>
+                    isRecord(link) ? link['traceId'] : undefined,
+                  ),
+                  resource,
+                },
+              ]
             : [],
         ),
       );

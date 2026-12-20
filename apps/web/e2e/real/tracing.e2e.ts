@@ -4,13 +4,19 @@ import { addVirtualAuthenticator } from '../support/authenticator.ts';
 import { expect, test } from '../support/test.ts';
 
 // Against the real stack: the workflow a request starts is in that request's trace in Jaeger
-// (ADR 0039). The person and their passkey are made here and thrown away.
+// (ADR 0039), and that trace links to the one the browser sent without continuing it (ADR 0041).
+// The person and their passkey are made here and thrown away.
 
 const jaeger = `http://localhost:${process.env['CREWBOARD_JAEGER_UI_PORT'] ?? '16686'}/api`;
 
 interface JaegerTrace {
   readonly traceID: string;
-  readonly spans: readonly { readonly operationName: string; readonly processID: string }[];
+  readonly spans: readonly {
+    readonly operationName: string;
+    readonly processID: string;
+    /** A span's parent and its links, which name other traces. */
+    readonly references?: readonly { readonly traceID: string }[];
+  }[];
   readonly processes: Readonly<Record<string, { readonly serviceName: string }>>;
 }
 
@@ -70,7 +76,7 @@ test('creating a project traces its workflow with the request', async ({ page, r
   const dialog = page.getByRole('dialog', { name: 'Create project' });
   await dialog.getByLabel('Name').fill('Traced project');
 
-  // The server continues an incoming trace, so the test names the one to look for.
+  // The server links to an incoming trace, so the test names the one to look for in the links.
   const traceId = randomBytes(16).toString('hex');
   await page.setExtraHTTPHeaders({
     traceparent: `00-${traceId}-${randomBytes(8).toString('hex')}-01`,
@@ -84,12 +90,23 @@ test('creating a project traces its workflow with the request', async ({ page, r
     await expect
       .poll(
         async () => {
-          const answer = await ask(request, `/traces/${traceId}`);
-          const [trace] = 'data' in answer ? ((answer.data ?? []) as readonly JaegerTrace[]) : [];
-          const names = new Set(trace?.spans.map((span) => span.operationName));
+          const operation = 'POST /v1/orgs/:org_id/projects';
+          const answer = await ask(
+            request,
+            `/traces?service=crewboard-server&operation=${encodeURIComponent(operation)}&limit=20`,
+          );
+          const traces = 'data' in answer ? ((answer.data ?? []) as readonly JaegerTrace[]) : [];
+          const linked = traces.find((trace) =>
+            trace.spans.some(
+              (span) =>
+                span.operationName === operation &&
+                span.references?.some((reference) => reference.traceID === traceId),
+            ),
+          );
           return (
-            names.has('POST /v1/orgs/:org_id/projects') &&
-            names.has('RunWorkflow:provisionRepository')
+            linked !== undefined &&
+            linked.traceID !== traceId &&
+            linked.spans.some((span) => span.operationName === 'RunWorkflow:provisionRepository')
           );
         },
         { timeout: 45_000, intervals: [1_000] },
