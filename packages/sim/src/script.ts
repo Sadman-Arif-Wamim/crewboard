@@ -63,14 +63,37 @@ const stepSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+const stepsSchema = z.array(stepSchema).max(1000);
+
 const sessionScriptSchema = z.strictObject({
   id: scriptIdSchema,
-  steps: z.array(stepSchema).max(1000),
+  steps: stepsSchema,
+  // Played instead of `steps` when the session is a QA stage's.
+  qa: stepsSchema.optional(),
+  // Played instead of `steps` on a stage's first attempt, so a script can fail and then pass.
+  first_attempt: stepsSchema.optional(),
   end: z.enum(scriptEndReasons),
 });
 
 export type ScriptStep = z.infer<typeof stepSchema>;
 export type SessionScript = z.infer<typeof sessionScriptSchema>;
+
+/** What the client says about the job a session works for (ADR 0040). */
+export interface SessionStage {
+  readonly stage: string | undefined;
+  readonly attempt: number | undefined;
+}
+
+/** The steps a session plays: the script's variant for its stage and attempt, if it has one. */
+export function stepsFor(
+  script: SessionScript,
+  { stage, attempt }: SessionStage,
+): readonly ScriptStep[] {
+  if (stage === 'qa') {
+    return script.qa ?? script.steps;
+  }
+  return attempt === 1 ? (script.first_attempt ?? script.steps) : script.steps;
+}
 
 /** The script is not one the simulated agent can replay; `message` says where and why. */
 export interface InvalidSessionScript {

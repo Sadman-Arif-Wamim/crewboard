@@ -43,6 +43,7 @@ function options(overrides: Partial<AgentRunOptions> = {}): AgentRunOptions {
       },
       'build',
     ),
+    job: { stage: 'build', attempt: 1 },
     tools: { url: 'http://127.0.0.1:9/v1/orgs/example/mcp', token },
     log: { warn: () => undefined },
     startTimeoutMs: 20_000,
@@ -84,6 +85,30 @@ describe('runAgent', () => {
     expect(updates.map((update) => update.sessionUpdate)).toEqual(
       expect.arrayContaining(['agent_message_chunk', 'tool_call', 'tool_call_update']),
     );
+  }, 30_000);
+
+  it('tells the agent the job’s stage and attempt in session/new', async () => {
+    // Answers initialize, keeps session/new's _meta in a file, and exits.
+    const agent = `
+      const { createInterface } = require('node:readline');
+      createInterface({ input: process.stdin }).on('line', (line) => {
+        const { id, method, params } = JSON.parse(line);
+        if (method === 'initialize') {
+          const result = { protocolVersion: 1, agentCapabilities: {} };
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+        } else if (method === 'session/new') {
+          require('node:fs').writeFileSync('meta.json', JSON.stringify(params._meta));
+          process.exit(0);
+        }
+      });
+    `;
+    await runAgent(
+      options({ command: [process.execPath, '-e', agent], job: { stage: 'qa', attempt: 2 } }),
+    );
+    expect(JSON.parse(await readFile(join(workspace, 'meta.json'), 'utf8'))).toMatchObject({
+      'crewboard/stage': 'qa',
+      'crewboard/attempt': 2,
+    });
   }, 30_000);
 
   it('fails a run whose agent refuses the ticket', async () => {

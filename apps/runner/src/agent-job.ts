@@ -170,6 +170,7 @@ export async function runAgentJob(
       ...deps.agent,
       workspace: workspace.path,
       prompt: promptFor(ticket.ticket, role),
+      job: { stage: role, attempt: job.attempt },
       tools: { url: deps.toolsUrl, token: capability.token },
       log: deps.log,
       turnTimeoutMs: found.stage.timeoutMinutes * 60_000,
