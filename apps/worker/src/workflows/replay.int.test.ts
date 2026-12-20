@@ -31,6 +31,7 @@ import {
 } from '../test-support/pipeline.ts';
 import {
   createTimeSkippingEnvironment,
+  discardedWorkflowSpans,
   type History,
   quietRuntime,
   silentLogger,
@@ -117,6 +118,7 @@ async function recordHistory(): Promise<History> {
       taskQueue,
       workflowBundle,
       activities: pipeline.activities,
+      sinks: discardedWorkflowSpans,
     });
     return await worker.runUntil(async () => {
       const handle = await env.client.workflow.start(ticketPipeline, {
@@ -164,7 +166,7 @@ describe('ticket pipeline replay', () => {
 
       it('runs today’s workflow without a determinism violation', async () => {
         await expect(
-          Worker.runReplayHistory({ workflowBundle }, committed),
+          Worker.runReplayHistory({ workflowBundle, sinks: discardedWorkflowSpans }, committed),
         ).resolves.toBeUndefined();
       });
 
@@ -198,7 +200,10 @@ describe('ticket pipeline replay', () => {
 
   it('runs a history recorded today', { timeout: 60_000 }, async () => {
     await expect(
-      Worker.runReplayHistory({ workflowBundle }, await recordHistory()),
+      Worker.runReplayHistory(
+        { workflowBundle, sinks: discardedWorkflowSpans },
+        await recordHistory(),
+      ),
     ).resolves.toBeUndefined();
   });
 });

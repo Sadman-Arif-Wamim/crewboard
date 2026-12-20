@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { WorkflowHandle } from '@temporalio/client';
 import { TestWorkflowEnvironment } from '@temporalio/testing';
-import { DefaultLogger, Runtime, type Logger } from '@temporalio/worker';
+import { DefaultLogger, Runtime, type Logger, type WorkerOptions } from '@temporalio/worker';
 
 /**
  * Where Temporal's test server binary is downloaded. It sits in the workspace's tool cache so
@@ -14,6 +14,14 @@ export const testServerDownloadDir = fileURLToPath(
 );
 
 let runtimeInstalled = false;
+
+/**
+ * Takes the spans of workflows bundled with the tracing interceptors, and drops them. Without a
+ * sink of that name, Temporal logs that the workflow referenced an unregistered one.
+ */
+export const discardedWorkflowSpans: NonNullable<WorkerOptions['sinks']> = {
+  exporter: { export: { fn: () => undefined } },
+};
 
 /** Keeps the SDK to warnings and errors in test output; the Runtime can be installed only once. */
 export function quietRuntime(): void {
