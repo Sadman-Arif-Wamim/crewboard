@@ -5,6 +5,7 @@ import { reviewDiffQuery, reviewStateWords, ticketReviewQuery, visibleText } fro
 import { DiffView } from './DiffView.tsx';
 import { ReviewDecision } from './ReviewDecision.tsx';
 import './ReviewSection.css';
+import { Skeleton } from './Skeleton.tsx';
 
 const workspace = getRouteApi('/_signed-in/_workspace');
 
@@ -39,7 +40,7 @@ function Diff({ place }: { readonly place: ReviewPlace }) {
   const { api } = useRouteContext({ from: '__root__' });
   const diff = useQuery(reviewDiffQuery(api, place));
   if (diff.isPending) {
-    return <p className="panel-none">Loading the change…</p>;
+    return <Skeleton label="Loading the change…" />;
   }
   if (diff.isError || diff.data.kind === 'refused') {
     const busy = diff.data?.kind === 'refused' && diff.data.status === 503;

@@ -9,12 +9,14 @@ import {
   dependentsOf,
   eventWords,
   formatWhen,
+  milestonesOf,
   ticketHistoryQuery,
   ticketQuery,
   type LinkedTicket,
   runsOf,
 } from '../ticket-detail.ts';
 import { ReviewSection } from './ReviewSection.tsx';
+import { Skeleton } from './Skeleton.tsx';
 import './TicketPanel.css';
 
 const workspace = getRouteApi('/_signed-in/_workspace');
@@ -95,7 +97,7 @@ function History({ ticket, boardTickets }: { ticket: Ticket; boardTickets: reado
   const titleOf = (id: string) => boardTickets.find((candidate) => candidate.id === id)?.title;
 
   if (history.isPending) {
-    return <p className="panel-none">Loading history…</p>;
+    return <Skeleton label="Loading history…" />;
   }
   if (history.isError) {
     return (
@@ -169,6 +171,39 @@ function History({ ticket, boardTickets }: { ticket: Ticket; boardTickets: reado
   );
 }
 
+function Details({ ticket }: { readonly ticket: Ticket }) {
+  const { me } = workspace.useRouteContext();
+  return (
+    <section className="panel-section" aria-labelledby="panel-details">
+      <h3 id="panel-details" className="panel-section-title">
+        Details
+      </h3>
+      <dl className="panel-details">
+        {milestonesOf(ticket).map(({ label, at }) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              <time dateTime={at}>{formatWhen(at)}</time>
+            </dd>
+          </div>
+        ))}
+        {ticket.status === 'done' ? (
+          <div>
+            <dt>Approved by</dt>
+            <dd>{actorName({ kind: 'user', user_id: ticket.approved_by }, me.user.id)}</dd>
+          </div>
+        ) : null}
+        {ticket.status === 'blocked' ? (
+          <div>
+            <dt>Reason</dt>
+            <dd>{ticket.reason}</dd>
+          </div>
+        ) : null}
+      </dl>
+    </section>
+  );
+}
+
 function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
   const { organization } = workspace.useRouteContext();
   const { api } = useRouteContext({ from: '__root__' });
@@ -179,46 +214,51 @@ function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
     ticket: dependent,
   }));
   return (
-    <>
-      <div className="panel-facts">
-        <StatusPill status={ticket.status} />
-        <span className="panel-lane">
-          <span className="visually-hidden">Lane: </span>
-          {ticket.lane}
-        </span>
+    <div className="panel-columns">
+      <div className="panel-main">
+        <div className="panel-facts">
+          <StatusPill status={ticket.status} />
+          <span className="panel-lane">
+            <span className="visually-hidden">Lane: </span>
+            {ticket.lane}
+          </span>
+        </div>
+        <PanelHeading key={ticket.id}>{ticket.title}</PanelHeading>
+        {ticket.description === '' ? (
+          <p className="panel-none">No description.</p>
+        ) : (
+          <p className="panel-description">{ticket.description}</p>
+        )}
+        {ticket.status === 'in_progress' || ticket.status === 'in_qa' ? (
+          <p>
+            <Link className="panel-link" to="/runs/$runId" params={{ runId: ticket.run_id }}>
+              Watch the run
+            </Link>
+          </p>
+        ) : null}
+        <ReviewSection ticket={ticket} />
+        <section className="panel-section" aria-labelledby="panel-history">
+          <h3 id="panel-history" className="panel-section-title">
+            History
+          </h3>
+          <History ticket={ticket} boardTickets={boardTickets} />
+        </section>
       </div>
-      <PanelHeading key={ticket.id}>{ticket.title}</PanelHeading>
-      {ticket.description === '' ? (
-        <p className="panel-none">No description.</p>
-      ) : (
-        <p className="panel-description">{ticket.description}</p>
-      )}
-      {ticket.status === 'in_progress' || ticket.status === 'in_qa' ? (
-        <p>
-          <Link className="panel-link" to="/runs/$runId" params={{ runId: ticket.run_id }}>
-            Watch the run
-          </Link>
-        </p>
-      ) : null}
-      <ReviewSection ticket={ticket} />
-      <section className="panel-section" aria-labelledby="panel-dependencies">
-        <h3 id="panel-dependencies" className="panel-section-title">
-          Dependencies
-        </h3>
-        <LinkedTickets
-          label="Waits for"
-          none="It waits for no other ticket."
-          linked={blockersOf(ticket, boardTickets)}
-        />
-        <LinkedTickets label="Blocks" none="No ticket waits for it." linked={dependents} />
-      </section>
-      <section className="panel-section" aria-labelledby="panel-history">
-        <h3 id="panel-history" className="panel-section-title">
-          History
-        </h3>
-        <History ticket={ticket} boardTickets={boardTickets} />
-      </section>
-    </>
+      <div className="panel-side">
+        <Details ticket={ticket} />
+        <section className="panel-section" aria-labelledby="panel-dependencies">
+          <h3 id="panel-dependencies" className="panel-section-title">
+            Dependencies
+          </h3>
+          <LinkedTickets
+            label="Waits for"
+            none="It waits for no other ticket."
+            linked={blockersOf(ticket, boardTickets)}
+          />
+          <LinkedTickets label="Blocks" none="No ticket waits for it." linked={dependents} />
+        </section>
+      </div>
+    </div>
   );
 }
 
@@ -268,7 +308,7 @@ export function TicketPanel() {
       </div>
       <div className="panel-body">
         {ticket.isPending ? (
-          <p className="panel-none">Loading ticket…</p>
+          <Skeleton label="Loading ticket…" />
         ) : ticket.isError ? (
           <p className="panel-none" role="alert">
             The ticket couldn’t be loaded. Close the panel and try again.

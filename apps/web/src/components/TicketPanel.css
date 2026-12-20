@@ -1,7 +1,8 @@
-/* The ticket panel: Ticket.dc.html's main column, docked on the right over the board. Tokens
-   only: 1px lines, 8px controls, 999px pills, and no shadows. */
+/* The ticket panel, docked on the right over the board: the ticket in a main column, its details
+   and dependencies beside it, or below it where there is no room. */
 .panel {
-  width: min(560px, 100vw);
+  width: min(940px, 100vw);
+  box-shadow: var(--shadow-overlay);
   max-width: 100vw;
   height: 100vh;
   max-height: 100vh;
@@ -14,15 +15,15 @@
 }
 
 .panel::backdrop {
-  background: rgb(14 14 17 / 45%);
+  background: var(--scrim);
 }
 
 .panel-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   min-height: 57px;
-  padding: 10px 20px;
+  padding: var(--space-10) var(--space-20);
   border-bottom: 1px solid var(--line);
 }
 
@@ -34,21 +35,78 @@
 .panel-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 20px;
+  gap: var(--space-14);
+  padding: var(--space-20);
+}
+
+/* The side column drops below the main one where there is no room for both. */
+.panel-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-24);
+}
+
+.panel-main {
+  display: flex;
+  flex: 999 1 460px;
+  flex-direction: column;
+  gap: var(--space-14);
+  min-width: 0;
+}
+
+.panel-side {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+.panel-side .panel-section {
+  padding: var(--space-14) var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.panel-side .panel-link {
+  flex-wrap: wrap;
+}
+
+.panel-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  margin: 0;
+}
+
+.panel-details > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  column-gap: var(--space-12);
+}
+
+.panel-details dt {
+  color: var(--fg3);
+}
+
+.panel-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .panel-facts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .panel-status {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 12px;
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-md);
   font-weight: 500;
 }
 
@@ -83,16 +141,16 @@
 }
 
 .panel-lane {
-  padding: 1px 7px;
+  padding: var(--space-1) var(--space-6);
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--fg2);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
 }
 
 .panel-title {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--text-2xl);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -109,40 +167,40 @@
 }
 
 .panel-none p {
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-10);
 }
 
 .panel-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-top: 14px;
+  gap: var(--space-10);
+  padding-top: var(--space-14);
   border-top: 1px solid var(--line);
 }
 
 .panel-section-title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
 .panel-links {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .panel-label {
   margin: 0;
   color: var(--fg3);
-  font-size: 12px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
 .panel-link-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -151,10 +209,10 @@
 .panel-link {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-10);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   color: var(--fg);
 }
 
@@ -182,16 +240,16 @@ a.panel-link:hover {
 .panel-event {
   display: grid;
   grid-template-columns: 7px 1fr auto;
-  column-gap: 10px;
+  column-gap: var(--space-10);
   align-items: baseline;
-  padding: 8px 0;
+  padding: var(--space-8) 0;
   border-bottom: 1px solid var(--line);
 }
 
 .panel-event-dot {
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--acc);
 }
 
@@ -202,22 +260,22 @@ a.panel-link:hover {
 .panel-event-meta {
   grid-column: 2;
   color: var(--fg3);
-  font-size: 12px;
+  font-size: var(--text-md);
 }
 
 .panel-event-seq {
   grid-column: 3;
   grid-row: 1;
   color: var(--fg3);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
 }
 
 .panel-button {
   align-self: flex-start;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 1px solid var(--line2);
-  border-radius: 7px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--fg);
 }
