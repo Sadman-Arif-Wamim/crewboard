@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ProgressEntry, ProgressRecord, RunJob } from './api.ts';
-import { durationWords, isJobOpen, jobWords, progressRows, safeTraceUrl } from './run-view.ts';
+import {
+  durationWords,
+  isJobOpen,
+  jobWords,
+  progressRows,
+  prunedProgressNotice,
+  safeTraceUrl,
+} from './run-view.ts';
 
 const base = {
   id: 'job-1',
@@ -57,6 +64,7 @@ describe('jobWords', () => {
       outcome: 'failed',
       leased_at: leasedAt,
       completed_at: '2026-12-19T10:00:35.000Z',
+      progress_pruned_at: null,
     };
     expect(jobWords(completed, leasedAtMs + 999_000)).toEqual({
       state: 'Failed',
@@ -71,12 +79,51 @@ describe('jobWords', () => {
       reason: 'lease_expired',
       leased_at: null,
       abandoned_at: '2026-12-19T10:10:00.000Z',
+      progress_pruned_at: null,
     };
     expect(jobWords(abandoned, 0)).toEqual({
       state: 'Abandoned',
       holder: 'Its runner stopped answering',
       elapsed: undefined,
     });
+  });
+});
+
+describe('prunedProgressNotice', () => {
+  const ended: RunJob = {
+    status: 'completed',
+    ...base,
+    outcome: 'succeeded',
+    leased_at: leasedAt,
+    completed_at: '2026-12-19T10:00:35.000Z',
+    progress_pruned_at: null,
+  };
+
+  it('says nothing while the entries are kept', () => {
+    expect(prunedProgressNotice(ended)).toBeUndefined();
+    expect(prunedProgressNotice(undefined)).toBeUndefined();
+  });
+
+  it('says when retention removed the entries of a finished job', () => {
+    const notice = prunedProgressNotice({
+      ...ended,
+      progress_pruned_at: '2026-12-20T03:00:00.000Z',
+    });
+    expect(notice).toMatch(
+      /^The session entries of this job were removed on .*2026.* to limit storage\.$/,
+    );
+  });
+
+  it('says it for an abandoned job too', () => {
+    const notice = prunedProgressNotice({
+      status: 'abandoned',
+      ...base,
+      reason: 'superseded',
+      leased_at: null,
+      abandoned_at: '2026-12-19T10:10:00.000Z',
+      progress_pruned_at: '2026-12-20T03:00:00.000Z',
+    });
+    expect(notice).toContain('were removed on');
   });
 });
 

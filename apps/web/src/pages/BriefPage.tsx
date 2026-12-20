@@ -18,7 +18,7 @@ import {
 } from '../components/use-live-reads.ts';
 import { projectsQuery } from '../projects.ts';
 import { visibleText } from '../review.ts';
-import { latestJob, runQuery } from '../run-view.ts';
+import { latestJob, prunedProgressNotice, runQuery } from '../run-view.ts';
 import '../components/Briefs.css';
 import '../components/ReviewSection.css';
 import '../components/Runs.css';
@@ -174,7 +174,12 @@ function PlannerSection({
           Open the planner run
         </Link>
       </p>
-      <RunProgress records={progress.records} state={progress.state} label="Planner session" />
+      <RunProgress
+        records={progress.records}
+        state={progress.state}
+        label="Planner session"
+        prunedNotice={prunedProgressNotice(job)}
+      />
     </section>
   );
 }

@@ -60,7 +60,7 @@ const snapshot: RunSnapshot = {
   runId,
   projectId,
   subject,
-  jobs: [{ job, leasedAtEpochMs: null, traceId: null }],
+  jobs: [{ job, leasedAtEpochMs: null, progressPrunedAtEpochMs: null, traceId: null }],
   runnerNames: new Map(),
   eventSeq: 7,
 };

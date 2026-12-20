@@ -25,10 +25,13 @@ export function RunProgress({
   records,
   state,
   label,
+  prunedNotice,
 }: {
   readonly records: readonly ProgressRecord[];
   readonly state: ProgressState;
   readonly label: string;
+  /** Set when retention deleted this job's entries: said instead of an empty session. */
+  readonly prunedNotice?: string | undefined;
 }) {
   const rows = useMemo(() => progressRows(records), [records]);
   const scroller = useRef<HTMLDivElement>(null);
@@ -58,7 +61,8 @@ export function RunProgress({
       </p>
       {rows.length === 0 ? (
         <p className="run-none">
-          {state === 'ended' ? 'The agent reported nothing.' : 'Nothing reported yet.'}
+          {prunedNotice ??
+            (state === 'ended' ? 'The agent reported nothing.' : 'Nothing reported yet.')}
         </p>
       ) : null}
       {/* Focusable, so it scrolls from the keyboard; a log, so new lines are additions. */}

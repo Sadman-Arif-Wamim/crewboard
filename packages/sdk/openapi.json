@@ -6830,6 +6830,12 @@
                               },
                               "completed_at": {
                                 "type": "string"
+                              },
+                              "progress_pruned_at": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
@@ -6841,7 +6847,8 @@
                               "trace_url",
                               "outcome",
                               "leased_at",
-                              "completed_at"
+                              "completed_at",
+                              "progress_pruned_at"
                             ],
                             "additionalProperties": false
                           },
@@ -6889,6 +6896,12 @@
                               },
                               "abandoned_at": {
                                 "type": "string"
+                              },
+                              "progress_pruned_at": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
@@ -6900,7 +6913,8 @@
                               "trace_url",
                               "reason",
                               "leased_at",
-                              "abandoned_at"
+                              "abandoned_at",
+                              "progress_pruned_at"
                             ],
                             "additionalProperties": false
                           }

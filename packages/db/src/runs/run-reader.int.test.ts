@@ -135,6 +135,7 @@ describe('createRunReader', () => {
     expect(read.jobs[0]).toMatchObject({
       job: { id: jobId, status: 'queued', stage: 'build', attempt: 1 },
       leasedAtEpochMs: null,
+      progressPrunedAtEpochMs: null,
       traceId: null,
     });
     expect(read.runnerNames.size).toBe(0);

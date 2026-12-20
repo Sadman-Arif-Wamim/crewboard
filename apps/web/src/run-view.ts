@@ -2,6 +2,7 @@
 // and its session as the agent reported it. Everything the agent wrote is untrusted: these
 // functions only arrange it, and the page shows it as text.
 import { queryOptions } from '@tanstack/react-query';
+import { formatWhen } from './ticket-detail.ts';
 import type { Api, ProgressEntry, ProgressRecord, Run, RunJob } from './api.ts';
 
 export function runQueryKey(organizationId: string, runId: string) {
@@ -24,6 +25,19 @@ export function latestJob(run: Run): RunJob | undefined {
 /** Whether a job may still report progress. */
 export function isJobOpen(job: RunJob): boolean {
   return job.status === 'queued' || job.status === 'leased';
+}
+
+/**
+ * What a finished session's log says when it holds no entries: that retention removed them and
+ * when, or that the agent reported nothing. Undefined while the job is open or has entries.
+ */
+export function prunedProgressNotice(job: RunJob | undefined): string | undefined {
+  if (job === undefined || job.status === 'queued' || job.status === 'leased') {
+    return undefined;
+  }
+  return job.progress_pruned_at === null
+    ? undefined
+    : `The session entries of this job were removed on ${formatWhen(job.progress_pruned_at)} to limit storage.`;
 }
 
 /** A duration for people: "45 s", "3 min 12 s", "2 h 5 min". */
