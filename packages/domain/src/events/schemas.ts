@@ -15,7 +15,6 @@ import {
 import { z } from 'zod';
 import { agentTools, ticketTools } from '../capability/capability.ts';
 import { toolCallDecisions, toolCallRefusalReasons } from '../capability/decision.ts';
-import type { MembershipRole } from '../identity/sign-up.ts';
 import { maxPlanTickets } from '../plan/plan-draft.ts';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
 import { reviewDecisionKinds } from '../review/review.ts';
@@ -133,7 +132,8 @@ const toolCallFields = {
 /** Version 1 of `tool_call.decided` knew only a ticket's tools. */
 const toolCallFieldsV1 = { ...toolCallFields, tool: z.enum(ticketTools) };
 
-const membershipRole = z.enum(['owner', 'admin', 'member']) satisfies z.ZodType<MembershipRole>;
+// `owner` is what sign-up stored before roles were admin and member (ADR 0041); those events stay.
+const membershipRole = z.enum(['owner', 'admin', 'member']);
 
 /**
  * Every event type crewboard stores, by stored name. Payloads use snake-case keys and hold IDs,

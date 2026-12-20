@@ -181,6 +181,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description Too many sign-up and sign-in requests from this client */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description A problem with the request */
                 "4XX": {
                     headers: {
@@ -273,7 +282,7 @@ export interface paths {
                                 id: string;
                                 name: string;
                                 /** @enum {string} */
-                                role: "owner" | "admin" | "member";
+                                role: "admin" | "member";
                             };
                         };
                     };
@@ -307,6 +316,15 @@ export interface paths {
                 };
                 /** @description The organization name is invalid */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many sign-up and sign-in requests from this client */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -375,6 +393,15 @@ export interface paths {
                 };
                 /** @description The request did not come from an allowed Origin */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many sign-up and sign-in requests from this client */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -484,6 +511,15 @@ export interface paths {
                 };
                 /** @description The request did not come from an allowed Origin */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many sign-up and sign-in requests from this client */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -649,7 +685,7 @@ export interface paths {
                                 id: string;
                                 name: string;
                                 /** @enum {string} */
-                                role: "owner" | "admin" | "member";
+                                role: "admin" | "member";
                             }[];
                         };
                     };
@@ -3767,7 +3803,7 @@ export interface paths {
         put?: never;
         /**
          * A runner asks to pair with the organization
-         * @description Needs no credential. The runner shows the code in its log and keeps the poll secret; a member approves by typing the code. The request expires after 10 minutes. Each client may ask 10 times in 10 minutes, and an organization holds at most 20 waiting requests.
+         * @description Needs no credential. The runner shows the code in its log and keeps the poll secret; an admin approves by typing the code. The request expires after 10 minutes. Each client may ask 10 times in 10 minutes, and an organization holds at most 20 waiting requests.
          */
         post: {
             parameters: {
@@ -3865,7 +3901,7 @@ export interface paths {
         put?: never;
         /**
          * A runner collects its credential once its request is approved
-         * @description Send the poll secret as a bearer token. Answers 202 until a member approves, then 200 with the credential, once; it is never shown again.
+         * @description Send the poll secret as a bearer token. Answers 202 until an admin approves, then 200 with the credential, once; it is never shown again.
          */
         post: {
             parameters: {
@@ -3967,7 +4003,7 @@ export interface paths {
         put?: never;
         /**
          * Approves a runner by the code in its log
-         * @description A signed-in member types the code the runner printed; the list of requests never shows it. After 5 wrong codes the request can no longer be approved.
+         * @description A signed-in admin types the code the runner printed; the list of requests never shows it. After 5 wrong codes the request can no longer be approved.
          */
         post: {
             parameters: {

@@ -14,7 +14,7 @@ import {
   type ReplayableHeaders,
 } from '@crewboard/db';
 import { assertNever, err, ok, type Result } from '@crewboard/kernel';
-import { recordSpanAttributes } from '@crewboard/telemetry';
+import { inCallerTrace, recordSpanAttributes } from '@crewboard/telemetry';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
@@ -84,6 +84,8 @@ export interface WriteRouteOptions<
    * new organization-scoped route is (ADR 0020). Defaults to the `Crewboard-Org-Id` header.
    */
   readonly organization?: OrganizationSource;
+  /** Only an admin of the organization may make this write; a member gets 403 (ADR 0041). */
+  readonly adminOnly?: true;
   /** Set for a runner's write; without it, the caller is a signed-in person. */
   readonly caller?: RunnerCaller;
   /**
@@ -266,9 +268,12 @@ export function writeRoute<
       return context.ok ? context : err(domainProblem(request, context.error));
     }
     const context = await deps.requestContextOf(request, requestSignalOf(request), organization);
-    return context.ok
-      ? context
-      : err(serverProblem(request, context.error.code, context.error.message));
+    if (!context.ok) {
+      return err(serverProblem(request, context.error.code, context.error.message));
+    }
+    return options.adminOnly === true && context.value.role !== 'admin'
+      ? err(serverProblem(request, 'AdminRequired', 'Only an organization admin may do this.'))
+      : context;
   };
   const admitted = new WeakMap<
     FastifyRequest,
@@ -284,22 +289,25 @@ export function writeRoute<
     if (write === undefined) {
       throw new Error('A write route ran without its idempotency hooks.');
     }
-    const outcome = await deps.idempotentWrites.run(
-      write.request,
-      async (transaction) => {
-        const response = await options.handler({
-          request,
-          // Safe: the route's body schema parsed the body before the handler runs.
-          body: request.body as z.output<BodySchema>,
-          // Safe: the route's params schema parsed the parameters before the handler runs.
-          params: request.params as z.output<ParamsSchema>,
-          context: write.context,
-          transaction,
-        });
-        return toRecorded(options.response, response);
-      },
-      { signal: requestSignalOf(request) },
-    );
+    const run = () =>
+      deps.idempotentWrites.run(
+        write.request,
+        async (transaction) => {
+          const response = await options.handler({
+            request,
+            // Safe: the route's body schema parsed the body before the handler runs.
+            body: request.body as z.output<BodySchema>,
+            // Safe: the route's params schema parsed the parameters before the handler runs.
+            params: request.params as z.output<ParamsSchema>,
+            context: write.context,
+            transaction,
+          });
+          return toRecorded(options.response, response);
+        },
+        { signal: requestSignalOf(request) },
+      );
+    // An authenticated runner's work joins the trace it sent (ADR 0041).
+    const outcome = await (options.caller === undefined ? run() : inCallerTrace(request.raw, run));
     recordSpanAttributes({ 'crewboard.idempotency.outcome': outcome.kind });
     switch (outcome.kind) {
       case 'completed':

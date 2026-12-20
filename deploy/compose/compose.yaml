@@ -209,6 +209,7 @@ services:
       # Passkeys are scoped to localhost (ADR 0020): open the board on localhost, not 127.0.0.1.
       CREWBOARD_WEBAUTHN_RP_ID: localhost
       CREWBOARD_ALLOWED_ORIGINS: http://localhost:${CREWBOARD_SERVER_PORT:-8080}
+      CREWBOARD_TRUSTED_PROXIES: ''
       # Empty unless set: the command below then reads the key the capability-key job made.
       CREWBOARD_CAPABILITY_PRIVATE_KEY: ${CREWBOARD_CAPABILITY_PRIVATE_KEY:-}
       CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318

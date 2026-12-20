@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
+import type { ClientIpOf } from '../http/client-ip.ts';
 import { problemResponse } from '../http/problems.ts';
+import { takeOrThrow, type RateLimiter } from '../http/rate-limit.ts';
 import { registerPreAuthHandler } from '../http/write-registry.ts';
 
 /**
@@ -37,6 +39,8 @@ export interface PreAuthRouteOptions<BodySchema extends z.ZodType> {
   readonly summary: string;
   readonly tags?: readonly string[];
   readonly body?: BodySchema;
+  /** Counted for every request to the route, before its body is read. */
+  readonly limit: { readonly limiter: RateLimiter; readonly clientIpOf: ClientIpOf };
   readonly response: Readonly<Record<number, z.ZodType>>;
   /** Descriptions of the specific problem responses the route sends, by status, for OpenAPI. */
   readonly problems?: Readonly<Record<number, string>>;
@@ -73,6 +77,7 @@ export function preAuthRoute<BodySchema extends z.ZodType = z.ZodUndefined>(
       ...(options.body === undefined ? {} : { body: options.body }),
       response: {
         403: problemResponse('The request did not come from an allowed Origin'),
+        429: problemResponse('Too many sign-up and sign-in requests from this client'),
         ...Object.fromEntries(
           Object.entries(options.problems ?? {}).map(([status, description]) => [
             status,
@@ -81,6 +86,10 @@ export function preAuthRoute<BodySchema extends z.ZodType = z.ZodUndefined>(
         ),
         ...options.response,
       },
+    },
+    onRequest: (request, _reply, done) => {
+      takeOrThrow(options.limit.limiter, options.limit.clientIpOf(request));
+      done();
     },
     handler,
   });

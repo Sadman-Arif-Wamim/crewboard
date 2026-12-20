@@ -3,6 +3,7 @@ import { seeds } from '@crewboard/domain';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
+import type { RateLimiter } from '../http/rate-limit.ts';
 import { createSessionResolvers } from '../auth/session-context.ts';
 import { problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 
@@ -18,9 +19,9 @@ const seedSchema = z.object({
  */
 export function registerSeedRoutes(
   app: FastifyInstance,
-  deps: { readonly sessions: SessionDeps },
+  deps: { readonly sessions: SessionDeps; readonly sessionLimiter: RateLimiter },
 ): void {
-  const { sessionOf } = createSessionResolvers(deps.sessions);
+  const { sessionOf } = createSessionResolvers(deps.sessions, deps.sessionLimiter);
   app.withTypeProvider<ZodTypeProvider>().get(
     '/v1/seeds',
     {

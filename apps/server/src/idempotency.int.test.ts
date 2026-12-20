@@ -103,7 +103,7 @@ async function aServer(
         return Promise.resolve(
           caller === undefined
             ? err({ code: 'Unauthenticated' as const, message: 'Unknown test caller.' })
-            : ok(caller),
+            : ok({ ...caller, role: 'admin' as const }),
         );
       },
       idempotentWrites: createIdempotentWrites({ pool: app, clock: systemClock }),

@@ -51,7 +51,7 @@ export async function aPopulatedOrganization(
   await owner.query('INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)', [
     orgId,
     userId,
-    'owner',
+    'admin',
   ]);
   await owner.query('INSERT INTO projects (id, org_id, key, name) VALUES ($1, $2, $3, $4)', [
     projectId,

@@ -94,9 +94,10 @@ export function registerMcpRoute(app: FastifyInstance, deps: McpRouteDeps): void
     // Older clients may put several messages in one request; each counts.
     const messages = Array.isArray(request.body) ? request.body.length : 1;
     for (let message = 0; message < messages; message += 1) {
-      if (!deps.agentCallLimiter.tryTake(caller.capability.runId)) {
+      const wait = deps.agentCallLimiter.take(caller.capability.runId);
+      if (wait !== undefined) {
         return sendProblem(
-          reply.header('retry-after', '10'),
+          reply.header('retry-after', wait),
           serverProblem(
             request,
             'TooManyToolCalls',

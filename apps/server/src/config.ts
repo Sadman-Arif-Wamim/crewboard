@@ -8,6 +8,7 @@ import {
 } from '@crewboard/domain';
 import { err, ok, type DomainError, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
+import { isAddressOrCidr } from './http/client-ip.ts';
 import type { BundleLimits } from './repositories/bundles.ts';
 import type { DiffLimits } from './repositories/run-diffs.ts';
 
@@ -26,6 +27,8 @@ export interface ServerConfig {
   /** How many connections the server's pool may open at once. */
   readonly databasePoolSize: number;
   readonly webAuthn: WebAuthnConfig;
+  /** Addresses and CIDR ranges whose X-Forwarded-For names the client (ADR 0041). */
+  readonly trustedProxies: readonly string[];
   readonly feed: FeedConfig;
   /**
    * How long a runner's lease on a stage job lasts from its claim or last renewal. Runners renew
@@ -184,6 +187,20 @@ const environmentSchema = z.object({
   CREWBOARD_ALLOWED_ORIGINS: z
     .string({ error: 'Expected a comma-separated list of origins, such as http://localhost:5173.' })
     .min(1, 'Expected at least one origin.'),
+  // Empty, or unset, trusts nobody's X-Forwarded-For.
+  CREWBOARD_TRUSTED_PROXIES: z
+    .string()
+    .default('')
+    .transform((list) =>
+      list
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== ''),
+    )
+    .refine(
+      (entries) => entries.every(isAddressOrCidr),
+      'Expected a comma-separated list of IP addresses or CIDR ranges.',
+    ),
   CREWBOARD_FEED_HEARTBEAT_INTERVAL_MS: z.coerce
     .number()
     .int()
@@ -375,6 +392,7 @@ export function parseConfig(
       rpName: values.CREWBOARD_WEBAUTHN_RP_NAME,
       allowedOrigins: origins.value,
     },
+    trustedProxies: values.CREWBOARD_TRUSTED_PROXIES,
     feed: {
       heartbeatIntervalMs: values.CREWBOARD_FEED_HEARTBEAT_INTERVAL_MS,
       maxBufferedBytes: values.CREWBOARD_FEED_MAX_BUFFERED_BYTES,

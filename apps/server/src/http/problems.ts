@@ -259,6 +259,9 @@ const serverStatusByCode = {
   // An agent's MCP request (ADR 0031), refused before any tool runs.
   InvalidCapability: 401,
   TooManyToolCalls: 429,
+  // Over a per-client or per-session rate limit, and a person without the role (ADR 0041).
+  TooManyRequests: 429,
+  AdminRequired: 403,
   // A review's diff (ADR 0036): computed with git, capped in time and sharing the git slots.
   ReviewDiffUnavailable: 409,
   ReviewDiffBusy: 503,

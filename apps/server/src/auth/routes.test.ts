@@ -30,6 +30,7 @@ import {
   unavailableTicketDeps,
   unavailableStageJobDeps,
 } from './unavailable.ts';
+import { unlimited } from '../http/rate-limit.ts';
 
 let server: FastifyInstance;
 let store: InMemoryIdentityStore;
@@ -53,6 +54,8 @@ beforeEach(async () => {
         idempotentWrites: inMemoryIdempotentWrites(),
         traceId: () => '0af7651916cd43dd8448eb211c80319c',
         tracer: createRecordingTracer(),
+        ceremonyLimiter: unlimited,
+        sessionLimiter: unlimited,
       },
       feed: unavailableFeedDeps(),
       projects: unavailableProjectDeps(),
@@ -204,7 +207,7 @@ describe('signing up', () => {
     expect(organization).toEqual({
       id: expect.any(String) as unknown,
       name: 'Example Person',
-      role: 'owner',
+      role: 'admin',
     });
     const me = await send('GET', '/v1/me', { cookie });
     expect(me.json()).toEqual({ user, organizations: [organization] });

@@ -112,9 +112,9 @@ describe('the identity store', () => {
       expect(await store.findPasskey(decision.passkey.credentialId, signal)).toEqual(
         decision.passkey,
       );
-      expect(await store.roleOf(decision.organization.id, decision.user.id, signal)).toBe('owner');
+      expect(await store.roleOf(decision.organization.id, decision.user.id, signal)).toBe('admin');
       expect(await store.organizationsOf(decision.user.id, signal)).toEqual([
-        { orgId: decision.organization.id, name: 'Example Person', role: 'owner' },
+        { orgId: decision.organization.id, name: 'Example Person', role: 'admin' },
       ]);
     });
 
@@ -132,7 +132,7 @@ describe('the identity store', () => {
         },
         {
           type: 'member.added',
-          payload: { org_id: orgId, user_id: decision.user.id, role: 'owner' },
+          payload: { org_id: orgId, user_id: decision.user.id, role: 'admin' },
         },
       ]);
       const verified = await asMember(orgId, (transaction) => verifyChain(transaction));

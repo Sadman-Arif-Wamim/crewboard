@@ -18,6 +18,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { WriteDeps } from '../http/idempotency.ts';
 import { domainProblem, sendProblem } from '../http/problems.ts';
+import type { ClientIpOf } from '../http/client-ip.ts';
 import type { RateLimiter } from '../http/rate-limit.ts';
 
 // What the runner routes (runners.ts) share: their dependencies, the schemas of their bodies, and
@@ -34,6 +35,8 @@ export interface RunnerDeps {
 }
 
 export interface RunnerRouteDeps extends RunnerDeps {
+  /** The address pairing requests are counted against. */
+  readonly clientIpOf: ClientIpOf;
   readonly writeDeps: WriteDeps;
   readonly clock: Clock;
   readonly ids: IdGenerator;

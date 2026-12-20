@@ -2,6 +2,7 @@ import { fastify, type FastifyInstance } from 'fastify';
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import type { LogLevel } from '../config.ts';
 import { registerErrorHandling } from '../http/error-handler.ts';
+import { registerSecurityHeaders, securityHeaders } from '../http/security-headers.ts';
 import { registerStaticSite } from './static-site.ts';
 
 /**
@@ -17,6 +18,8 @@ export async function buildPreviewServer(options: {
   // The error handling declares its problem responses as Zod schemas, as in server.ts.
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+  // The real server's headers, as for http://localhost: no HSTS.
+  registerSecurityHeaders(app, securityHeaders(['http://localhost']));
   registerErrorHandling(app);
   await registerStaticSite(app, { rootDir: options.rootDir });
   return app;

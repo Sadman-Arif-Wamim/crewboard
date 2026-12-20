@@ -3,26 +3,6 @@ import { join, relative, sep } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
-/**
- * The board loads nothing from other origins and runs no inline script or style, so `'self'`
- * covers everything it needs. The other directives do not fall back to `default-src`, so they
- * are set on their own: no `<base>` rewriting, no plugins, no framing and no form posts elsewhere.
- */
-export const contentSecurityPolicy = [
-  "default-src 'self'",
-  "base-uri 'none'",
-  "object-src 'none'",
-  "frame-ancestors 'none'",
-  "form-action 'self'",
-].join('; ');
-
-/** Headers sent with every file of the board, the page included. */
-export const staticSiteHeaders = {
-  'content-security-policy': contentSecurityPolicy,
-  'x-content-type-options': 'nosniff',
-  'referrer-policy': 'no-referrer',
-} as const;
-
 /** Vite puts every bundled file under assets/ with a content hash in its name. */
 const hashedAssetsFolder = 'assets';
 const immutableCaching = 'public, max-age=31536000, immutable';
@@ -72,7 +52,6 @@ export async function registerStaticSite(
       setHeaders: (reply, filePath) => {
         const isHashed = relative(rootDir, filePath).startsWith(`${hashedAssetsFolder}${sep}`);
         reply.header('cache-control', isHashed ? immutableCaching : revalidateCaching);
-        reply.headers(staticSiteHeaders);
       },
     });
 

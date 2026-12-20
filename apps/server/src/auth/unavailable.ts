@@ -3,6 +3,7 @@ import { parseCapabilityLifetime, parseLeaseDuration } from '@crewboard/domain';
 import type { IdempotentWrites } from '@crewboard/db';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createUseCaseTracer } from '@crewboard/telemetry';
+import { unlimited } from '../http/rate-limit.ts';
 import { createFeedHub } from '../feed/hub.ts';
 import type { FeedDeps } from '../feed/routes.ts';
 import { systemFeedTimers } from '../feed/timers.ts';
@@ -57,6 +58,8 @@ export function unavailableAuthDeps(): AuthDeps {
     idempotentWrites: writes,
     traceId: () => '0af7651916cd43dd8448eb211c80319c',
     tracer: createUseCaseTracer(),
+    ceremonyLimiter: unlimited,
+    sessionLimiter: unlimited,
   };
 }
 
@@ -176,7 +179,7 @@ export function unavailableRunnerDeps(): RunnerDeps {
       revoke: unavailable,
     }),
     codes: { matches: () => false },
-    pairingLimiter: { tryTake: () => true },
+    pairingLimiter: unlimited,
   };
 }
 
@@ -217,7 +220,7 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
       reviewStoreIn: () => ({ isRequested: unavailable, add: unavailable }),
       maxArtifactBytes: 256 * 1024,
     },
-    agentCallLimiter: { tryTake: () => true },
+    agentCallLimiter: unlimited,
     maxBranchBytes: 1024 * 1024,
     tempDir: '/unavailable',
     runReader: { read: unavailable, readProgress: unavailable },

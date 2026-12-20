@@ -81,7 +81,7 @@ describe('the MCP endpoint', () => {
     await post(Array.from({ length: 300 }, () => ping));
     const refused = await post(rawCall('get_ticket', {}));
     expect(refused.statusCode).toBe(429);
-    expect(refused.headers['retry-after']).toBe('10');
+    expect(refused.headers['retry-after']).toBe('60');
     expect(refused.json()).toMatchObject({ code: 'TooManyToolCalls' });
     expect(decisions()).toEqual([]);
     clock.advanceMs(60_000);

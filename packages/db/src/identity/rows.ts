@@ -41,15 +41,18 @@ function idField<Id>(kind: IdKind<Id>, row: unknown, column: string): Id {
   return valueOf(kind.parse(stringField(row, column)), column);
 }
 
-const roles: readonly MembershipRole[] = ['owner', 'admin', 'member'];
-
 export function roleField(row: unknown, column: string): MembershipRole {
   const value = stringField(row, column);
-  const role = roles.find((candidate) => candidate === value);
-  if (role === undefined) {
-    throw new Error(`Stored ${column} is not a role.`);
+  switch (value) {
+    case 'admin':
+    case 'member':
+      return value;
+    // What sign-up stored before roles were admin and member (ADR 0041).
+    case 'owner':
+      return 'admin';
+    default:
+      throw new Error(`Stored ${column} is not a role.`);
   }
-  return role;
 }
 
 export function personFrom(row: unknown): Person {

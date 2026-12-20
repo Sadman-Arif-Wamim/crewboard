@@ -4,6 +4,9 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { sessionTokenOf } from '../auth/cookies.ts';
+import type { RateLimiter } from '../http/rate-limit.ts';
+import { countSessionRequest } from '../auth/session-context.ts';
+import { copyHeaders } from './headers.ts';
 import type { FeedConfig } from '../config.ts';
 import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
@@ -29,6 +32,7 @@ export interface FeedRouteDeps extends FeedDeps {
   /** Jobs' progress streams, woken by the progress and outbox channels (ADR 0038). */
   readonly progressHub: FeedHub;
   readonly sessions: SessionDeps;
+  readonly sessionLimiter: RateLimiter;
   readonly random: Random;
   /** The longest one read or authorization check may take. */
   readonly ioTimeoutMs: number;
@@ -62,6 +66,7 @@ export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDeps): v
     limits: deps.limits,
     timers: deps.timers,
     sessions: deps.sessions,
+    sessionLimiter: deps.sessionLimiter,
     random: deps.random,
     ioTimeoutMs: deps.ioTimeoutMs,
     reads,
@@ -130,6 +135,10 @@ export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDeps): v
         AbortSignal.timeout(deps.ioTimeoutMs),
       ]);
       const member = await resolveMember(deps.sessions, { token, orgId: orgId.value }, signal);
+      // Opening a stream counts; its own re-checks do not.
+      if (member.ok || member.error.code === 'NotAMember') {
+        countSessionRequest(deps.sessionLimiter, token);
+      }
       if (!member.ok) {
         return sendProblem(reply, serverProblem(request, member.error.code, member.error.message));
       }
@@ -139,7 +148,7 @@ export function registerFeedRoutes(app: FastifyInstance, deps: FeedRouteDeps): v
           : await deps.events.lastSeq(orgId.value, signal);
 
       reply.hijack();
-      reply.raw.setHeader('x-request-id', request.id);
+      copyHeaders(reply);
       // The stream can close before it is subscribed, if the client leaves at once.
       const subscription: { closed: boolean; unsubscribe?: () => void } = { closed: false };
       const subscriber = startEventStream(

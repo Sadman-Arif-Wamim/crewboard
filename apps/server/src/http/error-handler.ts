@@ -18,6 +18,7 @@ import {
   serverProblem,
   type Problem,
 } from './problems.ts';
+import { RateLimited } from './rate-limit.ts';
 import { ClientDisconnected, RequestTimedOut } from './request-signal.ts';
 
 // Every error response is a problem response (RFC 9457), including the ones Fastify would
@@ -69,6 +70,12 @@ export function registerErrorHandling(app: FastifyInstance): void {
         serverProblem(request, error.code, error.message),
       );
     }
+    if (error instanceof RateLimited) {
+      return sendProblem(
+        reply.header('retry-after', error.retryAfterSeconds),
+        serverProblem(request, 'TooManyRequests', error.message),
+      );
+    }
     if (error instanceof RequestTimedOut) {
       request.log.warn('the request timed out');
       return sendProblem(reply, httpProblem(request, 503, 'The request took too long. Retry it.'));
@@ -114,15 +121,14 @@ export function registerErrorHandling(app: FastifyInstance): void {
  * For the `frameworkErrors` option: errors Fastify finds before routing, such as a URL that
  * cannot be decoded.
  */
-export function frameworkErrorHandler(
-  error: FastifyError,
-  request: FastifyRequest,
-  reply: FastifyReply,
-): void {
-  if (statusOf(error) >= 500) {
-    request.log.error({ err: error }, 'unhandled error');
-  }
-  sendProblem(reply, errorProblem(error, request));
+export function frameworkErrorHandler(headers: Readonly<Record<string, string>>) {
+  return (error: FastifyError, request: FastifyRequest, reply: FastifyReply): void => {
+    if (statusOf(error) >= 500) {
+      request.log.error({ err: error }, 'unhandled error');
+    }
+    // No hook runs for these, so their headers are set here.
+    sendProblem(reply.headers(headers), errorProblem(error, request));
+  };
 }
 
 /**

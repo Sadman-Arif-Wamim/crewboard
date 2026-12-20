@@ -89,8 +89,8 @@ afterEach(async () => {
   await server.close();
 });
 
-/** A person signed in, a member of the organization. */
-function aMember() {
+/** A person signed in to the organization, an admin unless told otherwise. */
+function aMember(role: 'admin' | 'member' = 'admin') {
   const userId = UserId.generate(ids);
   const started = startSession(
     { clock, ids, random },
@@ -104,7 +104,7 @@ function aMember() {
   if (!name.ok) {
     throw new Error('Expected a valid organization name.');
   }
-  identities.addMembership(orgId, name.value, userId, 'member');
+  identities.addMembership(orgId, name.value, userId, role);
   return {
     userId,
     cookie: `${sessionCookieName}=${Buffer.from(started.token).toString('base64url')}`,
@@ -289,6 +289,14 @@ describe('POST /v1/orgs/{org_id}/runner-pairings/{pairing_id}/approve', () => {
     expect(asRunner.statusCode).toBe(401);
   });
 
+  it('refuses a member who is not an admin, and leaves the request waiting', async () => {
+    const pairing = await aPairing();
+    const refused = await approve(pairing, aMember('member').cookie);
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ code: 'AdminRequired' });
+    expect((await approve(pairing, aMember().cookie)).statusCode).toBe(200);
+  });
+
   it('refuses an approved request, and an unknown or malformed ID', async () => {
     const member = aMember();
     const pairing = await aPairing();
@@ -419,6 +427,17 @@ describe('runners', () => {
       headers: { authorization: `Bearer ${credential}` },
     });
     expect(me.statusCode).toBe(401);
+  });
+
+  it('refuses to let a member who is not an admin revoke', async () => {
+    const { runner_id: runnerId } = await aPairedRunner();
+    const refused = await server.inject({
+      method: 'DELETE',
+      url: `/v1/orgs/${orgId}/runners/${runnerId}`,
+      headers: { origin, cookie: aMember('member').cookie, 'idempotency-key': '"example-revoke"' },
+    });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json()).toMatchObject({ code: 'AdminRequired' });
   });
 
   it('refuses to revoke a runner the organization does not have', async () => {

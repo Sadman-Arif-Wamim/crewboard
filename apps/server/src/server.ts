@@ -5,6 +5,7 @@ import fastifySwagger from '@fastify/swagger';
 import { fastify, LogController, type FastifyInstance } from 'fastify';
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod';
 import { registerOriginCheck } from './auth/origin.ts';
+import { createClientIpResolver } from './http/client-ip.ts';
 import { registerAuthRoutes, type AuthDeps } from './auth/routes.ts';
 import { registerFeedRoutes, type FeedDeps } from './feed/routes.ts';
 import type { LogLevel } from './config.ts';
@@ -18,6 +19,7 @@ import { createOpenApiTransform } from './http/openapi-transform.ts';
 import { registerWriteGuard } from './http/idempotency.ts';
 import { requestLogFields, responseLogFields } from './http/log-serializers.ts';
 import { registerRequestSignal } from './http/request-signal.ts';
+import { registerSecurityHeaders, securityHeaders } from './http/security-headers.ts';
 import { problemJsonSchema } from './http/problems.ts';
 import { registerMcpRoute } from './mcp/route.ts';
 import { registerBriefRoutes } from './routes/briefs.ts';
@@ -42,6 +44,8 @@ export interface ServerOptions {
   readonly logStream?: NodeJS.WritableStream;
   /** The board's production build. Without it the server serves the API only. */
   readonly webRoot?: string;
+  /** Proxies whose X-Forwarded-For names the client. Without them, the direct peer is. */
+  readonly trustedProxies?: readonly string[];
 }
 
 export interface ServerDeps extends HealthDeps {
@@ -64,6 +68,8 @@ export async function buildServer(
   options: ServerOptions,
   deps: ServerDeps,
 ): Promise<FastifyInstance> {
+  const headers = securityHeaders(deps.auth.webAuthn.allowedOrigins);
+  const clientIpOf = createClientIpResolver(options.trustedProxies ?? []);
   const app = fastify({
     logger: {
       level: options.logLevel,
@@ -82,7 +88,7 @@ export async function buildServer(
     },
     // Fastify's own error responses are replaced by problem responses (http/error-handler.ts).
     return503OnClosing: false,
-    frameworkErrors: frameworkErrorHandler,
+    frameworkErrors: frameworkErrorHandler(headers),
     clientErrorHandler,
   });
 
@@ -96,6 +102,8 @@ export async function buildServer(
     }
   });
   registerRequestSignal(app, { timeoutMs: options.requestTimeoutMs });
+  // Before the hooks that answer a request themselves, so their answers carry the headers.
+  registerSecurityHeaders(app, headers);
   registerErrorHandling(app);
   // Every write route must be registered with writeRoute, which makes it idempotent.
   registerWriteGuard(app);
@@ -123,7 +131,7 @@ export async function buildServer(
   registerOriginCheck(app, deps.auth.webAuthn.allowedOrigins);
 
   registerHealthRoutes(app, deps);
-  const writeDeps = registerAuthRoutes(app, deps.auth);
+  const writeDeps = registerAuthRoutes(app, deps.auth, clientIpOf);
   const routeDeps = {
     writeDeps,
     clock: deps.auth.clock,
@@ -142,7 +150,12 @@ export async function buildServer(
     runReader: deps.stageJobs.runReader,
     traceUrlTemplate: deps.stageJobs.traceUrlTemplate,
   });
-  registerRunnerRoutes(app, { ...deps.runners, ...routeDeps, random: deps.auth.random });
+  registerRunnerRoutes(app, {
+    ...deps.runners,
+    ...routeDeps,
+    random: deps.auth.random,
+    clientIpOf,
+  });
   registerStageJobRoutes(app, {
     ...deps.stageJobs,
     ...routeDeps,
@@ -163,12 +176,14 @@ export async function buildServer(
   });
   registerSeedRoutes(app, {
     sessions: { clock: deps.auth.clock, store: deps.auth.identityStore, tracer: deps.auth.tracer },
+    sessionLimiter: deps.auth.sessionLimiter,
   });
   registerFeedRoutes(app, {
     ...deps.feed,
     runs: deps.stageJobs.runReader,
     progressHub: deps.stageJobs.progressHub,
     sessions: { clock: deps.auth.clock, store: deps.auth.identityStore, tracer: deps.auth.tracer },
+    sessionLimiter: deps.auth.sessionLimiter,
     random: deps.auth.random,
     ioTimeoutMs: options.requestTimeoutMs,
   });

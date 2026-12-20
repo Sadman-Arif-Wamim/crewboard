@@ -14,6 +14,9 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { sessionTokenOf } from '../auth/cookies.ts';
+import type { RateLimiter } from '../http/rate-limit.ts';
+import { countSessionRequest } from '../auth/session-context.ts';
+import { copyHeaders } from './headers.ts';
 import type { FeedConfig } from '../config.ts';
 import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
@@ -32,6 +35,7 @@ export interface ProgressStreamDeps {
   readonly limits: FeedConfig;
   readonly timers: FeedTimers;
   readonly sessions: SessionDeps;
+  readonly sessionLimiter: RateLimiter;
   readonly random: Random;
   readonly ioTimeoutMs: number;
   /** The live feed's slots: together, every stream uses at most this many connections. */
@@ -119,6 +123,10 @@ export function registerProgressStreamRoute(app: FastifyInstance, deps: Progress
         AbortSignal.timeout(deps.ioTimeoutMs),
       ]);
       const member = await resolveMember(deps.sessions, { token, orgId: orgId.value }, signal);
+      // Opening a stream counts; its own re-checks do not.
+      if (member.ok || member.error.code === 'NotAMember') {
+        countSessionRequest(deps.sessionLimiter, token);
+      }
       if (!member.ok) {
         return sendProblem(reply, serverProblem(request, member.error.code, member.error.message));
       }
@@ -136,7 +144,7 @@ export function registerProgressStreamRoute(app: FastifyInstance, deps: Progress
       }
 
       reply.hijack();
-      reply.raw.setHeader('x-request-id', request.id);
+      copyHeaders(reply);
       const subscription: { closed: boolean; unsubscribe?: () => void } = { closed: false };
       const subscriber = startResumableStream(
         {
