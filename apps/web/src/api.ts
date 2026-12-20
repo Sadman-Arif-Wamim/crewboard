@@ -203,7 +203,7 @@ export function createApi(client: CrewboardClient) {
       const result = await client.POST('/v1/auth/sign-up/options', {
         body: { display_name: displayName },
       });
-      const options = answer('Starting a sign-up', result, [422]);
+      const options = answer('Starting a sign-up', result, [422, 429]);
       return options.kind === 'ok'
         ? { kind: 'ok', value: ceremonyOptions(options.value) }
         : options;
@@ -223,16 +223,15 @@ export function createApi(client: CrewboardClient) {
             : { organization_name: input.organizationName }),
         },
       });
-      return answer('Completing a sign-up', result, [400, 409, 422]);
+      return answer('Completing a sign-up', result, [400, 409, 422, 429]);
     },
 
-    async signInOptions(): Promise<CeremonyOptions> {
+    async signInOptions(): Promise<Answer<CeremonyOptions>> {
       const result = await client.POST('/v1/auth/sign-in/options');
-      const options = answer('Starting a sign-in', result, []);
-      if (options.kind === 'refused') {
-        throw new UnexpectedResponseError('Starting a sign-in', options.status);
-      }
-      return ceremonyOptions(options.value);
+      const options = answer('Starting a sign-in', result, [429]);
+      return options.kind === 'ok'
+        ? { kind: 'ok', value: ceremonyOptions(options.value) }
+        : options;
     },
 
     async signIn(input: {
@@ -242,7 +241,7 @@ export function createApi(client: CrewboardClient) {
       const result = await client.POST('/v1/auth/sign-in', {
         body: { challenge_id: input.challengeId, credential: input.credential },
       });
-      return answer('Completing a sign-in', result, [400, 401]);
+      return answer('Completing a sign-in', result, [400, 401, 429]);
     },
 
     /** Every project of the organization, following the pages to the last. */

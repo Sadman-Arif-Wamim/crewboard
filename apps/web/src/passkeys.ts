@@ -6,7 +6,8 @@ export type PasskeyFailure =
   | 'sign-in-failed'
   | 'already-registered'
   | 'expired'
-  | 'invalid-name';
+  | 'invalid-name'
+  | 'too-many-attempts';
 
 export type PasskeyOutcome =
   { readonly kind: 'done' } | { readonly kind: 'failed'; readonly failure: PasskeyFailure };
@@ -46,7 +47,7 @@ export async function signUpWithPasskey(
   }
   const options = await api.signUpOptions(input.displayName);
   if (options.kind === 'refused') {
-    return failed('invalid-name');
+    return failed(options.status === 429 ? 'too-many-attempts' : 'invalid-name');
   }
   let created: PublicKeyCredential;
   try {
@@ -78,6 +79,8 @@ export async function signUpWithPasskey(
       return failed('already-registered');
     case 422:
       return failed('invalid-name');
+    case 429:
+      return failed('too-many-attempts');
     default:
       return failed('expired');
   }
@@ -92,13 +95,16 @@ export async function signInWithPasskey(
     return failed('unsupported');
   }
   const options = await api.signInOptions();
+  if (options.kind === 'refused') {
+    return failed('too-many-attempts');
+  }
   let assertion: PublicKeyCredential;
   try {
     assertion = publicKeyCredentialOf(
       await credentials.get({
         publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(
           // Safe: the server builds these options with SimpleWebAuthn for exactly this call.
-          options.publicKey as unknown as PublicKeyCredentialRequestOptionsJSON,
+          options.value.publicKey as unknown as PublicKeyCredentialRequestOptionsJSON,
         ),
       }),
     );
@@ -109,12 +115,15 @@ export async function signInWithPasskey(
     throw error;
   }
   const signedIn = await api.signIn({
-    challengeId: options.challengeId,
+    challengeId: options.value.challengeId,
     // Safe: toJSON() returns the W3C assertion JSON, which the request schema describes.
     credential: assertion.toJSON() as AuthenticationCredential,
   });
   if (signedIn.kind === 'ok') {
     return done;
+  }
+  if (signedIn.status === 429) {
+    return failed('too-many-attempts');
   }
   return failed(signedIn.status === 401 ? 'sign-in-failed' : 'expired');
 }
@@ -134,5 +143,7 @@ export function passkeyFailureMessage(failure: PasskeyFailure): string {
       return 'That took too long or didn’t verify. Try again.';
     case 'invalid-name':
       return 'Names need 1 to 200 characters, without control characters.';
+    case 'too-many-attempts':
+      return 'Too many attempts. Wait a few minutes, then try again.';
   }
 }

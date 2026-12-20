@@ -125,3 +125,19 @@ test.describe('agents page', () => {
     await expect(page.locator('img[src="x"]')).toHaveCount(0);
   });
 });
+
+test.describe('agents page for a member', () => {
+  test('offers neither approving nor revoking', async ({ page }) => {
+    await aFakeApi(page, {
+      signedIn: true,
+      organizations: [{ id: 'org-example-1', name: 'Example Org', role: 'member' }],
+      pairings: [aFakePairing({ name: 'build-box' })],
+      runners: [aFakeRunner({ name: 'laptop' })],
+    });
+    await page.goto('/agents');
+    await expect(page.getByRole('listitem').filter({ hasText: 'build-box' })).toBeVisible();
+    await expect(page.getByRole('rowheader', { name: 'laptop' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Approve build-box' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Revoke laptop' })).toHaveCount(0);
+  });
+});

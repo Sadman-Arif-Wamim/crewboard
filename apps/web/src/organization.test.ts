@@ -4,11 +4,12 @@ import {
   initialsOf,
   organizationTone,
   roleLabel,
+  canManageRunners,
   type Organization,
 } from './organization.ts';
 
 function anOrganization(overrides: Partial<Organization> = {}): Organization {
-  return { id: 'org-example', name: 'Example Org', role: 'owner', ...overrides };
+  return { id: 'org-example', name: 'Example Org', role: 'admin', ...overrides };
 }
 
 describe('chooseOrganization', () => {
@@ -56,7 +57,7 @@ describe('initialsOf', () => {
 
 describe('labels and tones', () => {
   it('names each role', () => {
-    expect(roleLabel('owner')).toBe('Owner');
+    expect(roleLabel('admin')).toBe('Admin');
     expect(roleLabel('admin')).toBe('Admin');
     expect(roleLabel('member')).toBe('Member');
   });
@@ -71,5 +72,13 @@ describe('labels and tones', () => {
       'info',
     ]);
     expect(organizationTone(organizations, 'unknown')).toBe('info');
+  });
+});
+
+describe('canManageRunners', () => {
+  it('offers runner actions to admins only', () => {
+    const role = (name: 'admin' | 'member') =>
+      canManageRunners({ id: 'org-example', name: 'Example Org', role: name });
+    expect([role('admin'), role('member')]).toEqual([true, false]);
   });
 });

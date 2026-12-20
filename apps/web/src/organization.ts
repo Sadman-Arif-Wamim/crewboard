@@ -1,4 +1,4 @@
-export type OrganizationRole = 'owner' | 'admin' | 'member';
+export type OrganizationRole = 'admin' | 'member';
 
 export interface Organization {
   readonly id: string;
@@ -27,10 +27,15 @@ export function chooseOrganization(
     : { kind: 'choose' };
 }
 
-const roleLabels = { owner: 'Owner', admin: 'Admin', member: 'Member' } as const satisfies Record<
+const roleLabels = { admin: 'Admin', member: 'Member' } as const satisfies Record<
   OrganizationRole,
   string
 >;
+
+/** Whether to offer approving and revoking runners; the server enforces it (ADR 0041). */
+export function canManageRunners(organization: Organization): boolean {
+  return organization.role === 'admin';
+}
 
 export function roleLabel(role: OrganizationRole): string {
   return roleLabels[role];

@@ -16,6 +16,7 @@ import {
   timeLeft,
   workingWords,
 } from '../runners.ts';
+import { canManageRunners } from '../organization.ts';
 import './AgentsPage.css';
 
 const workspace = getRouteApi('/_signed-in/_workspace');
@@ -40,6 +41,7 @@ function useNow(intervalMs: number): number {
  */
 export function AgentsPage() {
   const { organization } = workspace.useRouteContext();
+  const manages = canManageRunners(organization);
   const { api } = useRouteContext({ from: '__root__' });
   const pending = useQuery(pendingPairingsQuery(api, organization.id));
   const runners = useQuery(runnersQuery(api, organization.id));
@@ -99,8 +101,10 @@ export function AgentsPage() {
           </h2>
           <p className="agents-text">
             Agents work through a runner on your own machine. Start one with this organization’s ID:{' '}
-            <code className="agents-org-id">{organization.id}</code>. It prints a code in its log;
-            approve it below by typing that code.
+            <code className="agents-org-id">{organization.id}</code>. It prints a code in its log;{' '}
+            {manages
+              ? 'approve it below by typing that code.'
+              : 'an admin approves it by typing that code.'}
           </p>
         </section>
 
@@ -109,8 +113,10 @@ export function AgentsPage() {
             Waiting for approval
           </h2>
           <p className="agents-warning">
-            Approve only a runner you started yourself. Anyone who knows this organization’s ID can
-            ask to pair one.
+            {manages
+              ? 'Approve only a runner you started yourself.'
+              : 'Only an admin can approve a runner.'}{' '}
+            Anyone who knows this organization’s ID can ask to pair one.
           </p>
           {pending.isError ? (
             <p className="agents-text" role="alert">
@@ -126,16 +132,18 @@ export function AgentsPage() {
                 <li key={pairing.id} className="agents-pending-item agents-waiting">
                   <span className="agents-name">{pairing.name}</span>
                   <span className="agents-muted">{timeLeft(pairing.expires_at, now)}</span>
-                  <button
-                    type="button"
-                    className="agents-button"
-                    aria-label={`Approve ${pairing.name}`}
-                    onClick={() => {
-                      setApproving(pairing);
-                    }}
-                  >
-                    Approve…
-                  </button>
+                  {manages && (
+                    <button
+                      type="button"
+                      className="agents-button"
+                      aria-label={`Approve ${pairing.name}`}
+                      onClick={() => {
+                        setApproving(pairing);
+                      }}
+                    >
+                      Approve…
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -209,16 +217,18 @@ export function AgentsPage() {
                         </time>
                       </td>
                       <td className="agents-actions">
-                        <button
-                          type="button"
-                          className="agents-button agents-button-danger"
-                          aria-label={`Revoke ${runner.name}`}
-                          onClick={() => {
-                            setRevoking(runner);
-                          }}
-                        >
-                          Revoke…
-                        </button>
+                        {manages && (
+                          <button
+                            type="button"
+                            className="agents-button agents-button-danger"
+                            aria-label={`Revoke ${runner.name}`}
+                            onClick={() => {
+                              setRevoking(runner);
+                            }}
+                          >
+                            Revoke…
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
