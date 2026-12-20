@@ -185,3 +185,30 @@ export function runsOf(events: readonly TicketEvent[]): readonly TicketRun[] {
   }
   return [...runs.values()];
 }
+
+/** A moment in a ticket's life, for its details. */
+export interface Milestone {
+  readonly label: string;
+  readonly at: string;
+}
+
+/** When the ticket was created, and when it reached the state it is in. */
+export function milestonesOf(ticket: Ticket): readonly Milestone[] {
+  const created = { label: 'Created', at: ticket.created_at };
+  switch (ticket.status) {
+    case 'draft':
+      return [created];
+    case 'ready':
+      return [created, { label: 'Ready since', at: ticket.ready_at }];
+    case 'in_progress':
+      return [created, { label: 'Started', at: ticket.started_at }];
+    case 'in_qa':
+      return [created, { label: 'In QA since', at: ticket.qa_started_at }];
+    case 'in_review':
+      return [created, { label: 'In review since', at: ticket.review_requested_at }];
+    case 'done':
+      return [created, { label: 'Done', at: ticket.done_at }];
+    case 'blocked':
+      return [created, { label: 'Blocked since', at: ticket.blocked_at }];
+  }
+}

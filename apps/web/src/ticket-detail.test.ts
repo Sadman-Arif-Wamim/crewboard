@@ -9,6 +9,7 @@ import {
   ticketHistoryQuery,
   ticketQuery,
   runsOf,
+  milestonesOf,
 } from './ticket-detail.ts';
 
 const createdAt = '2027-01-15T08:00:00.000Z';
@@ -187,6 +188,29 @@ describe('runsOf', () => {
     ).toEqual([
       { id: 'run-qa', stage: 'qa' },
       { id: 'run-build', stage: 'build' },
+    ]);
+  });
+});
+
+describe('milestonesOf', () => {
+  const base = {
+    id: 'ticket-1',
+    project_id: 'project-1',
+    title: 'A ticket',
+    description: '',
+    lane: 'backend' as const,
+    created_at: '2026-12-19T09:00:00.000Z',
+    blocker_ids: [],
+  };
+  const at = '2026-12-19T10:00:00.000Z';
+
+  it('gives the creation, then when the state was reached', () => {
+    expect(milestonesOf({ ...base, status: 'draft' })).toEqual([
+      { label: 'Created', at: base.created_at },
+    ]);
+    expect(milestonesOf({ ...base, status: 'blocked', reason: 'Why.', blocked_at: at })).toEqual([
+      { label: 'Created', at: base.created_at },
+      { label: 'Blocked since', at },
     ]);
   });
 });

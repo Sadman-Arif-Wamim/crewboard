@@ -13,6 +13,7 @@ import {
 } from '../review-decision.ts';
 import { ticketReviewQueryKey } from '../review.ts';
 import { ticketHistoryQuery } from '../ticket-detail.ts';
+import { Spinner } from './Spinner.tsx';
 
 /**
  * Approve or ask for changes, on exactly the commit the diff named. A click turns the buttons
@@ -95,7 +96,7 @@ export function ReviewDecision({
             >
               {pending?.kind === 'approve' ? (
                 <>
-                  <span className="review-spinner" aria-hidden="true" />
+                  <Spinner />
                   Approving…
                 </>
               ) : (
@@ -154,7 +155,7 @@ export function ReviewDecision({
               <button type="submit" className="review-button" disabled={decide.isPending}>
                 {pending?.kind === 'request-changes' ? (
                   <>
-                    <span className="review-spinner" aria-hidden="true" />
+                    <Spinner />
                     Sending…
                   </>
                 ) : (
