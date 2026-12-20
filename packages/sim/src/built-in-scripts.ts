@@ -1,5 +1,6 @@
 // The scripts every simulated agent knows. Tests, the demo and phase 1's pipelines name one in
 // the prompt. Each is plain data, parsed like any other script.
+import { demoScripts } from './demo-scripts.ts';
 import { parseScriptCatalogue, type ScriptCatalogue } from './script.ts';
 
 const scripts: readonly unknown[] = [
@@ -98,7 +99,7 @@ const scripts: readonly unknown[] = [
 
 /** The built-in scripts, by ID. */
 export function builtInScripts(): ScriptCatalogue {
-  const catalogue = parseScriptCatalogue(scripts);
+  const catalogue = parseScriptCatalogue([...scripts, ...demoScripts]);
   if (!catalogue.ok) {
     throw new Error(`A built-in script is invalid: ${catalogue.error.message}`);
   }

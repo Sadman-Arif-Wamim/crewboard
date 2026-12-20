@@ -4,11 +4,11 @@ import { greeting } from '../src/greeting.js';
 
 describe('greeting', () => {
   it('greets someone by name', () => {
-    assert.equal(greeting('Ada'), 'Hello, Ada!');
+    assert.equal(greeting('Robin'), 'Hello, Robin!');
   });
 
   it('ignores spaces around the name', () => {
-    assert.equal(greeting('  Ada '), 'Hello, Ada!');
+    assert.equal(greeting('  Robin '), 'Hello, Robin!');
   });
 
   it('refuses an empty name', () => {
