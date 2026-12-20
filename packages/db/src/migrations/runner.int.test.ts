@@ -8,6 +8,7 @@ import {
   startupTimeoutMs,
   type TestPostgres,
 } from '../test-support/postgres.ts';
+import type { DatabasePool } from '../pool.ts';
 import { parseMigrationFiles, type Migration } from './plan.ts';
 import { migrate, migrationsDirectory } from './runner.ts';
 
@@ -57,7 +58,12 @@ const signal = (): AbortSignal => AbortSignal.timeout(30_000);
 
 /** The migration's file name, rebuilt from what parseMigrationFiles read out of it. */
 function fileNameOf(migration: Migration): string {
-  const suffix = migration.phase === 'contract' ? '.contract' : '';
+  const suffix =
+    migration.phase === 'contract'
+      ? '.contract'
+      : migration.outsideTransaction === undefined
+        ? ''
+        : '.no-transaction';
   return `${String(migration.version).padStart(4, '0')}_${migration.name}${suffix}.sql`;
 }
 
@@ -221,6 +227,106 @@ describe('migrate against Postgres', () => {
     ).resolves.toMatchObject({
       ok: false,
       error: { code: 'InvalidMigrationFiles' },
+    });
+  });
+
+  describe('a .no-transaction.sql migration', () => {
+    const create = 'CREATE TABLE notes (id integer PRIMARY KEY, title text);';
+    const index = 'CREATE INDEX CONCURRENTLY notes_title_idx ON notes (title);';
+
+    async function indexState(pool: DatabasePool): Promise<boolean | undefined> {
+      const result = await pool.query<{ indisvalid: boolean }>(
+        "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('public.notes_title_idx')",
+      );
+      return result.rows[0] === undefined ? undefined : result.rows[0].indisvalid;
+    }
+
+    it('builds the index concurrently and records the migration', async () => {
+      const pool = await postgres.createDatabase('concurrent_index');
+      const directory = await aMigrationsFolder({
+        '0001_create_notes.sql': create,
+        '0002_notes_title_index.no-transaction.sql': index,
+      });
+      const result = await migrate({ pool, signal: signal(), directory });
+      expect(result).toMatchObject({ ok: true });
+      expect(await indexState(pool)).toBe(true);
+      const recorded = await pool.query<{ version: number }>(
+        'SELECT version FROM schema_migrations ORDER BY version',
+      );
+      expect(recorded.rows.map((row) => row.version)).toEqual([1, 2]);
+    });
+
+    it('runs while another session holds a transaction open on the table', async () => {
+      const pool = await postgres.createDatabase('concurrent_index_busy');
+      const directory = await aMigrationsFolder({
+        '0001_create_notes.sql': create,
+        '0002_notes_title_index.no-transaction.sql': index,
+      });
+      await migrate({
+        pool,
+        signal: signal(),
+        directory: await aMigrationsFolder({ '0001_create_notes.sql': create }),
+      });
+      const busy = await pool.connect();
+      try {
+        await busy.query('BEGIN');
+        await busy.query('INSERT INTO notes (id, title) VALUES (1, $1)', ['a']);
+        // Waits for the open transaction, longer than the 5 s lock timeout a normal migration has.
+        const running = migrate({ pool, signal: signal(), directory, lockTimeoutMs: 1_000 });
+        await new Promise((resolve) => setTimeout(resolve, 2_500));
+        await busy.query('COMMIT');
+        expect(await running).toMatchObject({ ok: true });
+      } finally {
+        busy.release();
+      }
+      expect(await indexState(pool)).toBe(true);
+    });
+
+    it('rebuilds an invalid index an earlier run left behind', async () => {
+      const pool = await postgres.createDatabase('concurrent_index_retry');
+      await pool.query(create);
+      await pool.query("INSERT INTO notes (id, title) VALUES (1, 'a'), (2, 'a')");
+      // A unique build that fails on duplicates leaves an invalid index, as a cut-short build does.
+      await expect(
+        pool.query('CREATE UNIQUE INDEX CONCURRENTLY notes_title_idx ON notes (title)'),
+      ).rejects.toThrow();
+      expect(await indexState(pool)).toBe(false);
+      const directory = await aMigrationsFolder({
+        '0001_create_notes.sql': 'SELECT 1;',
+        '0002_notes_title_index.no-transaction.sql': index,
+      });
+      expect(await migrate({ pool, signal: signal(), directory })).toMatchObject({ ok: true });
+      expect(await indexState(pool)).toBe(true);
+    });
+
+    it('does not drop a valid index that no record accounts for', async () => {
+      const pool = await postgres.createDatabase('concurrent_index_unrecorded');
+      await pool.query(create);
+      await pool.query('CREATE INDEX notes_title_idx ON notes (title)');
+      const directory = await aMigrationsFolder({
+        '0001_create_notes.sql': 'SELECT 1;',
+        '0002_notes_title_index.no-transaction.sql': index,
+      });
+      await expect(migrate({ pool, signal: signal(), directory })).rejects.toThrow(/failed/);
+      expect(await indexState(pool)).toBe(true);
+      const recorded = await pool.query<{ version: number }>(
+        'SELECT version FROM schema_migrations',
+      );
+      expect(recorded.rows.map((row) => row.version)).toEqual([1]);
+    });
+
+    it('lets two runners start together without deadlocking', async () => {
+      const pool = await postgres.createDatabase('concurrent_index_runners');
+      const directory = await aMigrationsFolder({
+        '0001_create_notes.sql': create,
+        '0002_notes_title_index.no-transaction.sql': index,
+      });
+      const results = await Promise.all([
+        migrate({ pool, signal: signal(), directory }),
+        migrate({ pool, signal: signal(), directory }),
+      ]);
+      expect(results.map((result) => result.ok)).toEqual([true, true]);
+      expect(await indexState(pool)).toBe(true);
     });
   });
 });

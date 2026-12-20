@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { parseMigrationFiles, pendingMigrations, type Migration } from './plan.ts';
+import { parseMigrationFiles, pendingMigrations, splitStatements, type Migration } from './plan.ts';
 
 const create = 'CREATE TABLE tickets (id uuid PRIMARY KEY);';
 
@@ -162,5 +162,76 @@ describe('pendingMigrations', () => {
         error: { problems: ['migration 0003 was applied but its file is missing'] },
       },
     );
+  });
+});
+
+describe('splitStatements', () => {
+  it.each([
+    ['two statements', 'SELECT 1; SELECT 2;', ['SELECT 1', 'SELECT 2']],
+    ['a semicolon in a string', "SELECT 'a;b'", ["SELECT 'a;b'"]],
+    ['a doubled quote in a string', "SELECT 'it''s; fine'", ["SELECT 'it''s; fine'"]],
+    ['a backslash escape in an E string', "SELECT E'a\\';b'", ["SELECT E'a\\';b'"]],
+    ['a semicolon in a quoted name', 'SELECT 1 AS "a;b"', ['SELECT 1 AS "a;b"']],
+    ['a semicolon in a dollar-quoted body', 'DO $$ BEGIN; END $$', ['DO $$ BEGIN; END $$']],
+    ['a tagged dollar quote', 'DO $b$ x; $b$; SELECT 1', ['DO $b$ x; $b$', 'SELECT 1']],
+    ['a semicolon in a line comment', 'SELECT 1 -- a; b\n', ['SELECT 1']],
+    ['a semicolon in a nested block comment', 'SELECT /* a /* ; */ ; */ 1', ['SELECT   1']],
+    ['nothing but comments', '-- nothing\n/* here */', []],
+  ])('reads %s', (_label, sql, expected) => {
+    expect(splitStatements(sql).map((statement) => statement.replace(/\s+/g, ' '))).toEqual(
+      expected.map((statement) => statement.replace(/\s+/g, ' ')),
+    );
+  });
+});
+
+describe('a .no-transaction.sql migration', () => {
+  const index = 'CREATE INDEX CONCURRENTLY tickets_title_idx ON tickets (title);';
+
+  it('is marked to run outside a transaction, naming its index', () => {
+    const [migration] = parsedOk([{ fileName: '0001_title_index.no-transaction.sql', sql: index }]);
+    expect(migration).toMatchObject({
+      name: 'title_index',
+      phase: 'expand',
+      outsideTransaction: { indexName: 'tickets_title_idx' },
+    });
+  });
+
+  it('accepts comments and a UNIQUE index', () => {
+    const [migration] = parsedOk([
+      {
+        fileName: '0001_title_index.no-transaction.sql',
+        sql: '-- why; here\nCREATE UNIQUE INDEX CONCURRENTLY t_idx ON tickets (title);\n',
+      },
+    ]);
+    expect(migration?.outsideTransaction).toEqual({ indexName: 't_idx' });
+  });
+
+  it('leaves other migrations inside a transaction', () => {
+    const [migration] = parsedOk([{ fileName: '0001_create_tickets.sql', sql: create }]);
+    expect(migration?.outsideTransaction).toBeUndefined();
+  });
+
+  it.each([
+    ['two statements', `${index} ${index}`],
+    ['no statement', '-- nothing'],
+    ['a semicolon-hidden second statement', `${index} DROP INDEX x`],
+    ['IF NOT EXISTS', 'CREATE INDEX CONCURRENTLY IF NOT EXISTS t_idx ON tickets (title);'],
+    ['a plain CREATE INDEX', 'CREATE INDEX t_idx ON tickets (title);'],
+    ['another kind of statement', 'ALTER TABLE tickets ADD COLUMN x text;'],
+  ])('is rejected with %s', (_label, sql) => {
+    const result = parseMigrationFiles([{ fileName: '0001_title_index.no-transaction.sql', sql }]);
+    expect(result.ok).toBe(false);
+  });
+
+  it('is required for CONCURRENTLY', () => {
+    const result = parseMigrationFiles([{ fileName: '0001_title_index.sql', sql: index }]);
+    expect(!result.ok && result.error.problems.join(' ')).toContain('.no-transaction.sql');
+  });
+
+  it('does not count CONCURRENTLY in a comment', () => {
+    expect(
+      parseMigrationFiles([{ fileName: '0001_t.sql', sql: '-- not CONCURRENTLY here\nSELECT 1;' }])
+        .ok,
+    ).toBe(true);
   });
 });
