@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
+- Amended: 2026-12-20, only admins approve and revoke, and trusted proxies name the client (ADR 0041)
 
 ## Context
 

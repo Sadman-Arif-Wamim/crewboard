@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-19
+- Amended: 2026-12-20, requests link their caller’s trace; only runners continue it (ADR 0041)
 
 ## Context
 
