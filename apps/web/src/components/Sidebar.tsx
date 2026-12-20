@@ -7,6 +7,7 @@ import './controls.css';
 import { useOpenCreateProject } from './create-project.tsx';
 import { AgentIcon, BoardIcon, ChevronDownIcon, PlusIcon, SignOutIcon } from './icons.tsx';
 import { Logo } from './Logo.tsx';
+import { Skeleton } from './Skeleton.tsx';
 import './Sidebar.css';
 import { useSignOut } from './use-sign-out.ts';
 
@@ -97,7 +98,9 @@ export function Sidebar() {
         </button>
       </div>
       {projects.isPending ? (
-        <p className="sidebar-none">Loading…</p>
+        <div className="sidebar-none">
+          <Skeleton label="Loading…" />
+        </div>
       ) : projects.isError ? (
         <p className="sidebar-error" role="alert">
           Couldn’t load projects.

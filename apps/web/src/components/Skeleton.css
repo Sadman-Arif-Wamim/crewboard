@@ -1,0 +1,60 @@
+.skeleton-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-4) 0;
+}
+
+.skeleton-board {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-20) var(--space-24);
+  overflow: hidden;
+}
+
+.skeleton-column {
+  flex: 0 0 272px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-8);
+  border-radius: var(--radius-card);
+  background: var(--sunken);
+}
+
+.skeleton-bar,
+.skeleton-card {
+  display: block;
+  animation: skeleton-pulse var(--motion-pulse) ease-in-out infinite alternate;
+}
+
+.skeleton-bar {
+  height: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--line);
+}
+
+.skeleton-bar:last-child {
+  width: 60%;
+}
+
+.skeleton-card {
+  height: 72px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+}
+
+@keyframes skeleton-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-bar,
+  .skeleton-card {
+    animation: none;
+  }
+}

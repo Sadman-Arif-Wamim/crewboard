@@ -2,9 +2,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   min-height: 57px;
-  padding: 10px 20px;
+  padding: var(--space-10) var(--space-20);
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
@@ -12,14 +12,14 @@
 .topbar-breadcrumb {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   color: var(--fg3);
 }
 
 .topbar-breadcrumb ol {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -28,7 +28,7 @@
 .topbar-breadcrumb li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .topbar-current {
