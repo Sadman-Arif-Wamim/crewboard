@@ -1,11 +1,11 @@
 #!/bin/sh
 # Backs up crewboard into a new folder: the Postgres database first, then every project's git
-# repository as a bundle, so each commit the database names is in the backup. Run it from anywhere
+# repository as a bundle (one with no commits as an empty marker), so each commit the database names is in the backup. Run it from anywhere
 # with the stack's Postgres running; the worker need not be.
 #
 #   sh deploy/compose/backup.sh <new folder>
 #
-# The folder holds database.dump and repositories/<org_id>/<project_id>.bundle. It is readable only
+# The folder holds database.dump and repositories/<org_id>/<project_id>.bundle, or .empty. It is readable only
 # by you: it holds everything crewboard knows. Temporal's databases and the capability key are
 # not in it; see docs/backup-and-restore.md. COMPOSE_PROJECT_NAME picks another stack.
 set -eu
@@ -32,6 +32,16 @@ in_repositories() {
 }
 
 repos=/var/lib/crewboard/repos
+# git as packages/git runs it: nothing of the host's environment or configuration, no hooks, no
+# signing, no file system monitor and no automatic maintenance, whatever a repository's own
+# configuration says. `env` runs the real git, not this function.
+isolated_git='git() {
+  env -i PATH="$PATH" LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    GIT_TERMINAL_PROMPT=0 GIT_ATTR_NOSYSTEM=1 \
+    git -c core.hooksPath=/dev/null -c commit.gpgSign=false -c tag.gpgSign=false \
+    -c core.fsmonitor=false -c maintenance.auto=false -c gc.auto=0 \
+    -c maintenance.autoDetach=false -c gc.autoDetach=false "$@"
+}'
 mkdir -p "$destination/repositories"
 
 # The database first: a repository bundled later can only hold more than the database names.
@@ -57,10 +67,19 @@ while IFS= read -r path; do
     *[!0-9a-f-]*) echo "Unexpected repository name: $relative" >&2; exit 1 ;;
   esac
   mkdir -p "$destination/repositories/$org"
-  in_repositories "git --git-dir='$path' bundle create - --all" \
-    > "$destination/repositories/$org/$project.bundle.partial"
-  mv "$destination/repositories/$org/$project.bundle.partial" \
-    "$destination/repositories/$org/$project.bundle"
+  refs=$(in_repositories "$isolated_git
+git --git-dir='$path' for-each-ref --count=1")
+  if [ -z "$refs" ]; then
+    # A repository with no commits: git refuses to bundle it, so it is recorded as a marker and
+    # restored empty.
+    : > "$destination/repositories/$org/$project.empty"
+  else
+    in_repositories "$isolated_git
+git --git-dir='$path' bundle create - --all" \
+      > "$destination/repositories/$org/$project.bundle.partial"
+    mv "$destination/repositories/$org/$project.bundle.partial" \
+      "$destination/repositories/$org/$project.bundle"
+  fi
   count=$((count + 1))
 done <<LIST
 $list

@@ -10,7 +10,7 @@ With the stack's Postgres running:
 sh deploy/compose/backup.sh /srv/backups/crewboard-2026-12-20
 ```
 
-The folder must not exist. It will hold `database.dump`, a `pg_dump` of the crewboard database, and `repositories/<org_id>/<project_id>.bundle`, a `git bundle` of each repository with all its branches. Only you can read it: it holds everything crewboard knows, including people's names and what their agents wrote. Keep it where you keep other secrets. The stack can keep running during a backup. To back up on a schedule, run the command from cron or a timer with a new folder each time, and delete old ones yourself.
+The folder must not exist. It will hold `database.dump`, a `pg_dump` of the crewboard database, and `repositories/<org_id>/<project_id>.bundle`, a `git bundle` of each repository with all its branches. A repository with no commits, which git cannot bundle, is recorded as an empty `<project_id>.empty` marker and restored as an empty repository. Only you can read it: it holds everything crewboard knows, including people's names and what their agents wrote. Keep it where you keep other secrets. The stack can keep running during a backup. To back up on a schedule, run the command from cron or a timer with a new folder each time, and delete old ones yourself.
 
 Run the restore below on a spare machine from time to time. A backup you have not restored is a guess; CI restores one on every change.
 

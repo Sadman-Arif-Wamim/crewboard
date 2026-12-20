@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { OrgId, type ProjectId } from '@crewboard/kernel';
+import { OrgId, ProjectId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -126,6 +126,10 @@ async function aStack(project: string): Promise<Stack> {
   return stack;
 }
 
+function repositoryPath(repository: { orgId: OrgId; projectId: ProjectId }): string {
+  return `${reposDirectory}/${repository.orgId}/${repository.projectId}.git`;
+}
+
 /** A bare repository of the project with two commits and two branches; returns the newest commit. */
 async function aRepository(stack: Stack, orgId: OrgId, projectId: ProjectId): Promise<string> {
   const path = `${reposDirectory}/${orgId}/${projectId}.git`;
@@ -174,6 +178,8 @@ let source: Stack;
 let restored: Stack;
 let backupFolder: string;
 const organizations: { orgId: OrgId; projectId: ProjectId; mergeCommit: string }[] = [];
+/** A repository with no commits, which git refuses to bundle. */
+let emptyRepository: { orgId: OrgId; projectId: ProjectId };
 
 beforeAll(async () => {
   workDirectory = await mkdtemp(join(tmpdir(), 'crewboard-drill-'));
@@ -196,6 +202,15 @@ beforeAll(async () => {
       await anEventIn(source, orgId);
     }
   }
+  const [first] = organizations;
+  if (first === undefined) {
+    throw new Error('Expected a seeded organization.');
+  }
+  emptyRepository = { orgId: first.orgId, projectId: ProjectId.generate(ids) };
+  await inRepositories(
+    source,
+    `git init --bare --quiet --template= --initial-branch=main '${repositoryPath(emptyRepository)}'`,
+  );
   await script(source, 'backup.sh', backupFolder);
   // A fresh stack, as after losing the server: empty data volume, empty repositories volume.
   restored = await aStack('crewboard-drill-restore');
@@ -328,6 +343,24 @@ describe('restoring a backup into a fresh stack', () => {
       before.split('\n').filter((line) => line.includes('refs/heads/crewboard/run-example')),
     ).toHaveLength(2);
     expect(await refs(restored)).toBe(before);
+  });
+
+  it('restores a repository with no commits as an empty repository', async () => {
+    const path = repositoryPath(emptyRepository);
+    const state = (stack: Stack) =>
+      inRepositories(
+        stack,
+        `git --git-dir='${path}' rev-parse --is-bare-repository && git --git-dir='${path}' for-each-ref | wc -l && git --git-dir='${path}' symbolic-ref HEAD`,
+      );
+    expect((await state(source)).split('\n').map((line) => line.trim())).toEqual([
+      'true',
+      '0',
+      'refs/heads/main',
+      '',
+    ]);
+    expect(await state(restored)).toBe(await state(source));
+    const listing = await inRepositories(restored, `ls -d ${reposDirectory}/*/*.git | wc -l`);
+    expect(listing.trim()).toBe('3');
   });
 
   it('refuses to restore into a database that already has tables', async () => {
