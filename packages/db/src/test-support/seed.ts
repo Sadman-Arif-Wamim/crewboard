@@ -44,6 +44,10 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
 export async function aPopulatedOrganization(
   owner: DatabasePool,
   ids: IdGenerator,
+  options: {
+    /** The commit its merge records, when a test makes it exist in a real repository. */
+    readonly mergeCommitFor?: (orgId: OrgId, projectId: ProjectId) => Promise<string>;
+  } = {},
 ): Promise<{ readonly orgId: OrgId; readonly userId: UserId; readonly projectId: ProjectId }> {
   const orgId = await anOrganization(owner, ids);
   const userId = await aUser(owner, ids);
@@ -136,8 +140,15 @@ export async function aPopulatedOrganization(
     `INSERT INTO ticket_merges (
        org_id, project_id, ticket_id, run_id, approved_commit, outcome, merge_commit, decided_at
      )
-     VALUES ($1, $2, $3, $4, $5, 'merged', $5, now())`,
-    [orgId, projectId, blockerId, RunId.generate(ids), exampleBaseCommit],
+     VALUES ($1, $2, $3, $4, $5, 'merged', $6, now())`,
+    [
+      orgId,
+      projectId,
+      blockerId,
+      RunId.generate(ids),
+      exampleBaseCommit,
+      (await options.mergeCommitFor?.(orgId, projectId)) ?? exampleBaseCommit,
+    ],
   );
   await owner.query(
     `INSERT INTO ticket_reviews (
@@ -373,6 +384,98 @@ export async function manyQueuedStageJobs(
      SELECT seeded.id, $1, $2, $3, seeded.run_id, 'build', 1, $6, now(), 'queued', 0
      FROM unnest($4::uuid[], $5::uuid[]) AS seeded (id, run_id)`,
     [jobs.orgId, jobs.projectId, jobs.ticketId, jobIds, runIds, exampleBaseCommit],
+  );
+}
+
+/**
+ * A stage job that ended at `endedAtEpochMs`, by being abandoned or, for a runner that finished
+ * it, completed, with `progressEntries` progress messages.
+ */
+export async function anEndedStageJob(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  job: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly ticketId: TicketId;
+    readonly endedAtEpochMs: number;
+    readonly progressEntries: number;
+    /** Completed by this runner; abandoned when none is given. */
+    readonly completedBy?: RunnerId;
+  },
+): Promise<StageJobId> {
+  const id = StageJobId.generate(ids);
+  await owner.query(
+    `INSERT INTO stage_jobs (
+       id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status,
+       fencing_token
+     )
+     VALUES ($1, $2, $3, $4, $5, 'build', 1, $6, $7, 'queued', 1)`,
+    [
+      id,
+      job.orgId,
+      job.projectId,
+      job.ticketId,
+      RunId.generate(ids),
+      exampleBaseCommit,
+      new Date(job.endedAtEpochMs - 60_000),
+    ],
+  );
+  if (job.progressEntries > 0) {
+    await manyProgressEntries(owner, { orgId: job.orgId, jobId: id, count: job.progressEntries });
+  }
+  const endedAt = new Date(job.endedAtEpochMs);
+  if (job.completedBy === undefined) {
+    await owner.query(
+      `UPDATE stage_jobs SET status = 'abandoned', abandoned_at = $3, abandon_reason = 'lease_expired'
+       WHERE org_id = $1 AND id = $2`,
+      [job.orgId, id, endedAt],
+    );
+  } else {
+    await owner.query(
+      `UPDATE stage_jobs SET status = 'completed', outcome = 'failed', completed_by = $3,
+         completed_at = $4
+       WHERE org_id = $1 AND id = $2`,
+      [job.orgId, id, job.completedBy, endedAt],
+    );
+  }
+  return id;
+}
+
+/**
+ * `count` abandoned stage jobs of the ticket that ended at `endedAtEpochMs`, in one statement,
+ * with no progress: enough rows for the planner to prefer an index.
+ */
+export async function manyEndedStageJobs(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  jobs: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly ticketId: TicketId;
+    readonly endedAtEpochMs: number;
+    readonly count: number;
+  },
+): Promise<void> {
+  const jobIds = Array.from({ length: jobs.count }, () => StageJobId.generate(ids));
+  const runIds = Array.from({ length: jobs.count }, () => RunId.generate(ids));
+  await owner.query(
+    `INSERT INTO stage_jobs (
+       id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status,
+       fencing_token, abandoned_at, abandon_reason
+     )
+     SELECT seeded.id, $1, $2, $3, seeded.run_id, 'build', 1, $6, $7, 'abandoned', 1, $7,
+       'lease_expired'
+     FROM unnest($4::uuid[], $5::uuid[]) AS seeded (id, run_id)`,
+    [
+      jobs.orgId,
+      jobs.projectId,
+      jobs.ticketId,
+      jobIds,
+      runIds,
+      exampleBaseCommit,
+      new Date(jobs.endedAtEpochMs),
+    ],
   );
 }
 

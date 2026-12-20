@@ -8,6 +8,7 @@ import { createPool, type DatabasePool } from '../pool.ts';
 /** Placeholder credentials, valid only inside a throwaway test container. */
 const ownerPassword = 'example-owner-password';
 const appPassword = 'example-app-password';
+const workerPassword = 'example-worker-password';
 
 /** How long starting the container may take, for `beforeAll`. */
 export const startupTimeoutMs = 180_000;
@@ -30,6 +31,13 @@ export interface TestPostgres {
   readonly owner: DatabasePool;
   /** The application's role, crewboard_app, which row-level security applies to. */
   readonly app: DatabasePool;
+  /**
+   * The worker's role, crewboard_worker: crewboard_app's privileges and the retention function
+   * besides (ADR 0042).
+   */
+  readonly worker: DatabasePool;
+  /** crewboard_worker's connection string, which a worker process connects with. */
+  readonly workerUrl: string;
   /** crewboard_app's connection string, for connections outside a pool. */
   readonly appUrl: string;
   /** The superuser's connection string, for a process that must be refused as one. */
@@ -85,12 +93,16 @@ export async function startMigratedPostgres(): Promise<TestPostgres> {
     throw new Error(migrated.error.message);
   }
   await owner.query(`ALTER ROLE crewboard_app LOGIN PASSWORD '${appPassword}'`);
+  await owner.query(`ALTER ROLE crewboard_worker LOGIN PASSWORD '${workerPassword}'`);
   const appUrl = urlFor(container, 'crewboard_app', appPassword, 'crewboard');
+  const workerUrl = urlFor(container, 'crewboard_worker', workerPassword, 'crewboard');
 
   return {
     owner,
     app: pool(appUrl),
+    worker: pool(workerUrl),
     appUrl,
+    workerUrl,
     ownerUrl,
     appPool: (maxConnections) => pool(appUrl, maxConnections),
     createDatabase: async (name) => {
