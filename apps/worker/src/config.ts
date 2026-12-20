@@ -35,6 +35,11 @@ export interface WorkerConfig {
     /** During shutdown, how long a batch in flight may run before it is aborted. */
     readonly drainTimeoutMs: number;
   };
+  /**
+   * Jobs that ended more than this many days ago lose their progress entries (ADR 0042). The
+   * default is generous: 180 days.
+   */
+  readonly progressRetentionDays: number;
   readonly repositories: {
     /**
      * The folder that holds every project's bare repository, as `<org_id>/<project_id>.git`
@@ -87,6 +92,8 @@ const environmentSchema = z.object({
     .string()
     .refine(isAbsolute, 'Expected an absolute path, such as /var/lib/crewboard/repos.'),
   CREWBOARD_GIT_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
+  // At least 2: the database never deletes the progress of a job that ended within the last day.
+  CREWBOARD_PROGRESS_RETENTION_DAYS: z.coerce.number().int().min(2).max(36_500).default(180),
 });
 
 // The drain is part of the shutdown timeout, and the activities need some of it too.
@@ -132,6 +139,7 @@ export function parseConfig(
       pollIntervalMs: values.CREWBOARD_OUTBOX_POLL_INTERVAL_MS,
       drainTimeoutMs: values.CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS,
     },
+    progressRetentionDays: values.CREWBOARD_PROGRESS_RETENTION_DAYS,
     repositories: {
       dir: values.CREWBOARD_REPOS_DIR,
       gitTimeoutMs: values.CREWBOARD_GIT_TIMEOUT_MS,

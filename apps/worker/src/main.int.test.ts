@@ -61,7 +61,7 @@ function startWorker(environment: Record<string, string>) {
       PATH: process.env['PATH'],
       CREWBOARD_WORKER_HEALTH_HOST: '127.0.0.1',
       CREWBOARD_WORKER_HEALTH_PORT: '0',
-      CREWBOARD_DATABASE_URL: db.appUrl,
+      CREWBOARD_DATABASE_URL: db.workerUrl,
       CREWBOARD_REPOS_DIR: reposDir,
       ...environment,
     },
