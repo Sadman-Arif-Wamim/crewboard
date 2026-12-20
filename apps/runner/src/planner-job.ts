@@ -44,6 +44,7 @@ export async function runPlannerJob(
       ...deps.agent,
       workspace: workspace.path,
       prompt: plannerPromptFor(brief.brief),
+      job: { stage: 'plan', attempt: job.attempt },
       tools: { url: deps.toolsUrl, token: capability.token },
       log: deps.log,
       turnTimeoutMs: plannerTurnTimeoutMs,

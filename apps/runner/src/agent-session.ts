@@ -123,6 +123,8 @@ export interface AgentRunOptions {
   readonly env: Readonly<Record<string, string>>;
   readonly workspace: string;
   readonly prompt: string;
+  /** The job's stage role and attempt, which session/new tells the agent (ADR 0040). */
+  readonly job: { readonly stage: 'build' | 'qa' | 'plan'; readonly attempt: number };
   readonly tools: AgentTools;
   /** How long initialize and session/new may each take. */
   readonly startTimeoutMs: number;
@@ -273,7 +275,12 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
               ]
             : [],
           // ACP reserves the W3C names in _meta, so the agent's tool calls can join this trace.
-          _meta: { ...currentTraceCarrier() },
+          // Namespaced, so they cannot clash with another extension's keys (ADR 0040).
+          _meta: {
+            ...currentTraceCarrier(),
+            'crewboard/stage': options.job.stage,
+            'crewboard/attempt': options.job.attempt,
+          },
         })
         .start();
       notifyCancel = () => context.notify('session/cancel', { sessionId: session.sessionId });

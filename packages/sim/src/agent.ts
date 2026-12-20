@@ -3,8 +3,9 @@
 // names a session script by a line `script: <id>`; the agent plays its steps as session updates
 // and file writes through the client's file system methods, calls the tools of the MCP server the
 // session names, then ends the turn with the script's
-// end reason. Everything it sends is decided by the script and the seed: the same pair gives the
-// same session, update for update.
+// end reason. A script may play other steps for a QA stage or a first attempt, which the session's
+// `_meta` names (ADR 0040). Everything it sends is decided by the script, the seed, the stage and
+// the attempt: the same ones give the same session, update for update.
 import { isAbsolute, join } from 'node:path';
 import {
   agent,
@@ -26,7 +27,13 @@ import {
   type BoardTools,
   type HttpMcpServer,
 } from './board-tools.ts';
-import type { ScriptCatalogue, ScriptStep, SessionScript } from './script.ts';
+import {
+  stepsFor,
+  type ScriptCatalogue,
+  type ScriptStep,
+  type SessionScript,
+  type SessionStage,
+} from './script.ts';
 
 export interface SimAgentOptions {
   /** The scripts a prompt can name. */
@@ -50,8 +57,19 @@ interface Session {
   readonly server: HttpMcpServer | undefined;
   /** The trace context to send with every tool call. */
   readonly traceMeta: Readonly<Record<string, string>>;
+  readonly stage: SessionStage;
   /** Aborts the prompt turn in progress, if there is one. */
   turn: AbortController | undefined;
+}
+
+/** The job's stage and attempt, from a session's `_meta`; either may be absent. */
+function stageOf(meta: Readonly<Record<string, unknown>> | null | undefined): SessionStage {
+  const stage = meta?.['crewboard/stage'];
+  const attempt = meta?.['crewboard/attempt'];
+  return {
+    stage: typeof stage === 'string' ? stage : undefined,
+    attempt: typeof attempt === 'number' ? attempt : undefined,
+  };
 }
 
 /** The text of a prompt's text blocks, joined by line breaks. */
@@ -116,6 +134,7 @@ export function createSimAgent(options: SimAgentOptions): AgentApp {
     sessionId: string,
     session: Session,
     script: SessionScript,
+    steps: readonly ScriptStep[],
     signal: AbortSignal,
   ): Promise<StopReason> {
     // Fresh for every turn, so a script plays the same whatever came before it.
@@ -202,7 +221,7 @@ export function createSimAgent(options: SimAgentOptions): AgentApp {
     };
 
     try {
-      for (const next of script.steps) {
+      for (const next of steps) {
         if (signal.aborted) {
           return 'cancelled';
         }
@@ -234,6 +253,7 @@ export function createSimAgent(options: SimAgentOptions): AgentApp {
         cwd: params.cwd,
         server: httpServerOf(params.mcpServers),
         traceMeta: traceMetaOf(params._meta),
+        stage: stageOf(params._meta),
         turn: undefined,
       });
       return { sessionId };
@@ -247,8 +267,9 @@ export function createSimAgent(options: SimAgentOptions): AgentApp {
         );
       }
       const script = scriptOf(options.scripts, params.prompt);
+      const steps = stepsFor(script, session.stage);
       if (
-        script.steps.some((step) => step.kind === 'write_file') &&
+        steps.some((step) => step.kind === 'write_file') &&
         capabilities.fs?.writeTextFile !== true
       ) {
         throw RequestError.invalidRequest(
@@ -256,7 +277,7 @@ export function createSimAgent(options: SimAgentOptions): AgentApp {
           `the script "${script.id}" writes files, but the client did not offer fs.writeTextFile in initialize.`,
         );
       }
-      if (script.steps.some((step) => step.kind === 'call_tool') && session.server === undefined) {
+      if (steps.some((step) => step.kind === 'call_tool') && session.server === undefined) {
         throw RequestError.invalidRequest(
           { script: script.id },
           `the script "${script.id}" calls tools, but session/new named no MCP server over HTTP.`,
@@ -270,6 +291,7 @@ export function createSimAgent(options: SimAgentOptions): AgentApp {
           params.sessionId,
           session,
           script,
+          steps,
           AbortSignal.any([turn.signal, signal]),
         );
         return { stopReason };
