@@ -30,3 +30,7 @@ secrets/
 Thumbs.db
 
 *.log
+
+# Backups made by deploy/compose/backup.sh hold everything crewboard knows.
+*.dump
+*.bundle

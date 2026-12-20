@@ -37,9 +37,13 @@ CREWBOARD_MIGRATION_DATABASE_URL=postgres://postgres:dev-only-postgres-password@
   pnpm --filter @crewboard/db migrate
 ```
 
-The Temporal and `crewboard_app` passwords are applied only when the Postgres data volume is first created. To change them later, wipe the data as described below. A data volume created before `crewboard_app` existed lacks the role; wipe it too.
+The Temporal, `crewboard_app` and `crewboard_worker` passwords are applied only when the Postgres data volume is first created. To change them later, wipe the data as described below. A data volume created before `crewboard_app` existed lacks the role; wipe it too.
 
 The server signs each run's capability token with a private key ([ADR 0011](../../docs/adr/0011-capability-tokens-for-agents.md)). The `capability-key` job makes one on first start and keeps it in the `capability-key` volume, readable only by the user the server runs as, so no key is in the repository or the image. Setting `CREWBOARD_CAPABILITY_PRIVATE_KEY` in `.env` replaces it. After a change of key, tokens signed with the old one are refused.
+
+## Backing up
+
+`sh deploy/compose/backup.sh <new folder>` saves the database and every repository; `restore.sh` restores them into a fresh stack. What a backup leaves out and the restore steps are in [Backup and restore](../../docs/backup-and-restore.md). A test in CI restores a backup into a second stack and checks it.
 
 ## Stopping and wiping
 
@@ -52,7 +56,7 @@ docker compose -f deploy/compose/compose.yaml down -v    # stop and delete all d
 
 The `server` serves the board and the API on <http://localhost:8080>. Passkeys are scoped to `localhost`, so open the board there, not on `127.0.0.1`; the [quickstart](../../docs/quickstart.md) walks through signing in with a virtual passkey. `/readyz` reports whether the server reaches Postgres.
 
-The `worker` registers its workflows on the `crewboard-pipelines` task queue in the `default` namespace; runs show up in the Temporal UI. It connects to Postgres as `crewboard_app` and, like the server, refuses to start as a role that escapes row-level security. Its health check, <http://127.0.0.1:8081/healthz>, answers `200` only while it polls Temporal for tasks, and `503` naming its state otherwise. The same port serves its metrics in Prometheus text format at <http://127.0.0.1:8081/metrics>. It keeps every project's git repository in the `repositories` volume, at `/var/lib/crewboard/repos` inside its container, and refuses to start if it cannot write there or git does not run ([ADR 0025](../../docs/adr/0025-local-repository-hosting.md)). The server mounts the same volume: it hands a runner the repository of a job it holds as a git bundle ([ADR 0028](../../docs/adr/0028-runners-fetch-repositories-as-bundles.md)), and writes the branch a runner pushes for its run, only under `refs/heads/crewboard/` ([ADR 0029](../../docs/adr/0029-runs-push-their-branch-as-a-bundle.md)). It refuses to start if it cannot read and write the folder or git does not run.
+The `worker` registers its workflows on the `crewboard-pipelines` task queue in the `default` namespace; runs show up in the Temporal UI. It connects to Postgres as `crewboard_worker`, a member of `crewboard_app` that alone may delete old run progress ([ADR 0042](../../docs/adr/0042-backups-online-indexes-and-progress-retention.md)), and, like the server, refuses to start as a role that escapes row-level security. Its health check, <http://127.0.0.1:8081/healthz>, answers `200` only while it polls Temporal for tasks, and `503` naming its state otherwise. The same port serves its metrics in Prometheus text format at <http://127.0.0.1:8081/metrics>. It keeps every project's git repository in the `repositories` volume, at `/var/lib/crewboard/repos` inside its container, and refuses to start if it cannot write there or git does not run ([ADR 0025](../../docs/adr/0025-local-repository-hosting.md)). The server mounts the same volume: it hands a runner the repository of a job it holds as a git bundle ([ADR 0028](../../docs/adr/0028-runners-fetch-repositories-as-bundles.md)), and writes the branch a runner pushes for its run, only under `refs/heads/crewboard/` ([ADR 0029](../../docs/adr/0029-runs-push-their-branch-as-a-bundle.md)). It refuses to start if it cannot read and write the folder or git does not run.
 
 To run either from source with hot reload, stop the stack's copy first so its port is free, then start it with pnpm. The worker needs its database URL against this stack, which the example file already holds, and a folder for repositories, `CREWBOARD_REPOS_DIR`, which you can point anywhere outside the checkout:
 

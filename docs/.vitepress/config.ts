@@ -42,6 +42,10 @@ export default defineConfig({
         ],
       },
       {
+        text: 'Operations',
+        items: [{ text: 'Backup and restore', link: '/backup-and-restore' }],
+      },
+      {
         text: 'Reference',
         items: [{ text: 'Pipeline file', link: '/reference/pipeline' }],
       },
