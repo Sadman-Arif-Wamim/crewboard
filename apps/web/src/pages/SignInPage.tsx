@@ -5,6 +5,7 @@ import { meQueryKey } from '../api.ts';
 import { AuthLayout } from '../components/AuthLayout.tsx';
 import '../components/controls.css';
 import { KeyIcon } from '../components/icons.tsx';
+import { Spinner } from '../components/Spinner.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
 import {
   canUsePasskeys,
@@ -104,7 +105,7 @@ export function SignInPage() {
               signIn.mutate();
             }}
           >
-            <KeyIcon size={16} />
+            {signIn.isPending ? <Spinner /> : <KeyIcon size={16} />}
             {signIn.isPending ? 'Waiting for your passkey…' : 'Sign in with a passkey'}
           </button>
           <p className="signin-fine">
@@ -171,7 +172,7 @@ export function SignInPage() {
           </span>
         </label>
         <button type="submit" className="control-primary" disabled={!supported || signUp.isPending}>
-          <KeyIcon size={16} />
+          {signUp.isPending ? <Spinner /> : <KeyIcon size={16} />}
           {signUp.isPending ? 'Waiting for your passkey…' : 'Create a passkey'}
         </button>
         <p className="signin-switch">

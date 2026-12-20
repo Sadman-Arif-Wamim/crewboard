@@ -1,13 +1,13 @@
 .signin-step {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 .signin-badge {
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--acc-bg);
   color: var(--acc);
   display: grid;
@@ -15,8 +15,8 @@
 }
 
 .signin-title {
-  margin-bottom: 4px;
-  font-size: 20px;
+  margin-bottom: var(--space-4);
+  font-size: var(--text-xl);
   font-weight: 600;
   letter-spacing: -0.015em;
 }
@@ -26,7 +26,7 @@
 }
 
 .signin-fine {
-  font-size: 12px;
+  font-size: var(--text-md);
   color: var(--fg3);
 }
 
@@ -38,15 +38,15 @@
 .signin-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
   font-weight: 500;
 }
 
 .signin-input {
   height: 40px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 1px solid var(--line2);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--fg);
   font-weight: 400;
@@ -59,12 +59,12 @@
 }
 
 .signin-hint {
-  font-size: 12px;
+  font-size: var(--text-md);
 }
 
 .signin-alert {
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: var(--space-10) var(--space-12);
+  border-radius: var(--radius-control);
   background: var(--bad-bg);
   color: var(--bad);
 }
@@ -76,7 +76,7 @@
 .signin-organizations {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -86,10 +86,10 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px;
+  gap: var(--space-12);
+  padding: var(--space-12);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--panel);
   text-align: left;
 }
@@ -103,7 +103,7 @@
   width: 36px;
   height: 36px;
   flex: 0 0 auto;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   font-weight: 600;
   display: grid;
   place-items: center;
@@ -122,6 +122,6 @@
 }
 
 .signin-organization-role {
-  font-size: 12px;
+  font-size: var(--text-md);
   color: var(--fg3);
 }

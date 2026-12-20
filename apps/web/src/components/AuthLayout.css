@@ -2,14 +2,14 @@
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  padding: 20px;
+  padding: var(--space-20);
 }
 
 .auth-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .auth-main {
@@ -17,7 +17,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px 0;
+  padding: var(--space-40) 0;
 }
 
 .auth-card {
@@ -25,12 +25,12 @@
   max-width: 400px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 32px;
+  border-radius: var(--radius-dialog);
+  padding: var(--space-32);
 }
 
 .auth-footer {
   text-align: center;
-  font-size: 12px;
+  font-size: var(--text-md);
   color: var(--fg3);
 }
