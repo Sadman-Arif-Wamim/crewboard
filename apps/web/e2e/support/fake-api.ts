@@ -14,7 +14,7 @@ export interface FakePerson {
 export interface FakeOrganization {
   readonly id: string;
   readonly name: string;
-  readonly role: 'owner' | 'admin' | 'member';
+  readonly role: 'admin' | 'member';
 }
 
 export interface FakeProject {
@@ -286,7 +286,7 @@ const examplePerson: FakePerson = { id: 'user-example-1', display_name: 'Ada Exa
 const exampleOrganization: FakeOrganization = {
   id: 'org-example-1',
   name: 'Example Org',
-  role: 'owner',
+  role: 'admin',
 };
 
 function challenge(): string {

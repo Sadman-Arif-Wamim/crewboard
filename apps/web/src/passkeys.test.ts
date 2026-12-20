@@ -8,6 +8,7 @@ describe('passkeyFailureMessage', () => {
     'sign-in-failed',
     'already-registered',
     'expired',
+    'too-many-attempts',
     'invalid-name',
   ];
 
