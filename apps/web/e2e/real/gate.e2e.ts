@@ -16,12 +16,12 @@ import {
   type GateJob,
   type Progress,
 } from './gate-support.ts';
+import { readTrace } from './jaeger.ts';
 
 /** Starting the runner takes a minute at most; the five pipelines take a few more. */
 const gateTimeoutMs = 12 * 60_000;
 /** Less than the whole test's, so a stuck pipeline is reported while there is time left. */
 const pipelinesTimeoutMs = 7 * 60_000;
-const jaeger = `http://localhost:${process.env['CREWBOARD_JAEGER_UI_PORT'] ?? '16686'}/api`;
 
 const progress: Progress = { step: 'starting' };
 
@@ -151,7 +151,7 @@ test('a brief becomes merged commits, built by simulated agents and approved by 
     await expect
       .poll(
         async () => {
-          const found = await request.get(`${jaeger}/traces/${String(traceId)}`);
+          const found = await readTrace(request, String(traceId));
           return found.ok() ? await found.text() : '';
         },
         { timeout: 45_000, intervals: [1_000] },
