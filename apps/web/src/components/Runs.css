@@ -1,20 +1,20 @@
 /* The run view and a job's session: panels of 1px lines and 10px corners, without shadows. */
 .run-page {
   max-width: 960px;
-  padding: 24px;
+  padding: var(--space-24);
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-16);
 }
 
 .run-section {
-  padding: 16px 20px;
+  padding: var(--space-16) var(--space-20);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: var(--panel);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .run-section p {
@@ -23,14 +23,14 @@
 
 .run-title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
 .run-facts {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 6px 16px;
+  gap: var(--space-6) var(--space-16);
   margin: 0;
 }
 
@@ -46,7 +46,7 @@
 .run-attempts {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -54,9 +54,9 @@
 
 .run-attempt {
   height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--space-12);
   border: 1px solid var(--line2);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--fg);
   font: inherit;
@@ -80,20 +80,20 @@
 .run-progress {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .run-progress-state {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   color: var(--fg2);
 }
 
 .run-dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--fg3);
 }
 
@@ -110,7 +110,7 @@
   height: min(60vh, 560px);
   overflow-y: auto;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--sunken);
   contain: strict;
 }
@@ -130,7 +130,7 @@
   top: 0;
   left: 0;
   width: 100%;
-  padding: 6px 12px;
+  padding: var(--space-6) var(--space-12);
   border-bottom: 1px solid var(--line);
 }
 
@@ -148,16 +148,16 @@
 .run-tool {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .run-tool-status {
   flex: none;
-  padding: 0 6px;
-  border-radius: 6px;
+  padding: 0 var(--space-6);
+  border-radius: var(--radius-sm);
   background: var(--panel);
   color: var(--fg2);
-  font-size: 12px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 
@@ -179,7 +179,7 @@
 .run-tool-kind {
   flex: none;
   color: var(--fg3);
-  font-size: 12px;
+  font-size: var(--text-md);
 }
 
 .mono {
@@ -192,8 +192,8 @@
 }
 
 .run-plan-entries {
-  margin: 4px 0 0;
-  padding-left: 20px;
+  margin: var(--space-4) 0 0;
+  padding-left: var(--space-20);
 }
 
 .run-plan-completed {

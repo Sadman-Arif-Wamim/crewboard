@@ -3,6 +3,7 @@ import { Outlet, getRouteApi, useRouteContext } from '@tanstack/react-router';
 import { Board } from '../components/Board.tsx';
 import { BriefsSection } from '../components/BriefsSection.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
+import { Skeleton } from '../components/Skeleton.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
 import { BoardIcon } from '../components/icons.tsx';
 import { TopBar } from '../components/TopBar.tsx';
@@ -20,7 +21,12 @@ export function ProjectPage() {
   const project = projects.data?.find((candidate) => candidate.id === projectId);
 
   if (projects.isPending) {
-    return <TopBar page="Board" />;
+    return (
+      <>
+        <TopBar page="Board" />
+        <Skeleton shape="board" label="Loading the project…" />
+      </>
+    );
   }
   if (project === undefined) {
     return (
