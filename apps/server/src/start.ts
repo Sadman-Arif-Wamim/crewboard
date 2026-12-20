@@ -49,7 +49,12 @@ import { systemFeedTimers } from './feed/timers.ts';
 import { createFeedEvents, startFeedNotifications } from './feed/wiring.ts';
 import { startIdempotencyCleanup } from './idempotency-cleanup.ts';
 import { agentCallLimit } from './mcp/route.ts';
-import { createRateLimiter, pairingRequestLimit } from './http/rate-limit.ts';
+import {
+  ceremonyLimit,
+  createRateLimiter,
+  pairingRequestLimit,
+  sessionRequestLimit,
+} from './http/rate-limit.ts';
 import { currentTraceId } from './http/trace-id.ts';
 import {
   checkRepositoriesReadable,
@@ -90,6 +95,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
     {
       logLevel,
       requestTimeoutMs: config.requestTimeoutMs,
+      trustedProxies: config.trustedProxies,
       ...(config.webRoot === undefined ? {} : { webRoot: config.webRoot }),
     },
     {
@@ -108,6 +114,8 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         idempotentWrites: createIdempotentWrites({ pool: lazyPool, clock: systemClock }),
         traceId: currentTraceId,
         tracer: createUseCaseTracer(),
+        ceremonyLimiter: createRateLimiter({ clock: systemClock, ...ceremonyLimit }),
+        sessionLimiter: createRateLimiter({ clock: systemClock, ...sessionRequestLimit }),
       },
       feed: {
         hub: feedHub,

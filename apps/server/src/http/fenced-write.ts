@@ -14,6 +14,7 @@ import { Transform } from 'node:stream';
 import { unknownJob, type FencedWrite } from '@crewboard/app';
 import { parseFencingToken, type RunnerUnauthenticated } from '@crewboard/domain';
 import { StageJobId, type Result } from '@crewboard/kernel';
+import { inCallerTrace } from '@crewboard/telemetry';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { domainProblem, problemResponse, sendProblem, sendResult } from './problems.ts';
@@ -114,15 +115,17 @@ export function fencedRunnerRead(
     if (!jobId.ok) {
       return sendResult(request, reply, unknownJob());
     }
-    return options.handler({
-      request,
-      reply,
-      context: context.value,
-      read: {
-        jobId: jobId.value,
-        claim: { holder: principal.runnerId, fencingToken: token.value },
-      },
-    });
+    return inCallerTrace(request.raw, () =>
+      options.handler({
+        request,
+        reply,
+        context: context.value,
+        read: {
+          jobId: jobId.value,
+          claim: { holder: principal.runnerId, fencingToken: token.value },
+        },
+      }),
+    );
   };
   registerFencedHandler(handler);
   // Registered without the Zod type provider, whose reply types come from the response schemas:

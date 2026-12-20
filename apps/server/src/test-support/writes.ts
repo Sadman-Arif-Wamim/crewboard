@@ -89,7 +89,7 @@ export function anExampleContext(ids: IdGenerator): RequestContext {
 /** Write dependencies where every request acts as `context`. */
 export function exampleWriteDeps(context: RequestContext): WriteDeps {
   return {
-    requestContextOf: () => Promise.resolve(ok(context)),
+    requestContextOf: () => Promise.resolve(ok({ ...context, role: 'admin' as const })),
     idempotentWrites: inMemoryIdempotentWrites(),
   };
 }

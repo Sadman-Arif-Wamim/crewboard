@@ -274,7 +274,10 @@ describe('a write route', () => {
         ...shared,
         requestContextOf: (request) =>
           Promise.resolve(
-            ok(request.headers['x-test-caller'] === 'second' ? secondCaller : firstCaller),
+            ok({
+              ...(request.headers['x-test-caller'] === 'second' ? secondCaller : firstCaller),
+              role: 'admin' as const,
+            }),
           ),
       },
       {

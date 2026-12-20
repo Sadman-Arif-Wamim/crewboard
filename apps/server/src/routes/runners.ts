@@ -14,6 +14,7 @@ import {
   tooManyPairingRequests,
 } from '@crewboard/domain';
 import { err, ok, OrgId, RunnerId, RunnerPairingId } from '@crewboard/kernel';
+import { inCallerTrace } from '@crewboard/telemetry';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -63,7 +64,7 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
     route: 'POST /v1/orgs/:org_id/runner-pairings',
     summary: 'A runner asks to pair with the organization',
     description:
-      'Needs no credential. The runner shows the code in its log and keeps the poll secret; a member approves by typing the code. The request expires after 10 minutes. Each client may ask 10 times in 10 minutes, and an organization holds at most 20 waiting requests.',
+      'Needs no credential. The runner shows the code in its log and keeps the poll secret; an admin approves by typing the code. The request expires after 10 minutes. Each client may ask 10 times in 10 minutes, and an organization holds at most 20 waiting requests.',
     tags,
     params: orgParams,
     body: z.object({ name: z.string().max(maxRunnerNameLength * 4) }),
@@ -86,8 +87,13 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
       429: 'Too many requests to pair, from this client or waiting in the organization',
     },
     handler: async ({ request, reply, params, body }) => {
-      if (!deps.pairingLimiter.tryTake(request.ip)) {
-        return sendDomainProblem(request, reply, tooManyPairingRequests);
+      const wait = deps.pairingLimiter.take(deps.clientIpOf(request));
+      if (wait !== undefined) {
+        return sendDomainProblem(
+          request,
+          reply.header('retry-after', wait),
+          tooManyPairingRequests,
+        );
       }
       const orgId = OrgId.parse(params.org_id);
       if (!orgId.ok) {
@@ -99,6 +105,10 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
         requestSignalOf(request),
       );
       if (!requested.ok) {
+        if (requested.error.code === 'TooManyPairingRequests') {
+          // The organization's waiting requests expire one by one.
+          reply.header('retry-after', 60);
+        }
         return sendDomainProblem(request, reply, requested.error);
       }
       const { pairing, code, pollSecret } = requested.value;
@@ -118,7 +128,7 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
     route: 'POST /v1/orgs/:org_id/runner-pairings/:pairing_id/claim',
     summary: 'A runner collects its credential once its request is approved',
     description:
-      'Send the poll secret as a bearer token. Answers 202 until a member approves, then 200 with the credential, once; it is never shown again.',
+      'Send the poll secret as a bearer token. Answers 202 until an admin approves, then 200 with the credential, once; it is never shown again.',
     tags,
     params: pairingParams,
     response: {
@@ -168,9 +178,10 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
     method: 'POST',
     url: '/v1/orgs/:org_id/runner-pairings/:pairing_id/approve',
     organization: 'path',
+    adminOnly: true,
     summary: 'Approves a runner by the code in its log',
     description:
-      'A signed-in member types the code the runner printed; the list of requests never shows it. After 5 wrong codes the request can no longer be approved.',
+      'A signed-in admin types the code the runner printed; the list of requests never shows it. After 5 wrong codes the request can no longer be approved.',
     tags,
     params: pairingParams,
     body: z.object({ code: z.string().max(64) }),
@@ -214,6 +225,7 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
     method: 'DELETE',
     url: '/v1/orgs/:org_id/runners/:runner_id',
     organization: 'path',
+    adminOnly: true,
     summary: 'Revokes a runner',
     description:
       'Its credential stops working on its next request. Crewboard-Event-Seq holds the seq of its runner.revoked event.',
@@ -376,7 +388,9 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
       if (!runner.ok) {
         return sendDomainProblem(request, reply, runner.error);
       }
-      return { id: runner.value.id, name: runner.value.name };
+      return inCallerTrace(request.raw, () =>
+        Promise.resolve({ id: runner.value.id, name: runner.value.name }),
+      );
     },
   );
 }

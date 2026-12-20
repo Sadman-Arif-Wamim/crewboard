@@ -68,7 +68,7 @@ export const personSchema = z.object({ id: z.string(), display_name: z.string() 
 export const membershipSchema = z.object({
   id: z.string(),
   name: z.string(),
-  role: z.enum(['owner', 'admin', 'member']),
+  role: z.enum(['admin', 'member']),
 });
 
 export const passkeySchema = z.object({

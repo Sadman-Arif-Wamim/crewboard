@@ -685,6 +685,16 @@
               }
             }
           },
+          "429": {
+            "description": "Too many sign-up and sign-in requests from this client",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "4XX": {
             "description": "A problem with the request",
             "content": {
@@ -865,7 +875,6 @@
                         "role": {
                           "type": "string",
                           "enum": [
-                            "owner",
                             "admin",
                             "member"
                           ]
@@ -920,6 +929,16 @@
           },
           "422": {
             "description": "The organization name is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many sign-up and sign-in requests from this client",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -987,6 +1006,16 @@
           },
           "403": {
             "description": "The request did not come from an allowed Origin",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many sign-up and sign-in requests from this client",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1176,6 +1205,16 @@
               }
             }
           },
+          "429": {
+            "description": "Too many sign-up and sign-in requests from this client",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "4XX": {
             "description": "A problem with the request",
             "content": {
@@ -1344,7 +1383,6 @@
                           "role": {
                             "type": "string",
                             "enum": [
-                              "owner",
                               "admin",
                               "member"
                             ]
@@ -7272,7 +7310,7 @@
         "tags": [
           "runners"
         ],
-        "description": "Needs no credential. The runner shows the code in its log and keeps the poll secret; a member approves by typing the code. The request expires after 10 minutes. Each client may ask 10 times in 10 minutes, and an organization holds at most 20 waiting requests.",
+        "description": "Needs no credential. The runner shows the code in its log and keeps the poll secret; an admin approves by typing the code. The request expires after 10 minutes. Each client may ask 10 times in 10 minutes, and an organization holds at most 20 waiting requests.",
         "requestBody": {
           "required": true,
           "content": {
@@ -7509,7 +7547,7 @@
         "tags": [
           "runners"
         ],
-        "description": "Send the poll secret as a bearer token. Answers 202 until a member approves, then 200 with the credential, once; it is never shown again.",
+        "description": "Send the poll secret as a bearer token. Answers 202 until an admin approves, then 200 with the credential, once; it is never shown again.",
         "parameters": [
           {
             "schema": {
@@ -7633,7 +7671,7 @@
         "tags": [
           "runners"
         ],
-        "description": "A signed-in member types the code the runner printed; the list of requests never shows it. After 5 wrong codes the request can no longer be approved.",
+        "description": "A signed-in admin types the code the runner printed; the list of requests never shows it. After 5 wrong codes the request can no longer be approved.",
         "requestBody": {
           "required": true,
           "content": {

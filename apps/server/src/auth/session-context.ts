@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { resolveMember, resolveSession, type SessionDeps } from '@crewboard/app';
 import type { Session } from '@crewboard/domain';
 import { OrgId, assertNever, err, ok, type Result } from '@crewboard/kernel';
@@ -9,6 +10,7 @@ import type {
   RequestContextOf,
   Unauthenticated,
 } from '../http/request-context.ts';
+import { takeOrThrow, type RateLimiter } from '../http/rate-limit.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
 import { sessionTokenOf } from './cookies.ts';
 
@@ -73,14 +75,27 @@ export interface SessionResolvers {
   readonly requestContextOf: RequestContextOf;
 }
 
+/**
+ * Counts a request against its session. Call it only once the token is known to sign someone in,
+ * so made-up cookies take no room in the limiter. Throws `RateLimited`.
+ */
+export function countSessionRequest(limiter: RateLimiter, token: Uint8Array): void {
+  takeOrThrow(limiter, createHash('sha256').update(token).digest('base64url'));
+}
+
 /** Establishes who sent a request from its session cookie and `Crewboard-Org-Id` header. */
-export function createSessionResolvers(deps: SessionDeps): SessionResolvers {
+export function createSessionResolvers(deps: SessionDeps, limiter: RateLimiter): SessionResolvers {
   return {
     sessionOf: async (request) => {
       const token = sessionTokenOf(request);
-      return token === undefined
-        ? err(noSession)
-        : resolveSession(deps, token, requestSignalOf(request));
+      if (token === undefined) {
+        return err(noSession);
+      }
+      const session = await resolveSession(deps, token, requestSignalOf(request));
+      if (session.ok) {
+        countSessionRequest(limiter, token);
+      }
+      return session;
     },
     requestContextOf: async (request, signal, source) => {
       const token = sessionTokenOf(request);
@@ -92,12 +107,17 @@ export function createSessionResolvers(deps: SessionDeps): SessionResolvers {
         return orgId;
       }
       const member = await resolveMember(deps, { token, orgId: orgId.value }, signal);
+      // A session refused only for its organization is still a signed-in one.
+      if (member.ok || member.error.code === 'NotAMember') {
+        countSessionRequest(limiter, token);
+      }
       if (!member.ok) {
         return member;
       }
       return ok({
         orgId: orgId.value,
         principal: { kind: 'user', userId: member.value.session.userId },
+        role: member.value.role,
       });
     },
   };

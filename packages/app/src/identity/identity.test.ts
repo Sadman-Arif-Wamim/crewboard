@@ -111,10 +111,10 @@ describe('signing up', () => {
     expect(signedUp.organization).toEqual({
       orgId: expect.any(String) as unknown,
       name: 'Example Person',
-      role: 'owner',
+      role: 'admin',
     });
     expect(await store.roleOf(signedUp.organization.orgId, signedUp.person.id, signal)).toBe(
-      'owner',
+      'admin',
     );
     expect(await store.passkeysOf(signedUp.person.id, signal)).toHaveLength(1);
     expect(store.state.events.get(signedUp.organization.orgId)).toEqual([
@@ -400,7 +400,7 @@ describe('sessions', () => {
       await resolveMember(deps, { token: started.token, orgId: organization.orgId }, signal),
     ).toEqual({
       ok: true,
-      value: { session: started.session, role: 'owner' },
+      value: { session: started.session, role: 'admin' },
     });
   });
 
@@ -434,7 +434,7 @@ describe('sessions', () => {
     deps.clock.advanceMs(sessionIdleTimeoutMs - 1);
     expect(await checkMember(deps, input, signal)).toEqual({
       ok: true,
-      value: { session: started.session, role: 'owner' },
+      value: { session: started.session, role: 'admin' },
     });
     expect((await store.findSession(started.token, signal))?.lastSeenAtEpochMs).toBe(
       started.session.lastSeenAtEpochMs,

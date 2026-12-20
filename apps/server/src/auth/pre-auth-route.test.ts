@@ -10,6 +10,7 @@ import {
   unavailableStageJobDeps,
 } from './unavailable.ts';
 import { preAuthRoute, preAuthWrites, type PreAuthWrite } from './pre-auth-route.ts';
+import { unlimited } from '../http/rate-limit.ts';
 
 const servers: FastifyInstance[] = [];
 
@@ -51,6 +52,7 @@ describe('preAuthRoute', () => {
         // Safe: deliberately breaks the type, as code that slipped past the compiler would.
         route: 'POST /v1/tickets' as PreAuthWrite,
         summary: 'Not allowed',
+        limit: { limiter: unlimited, clientIpOf: (request) => request.ip },
         response: {},
         handler: async ({ reply }) => reply,
       });

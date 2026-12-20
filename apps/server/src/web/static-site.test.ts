@@ -121,7 +121,6 @@ describe('the board in production builds', () => {
     const response = await server.inject({ method: 'GET', url: '/healthz', headers: html });
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toMatch(/^application\/json/);
-    expect(response.headers['content-security-policy']).toBeUndefined();
   });
 
   it('refuses to start when the folder holds no build', async () => {

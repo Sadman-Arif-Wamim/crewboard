@@ -6,12 +6,18 @@ import {
   type Result,
   type UserId,
 } from '@crewboard/kernel';
+import type { MembershipRole } from '@crewboard/domain';
 import type { FastifyRequest } from 'fastify';
 
 /** Who a request acts as, and for which organization. */
 export interface RequestContext {
   readonly orgId: OrgId;
   readonly principal: Principal;
+}
+
+/** A signed-in person's request, with their role in the organization. */
+export interface MemberContext extends RequestContext {
+  readonly role: MembershipRole;
 }
 
 /** A request that does not establish who sent it. */
@@ -57,4 +63,4 @@ export type RequestContextOf = (
   request: FastifyRequest,
   signal: AbortSignal,
   source: OrganizationSource,
-) => Promise<Result<RequestContext, RequestContextFailure>>;
+) => Promise<Result<MemberContext, RequestContextFailure>>;

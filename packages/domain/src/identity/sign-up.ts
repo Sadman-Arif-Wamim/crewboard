@@ -5,7 +5,7 @@ import { parseOrganizationName, type DisplayName, type OrganizationName } from '
 import { newPasskey, type Passkey, type RegisteredCredential } from './passkey.ts';
 
 /** What a member may do in an organization. */
-export type MembershipRole = 'owner' | 'admin' | 'member';
+export type MembershipRole = 'admin' | 'member';
 
 /** Everything sign-up creates, written in one transaction. */
 export interface SignUpDecision {
@@ -18,7 +18,7 @@ export interface SignUpDecision {
   readonly membership: {
     readonly orgId: OrgId;
     readonly userId: UserId;
-    readonly role: 'owner';
+    readonly role: 'admin';
   };
   readonly passkey: Passkey;
   /** Recorded in the new organization's event log. */
@@ -61,7 +61,7 @@ export function decideSignUp(
       id: orgId,
       name: input.organizationName ?? organizationNameFrom(input.ceremony.displayName),
     },
-    membership: { orgId, userId, role: 'owner' },
+    membership: { orgId, userId, role: 'admin' },
     passkey: newPasskey(deps, userId, input.credential),
     events: [
       {
@@ -74,7 +74,7 @@ export function decideSignUp(
         type: 'MemberAdded',
         version: 1,
         occurredAtEpochMs: now,
-        payload: { orgId, userId, role: 'owner' },
+        payload: { orgId, userId, role: 'admin' },
       },
     ],
   };

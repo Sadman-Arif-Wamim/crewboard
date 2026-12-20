@@ -53,7 +53,7 @@ describe('decideSignUp', () => {
     expect(decision.membership).toEqual({
       orgId: decision.organization.id,
       userId,
-      role: 'owner',
+      role: 'admin',
     });
   });
 
@@ -76,7 +76,7 @@ describe('decideSignUp', () => {
         type: 'MemberAdded',
         version: 1,
         occurredAtEpochMs: now,
-        payload: { orgId, userId, role: 'owner' },
+        payload: { orgId, userId, role: 'admin' },
       },
     ]);
     expect(JSON.stringify(decision.events)).not.toContain('Example');

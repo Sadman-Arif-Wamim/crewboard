@@ -43,6 +43,7 @@ describe('parseConfig', () => {
         databaseStartupTimeoutMs: 30_000,
         databaseUrl,
         databasePoolSize: 10,
+        trustedProxies: [],
         webAuthn: localWebAuthn,
         feed: {
           heartbeatIntervalMs: 15_000,
@@ -90,6 +91,7 @@ describe('parseConfig', () => {
       CREWBOARD_RUN_BRANCH_MAX_BYTES: '2097152',
       CREWBOARD_DIFF_MAX_BYTES: '65536',
       CREWBOARD_DIFF_TIMEOUT_MS: '5000',
+      CREWBOARD_TRUSTED_PROXIES: '10.0.0.0/8, 192.0.2.7',
       UNRELATED: 'ignored',
     });
     expect(config).toEqual({
@@ -103,6 +105,7 @@ describe('parseConfig', () => {
         databaseStartupTimeoutMs: 45_000,
         databaseUrl: 'postgresql://db.example.com/crewboard',
         databasePoolSize: 10,
+        trustedProxies: ['10.0.0.0/8', '192.0.2.7'],
         webAuthn: {
           rpId: 'crewboard.example.com',
           rpName: 'Example crewboard',
@@ -128,6 +131,13 @@ describe('parseConfig', () => {
         },
       },
     });
+  });
+
+  it('refuses a trusted proxy that is neither an address nor a range', () => {
+    const config = parseConfig({ ...required, CREWBOARD_TRUSTED_PROXIES: 'proxy.example.com' });
+    expect(config.ok ? [] : config.error.issues.map((issue) => issue.variable)).toEqual([
+      'CREWBOARD_TRUSTED_PROXIES',
+    ]);
   });
 
   it('rejects missing required variables, naming each one', () => {

@@ -23,6 +23,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { WebAuthnConfig } from '../config.ts';
+import type { ClientIpOf } from '../http/client-ip.ts';
+import type { RateLimiter } from '../http/rate-limit.ts';
 import { resultResponse, writeRoute, type WriteDeps } from '../http/idempotency.ts';
 import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import { signedInUserOf } from '../http/request-context.ts';
@@ -51,6 +53,10 @@ export interface AuthDeps extends CoreDeps {
   readonly traceId: () => string;
   /** Records each use case as an `app.<command>` span. */
   readonly tracer: Tracer;
+  /** Counts sign-up and sign-in requests by client address. */
+  readonly ceremonyLimiter: RateLimiter;
+  /** Counts each session's requests. */
+  readonly sessionLimiter: RateLimiter;
 }
 
 const tags = ['auth'];
@@ -74,15 +80,19 @@ function passkeyBody(passkey: Passkey) {
 }
 
 /** Registers sign-up, sign-in, sign-out and the signed-in person's own endpoints. */
-export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteDeps {
+export function registerAuthRoutes(
+  app: FastifyInstance,
+  deps: AuthDeps,
+  clientIpOf: ClientIpOf,
+): WriteDeps {
+  const limit = { limiter: deps.ceremonyLimiter, clientIpOf };
   const webAuthn = createWebAuthn(deps.webAuthn);
   const core = { clock: deps.clock, ids: deps.ids, random: deps.random, tracer: deps.tracer };
   const accounts = { ...core, store: deps.identityStore, verifier: webAuthn.verifier };
-  const resolvers = createSessionResolvers({
-    clock: deps.clock,
-    store: deps.identityStore,
-    tracer: deps.tracer,
-  });
+  const resolvers = createSessionResolvers(
+    { clock: deps.clock, store: deps.identityStore, tracer: deps.tracer },
+    deps.sessionLimiter,
+  );
   const writeDeps: WriteDeps = {
     requestContextOf: resolvers.requestContextOf,
     idempotentWrites: deps.idempotentWrites,
@@ -99,6 +109,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
 
   preAuthRoute(app, {
     route: 'POST /v1/auth/sign-up/options',
+    limit,
     summary: 'Starts a sign-up: returns options for creating the first passkey',
     tags,
     body: z.object({
@@ -124,6 +135,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
 
   preAuthRoute(app, {
     route: 'POST /v1/auth/sign-up',
+    limit,
     summary:
       'Completes a sign-up: creates the person, their passkey and organization, and signs in',
     tags,
@@ -177,6 +189,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
 
   preAuthRoute(app, {
     route: 'POST /v1/auth/sign-in/options',
+    limit,
     summary: 'Starts a sign-in: returns options for using any passkey for this site',
     tags,
     response: { 200: ceremonyOptionsSchema },
@@ -189,6 +202,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): WriteD
 
   preAuthRoute(app, {
     route: 'POST /v1/auth/sign-in',
+    limit,
     summary: 'Completes a sign-in with a passkey, starting a new session',
     tags,
     body: z.object({ challenge_id: challengeIdSchema, credential: authenticationResponseSchema }),
