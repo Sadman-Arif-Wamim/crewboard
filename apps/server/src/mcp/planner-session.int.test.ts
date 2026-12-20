@@ -375,6 +375,12 @@ it('takes a brief to a proposal and an approval, which makes the plan’s ticket
   expect(approved.statusCode).toBe(200);
   const ticketIds = approved.json<{ ticket_ids: string[] }>().ticket_ids;
   expect(ticketIds).toHaveLength(3);
+  const reread = await server.inject({
+    method: 'GET',
+    url: briefUrl,
+    headers: { cookie: `${sessionCookieName}=${person.cookie}` },
+  });
+  expect(reread.json()).toMatchObject({ brief: { ticket_ids: ticketIds } });
   const tickets = await superuser.query<{ status: string; blockers: string }>(
     `SELECT t.status, count(b.blocker_id)::text AS blockers FROM tickets AS t
      LEFT JOIN ticket_blockers AS b ON b.org_id = t.org_id AND b.ticket_id = t.id

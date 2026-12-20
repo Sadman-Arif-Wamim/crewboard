@@ -214,7 +214,11 @@ describe('approvePlan', () => {
     );
     const id = (key: string) => approval.ticketIds.get(key as never);
 
-    expect(approval.brief).toMatchObject({ status: 'approved', proposalId: proposal.id });
+    expect(approval.brief).toMatchObject({
+      status: 'approved',
+      proposalId: proposal.id,
+      ticketIds: approval.tickets.map((ticket) => ticket.id),
+    });
     expect(approval.tickets.map((ticket) => [ticket.title, ticket.status])).toEqual([
       ['Add the schema', TicketStatus.Ready],
       ['Serve the API', TicketStatus.Ready],

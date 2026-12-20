@@ -4674,6 +4674,12 @@
                         },
                         "decided_at": {
                           "type": "string"
+                        },
+                        "ticket_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -4686,7 +4692,8 @@
                         "submitted_at",
                         "proposal_id",
                         "decided_by",
-                        "decided_at"
+                        "decided_at",
+                        "ticket_ids"
                       ],
                       "additionalProperties": false
                     },
@@ -5055,6 +5062,12 @@
                               },
                               "decided_at": {
                                 "type": "string"
+                              },
+                              "ticket_ids": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
                               }
                             },
                             "required": [
@@ -5067,7 +5080,8 @@
                               "submitted_at",
                               "proposal_id",
                               "decided_by",
-                              "decided_at"
+                              "decided_at",
+                              "ticket_ids"
                             ],
                             "additionalProperties": false
                           },
@@ -5419,6 +5433,12 @@
                             },
                             "decided_at": {
                               "type": "string"
+                            },
+                            "ticket_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -5431,7 +5451,8 @@
                             "submitted_at",
                             "proposal_id",
                             "decided_by",
-                            "decided_at"
+                            "decided_at",
+                            "ticket_ids"
                           ],
                           "additionalProperties": false
                         },
@@ -5883,6 +5904,12 @@
                             },
                             "decided_at": {
                               "type": "string"
+                            },
+                            "ticket_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -5895,7 +5922,8 @@
                             "submitted_at",
                             "proposal_id",
                             "decided_by",
-                            "decided_at"
+                            "decided_at",
+                            "ticket_ids"
                           ],
                           "additionalProperties": false
                         },
@@ -6297,6 +6325,12 @@
                             },
                             "decided_at": {
                               "type": "string"
+                            },
+                            "ticket_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
                             }
                           },
                           "required": [
@@ -6309,7 +6343,8 @@
                             "submitted_at",
                             "proposal_id",
                             "decided_by",
-                            "decided_at"
+                            "decided_at",
+                            "ticket_ids"
                           ],
                           "additionalProperties": false
                         },

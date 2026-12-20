@@ -201,7 +201,7 @@ function decide(
     proposal_id: proposal.id,
     decided_by: 'user-example-1',
     decided_at: '2027-01-15T09:00:00.000Z',
-    ...(action === 'reject' ? { reason: body['reason'] } : {}),
+    ...(action === 'reject' ? { reason: body['reason'] } : { ticket_ids: [] }),
   };
   plans.briefs = plans.briefs.map((candidate) => (candidate.id === brief.id ? decided : candidate));
   return json(200, { brief: decided, ticket_ids: [] }, seq);
