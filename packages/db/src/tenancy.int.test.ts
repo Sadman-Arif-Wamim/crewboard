@@ -294,6 +294,19 @@ describe('row-level security for a signed-in person, before they choose an organ
   });
 
   it('lets a person change or remove neither their memberships nor their organizations', async () => {
+    const roleOfOwnerA = async (): Promise<readonly unknown[]> => {
+      const found = await postgres.owner.query(
+        'SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2',
+        [orgA, ownerA],
+      );
+      const rows: readonly unknown[] = found.rows;
+      return rows;
+    };
+    const before = await roleOfOwnerA();
+    // The update below must ask for a change, or an unchanged role would prove nothing.
+    expect(before).toHaveLength(1);
+    expect(before).not.toEqual([{ role: 'member' }]);
+
     expect(
       await asPerson(
         ownerA,
@@ -313,11 +326,7 @@ describe('row-level security for a signed-in person, before they choose an organ
         [orgA],
       ),
     ).toEqual([]);
-    const unchanged = await postgres.owner.query(
-      'SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2',
-      [orgA, ownerA],
-    );
-    expect(unchanged.rows).toEqual([{ role: 'owner' }]);
+    expect(await roleOfOwnerA()).toEqual(before);
   });
 
   it('adds nothing inside an organization transaction, which never sets the person', async () => {
