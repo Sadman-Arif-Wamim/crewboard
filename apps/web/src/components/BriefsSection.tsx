@@ -1,8 +1,11 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useRouteContext } from '@tanstack/react-router';
 import { useState } from 'react';
+import { briefSummary, summaryWords } from '../brief-summary.ts';
+import { ticketsQuery } from '../board.ts';
 import { briefStatusWords, briefsQuery } from '../briefs.ts';
 import { BriefDialog } from './BriefDialog.tsx';
+import { Skeleton } from './Skeleton.tsx';
 import './Briefs.css';
 
 /** A project's briefs, newest first, each a way back to its plan; and a way to start one. */
@@ -18,6 +21,8 @@ export function BriefsSection({
   const [isOpen, setIsOpen] = useState(false);
   const briefs = useInfiniteQuery(briefsQuery(api, organizationId, projectId));
   const items = briefs.data?.pages.flatMap((page) => page.briefs) ?? [];
+  // The board's own tickets, kept current by its live feed.
+  const tickets = useQuery(ticketsQuery(api, organizationId, projectId));
 
   return (
     <section className="briefs-section" aria-labelledby="briefs-title">
@@ -35,7 +40,7 @@ export function BriefsSection({
           New brief
         </button>
       </div>
-      {briefs.isPending ? <p className="briefs-none">Loading briefs…</p> : null}
+      {briefs.isPending ? <Skeleton label="Loading briefs…" /> : null}
       {briefs.isError ? (
         <p className="briefs-none" role="alert">
           Briefs couldn’t be loaded. Reload the page to try again.
@@ -48,20 +53,31 @@ export function BriefsSection({
       ) : null}
       {items.length > 0 ? (
         <ul className="briefs-list">
-          {items.map((brief) => (
-            <li key={brief.id} className="briefs-item">
-              <Link
-                className="briefs-link"
-                to="/projects/$projectId/briefs/$briefId"
-                params={{ projectId, briefId: brief.id }}
+          {items.map((brief) => {
+            const summary = briefSummary(brief, tickets.data ?? []);
+            return (
+              <li
+                key={brief.id}
+                className={
+                  brief.status === 'proposed' ? 'briefs-item briefs-waiting' : 'briefs-item'
+                }
               >
-                {brief.title}
-              </Link>
-              <span className={`briefs-status briefs-status-${brief.status}`}>
-                {briefStatusWords(brief)}
-              </span>
-            </li>
-          ))}
+                <Link
+                  className="briefs-link"
+                  to="/projects/$projectId/briefs/$briefId"
+                  params={{ projectId, briefId: brief.id }}
+                >
+                  {brief.title}
+                </Link>
+                <span className={`briefs-status briefs-status-${brief.status}`}>
+                  {briefStatusWords(brief)}
+                </span>
+                {summary === undefined ? null : (
+                  <p className="briefs-summary">{summaryWords(summary)}</p>
+                )}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
       {briefs.hasNextPage ? (

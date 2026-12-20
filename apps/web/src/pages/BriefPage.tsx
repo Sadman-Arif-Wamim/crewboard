@@ -1,10 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useRouteContext } from '@tanstack/react-router';
 import type { BriefPlace, BriefSnapshot } from '../api.ts';
+import { ticketsQuery } from '../board.ts';
+import { briefSummary, summaryWords } from '../brief-summary.ts';
 import { briefQuery, briefStatusWords } from '../briefs.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { PlanDecision, PlanTickets } from '../components/PlanReview.tsx';
 import { RunProgress } from '../components/RunProgress.tsx';
+import { Skeleton } from '../components/Skeleton.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
 import { TopBar } from '../components/TopBar.tsx';
 import { BoardIcon } from '../components/icons.tsx';
@@ -37,7 +40,14 @@ export function BriefPage() {
   useLiveSubject(organization.id, { kind: 'brief', id: briefId }, options, brief.data);
 
   if (brief.isPending) {
-    return <TopBar project={projectName} page="Brief" />;
+    return (
+      <>
+        <TopBar project={projectName} page="Brief" />
+        <div className="run-page">
+          <Skeleton label="Loading the brief…" />
+        </div>
+      </>
+    );
   }
   if (brief.isError || brief.data === null) {
     return (
@@ -67,6 +77,14 @@ function BriefDetail({
   readonly projectName: string | undefined;
 }) {
   const { brief, latest_proposal: proposal, planner_run_id: plannerRunId } = snapshot;
+  const { api } = useRouteContext({ from: '__root__' });
+  // No live feed runs on this page, so each visit reads the tickets again.
+  const tickets = useQuery({
+    ...ticketsQuery(api, place.organizationId, place.projectId),
+    enabled: brief.status === 'approved',
+    refetchOnMount: 'always',
+  });
+  const summary = briefSummary(brief, tickets.data ?? []);
   return (
     <>
       <title>{`crewboard · ${brief.title}`}</title>
@@ -89,6 +107,7 @@ function BriefDetail({
             {brief.title}
           </h2>
           <p className={`briefs-status briefs-status-${brief.status}`}>{briefStatusWords(brief)}</p>
+          {summary === undefined ? null : <p className="briefs-summary">{summaryWords(summary)}</p>}
           <p className="brief-text">{visibleText(brief.text)}</p>
           {brief.status === 'rejected' ? (
             <p className="brief-reason">Rejected because: {visibleText(brief.reason)}</p>
