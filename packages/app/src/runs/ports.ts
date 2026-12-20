@@ -32,6 +32,11 @@ export interface RunJob {
    * claimed it yet, or if it was claimed before the time was recorded (ADR 0038).
    */
   readonly leasedAtEpochMs: number | null;
+  /**
+   * When retention deleted the job's progress entries (ADR 0042); null while they exist, and for
+   * a job that is still open.
+   */
+  readonly progressPrunedAtEpochMs: number | null;
   /** The trace of the decision that queued the job; null for a job queued before it was recorded. */
   readonly traceId: string | null;
 }

@@ -11,6 +11,10 @@ const leasedAt = time(
   'When the job’s current or last lease was granted; null for a job claimed before this was recorded',
 ).nullable();
 
+const progressPrunedAt = time(
+  'When the job�s session entries were deleted to limit storage; null while they are kept',
+).nullable();
+
 const base = {
   id: z.string(),
   stage: z.string().describe('The stage’s name in the pipeline file, or `plan` for a planner.'),
@@ -50,6 +54,7 @@ export const runJobSchema = z.discriminatedUnion('status', [
       outcome: z.enum(['succeeded', 'failed']),
       leased_at: leasedAt,
       completed_at: time('When its runner finished it'),
+      progress_pruned_at: progressPrunedAt,
     })
     .describe('Its runner finished it.'),
   z
@@ -59,6 +64,7 @@ export const runJobSchema = z.discriminatedUnion('status', [
       reason: z.enum(['lease_expired', 'superseded']),
       leased_at: leasedAt,
       abandoned_at: time('When it was abandoned'),
+      progress_pruned_at: progressPrunedAt,
     })
     .describe('It ended without a result.'),
 ]);
@@ -106,7 +112,7 @@ function runnerNameOf(snapshot: RunSnapshot, runnerId: RunnerId): string {
 }
 
 function runJobBody(
-  { job, leasedAtEpochMs, traceId }: RunJob,
+  { job, leasedAtEpochMs, progressPrunedAtEpochMs, traceId }: RunJob,
   snapshot: RunSnapshot,
   traceUrlTemplate: string | undefined,
 ): z.infer<typeof runJobSchema> {
@@ -118,6 +124,7 @@ function runJobBody(
     trace_url: traceUrlOf(traceUrlTemplate, traceId),
   };
   const leased_at = leasedAtEpochMs === null ? null : iso(leasedAtEpochMs);
+  const progress_pruned_at = progressPrunedAtEpochMs === null ? null : iso(progressPrunedAtEpochMs);
   switch (job.status) {
     case 'queued':
       return { status: job.status, ...common };
@@ -136,6 +143,7 @@ function runJobBody(
         outcome: job.outcome,
         leased_at,
         completed_at: iso(job.completedAtEpochMs),
+        progress_pruned_at,
       };
     case 'abandoned':
       return {
@@ -144,6 +152,7 @@ function runJobBody(
         reason: job.reason,
         leased_at,
         abandoned_at: iso(job.abandonedAtEpochMs),
+        progress_pruned_at,
       };
     default:
       return assertNever(job);

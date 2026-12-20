@@ -3505,6 +3505,7 @@ export interface paths {
                                 outcome: "succeeded" | "failed";
                                 leased_at: string | null;
                                 completed_at: string;
+                                progress_pruned_at: string | null;
                             } | {
                                 /** @enum {string} */
                                 status: "abandoned";
@@ -3517,6 +3518,7 @@ export interface paths {
                                 reason: "lease_expired" | "superseded";
                                 leased_at: string | null;
                                 abandoned_at: string;
+                                progress_pruned_at: string | null;
                             })[];
                         };
                     };

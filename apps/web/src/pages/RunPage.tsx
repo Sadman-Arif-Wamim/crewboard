@@ -14,7 +14,7 @@ import {
   useLiveSubject,
   useSignInWhenSignedOut,
 } from '../components/use-live-reads.ts';
-import { latestJob, runQuery } from '../run-view.ts';
+import { latestJob, prunedProgressNotice, runQuery } from '../run-view.ts';
 import '../components/Runs.css';
 
 const workspace = getRouteApi('/_signed-in/_workspace');
@@ -115,7 +115,12 @@ function RunDetail({
           <p className="run-none">
             What the agent reported, as it wrote it. It is shown as plain text and never run.
           </p>
-          <RunProgress records={progress.records} state={progress.state} label="Agent session" />
+          <RunProgress
+            records={progress.records}
+            state={progress.state}
+            label="Agent session"
+            prunedNotice={prunedProgressNotice(job)}
+          />
         </section>
       </div>
     </>

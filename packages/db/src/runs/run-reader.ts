@@ -20,7 +20,7 @@ import {
 } from '../transaction.ts';
 
 /** A run's jobs, oldest first: a range of `UNIQUE (org_id, run_id, stage, attempt)`. */
-export const runJobsSql = `SELECT ${stageJobColumns}, leased_at, trace_id FROM stage_jobs
+export const runJobsSql = `SELECT ${stageJobColumns}, leased_at, progress_pruned_at, trace_id FROM stage_jobs
 WHERE org_id = $1 AND run_id = $2
 ORDER BY queued_at, id`;
 
@@ -58,6 +58,7 @@ function runJobFrom(row: unknown): RunJob {
   return {
     job: stageJobFrom(row),
     leasedAtEpochMs: nullableDateField(row, 'leased_at')?.getTime() ?? null,
+    progressPrunedAtEpochMs: nullableDateField(row, 'progress_pruned_at')?.getTime() ?? null,
     traceId: nullableStringField(row, 'trace_id'),
   };
 }

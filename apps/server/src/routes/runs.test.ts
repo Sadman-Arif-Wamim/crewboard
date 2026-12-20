@@ -93,7 +93,9 @@ const snapshot: RunSnapshot = {
   runId,
   projectId,
   subject: work.subject,
-  jobs: [{ job: leased, leasedAtEpochMs: clock.nowEpochMs(), traceId }],
+  jobs: [
+    { job: leased, leasedAtEpochMs: clock.nowEpochMs(), progressPrunedAtEpochMs: null, traceId },
+  ],
   runnerNames: new Map([[runnerId, '<b>runner</b>']]),
   eventSeq: 12,
 };
