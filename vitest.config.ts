@@ -6,6 +6,8 @@ export default defineConfig({
       {
         test: {
           name: 'unit',
+          // The design tokens' test reads the stylesheets; without this they read as empty.
+          css: true,
           include: ['**/*.test.ts'],
           exclude: ['**/node_modules/**', '**/dist/**', '**/.stryker-tmp/**', '**/*.int.test.ts'],
         },
