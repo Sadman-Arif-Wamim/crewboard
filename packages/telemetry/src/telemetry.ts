@@ -1,3 +1,4 @@
+import { IncomingMessage } from 'node:http';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { PrometheusExporter, PrometheusSerializer } from '@opentelemetry/exporter-prometheus';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
@@ -13,6 +14,7 @@ import {
   type SpanProcessor,
 } from '@opentelemetry/sdk-trace';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
+import { holdCallerTrace, linkCallerTrace } from './caller-trace.ts';
 import type { TelemetryConfig } from './config.ts';
 import { sanitizingExporter } from './sanitize.ts';
 
@@ -105,7 +107,19 @@ export function startTelemetry(options: TelemetryOptions): Telemetry {
     logRecordProcessors: [],
     instrumentations: [
       new HttpInstrumentation({
-        ignoreIncomingRequestHook: (request) => isUntracedRequest(untracedPaths, request.url),
+        ignoreIncomingRequestHook: (request) => {
+          if (isUntracedRequest(untracedPaths, request.url)) {
+            return true;
+          }
+          // Runs before the instrumentation reads the headers, so it starts a new trace.
+          holdCallerTrace(request);
+          return false;
+        },
+        requestHook: (span, request) => {
+          if (request instanceof IncomingMessage) {
+            linkCallerTrace(span, request);
+          }
+        },
         requireParentforOutgoingSpans: true,
       }),
       new PgInstrumentation({
