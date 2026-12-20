@@ -1,9 +1,12 @@
 version: 2
 updates:
+  # Weekly, and grouped: each ecosystem opens at most two pull requests a week, one for minor and
+  # patch updates and one for major ones (ADR 0042). A major update that breaks the build then
+  # blocks only its own pull request.
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
     cooldown:
       default-days: 3
     commit-message:
@@ -13,11 +16,13 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+      npm-major:
+        update-types: [major]
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
     cooldown:
       default-days: 3
     commit-message:
@@ -26,12 +31,14 @@ updates:
     groups:
       actions-minor-and-patch:
         update-types: [minor, patch]
+      actions-major:
+        update-types: [major]
 
-  # The Node.js base image of the server and worker images.
+  # The Node.js base image of the server, worker and runner images.
   - package-ecosystem: docker
     directory: /deploy/docker
     schedule:
-      interval: monthly
+      interval: weekly
     cooldown:
       default-days: 3
     commit-message:
@@ -40,11 +47,14 @@ updates:
     groups:
       docker-minor-and-patch:
         update-types: [minor, patch]
+      docker-major:
+        update-types: [major]
 
+  # The images of the Compose stack: Postgres, Temporal, Jaeger and the rest.
   - package-ecosystem: docker-compose
     directory: /deploy/compose
     schedule:
-      interval: monthly
+      interval: weekly
     cooldown:
       default-days: 3
     commit-message:
@@ -53,3 +63,5 @@ updates:
     groups:
       images-minor-and-patch:
         update-types: [minor, patch]
+      images-major:
+        update-types: [major]
