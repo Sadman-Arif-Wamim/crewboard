@@ -113,8 +113,9 @@ jobs:
   integration:
     name: Integration (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    # Includes building the server and worker images from scratch.
-    timeout-minutes: 30
+    # Includes building the images from scratch, and leaves the phase 1 gate time to report a
+    # pipeline that is stuck.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -223,6 +224,7 @@ jobs:
       # The phase 0 gate: Playwright's global setup brings the stack up (already running here) and
       # waits for it; the tests check the worker and server are healthy, then sign up with a
       # passkey from a virtual authenticator, sign out, sign back in and see the empty board.
+      # The phase 1 gate (gate.e2e.ts) then pairs a runner and takes a brief to merged commits.
       - name: End-to-end tests against the stack
         env:
           CREWBOARD_E2E_BASE_URL: http://localhost:8080
@@ -241,4 +243,4 @@ jobs:
           done
       - name: Remove the stack
         if: always()
-        run: docker compose down --volumes --remove-orphans
+        run: docker compose --profile runner down --volumes --remove-orphans

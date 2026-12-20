@@ -309,6 +309,9 @@ services:
       # Empty unless set: the runner's own configuration check then says what is missing.
       CREWBOARD_RUNNER_ORG_ID: ${CREWBOARD_RUNNER_ORG_ID:-}
       CREWBOARD_RUNNER_NAME: ${CREWBOARD_RUNNER_NAME:-runner-1}
+      # A path inside the container, in the runner-data volume. A new one pairs anew, keeping the
+      # earlier credential and workspaces where they were.
+      CREWBOARD_RUNNER_DATA_DIR: ${CREWBOARD_RUNNER_DATA_DIR:-/var/lib/crewboard-runner}
       CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
       CREWBOARD_ENVIRONMENT: development
     volumes:
