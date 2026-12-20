@@ -3,13 +3,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-8);
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--acc);
   color: var(--panel);
   font-weight: 500;
-  font-size: 14px;
+  font-size: var(--text-lg);
 }
 
 .control-primary:disabled {
@@ -35,7 +35,7 @@
   display: grid;
   place-items: center;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--fg2);
 }

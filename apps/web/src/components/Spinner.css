@@ -1,0 +1,25 @@
+.review-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border: 2px solid currentcolor;
+  border-right-color: transparent;
+  border-radius: var(--radius-round);
+  animation: review-spin 0.8s linear infinite;
+}
+
+@keyframes review-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Without motion, the spinner holds still: the button's words already say it is pending. */
+@media (prefers-reduced-motion: reduce) {
+  .review-spinner {
+    animation: none;
+    border-right-color: currentcolor;
+    opacity: 0.6;
+  }
+}

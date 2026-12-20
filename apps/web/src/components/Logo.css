@@ -1,7 +1,7 @@
 .logo {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 .logo-mark rect {
@@ -14,6 +14,6 @@
 
 .logo-name {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--text-lg);
   letter-spacing: -0.01em;
 }
