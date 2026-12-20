@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { Worker } from '@temporalio/worker';
 import { expect, it } from 'vitest';
-import { quietRuntime } from './test-support/temporal.ts';
+import { discardedWorkflowSpans, quietRuntime } from './test-support/temporal.ts';
 import { workflowSource, workflowsPath } from './workflow-source.ts';
 
 const script = fileURLToPath(new URL('./bundle-workflows.ts', import.meta.url));
@@ -27,7 +27,13 @@ it('writes a bundle that replays a ticket’s history', { timeout: 120_000 }, as
       ),
     );
     await expect(
-      Worker.runReplayHistory(workflowBundle === undefined ? {} : { workflowBundle }, history),
+      Worker.runReplayHistory(
+        {
+          sinks: discardedWorkflowSpans,
+          ...(workflowBundle === undefined ? {} : { workflowBundle }),
+        },
+        history,
+      ),
     ).resolves.toBeUndefined();
   } finally {
     await rm(folder, { recursive: true, force: true });
