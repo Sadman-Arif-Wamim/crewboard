@@ -2,6 +2,8 @@ import { runShutdown, type ShutdownLog } from '@crewboard/kernel/system';
 
 /** The steps of a graceful shutdown, in the order they must run. */
 export interface ShutdownSteps {
+  /** Stops deleting old run progress, cancelling the batch in flight, so no query outlives the pool. */
+  readonly stopProgressRetention: () => Promise<unknown>;
   /** Stops listening for outbox notifications, so nothing wakes the dispatcher while it drains. */
   readonly stopNotifications: () => Promise<unknown>;
   /**
@@ -34,7 +36,7 @@ export type ShutdownOutcome = 'stopped' | 'timed-out' | 'failed';
 const silentLog: ShutdownLog = { info: () => undefined, error: () => undefined };
 
 /**
- * Runs the shutdown steps in order: stop outbox notifications and the outbox dispatcher, close the
+ * Runs the shutdown steps in order: stop deleting old progress, stop outbox notifications and the outbox dispatcher, close the
  * consumers' Temporal client, stop accepting work, drain it, close the health check, the Temporal
  * connection and the database pool, then flush telemetry. Gives up once `timeoutMs` has passed for the whole sequence,
  * so a stuck step cannot keep the process alive forever. Each step that runs is logged once to
@@ -47,6 +49,7 @@ export async function shutDown(
 ): Promise<ShutdownOutcome> {
   const result = await runShutdown(
     [
+      { name: 'stopProgressRetention', run: steps.stopProgressRetention },
       { name: 'stopNotifications', run: steps.stopNotifications },
       { name: 'stopDispatcher', run: steps.stopDispatcher },
       { name: 'closeClient', run: steps.closeClient },

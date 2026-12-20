@@ -28,6 +28,8 @@ services:
       TEMPORAL_DB_PASSWORD: ${CREWBOARD_TEMPORAL_DB_PASSWORD:-dev-only-temporal-password}
       # Read by postgres/init/20-crewboard-app.sql: the role the crewboard server connects as.
       APP_DB_PASSWORD: ${CREWBOARD_APP_DB_PASSWORD:-dev-only-app-password}
+      # Read by postgres/init/30-crewboard-worker.sql: the role the crewboard worker connects as.
+      WORKER_DB_PASSWORD: ${CREWBOARD_WORKER_DB_PASSWORD:-dev-only-worker-password}
     ports:
       - 127.0.0.1:${CREWBOARD_POSTGRES_PORT:-5432}:5432
     volumes:
@@ -257,6 +259,9 @@ services:
       context: ../..
       dockerfile: deploy/docker/Dockerfile
       target: worker
+    # Named, so the backup and restore scripts, and a second stack that restores one, run this
+    # same image instead of building it again.
+    image: crewboard-worker:local
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -265,7 +270,9 @@ services:
       jaeger:
         condition: service_healthy
     environment:
-      CREWBOARD_DATABASE_URL: postgres://crewboard_app:${CREWBOARD_APP_DB_PASSWORD:-dev-only-app-password}@postgres:5432/${CREWBOARD_POSTGRES_DB:-crewboard}
+      # crewboard_worker, not crewboard_app: only it may delete old run progress (ADR 0042).
+      CREWBOARD_DATABASE_URL: postgres://crewboard_worker:${CREWBOARD_WORKER_DB_PASSWORD:-dev-only-worker-password}@postgres:5432/${CREWBOARD_POSTGRES_DB:-crewboard}
+      CREWBOARD_PROGRESS_RETENTION_DAYS: ${CREWBOARD_PROGRESS_RETENTION_DAYS:-180}
       CREWBOARD_TEMPORAL_ADDRESS: temporal:7233
       CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
       CREWBOARD_ENVIRONMENT: development

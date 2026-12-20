@@ -4,6 +4,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   checkDatabaseRole,
+  deleteOldRunProgress,
   createEventStore,
   createListenConnection,
   createPool,
@@ -43,6 +44,7 @@ import type { WorkerConfig } from './config.ts';
 import { startHealthServer, type HealthServer } from './health.ts';
 import { coreLogLevel, createLogger, toTemporalLogger } from './logger.ts';
 import { startOutboxDispatcher, type RunningDispatcher } from './outbox-dispatcher.ts';
+import { startProgressRetention, type RunningProgressRetention } from './progress-retention.ts';
 import { outboxLagReader } from './outbox-lag.ts';
 import { reviewSignaller } from './pipelines/review-signaller.ts';
 import { pipelineStarter } from './pipelines/pipeline-starter.ts';
@@ -73,6 +75,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     databaseUrl,
     databaseStartupTimeoutMs,
     outbox,
+    progressRetentionDays,
     repositories,
   } = config;
 
@@ -361,6 +364,18 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     logger.info('the outbox dispatcher is idle: no consumer is registered');
   }
 
+  // Every worker instance runs it; the database function skips rows another is clearing (ADR 0042).
+  const progressRetention: RunningProgressRetention = startProgressRetention(
+    {
+      deleteBatch: (options) => deleteOldRunProgress(pool, options),
+      clock: systemClock,
+      sleep: (durationMs, signal) => sleep(durationMs, undefined, { signal }),
+      log: logger,
+    },
+    { retentionDays: progressRetentionDays },
+  );
+  logger.info({ retention_days: progressRetentionDays }, 'old run progress is deleted hourly');
+
   let shutdown: Promise<ShutdownOutcome> | undefined;
 
   function onSignal(signal: NodeJS.Signals): void {
@@ -370,6 +385,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     logger.info({ signal }, 'shutting down');
     shutdown = shutDown(
       {
+        stopProgressRetention: () => progressRetention.stop(),
         stopNotifications: () => notifications?.stop() ?? Promise.resolve(),
         stopDispatcher: () => dispatcher?.stop() ?? Promise.resolve(),
         closeClient: () => clientConnection.close(),
