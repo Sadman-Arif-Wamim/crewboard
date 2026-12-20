@@ -8,7 +8,14 @@ import {
 } from '@crewboard/app';
 import { createRecordingTracer } from '@crewboard/app/testing';
 import { eventCatalogue, parseCommitId } from '@crewboard/domain';
-import { RunId, type BriefId, type OrgId, type ProjectId, type UserId } from '@crewboard/kernel';
+import {
+  RunId,
+  TicketId,
+  type BriefId,
+  type OrgId,
+  type ProjectId,
+  type UserId,
+} from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -31,6 +38,7 @@ import {
 import { stringField } from '../rows.ts';
 import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
 import { briefPageSql, createBriefReader, plannerRunSql } from './brief-reader.ts';
+import { approvedTicketsSql } from './brief-rows.ts';
 import { briefStoreIn, plannerStoreIn } from './brief-store.ts';
 
 const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
@@ -152,6 +160,86 @@ describe('briefStoreIn', () => {
       'ticket.marked_ready',
     ]);
   });
+
+  it('names the tickets an approval created, when read, listed or approved again', async () => {
+    const { brief, first } = await aProposedBrief();
+    const approve = () =>
+      withOrgTransaction(
+        postgres.app,
+        brief.orgId,
+        (transaction) =>
+          approveBriefPlan(depsIn(transaction), {
+            ...{ projectId: brief.projectId, briefId: brief.briefId, proposalId: first },
+            ...{ decidedBy: brief.userId, traceId },
+          }),
+        options(),
+      );
+    const approved = await approve();
+    if (!approved.ok) {
+      throw new Error(approved.error.message);
+    }
+    const { ticketIds } = approved.value;
+    expect(ticketIds).toHaveLength(1);
+
+    const reader = createBriefReader({ pool: postgres.app, eventStore });
+    const read = await reader.read(brief.orgId, brief.projectId, brief.briefId, signal);
+    expect(read).toMatchObject({ ok: true, value: { brief: { ticketIds } } });
+    const listed = await reader.list(
+      brief.orgId,
+      brief.projectId,
+      { beforeId: undefined, limit: 10 },
+      signal,
+    );
+    expect(listed.ok && listed.value.briefs).toContainEqual(
+      expect.objectContaining({ id: brief.briefId, ticketIds }),
+    );
+    expect(await approve()).toMatchObject({ ok: true, value: { brief: { ticketIds } } });
+
+    // Events of other kinds, so the planner has a reason to choose the partial index.
+    await withOrgTransaction(
+      postgres.app,
+      brief.orgId,
+      async (transaction) => {
+        for (let n = 0; n < 3_000; n += 1) {
+          const appended = await eventStore.append(transaction, {
+            ...{ type: 'ticket.created', version: 1, traceId },
+            actor: { kind: 'user', userId: brief.userId },
+            payload: {
+              ...{ org_id: brief.orgId, project_id: brief.projectId },
+              ...{ ticket_id: TicketId.generate(ids), created_by: brief.userId },
+            },
+          });
+          if (!appended.ok) {
+            throw new Error(appended.error.message);
+          }
+        }
+      },
+      { signal, statementTimeoutMs: 10_000 },
+    );
+    await postgres.owner.query('ANALYZE events');
+
+    const plan = await withOrgTransaction(
+      postgres.app,
+      brief.orgId,
+      async (transaction) => {
+        const explained = await queryRunnerOf(transaction).query(
+          `EXPLAIN (ANALYZE, BUFFERS) ${approvedTicketsSql}`,
+          [brief.orgId, [brief.briefId]],
+        );
+        return explained.rows.map((row) => stringField(row, 'QUERY PLAN')).join('\n');
+      },
+      { ...options(), access: 'snapshot' },
+    );
+    process.stdout.write(
+      `\n--- EXPLAIN (ANALYZE, BUFFERS) of approved briefs' tickets, as crewboard_app ---\n${plan}\n---\n`,
+    );
+    expect(plan).not.toContain('Seq Scan on events');
+    const indexLine = plan
+      .split('\n')
+      .find((line) => line.includes('events_org_id_plan_approved_brief_id_idx'));
+    expect(indexLine, 'the plan reads the approvals’ index').toBeDefined();
+    expect(indexLine).toMatch(/\(actual time=[^)]*rows=[1-9]\d*/);
+  }, 60_000);
 
   it('leaves nothing behind when the approval’s transaction fails after it', async () => {
     const { brief, first } = await aProposedBrief();

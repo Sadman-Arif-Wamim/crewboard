@@ -10,7 +10,7 @@ import {
   type OrgTransaction,
   type TransactionPool,
 } from '../transaction.ts';
-import { briefColumns, briefFrom, proposalColumns, proposalFrom } from './brief-rows.ts';
+import { briefColumns, briefsFrom, proposalColumns, proposalFrom } from './brief-rows.ts';
 
 const projectSql = 'SELECT id FROM projects WHERE org_id = $1 AND id = $2';
 
@@ -75,14 +75,15 @@ export function createBriefReader(deps: {
         if ((await runner.query(projectSql, [orgId, projectId])).rows.length === 0) {
           return err(projectNotFound);
         }
-        const [row] = (await runner.query(briefSql, [orgId, projectId, briefId])).rows;
-        if (row === undefined) {
+        const found = await runner.query(briefSql, [orgId, projectId, briefId]);
+        const [brief] = await briefsFrom(runner, orgId, found.rows);
+        if (brief === undefined) {
           return err(briefNotFound);
         }
         const [proposal] = (await runner.query(latestProposalSql, [orgId, briefId])).rows;
         const [planner] = (await runner.query(plannerRunSql, [orgId, briefId])).rows;
         return ok({
-          brief: briefFrom(row),
+          brief,
           latestProposal: proposal === undefined ? undefined : proposalFrom(proposal),
           plannerRunId:
             planner === undefined ? undefined : parsedRunId(stringField(planner, 'run_id')),
@@ -103,7 +104,7 @@ export function createBriefReader(deps: {
           page.beforeId ?? null,
           page.limit,
         ]);
-        return ok({ briefs: rows.rows.map(briefFrom), eventSeq });
+        return ok({ briefs: await briefsFrom(runner, orgId, rows.rows), eventSeq });
       }),
 
     findJobWithBrief: (orgId, jobId, signal) =>
@@ -117,11 +118,12 @@ export function createBriefReader(deps: {
         if (job.subject.kind === 'ticket') {
           return { job, brief: undefined };
         }
-        const [row] = (await runner.query(jobBriefSql, [orgId, job.subject.briefId])).rows;
-        if (row === undefined) {
+        const found = await runner.query(jobBriefSql, [orgId, job.subject.briefId]);
+        const [planned] = await briefsFrom(runner, orgId, found.rows);
+        if (planned === undefined) {
           throw new Error('A planner’s job’s brief is missing.');
         }
-        const { title, text } = briefFrom(row);
+        const { title, text } = planned;
         return { job, brief: { title, text } };
       }),
   };

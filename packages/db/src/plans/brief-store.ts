@@ -16,7 +16,7 @@ import { ticketIdField } from '../tickets/ticket-reader.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
 import {
   briefColumns,
-  briefFrom,
+  briefsFrom,
   briefStateValues,
   proposalColumns,
   proposalFrom,
@@ -188,8 +188,9 @@ export function briefStoreIn(transaction: OrgTransaction, eventStore: EventStore
     },
 
     lockBrief: async (briefId) => {
-      const [row] = (await runner.query(lockBriefSql, [orgId, briefId])).rows;
-      return row === undefined ? undefined : briefFrom(row);
+      const found = await runner.query(lockBriefSql, [orgId, briefId]);
+      const [brief] = await briefsFrom(runner, orgId, found.rows);
+      return brief;
     },
 
     findProposal: async (briefId, proposalId) => {

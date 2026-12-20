@@ -34,7 +34,14 @@ export const briefSchema = z.discriminatedUnion('status', [
     })
     .describe('The planner proposed a plan, which waits for a person’s decision.'),
   z
-    .object({ status: z.literal('approved'), ...base, ...decision })
+    .object({
+      status: z.literal('approved'),
+      ...base,
+      ...decision,
+      ticket_ids: z
+        .array(z.string())
+        .describe('The tickets the approval created, in the plan’s order.'),
+    })
     .describe('A person approved the plan; its tickets exist and are Ready.'),
   z
     .object({
@@ -96,6 +103,7 @@ export function briefBody(brief: Brief): z.infer<typeof briefSchema> {
         ...common,
         ...{ proposal_id: brief.proposalId, decided_by: brief.decidedBy },
         decided_at: iso(brief.decidedAtEpochMs),
+        ticket_ids: [...brief.ticketIds],
       };
     case 'rejected':
       return {

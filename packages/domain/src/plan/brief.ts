@@ -94,6 +94,8 @@ export interface ApprovedBrief extends BriefBase {
   readonly proposalId: PlanProposalId;
   readonly decidedBy: UserId;
   readonly decidedAtEpochMs: number;
+  /** The tickets the approval created, in the plan's order. */
+  readonly ticketIds: readonly TicketId[];
 }
 
 /** A person rejected `proposalId`, saying why. */
@@ -411,6 +413,7 @@ export function approvePlan(
       proposalId: proposal.id,
       decidedBy: input.approvedBy,
       decidedAtEpochMs: now,
+      ticketIds: tickets.map((ticket) => ticket.id),
     },
     tickets,
     ticketIds,

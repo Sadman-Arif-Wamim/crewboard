@@ -14,8 +14,10 @@ import {
   ProjectId,
   RunId,
   StageJobId,
+  TicketId,
   UserId,
   assertNever,
+  type OrgId,
   type Result,
 } from '@crewboard/kernel';
 import {
@@ -26,9 +28,21 @@ import {
   nullableStringField,
   stringField,
 } from '../rows.ts';
+import type { queryRunnerOf } from '../transaction.ts';
+
+type QueryRunner = ReturnType<typeof queryRunnerOf>;
 
 export const briefColumns =
   'id, project_id, title, body, submitted_by, submitted_at, status, proposal_id, decided_by, decided_at, reject_reason, failed_at';
+
+/**
+ * The tickets each approval created, from its plan.approved event, so upcasters must keep these
+ * keys. One query for every approved brief asked about, through
+ * events_org_id_plan_approved_brief_id_idx.
+ */
+export const approvedTicketsSql = `SELECT payload->>'brief_id' AS brief_id, payload->'ticket_ids' AS ticket_ids
+FROM events
+WHERE org_id = $1 AND type = 'plan.approved' AND payload->>'brief_id' = ANY($2::text[])`;
 
 export const proposalColumns =
   'id, brief_id, project_id, number, job_id, run_id, plan, proposed_at';
@@ -47,7 +61,31 @@ function present<T>(value: T | null): T {
   return value;
 }
 
-export function briefFrom(row: unknown): Brief {
+function ticketIdsFrom(value: unknown): readonly TicketId[] {
+  if (!Array.isArray(value)) {
+    throw new Error('A stored approval lists no tickets.');
+  }
+  return value.map((id: unknown) => parsed(TicketId.parse(String(id)), 'ticket ID'));
+}
+
+/** Briefs from their rows, each approved one with the tickets its approval created. */
+export async function briefsFrom(
+  runner: QueryRunner,
+  orgId: OrgId,
+  rows: readonly unknown[],
+): Promise<Brief[]> {
+  const approved = rows
+    .filter((row) => stringField(row, 'status') === 'approved')
+    .map((row) => stringField(row, 'id'));
+  const found =
+    approved.length === 0 ? [] : (await runner.query(approvedTicketsSql, [orgId, approved])).rows;
+  const tickets = new Map(
+    found.map((row) => [stringField(row, 'brief_id'), jsonField(row, 'ticket_ids')]),
+  );
+  return rows.map((row) => briefFrom(row, tickets.get(stringField(row, 'id'))));
+}
+
+function briefFrom(row: unknown, ticketIds: unknown): Brief {
   const base = {
     id: parsed(BriefId.parse(stringField(row, 'id')), 'brief ID'),
     projectId: parsed(ProjectId.parse(stringField(row, 'project_id')), 'project ID'),
@@ -70,7 +108,7 @@ export function briefFrom(row: unknown): Brief {
     case 'proposed':
       return { ...base, status, latestProposalId: proposalId() };
     case 'approved':
-      return { ...base, status, ...decision() };
+      return { ...base, status, ...decision(), ticketIds: ticketIdsFrom(ticketIds) };
     case 'rejected':
       return {
         ...base,

@@ -2600,6 +2600,7 @@ export interface paths {
                                 proposal_id: string;
                                 decided_by: string;
                                 decided_at: string;
+                                ticket_ids: string[];
                             } | {
                                 /** @enum {string} */
                                 status: "rejected";
@@ -2748,6 +2749,7 @@ export interface paths {
                             proposal_id: string;
                             decided_by: string;
                             decided_at: string;
+                            ticket_ids: string[];
                         } | {
                             /** @enum {string} */
                             status: "rejected";
@@ -2918,6 +2920,7 @@ export interface paths {
                                 proposal_id: string;
                                 decided_by: string;
                                 decided_at: string;
+                                ticket_ids: string[];
                             } | {
                                 /** @enum {string} */
                                 status: "rejected";
@@ -3097,6 +3100,7 @@ export interface paths {
                                 proposal_id: string;
                                 decided_by: string;
                                 decided_at: string;
+                                ticket_ids: string[];
                             } | {
                                 /** @enum {string} */
                                 status: "rejected";
@@ -3279,6 +3283,7 @@ export interface paths {
                                 proposal_id: string;
                                 decided_by: string;
                                 decided_at: string;
+                                ticket_ids: string[];
                             } | {
                                 /** @enum {string} */
                                 status: "rejected";

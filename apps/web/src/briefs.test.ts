@@ -169,7 +169,7 @@ describe('confirmedPlanWords and briefStatusWords', () => {
   const briefs: Brief[] = [
     { status: 'planning', ...base },
     { status: 'proposed', ...base, latest_proposal_id: 'proposal-1' },
-    { status: 'approved', ...base, ...decided },
+    { status: 'approved', ...base, ...decided, ticket_ids: [] },
     { status: 'rejected', ...base, ...decided, reason: 'Too big.' },
     { status: 'planning_failed', ...base, failed_at: '2026-12-19T12:00:00.000Z' },
   ];
