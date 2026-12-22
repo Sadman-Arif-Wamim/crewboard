@@ -1,5 +1,6 @@
 export { chunksOf, createSimAgent, simAgentInfo, type SimAgentOptions } from './agent.ts';
 export { builtInScripts } from './built-in-scripts.ts';
+export { serveSimAgent } from './serve.ts';
 export {
   parseScriptCatalogue,
   parseSessionScript,

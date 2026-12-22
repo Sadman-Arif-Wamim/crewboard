@@ -1,14 +1,11 @@
-// The simulated agent as a program: speaks ACP as newline-delimited JSON on stdin and stdout, as
-// every ACP agent a runner starts does, and plays the built-in scripts. Diagnostics go to stderr
+// The simulated agent as a program that plays the built-in scripts over stdio (serve.ts). Diagnostics go to stderr
 // only, because stdout carries the protocol. Run it as `node <this file> [--seed <n>]`; the
 // runner starts it this way when no other agent is configured.
 //
 // It exits once its client closes stdin, so a runner that stops it needs no signal.
-import { Readable, Writable } from 'node:stream';
 import { parseArgs } from 'node:util';
-import { ndJsonStream } from '@agentclientprotocol/sdk';
-import { createSimAgent } from './agent.ts';
 import { builtInScripts } from './built-in-scripts.ts';
+import { serveSimAgent } from './serve.ts';
 
 const maxSeed = 0xffff_ffff;
 
@@ -34,9 +31,7 @@ async function main(): Promise<void> {
     process.exitCode = 2;
     return;
   }
-  const stream = ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin));
-  const connection = createSimAgent({ scripts: builtInScripts(), seed }).connect(stream);
-  await connection.closed;
+  await serveSimAgent({ scripts: builtInScripts(), seed });
 }
 
 await main();
