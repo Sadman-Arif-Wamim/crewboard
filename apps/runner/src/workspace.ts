@@ -5,6 +5,10 @@
 // also holds that run's branch (ADR 0033). Every path and branch name is built from parsed IDs and the parsed
 // base commit; nothing a ticket says ever reaches git, which runs through execFile with an
 // argument array (@crewboard/git).
+//
+// With a sandbox (ADR 0045) there is one place for a workspace, the folder both containers mount,
+// and one job at a time in it. The sandbox empties it, not the runner: what an agent leaves behind,
+// such as folders thousands deep or closed to their owner, is then the sandbox's to deal with.
 import { access, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parseCommitId, type CommitId } from '@crewboard/domain';
@@ -66,6 +70,13 @@ export interface Workspaces {
   sweep(signal: AbortSignal): Promise<SweepReport>;
 }
 
+/** The one folder the runner shares with its sandbox. */
+export interface SharedWorkspace {
+  readonly path: string;
+  /** Removes everything in it, and fails if it cannot: no job starts beside an earlier one's files. */
+  empty(signal: AbortSignal): Promise<void>;
+}
+
 /** The ref the cache keeps the project's `main` at, as the last bundle had it. */
 const cachedMainRef = 'refs/crewboard/main';
 
@@ -106,14 +117,16 @@ async function entries(folder: string): Promise<readonly string[]> {
 export function createWorkspaces(deps: {
   readonly git: Git;
   readonly dataDir: string;
+  /** Where every job works, one after another. Without it, each gets a folder in `dataDir`. */
+  readonly shared?: SharedWorkspace;
 }): Workspaces {
-  const { git } = deps;
+  const { git, shared } = deps;
   const repositoriesDir = join(deps.dataDir, 'repositories');
   const workspacesDir = join(deps.dataDir, 'workspaces');
   const downloadsDir = join(deps.dataDir, 'downloads');
 
   const cacheOf = (job: WorkspaceJob) => repositoryPath(repositoriesDir, job.orgId, job.projectId);
-  const workspaceOf = (job: WorkspaceJob) => pathInside(workspacesDir, job.id);
+  const workspaceOf = (job: WorkspaceJob) => shared?.path ?? pathInside(workspacesDir, job.id);
   const downloadOf = (job: WorkspaceJob) => pathInside(downloadsDir, `${job.id}.bundle`);
 
   /** Makes the project's bare cache repository, unless it exists; whole or absent, as the worker does. */
@@ -137,7 +150,9 @@ export function createWorkspaces(deps: {
   }
 
   async function removeWorktree(gitDir: string, path: string, signal: AbortSignal) {
-    if (await exists(gitDir)) {
+    if (shared !== undefined) {
+      await shared.empty(signal);
+    } else if (await exists(gitDir)) {
       try {
         await git.run([`--git-dir=${gitDir}`, 'worktree', 'remove', '--force', path], { signal });
       } catch (error) {
@@ -147,7 +162,9 @@ export function createWorkspaces(deps: {
         }
       }
     }
-    await rm(path, { recursive: true, force: true });
+    if (shared === undefined) {
+      await rm(path, { recursive: true, force: true });
+    }
     if (await exists(gitDir)) {
       await git.run([`--git-dir=${gitDir}`, 'worktree', 'prune'], { signal });
     }
@@ -229,7 +246,10 @@ export function createWorkspaces(deps: {
         throw error;
       }
       await removeWorktree(gitDir, path, signal);
-      await mkdir(workspacesDir, { recursive: true });
+      if (shared === undefined) {
+        await mkdir(workspacesDir, { recursive: true });
+      }
+      // The shared folder is there already, and git takes an empty one.
       await git.run(
         [`--git-dir=${gitDir}`, 'worktree', 'add', '--quiet', '-B', branch, path, job.baseCommit],
         { signal },
@@ -266,6 +286,8 @@ export function createWorkspaces(deps: {
 
     sweep: async (signal) => {
       const workspaces = await entries(workspacesDir);
+      const inShared = shared === undefined ? [] : await entries(shared.path);
+      await shared?.empty(signal);
       const downloads = await entries(downloadsDir);
       await rm(workspacesDir, { recursive: true, force: true });
       await rm(downloadsDir, { recursive: true, force: true });
@@ -280,7 +302,8 @@ export function createWorkspaces(deps: {
           branches += leftover.length;
         }
       }
-      return { workspaces: workspaces.length, downloads: downloads.length, branches };
+      const left = workspaces.length + (inShared.length > 0 ? 1 : 0);
+      return { workspaces: left, downloads: downloads.length, branches };
     },
   };
 }

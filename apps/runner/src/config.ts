@@ -3,6 +3,21 @@ import { parseRunnerName, type RunnerName } from '@crewboard/domain';
 import { err, ok, OrgId, type DomainError, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
 
+/** Where a job's agent and its project's tests run (ADR 0045). */
+export type Isolation =
+  | {
+      readonly kind: 'sandbox';
+      /** Where the sandbox's launcher listens. */
+      readonly host: string;
+      readonly port: number;
+      /** The folder both containers mount, where every job's workspace goes. */
+      readonly workspace: string;
+    }
+  /** No sandbox: only the simulated agent runs, and no project's tests. */
+  | { readonly kind: 'none' }
+  /** The operator chose to run everything on this machine, with nothing to contain it. */
+  | { readonly kind: 'unsafe' };
+
 /** The runner's configuration, parsed once from the environment at startup. */
 export interface RunnerConfig {
   /** Where the crewboard API is served, such as `https://crewboard.example`. */
@@ -35,6 +50,7 @@ export interface RunnerConfig {
    * when not set: the runner then offers its built-in simulated agent alone.
    */
   readonly engineFile: string | undefined;
+  readonly isolation: Isolation;
   /** How long an agent may take to answer initialize, and then session/new. */
   readonly agentStartTimeoutMs: number;
   /**
@@ -67,6 +83,8 @@ const removedSetting = z
     (value) => (value ?? '') === '',
     'This setting was removed. List the agent as an engine in the file CREWBOARD_RUNNER_CONFIG_FILE names.',
   );
+
+const sandboxAddress = /^(?<host>[A-Za-z0-9.-]+):(?<port>\d{1,5})$/;
 
 const environmentSchema = z.object({
   CREWBOARD_RUNNER_SERVER_URL: z.url({
@@ -110,6 +128,18 @@ const environmentSchema = z.object({
     .string()
     .default('')
     .refine((path) => path === '' || isAbsolute(path), 'Expected an absolute path.'),
+  CREWBOARD_RUNNER_SANDBOX: z
+    .string()
+    .default('')
+    .refine(
+      (address) => address === '' || sandboxAddress.test(address),
+      'Expected the host and port of the sandbox’s launcher, such as sandbox:7070.',
+    ),
+  CREWBOARD_RUNNER_SANDBOX_WORKSPACE: z
+    .string()
+    .default('/var/lib/crewboard-sandbox/job')
+    .refine(isAbsolute, 'Expected an absolute path.'),
+  CREWBOARD_RUNNER_UNSAFE_NO_SANDBOX: z.enum(['', 'false', 'true']).default('false'),
   CREWBOARD_RUNNER_AGENT_COMMAND: removedSetting,
   CREWBOARD_RUNNER_AGENT_PASS_ENV: removedSetting,
   CREWBOARD_RUNNER_AGENT_START_TIMEOUT_MS: z.coerce
@@ -156,6 +186,27 @@ export function parseConfig(
     );
   }
   const values = parsed.data;
+  const address = sandboxAddress.exec(values.CREWBOARD_RUNNER_SANDBOX)?.groups;
+  const unsafe = values.CREWBOARD_RUNNER_UNSAFE_NO_SANDBOX === 'true';
+  if (address !== undefined && unsafe) {
+    return err(
+      invalidConfig([
+        {
+          variable: 'CREWBOARD_RUNNER_UNSAFE_NO_SANDBOX',
+          message: 'This runner has a sandbox, CREWBOARD_RUNNER_SANDBOX. Set one or the other.',
+        },
+      ]),
+    );
+  }
+  const isolation: Isolation =
+    address === undefined
+      ? { kind: unsafe ? 'unsafe' : 'none' }
+      : {
+          kind: 'sandbox',
+          host: address['host'] ?? '',
+          port: Number(address['port']),
+          workspace: values.CREWBOARD_RUNNER_SANDBOX_WORKSPACE,
+        };
   return ok({
     serverUrl: values.CREWBOARD_RUNNER_SERVER_URL.replace(/\/+$/, ''),
     orgId: values.CREWBOARD_RUNNER_ORG_ID,
@@ -170,6 +221,7 @@ export function parseConfig(
     },
     engineFile:
       values.CREWBOARD_RUNNER_CONFIG_FILE === '' ? undefined : values.CREWBOARD_RUNNER_CONFIG_FILE,
+    isolation,
     agentStartTimeoutMs: values.CREWBOARD_RUNNER_AGENT_START_TIMEOUT_MS,
     agentSilenceTimeoutMs: values.CREWBOARD_RUNNER_AGENT_SILENCE_TIMEOUT_MS,
     testTimeoutMs: values.CREWBOARD_RUNNER_TEST_TIMEOUT_MS,

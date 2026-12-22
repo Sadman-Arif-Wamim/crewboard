@@ -174,6 +174,49 @@ describe('workspaces with real git', () => {
     expect(first.branch).not.toBe(second.branch);
   });
 
+  it('gives every job the one shared folder, emptied by the sandbox before and after', async () => {
+    const base = await commitReadme('base');
+    const path = join(root, 'shared', 'job');
+    await mkdir(path, { recursive: true });
+    let emptied = 0;
+    const shared = {
+      path,
+      empty: async () => {
+        emptied += 1;
+        for (const name of await readdir(path)) {
+          await rm(join(path, name), { recursive: true });
+        }
+      },
+    };
+    const workspaces = createWorkspaces({ git, dataDir, shared });
+    await writeFile(join(path, 'left-behind.txt'), 'example');
+    for (const job of [aJob(base), aJob(base)]) {
+      await download(workspaces, job);
+      const workspace = await workspaces.create(job, signal);
+      expect(workspace.path).toBe(path);
+      expect((await readdir(path)).toSorted()).toEqual(['.git', 'README.md']);
+      await workspaces.remove(job, signal);
+      expect(await readdir(path)).toEqual([]);
+    }
+    expect(emptied).toBe(4);
+
+    await writeFile(join(path, 'left-behind.txt'), 'example');
+    expect(await workspaces.sweep(signal)).toMatchObject({ workspaces: 1, branches: 0 });
+    expect(await readdir(path)).toEqual([]);
+  });
+
+  it('starts no job in a shared folder that could not be emptied', async () => {
+    const base = await commitReadme('base');
+    const path = join(root, 'shared');
+    await mkdir(path);
+    const shared = { path, empty: () => Promise.reject(new Error('Example: not emptied.')) };
+    const workspaces = createWorkspaces({ git, dataDir, shared });
+    const job = aJob(base);
+    await download(workspaces, job);
+    await expect(workspaces.create(job, signal)).rejects.toThrow('not emptied');
+    expect(await readdir(path)).toEqual([]);
+  });
+
   it('refuses a base commit the bundle does not hold', async () => {
     await commitReadme('on main');
     const workspaces = createWorkspaces({ git, dataDir });
