@@ -1,6 +1,7 @@
 // The MCP endpoint, called by the official client as an agent would, through `inject()`.
 import type { ToolCallLog } from '@crewboard/app';
 import { anAgentRun, createRecordingTracer } from '@crewboard/app/testing';
+import type { AgentRole } from '@crewboard/domain';
 import { OrgId } from '@crewboard/kernel';
 import {
   createManualClock,
@@ -20,12 +21,15 @@ afterEach(async () => {
   await Promise.all(closers.splice(0).map((close) => close()));
 });
 
-async function aSetup(overrides: { readonly log?: ToolCallLog } = {}) {
+async function aSetup({
+  role = 'builder',
+  ...overrides
+}: { readonly log?: ToolCallLog; readonly role?: AgentRole } = {}) {
   const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
   const random = createSeededRandom(31);
   const ids = createSeededIdGenerator(clock, random);
   const tracer = createRecordingTracer();
-  const run = await anAgentRun({ clock, ids });
+  const run = await anAgentRun({ clock, ids, role });
   const endpoint = await anAgentEndpoint({ clock, random, ids, tracer, run, ...overrides });
   closers.push(endpoint.close);
   return { ...endpoint, clock, ids, tracer, run };
@@ -49,6 +53,30 @@ describe('the MCP endpoint', () => {
     ]);
     const answered = await client.callTool({ name: 'get_ticket', arguments: {} });
     expect(answered.structuredContent).toMatchObject({ id: run.ticket.id });
+  });
+
+  it.each([
+    ['planner', ['get_ticket', 'post_progress', 'attach_artifact', 'request_review']],
+    ['builder', ['propose_plan']],
+    ['qa', ['propose_plan']],
+  ] as const)('refuses and records a %s’s calls of other roles’ tools', async (role, tools) => {
+    const { connect, decisions, run, stored } = await aSetup({ role });
+    const client = await connect();
+    const listed = (await client.listTools()).tools.map((tool) => tool.name);
+    for (const name of tools) {
+      expect(listed).not.toContain(name);
+      const refused = await client.callTool({ name, arguments: { text: 'example', tickets: [] } });
+      expect(errorOf(refused)).toBe(
+        'ToolNotAllowed: The run’s capability does not allow this tool.',
+      );
+    }
+    expect(decisions()).toEqual(tools.map((tool) => [tool, 'tool_not_allowed']));
+    expect(run.tools.events).toMatchObject(
+      tools.map((tool) => ({
+        event: { type: 'ToolCallDecided', payload: { tool, decision: 'refused' } },
+      })),
+    );
+    expect(stored()).toEqual({ progress: [], artifacts: [], reviews: [] });
   });
 
   it('answers 401 without a capability token of its own, running nothing', async () => {

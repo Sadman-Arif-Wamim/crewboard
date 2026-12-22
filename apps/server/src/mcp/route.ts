@@ -10,6 +10,7 @@ import { requestSignalOf } from '../http/request-signal.ts';
 import { registerAgentToolHandler } from '../http/write-registry.ts';
 import { registerReadTools } from './read-tools.ts';
 import { tokenRedactor } from './redact.ts';
+import { registerRefusedTools } from './refused-tools.ts';
 import type { AgentCaller, AgentToolDeps } from './tool-call.ts';
 import { registerWriteTools } from './write-tools.ts';
 
@@ -65,6 +66,7 @@ function serveMcp(
       const server = new McpServer({ name: 'crewboard', version: '0.0.0' });
       registerReadTools(server, deps, caller);
       registerWriteTools(server, deps, caller);
+      registerRefusedTools(server, deps, caller, request.body);
       return server;
     },
     {
