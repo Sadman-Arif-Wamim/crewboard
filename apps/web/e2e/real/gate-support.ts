@@ -1,17 +1,28 @@
-// What the phase 1 gate needs outside the browser: the Compose stack's services, the demo's brief
-// and the API's answers about tickets and runs.
+// What the tests that take work through the whole stack share: the Compose stack's services, a
+// person with a paired runner and a project, the demo's brief, and the API's answers about tickets
+// and runs.
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
+import { addVirtualAuthenticator } from '../support/authenticator.ts';
+import { expect } from '../support/test.ts';
 
 const repositoryRoot = join(import.meta.dirname, '..', '..', '..', '..');
 const commandTimeoutMs = 5 * 60_000;
 
-function compose(args: readonly string[], env: Readonly<Record<string, string>>) {
-  return spawn('docker', ['compose', '--profile', 'runner', ...args], {
+const stackFiles = ['deploy/compose/compose.yaml'];
+
+function compose(
+  args: readonly string[],
+  env: Readonly<Record<string, string>>,
+  files: readonly string[] = stackFiles,
+) {
+  const fileArguments = files.flatMap((file) => ['--file', file]);
+  return spawn('docker', ['compose', ...fileArguments, '--profile', 'runner', ...args], {
     cwd: repositoryRoot,
-    env: { ...process.env, ...env, COMPOSE_FILE: 'deploy/compose/compose.yaml' },
+    env: { ...process.env, ...env },
     stdio: ['pipe', 'pipe', 'pipe'],
     timeout: commandTimeoutMs,
   });
@@ -39,9 +50,10 @@ function finished(child: ReturnType<typeof compose>, what: string): Promise<stri
 export function dockerCompose(
   args: readonly string[],
   env: Readonly<Record<string, string>> = {},
+  options: { readonly input?: string; readonly files?: readonly string[] } = {},
 ): Promise<string> {
-  const child = compose(args, env);
-  child.stdin.end();
+  const child = compose(args, env, options.files);
+  child.stdin.end(options.input ?? '');
   return finished(child, `docker compose ${args.join(' ')}`);
 }
 
@@ -105,6 +117,84 @@ export async function read<T>(page: Page, path: string): Promise<T> {
   }
   // The server's own answers, in the shapes its OpenAPI description gives them.
   return JSON.parse(answer.body) as T;
+}
+
+/** Signs a new person up with a passkey made here and thrown away. */
+export async function signUp(page: Page): Promise<void> {
+  await addVirtualAuthenticator(page);
+  await page.goto('/sign-in');
+  await page.getByRole('button', { name: 'Create an account' }).click();
+  await page.getByLabel('Display name').fill('Robin Example');
+  await page.getByRole('button', { name: 'Create a passkey' }).click();
+  await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible();
+}
+
+/**
+ * Starts the stack's runner for the person's organization and approves its pairing, on the Agents
+ * page, where it leaves the browser. Answers the organization's ID.
+ */
+export async function pairRunner(
+  page: Page,
+  progress: Progress,
+  files: readonly string[] = stackFiles,
+): Promise<string> {
+  await page.goto('/agents');
+  const orgId = (await page.locator('.agents-org-id').innerText()).trim();
+  progress.orgPath = `/v1/orgs/${orgId}`;
+  // A data folder of its own in the runner's volume, so an earlier run's credential is not reused.
+  const runner = {
+    CREWBOARD_RUNNER_ORG_ID: orgId,
+    CREWBOARD_RUNNER_DATA_DIR: `/var/lib/crewboard-runner/gate-${randomUUID()}`,
+  };
+  await dockerCompose(['rm', '--stop', '--force', 'runner']);
+  await dockerCompose(['up', '--detach', '--build', 'runner'], runner, { files });
+  let code = '';
+  await expect
+    .poll(
+      async () => {
+        const log = await dockerCompose(['logs', '--no-log-prefix', 'runner']);
+        code = /"pairing_code":"([^"]+)"/.exec(log)?.[1] ?? '';
+        return code;
+      },
+      { timeout: 60_000, intervals: [1_000] },
+    )
+    .not.toBe('');
+  await page.getByRole('button', { name: 'Approve runner-1' }).click();
+  const approval = page.getByRole('dialog', { name: 'Approve runner' });
+  await approval.getByLabel('Code from the runner’s log').fill(code);
+  await approval.getByRole('button', { name: 'Approve runner' }).click();
+  await expect(page.getByRole('rowheader', { name: 'runner-1' })).toBeVisible({ timeout: 60_000 });
+  return orgId;
+}
+
+/** Creates the person's first project, from the Node.js starter. */
+export async function createProject(page: Page, progress: Progress, name: string): Promise<string> {
+  await page.goto('/board');
+  await page.getByRole('button', { name: 'Create project' }).click();
+  const creation = page.getByRole('dialog', { name: 'Create project' });
+  await creation.getByLabel('Name').fill(name);
+  await creation.getByRole('radio', { name: /^Node\.js starter/ }).check();
+  await creation.getByRole('button', { name: 'Create project' }).click();
+  await expect(page).toHaveURL(/\/projects\/[^/]+$/);
+  const projectId = new URL(page.url()).pathname.split('/')[2] ?? '';
+  progress.projectId = projectId;
+  return projectId;
+}
+
+/** Submits a brief on the project's page, which leaves the browser on the brief's. */
+export async function submitBrief(
+  page: Page,
+  progress: Progress,
+  brief: { readonly title: string; readonly text: string },
+): Promise<void> {
+  const briefs = page.getByRole('region', { name: 'Briefs' });
+  await briefs.getByRole('button', { name: 'New brief' }).click({ timeout: 60_000 });
+  const dialog = page.getByRole('dialog', { name: 'New brief' });
+  await dialog.getByLabel('Title').fill(brief.title);
+  await dialog.getByLabel('What should be built?').fill(brief.text);
+  await dialog.getByRole('button', { name: 'Submit brief' }).click();
+  await expect(page).toHaveURL(/\/briefs\/[^/]+$/);
+  progress.briefId = new URL(page.url()).pathname.split('/')[4] ?? '';
 }
 
 export interface GateTicket {

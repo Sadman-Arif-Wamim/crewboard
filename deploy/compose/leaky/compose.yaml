@@ -1,0 +1,14 @@
+# Only for the test that an engine's key never reaches the server
+# (apps/web/e2e/real/engine-key.e2e.ts): gives the sandbox an engine that prints its key everywhere,
+# and the runner the file that lists it. Used on top of ../compose.yaml. The images never hold them.
+services:
+  sandbox:
+    volumes:
+      - ./leaky:/app/deploy/compose/leaky:ro
+  runner:
+    environment:
+      CREWBOARD_RUNNER_CONFIG_FILE: /app/deploy/compose/leaky/engines.json
+      # The test writes it, with a key it makes up.
+      CREWBOARD_RUNNER_SECRETS_FILE: /var/lib/crewboard-runner/engine-keys.json
+    volumes:
+      - ./leaky:/app/deploy/compose/leaky:ro
