@@ -2,16 +2,18 @@
 // included. The agents are the built-in simulated ones, playing the demo's scripts over real ACP
 // and MCP with real capability tokens; the person and their passkey are made here and thrown away.
 import { randomUUID } from 'node:crypto';
-import { addVirtualAuthenticator } from '../support/authenticator.ts';
 import { expect, test } from '../support/test.ts';
 import {
   copyRepositoryToRunner,
+  createProject,
   demoBrief,
-  dockerCompose,
   inRunner,
   jobsOfPlanner,
   jobsOfTicket,
+  pairRunner,
   report,
+  signUp,
+  submitBrief,
   ticketsOf,
   type GateJob,
   type Progress,
@@ -36,62 +38,21 @@ test('a brief becomes merged commits, built by simulated agents and approved by 
   request,
 }) => {
   test.setTimeout(gateTimeoutMs);
-  await addVirtualAuthenticator(page);
 
   progress.step = 'signing up';
-  await page.goto('/sign-in');
-  await page.getByRole('button', { name: 'Create an account' }).click();
-  await page.getByLabel('Display name').fill('Robin Example');
-  await page.getByRole('button', { name: 'Create a passkey' }).click();
-  await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible();
+  await signUp(page);
 
   progress.step = 'pairing the runner';
-  await page.goto('/agents');
-  const orgId = (await page.locator('.agents-org-id').innerText()).trim();
-  progress.orgPath = `/v1/orgs/${orgId}`;
-  // A data folder of its own in the runner's volume, so an earlier run's credential is not reused.
-  const runner = {
-    CREWBOARD_RUNNER_ORG_ID: orgId,
-    CREWBOARD_RUNNER_DATA_DIR: `/var/lib/crewboard-runner/gate-${randomUUID()}`,
-  };
-  await dockerCompose(['rm', '--stop', '--force', 'runner']);
-  await dockerCompose(['up', '--detach', '--build', 'runner'], runner);
-  let code = '';
-  await expect
-    .poll(
-      async () => {
-        const log = await dockerCompose(['logs', '--no-log-prefix', 'runner']);
-        code = /"pairing_code":"([^"]+)"/.exec(log)?.[1] ?? '';
-        return code;
-      },
-      { timeout: 60_000, intervals: [1_000] },
-    )
-    .not.toBe('');
-  await page.getByRole('button', { name: 'Approve runner-1' }).click();
-  const approval = page.getByRole('dialog', { name: 'Approve runner' });
-  await approval.getByLabel('Code from the runner’s log').fill(code);
-  await approval.getByRole('button', { name: 'Approve runner' }).click();
-  await expect(page.getByRole('rowheader', { name: 'runner-1' })).toBeVisible({ timeout: 60_000 });
+  const orgId = await pairRunner(page, progress);
 
   progress.step = 'creating the project';
-  await page.goto('/board');
-  await page.getByRole('button', { name: 'Create project' }).click();
-  const creation = page.getByRole('dialog', { name: 'Create project' });
-  await creation.getByLabel('Name').fill('Demo greeter');
-  await creation.getByRole('radio', { name: /^Node\.js starter/ }).check();
-  await creation.getByRole('button', { name: 'Create project' }).click();
-  await expect(page).toHaveURL(/\/projects\/[^/]+$/);
-  progress.projectId = new URL(page.url()).pathname.split('/')[2] ?? '';
+  const projectId = await createProject(page, progress, 'Demo greeter');
 
   progress.step = 'submitting the brief';
-  const briefs = page.getByRole('region', { name: 'Briefs' });
-  await briefs.getByRole('button', { name: 'New brief' }).click({ timeout: 60_000 });
-  const dialog = page.getByRole('dialog', { name: 'New brief' });
-  await dialog.getByLabel('Title').fill('Greet people properly');
-  await dialog.getByLabel('What should be built?').fill(await demoBrief());
-  await dialog.getByRole('button', { name: 'Submit brief' }).click();
-  await expect(page).toHaveURL(/\/briefs\/[^/]+$/);
-  progress.briefId = new URL(page.url()).pathname.split('/')[4] ?? '';
+  await submitBrief(page, progress, {
+    title: 'Greet people properly',
+    text: await demoBrief(),
+  });
 
   progress.step = 'approving the plan';
   await page.getByRole('button', { name: 'Approve plan' }).click({ timeout: 90_000 });
@@ -114,7 +75,7 @@ test('a brief becomes merged commits, built by simulated agents and approved by 
       await page.waitForTimeout(1_000);
       continue;
     }
-    await page.goto(`/projects/${progress.projectId}/tickets/${waiting.id}`);
+    await page.goto(`/projects/${projectId}/tickets/${waiting.id}`);
     const review = page.getByRole('dialog').getByRole('region', { name: 'Review' });
     await review.getByRole('button', { name: 'Approve' }).click({ timeout: 60_000 });
     await expect(review.getByRole('status').filter({ hasText: 'Approved' })).toBeVisible();
@@ -161,8 +122,8 @@ test('a brief becomes merged commits, built by simulated agents and approved by 
 
   progress.step = 'checking main in the runner’s container';
   const folder = `/tmp/gate-${randomUUID()}`;
-  await copyRepositoryToRunner(orgId, progress.projectId, folder);
-  const repository = `${folder}/${progress.projectId}.git`;
+  await copyRepositoryToRunner(orgId, projectId, folder);
+  const repository = `${folder}/${projectId}.git`;
   // Local git only: the repository pushes nowhere.
   expect(await inRunner('git --git-dir="$1" remote', repository)).toBe('');
   const merges = await inRunner(

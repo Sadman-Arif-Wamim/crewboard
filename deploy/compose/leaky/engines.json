@@ -1,0 +1,9 @@
+{
+  "engines": [
+    {
+      "name": "leaky",
+      "command": ["node", "/app/deploy/compose/leaky/agent.ts"],
+      "pass_env": ["EXAMPLE_ENGINE_KEY"]
+    }
+  ]
+}

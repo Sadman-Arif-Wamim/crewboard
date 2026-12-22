@@ -10,6 +10,8 @@ export default defineConfig({
   testMatch: '**/*.e2e.ts',
   globalSetup: './e2e/real/global-setup.ts',
   forbidOnly: isCi,
+  // One test at a time: two of them replace the stack's only runner.
+  workers: 1,
   reporter: 'list',
   use: {
     // localhost, not 127.0.0.1: passkeys are scoped to the relying-party ID localhost.
