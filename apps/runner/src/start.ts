@@ -212,6 +212,7 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
     git,
     engines,
     startTimeoutMs: config.agentStartTimeoutMs,
+    silenceTimeoutMs: config.agentSilenceTimeoutMs,
     tests: { env: testEnv, timeoutMs: config.testTimeoutMs },
     // The downloads folder is swept at startup, so a bundle a crash left is removed then.
     bundlePathOf: (job: { readonly id: string }) =>

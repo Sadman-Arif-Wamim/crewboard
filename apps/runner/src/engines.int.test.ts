@@ -128,6 +128,11 @@ async function runOneJob(command: readonly string[]) {
           ...{ id: 'example-job', project_id: 'example-project', kind: 'ticket' },
           ...{ ticket_id: 'example-ticket', brief_id: null, run_id: 'example-run' },
           ...{ stage: 'build', attempt: 1, engine: 'alt-sim' },
+          contract: {
+            version: 1,
+            instructions: 'Example instructions.',
+            permissions: { change_files: true, run_commands: false, use_network: false },
+          },
           ...{ base_commit: baseCommit, base_run_id: null, traceparent: null },
         },
         lease: {
@@ -169,9 +174,10 @@ async function runOneJob(command: readonly string[]) {
   const run = {
     api: runApi(client, orgId, 'example-credential'),
     ...{ toolsUrl: 'http://127.0.0.1:9/mcp', git, engines, startTimeoutMs: 20_000 },
+    silenceTimeoutMs: 20_000,
     tests: { env: allowlistedEnvironment(process.env), timeoutMs: 20_000 },
     bundlePathOf: () => join(root, 'branch.bundle'),
-    log: { warn: () => undefined },
+    log: { info: () => undefined, warn: () => undefined },
   };
   const quiet = () => undefined;
   const loop = startClaimLoop(

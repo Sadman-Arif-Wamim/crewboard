@@ -13,6 +13,7 @@ import type { ClaimAnswer, ClaimedJob, StageJobApi } from './api.ts';
 import { startClaimLoop } from './claim-loop.ts';
 import { inJobTrace, tracedFetch } from './job-trace.ts';
 import { failedRun } from './run-work.ts';
+import { claimedContract } from './test-support/contract.ts';
 
 const stageTraceId = '4bf92f3577b34da6a3ce929d0e0e4736';
 
@@ -44,6 +45,7 @@ const job: ClaimedJob = {
   stage: 'build',
   attempt: 1,
   engine: 'sim',
+  contract: claimedContract('builder'),
   baseCommit: 'c0ffee'.padEnd(40, '0'),
   baseRunId: null,
   fencingToken: 1,

@@ -14,16 +14,11 @@ import {
 } from '@crewboard/domain';
 import type { Git } from '@crewboard/git';
 import { stageRole } from '@crewboard/pipeline-spec';
-import {
-  promptFor,
-  runAgent,
-  type AgentRun,
-  type AgentRunOptions,
-  type PromptTicket,
-} from './agent-session.ts';
+import { runAgent, type AgentLog, type AgentRun, type AgentRunOptions } from './agent-session.ts';
 import type { ClaimedJob } from './api.ts';
 import type { EngineSet, StartableEngine } from './engines.ts';
 import { createRedactor } from './redact.ts';
+import { promptFor, type PromptTicket } from './prompt.ts';
 import type { CapabilityApi } from './run-api.ts';
 import { createProgressRecorder, type ProgressAnswer } from './progress.ts';
 import type { ProgressEntry } from '@crewboard/domain';
@@ -69,10 +64,12 @@ export interface AgentJobDeps {
   readonly engines: EngineSet;
   /** How long an agent may take to answer initialize, and then session/new. */
   readonly startTimeoutMs: number;
+  /** How long an agent may send nothing during its turn, whatever the stage's timeout. */
+  readonly silenceTimeoutMs: number;
   readonly tests: { readonly env: Readonly<Record<string, string>>; readonly timeoutMs: number };
   /** Where the job's branch bundle is written before it is pushed. */
   bundlePathOf(job: ClaimedJob): string;
-  readonly log: { warn(details: Record<string, unknown>, message: string): void };
+  readonly log: AgentLog;
 }
 
 /** A checkout of the job's base commit on its run's branch. */
@@ -107,14 +104,15 @@ export function noSuchEngine(job: ClaimedJob): AgentJobResult {
 
 /** Runs the job's agent. An engine that could not start is no longer offered (ADR 0043). */
 export async function runEngine(
-  deps: Pick<AgentJobDeps, 'engines' | 'startTimeoutMs' | 'log'>,
+  deps: Pick<AgentJobDeps, 'engines' | 'startTimeoutMs' | 'silenceTimeoutMs' | 'log'>,
   engine: StartableEngine,
-  options: Omit<AgentRunOptions, 'engine' | 'startTimeoutMs' | 'log'>,
+  options: Omit<AgentRunOptions, 'engine' | 'startTimeoutMs' | 'silenceTimeoutMs' | 'log'>,
 ): Promise<AgentRun> {
   const run = await runAgent({
     ...options,
     engine,
     startTimeoutMs: deps.startTimeoutMs,
+    silenceTimeoutMs: deps.silenceTimeoutMs,
     log: deps.log,
   });
   if (run.kind === 'failed' && run.reason === 'engine_unavailable') {
@@ -204,7 +202,8 @@ export async function runAgentJob(
   try {
     agent = await runEngine(deps, engine, {
       workspace: workspace.path,
-      prompt: promptFor(ticket.ticket, role),
+      prompt: promptFor(job.contract.instructions, ticket.ticket),
+      permissions: job.contract.permissions,
       job: { stage: role, attempt: job.attempt },
       tools: { url: deps.toolsUrl, token: capability.token },
       turnTimeoutMs: found.stage.timeoutMinutes * 60_000,
@@ -217,8 +216,11 @@ export async function runAgentJob(
   if (agent.kind === 'stopped' || signal.aborted) {
     return stopped;
   }
+  const { permissions } = agent;
+  /** The run's end, with how many of the agent's requests were allowed and refused. */
+  const ended = (result: StageJobResult) => finished({ ...result, permissions });
   if (agent.kind === 'failed') {
-    return finished(failedRun(agent.reason, agent.message));
+    return ended(failedRun(agent.reason, agent.message));
   }
 
   const work = await commitWork(
@@ -228,15 +230,15 @@ export async function runAgentJob(
     signal,
   );
   if (work.kind === 'empty' && role !== 'qa') {
-    return finished(failedRun('empty_change', 'The agent finished without changing any file.'));
+    return ended(failedRun('empty_change', 'The agent finished without changing any file.'));
   }
 
   let change: RunChange | null = null;
   if (work.kind === 'committed') {
     // Pushed before the tests run, so a failed test's change is on the server to look at.
-    const ended = await pushWork(deps, job, checkout, work.commit, signal);
-    if (ended !== undefined) {
-      return ended;
+    const unpushed = await pushWork(deps, job, checkout, work.commit, signal);
+    if (unpushed !== undefined) {
+      return unpushed.kind === 'finished' ? ended(unpushed.result) : unpushed;
     }
     change = { commit: work.commit, diff: work.diff };
   }
@@ -252,9 +254,9 @@ export async function runAgentJob(
   switch (test.status) {
     case 'passed':
     case 'not_configured':
-      return finished({ outcome: 'succeeded', change, test });
+      return ended({ outcome: 'succeeded', change, test });
     case 'failed':
-      return finished({
+      return ended({
         outcome: 'failed',
         reason: 'tests_failed',
         message:
@@ -265,7 +267,7 @@ export async function runAgentJob(
         test,
       });
     case 'timed_out':
-      return finished({
+      return ended({
         outcome: 'failed',
         reason: 'tests_timed_out',
         message: `The test command ran longer than ${String(deps.tests.timeoutMs)} ms.`,

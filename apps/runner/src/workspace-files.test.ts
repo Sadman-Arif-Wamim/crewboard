@@ -4,13 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import {
-  decidePermission,
-  openWorkspaceFiles,
-  PathRefused,
-  type PermissionOption,
-  type WorkspaceFiles,
-} from './workspace-files.ts';
+import { openWorkspaceFiles, PathRefused, type WorkspaceFiles } from './workspace-files.ts';
 
 let root: string;
 let workspace: string;
@@ -84,7 +78,7 @@ describe('refusing paths outside the workspace', () => {
     ]) {
       await expect(files.readText(path)).rejects.toBeInstanceOf(PathRefused);
       await expect(files.writeText(path, 'x')).rejects.toBeInstanceOf(PathRefused);
-      expect(await files.allows(path)).toBe(false);
+      expect(await files.refusalOf(path)).not.toBeNull();
     }
     expect(await readFile(join(outside, 'secret.txt'), 'utf8')).toBe('example secret\n');
   });
@@ -133,42 +127,17 @@ describe('refusing paths outside the workspace', () => {
   });
 });
 
-describe('decidePermission', () => {
-  const options: readonly PermissionOption[] = [
-    { optionId: 'always', kind: 'allow_always' },
-    { optionId: 'once', kind: 'allow_once' },
-    { optionId: 'no', kind: 'reject_once' },
-  ];
-
-  it('allows once when every location is inside the workspace', async () => {
-    const toolCall = { locations: [{ path: join(workspace, 'src', 'a.js') }] };
-    expect(await decidePermission(files, { toolCall, options })).toEqual({
-      outcome: 'selected',
-      optionId: 'once',
-    });
-  });
-
-  it('rejects a request without locations, or with one outside', async () => {
-    for (const locations of [
-      null,
-      [],
-      [{ path: join(workspace, 'src', 'a.js') }, { path: join(outside, 'secret.txt') }],
-      [{ path: join(workspace, '.git', 'config') }],
-    ]) {
-      expect(await decidePermission(files, { toolCall: { locations }, options })).toEqual({
-        outcome: 'selected',
-        optionId: 'no',
-      });
+describe('refusalOf', () => {
+  it('allows a path inside, and says which rule refuses any other', async () => {
+    await linkFolder(outside, join(workspace, 'escape'));
+    expect(await files.refusalOf(join(workspace, 'src', 'new.js'))).toBeNull();
+    for (const [path, refusal] of [
+      [join(outside, 'secret.txt'), 'outside_workspace'],
+      [join(workspace, 'escape', 'secret.txt'), 'outside_workspace'],
+      [join(workspace, '.git', 'config'), 'path_not_allowed'],
+      ['src/lines.txt', 'path_not_allowed'],
+    ] as const) {
+      expect(await files.refusalOf(path), path).toBe(refusal);
     }
-  });
-
-  it('cancels when it cannot answer as the rule says', async () => {
-    const toolCall = { locations: [{ path: join(workspace, 'a.js') }] };
-    expect(
-      await decidePermission(files, {
-        toolCall,
-        options: [{ optionId: 'always', kind: 'allow_always' }],
-      }),
-    ).toEqual({ outcome: 'cancelled' });
   });
 });

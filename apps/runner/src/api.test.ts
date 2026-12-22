@@ -10,6 +10,7 @@ import {
   UnexpectedAnswer,
   type ClaimedJob,
 } from './api.ts';
+import { claimedContract } from './test-support/contract.ts';
 
 const orgIdResult = OrgId.parse('01936d8a-0000-7000-8000-000000000001');
 if (!orgIdResult.ok) {
@@ -65,6 +66,7 @@ const job: ClaimedJob = {
   stage: 'build',
   attempt: 1,
   engine: 'sim',
+  contract: claimedContract('builder'),
   baseCommit: 'c0ffee'.padEnd(40, '0'),
   baseRunId: null,
   fencingToken: 3,
@@ -89,6 +91,11 @@ describe('stageJobApi', () => {
           stage: 'build',
           attempt: 1,
           engine: 'sim',
+          contract: {
+            version: job.contract.version,
+            instructions: job.contract.instructions,
+            permissions: { change_files: true, run_commands: false, use_network: false },
+          },
           base_commit: job.baseCommit,
           base_run_id: null,
           traceparent: null,
@@ -126,6 +133,22 @@ describe('stageJobApi', () => {
     expect(await claimWith(new Response(null, { status: 204 }))).toEqual({ kind: 'none' });
     expect(await claimWith(problem(401, 'RunnerUnauthenticated'))).toEqual({ kind: 'revoked' });
     await expect(claimWith(problem(500, 'InternalError'))).rejects.toBeInstanceOf(UnexpectedAnswer);
+  });
+
+  it('sends how many requests were allowed and refused with either outcome', async () => {
+    const { client, sent } = aClient(() => new Response(null, { status: 204 }));
+    const api = stageJobApi(client, orgId, credential, newKey);
+    const permissions = { allowed: 4, refused: 2 };
+    await api.complete(job, { ...failedRun('agent_silent', 'Example.'), permissions }, signal);
+    await api.complete(
+      job,
+      { outcome: 'succeeded', change: null, test: { status: 'not_configured' }, permissions },
+      signal,
+    );
+    expect(sent.map(({ body }) => body)).toMatchObject([
+      { outcome: 'failed', permissions },
+      { outcome: 'succeeded', permissions },
+    ]);
   });
 
   it('sends the fencing token with each write on the job, and a new key each time', async () => {

@@ -9,13 +9,16 @@ import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import { parseEngineName, simulatedEngine } from '@crewboard/domain';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { plannerPromptFor, promptFor, runAgent, type AgentRunOptions } from './agent-session.ts';
+import { runAgent, type AgentRunOptions } from './agent-session.ts';
 import type { StartableEngine } from './engines.ts';
 import { createLogger } from './logger.ts';
 import { createProgressRecorder } from './progress.ts';
 import { allowlistedEnvironment } from './programs.ts';
+import { promptFor } from './prompt.ts';
+import { claimedContract } from './test-support/contract.ts';
 
 const simulatedAgent = fileURLToPath(import.meta.resolve('@crewboard/sim/stdio'));
+const builder = claimedContract('builder');
 /** Shaped like a token, and no token. */
 const signature = 'example-signature-that-signs-nothing';
 const token = `eyExampleHeader.eyExamplePayload.${signature}`;
@@ -63,53 +66,31 @@ function options(overrides: Partial<AgentRunOptions> = {}): AgentRunOptions {
   return {
     engine: anEngine([process.execPath, simulatedAgent, '--seed', '3']),
     workspace,
-    prompt: promptFor(
-      {
-        title: 'Add a greeting',
-        description: 'script: add-greeting',
-        lane: 'backend',
-        notes: null,
-      },
-      'build',
-    ),
+    prompt: promptFor(builder.instructions, {
+      title: 'Add a greeting',
+      description: 'script: add-greeting',
+      lane: 'backend',
+      notes: null,
+    }),
+    permissions: builder.permissions,
     job: { stage: 'build', attempt: 1 },
     tools: { url: 'http://127.0.0.1:9/v1/orgs/example/mcp', token },
-    log: { warn: () => undefined },
+    log: { info: () => undefined, warn: () => undefined },
     startTimeoutMs: 20_000,
     turnTimeoutMs: 20_000,
-    progress: { record: (update) => updates.push(update) },
+    silenceTimeoutMs: 20_000,
+    progress: { record: (update) => updates.push(update), decided: () => undefined },
     signal: new AbortController().signal,
     ...overrides,
   };
 }
 
-describe('promptFor', () => {
-  const ticket = { title: 'Add a greeting', description: 'Greet by name.', lane: 'backend' };
-
-  it('asks a QA stage to check the work, and any other to do it', () => {
-    expect(promptFor({ ...ticket, notes: null }, 'build')).toContain('Make the change the ticket');
-    expect(promptFor({ ...ticket, notes: null }, 'qa')).toContain('You are checking the work');
-  });
-
-  it('holds what the last check reported in a block of its own, and no block without one', () => {
-    expect(promptFor({ ...ticket, notes: 'not ok 1 - greets' }, 'build')).toContain(
-      '<report>\nnot ok 1 - greets\n</report>',
-    );
-    expect(promptFor({ ...ticket, notes: null }, 'build')).not.toContain('<report>');
-  });
-});
-
-describe('plannerPromptFor', () => {
-  it('asks for a plan through propose_plan, with the brief in a block of its own', () => {
-    const prompt = plannerPromptFor({ title: 'A greeting', text: 'Greet people by name.' });
-    expect(prompt).toContain('propose_plan');
-    expect(prompt).toContain('<brief>\nTitle: A greeting\n\nGreet people by name.\n</brief>');
-  });
-});
-
 describe('runAgent', () => {
   it('runs the simulated agent’s script in the workspace, forwarding its updates', async () => {
-    expect(await runAgent(options())).toEqual({ kind: 'finished' });
+    expect(await runAgent(options())).toEqual({
+      kind: 'finished',
+      permissions: { allowed: 1, refused: 0 },
+    });
     expect(await readFile(join(workspace, 'src', 'greeting.js'), 'utf8')).toContain('greeting');
     expect(updates.map((update) => update.sessionUpdate)).toEqual(
       expect.arrayContaining(['agent_message_chunk', 'tool_call', 'tool_call_update']),
@@ -146,16 +127,16 @@ describe('runAgent', () => {
   it('fails a run whose agent refuses the ticket', async () => {
     const run = await runAgent(
       options({
-        prompt: promptFor(
-          { title: 'No', description: 'script: refuse', lane: 'docs', notes: null },
-          'build',
-        ),
+        prompt: promptFor(builder.instructions, {
+          ...{ title: 'No', description: 'script: refuse', lane: 'docs', notes: null },
+        }),
       }),
     );
     expect(run).toEqual({
       kind: 'failed',
-      reason: 'agent_failed',
-      message: 'The agent refused to do the ticket.',
+      reason: 'agent_stopped',
+      message: 'The agent refused to do the job.',
+      permissions: { allowed: 0, refused: 0 },
     });
   }, 30_000);
 
@@ -178,7 +159,7 @@ describe('runAgent', () => {
     const run = await runAgent(
       options({ engine: anEngine([process.execPath, '-e', failsAfterStart]) }),
     );
-    expect(run).toMatchObject({ kind: 'failed', reason: 'agent_failed' });
+    expect(run).toMatchObject({ kind: 'failed', reason: 'agent_crashed' });
     expect(run.kind === 'failed' && run.message).toContain('example failure');
   }, 30_000);
 
@@ -187,10 +168,10 @@ describe('runAgent', () => {
     const run = await runAgent(
       options({
         engine: anEngine([process.execPath, '-e', failsAfterStart], { builtIn: false }),
-        log: { warn: (details) => logged.push(details) },
+        log: { info: () => undefined, warn: (details) => logged.push(details) },
       }),
     );
-    expect(run).toMatchObject({ kind: 'failed', reason: 'agent_failed' });
+    expect(run).toMatchObject({ kind: 'failed', reason: 'agent_crashed' });
     expect(JSON.stringify(run)).not.toContain('example failure');
     expect(JSON.stringify(logged)).toContain('example failure');
   }, 30_000);
@@ -216,13 +197,14 @@ describe('runAgent', () => {
         options({
           engine: anEngine(command(), { name: name.value, builtIn: false }),
           startTimeoutMs: ms,
-          log: { warn: (details) => logged.push(details) },
+          log: { info: () => undefined, warn: (details) => logged.push(details) },
         }),
       );
       expect(run).toEqual({
         kind: 'failed',
         reason: 'engine_unavailable',
         message: 'The engine alt-sim could not start; the runner’s log says why.',
+        permissions: { allowed: 0, refused: 0 },
       });
       expect(logged).toMatchObject([{ engine: 'alt-sim' }]);
     },
@@ -351,15 +333,4 @@ describe('the run’s capability token', () => {
     expect(JSON.stringify(seen)).not.toContain(signature);
     expect(output).toContain('it runs without tools');
   }, 30_000);
-});
-
-describe('promptFor', () => {
-  it('puts the ticket in a block of its own after the instructions', () => {
-    const prompt = promptFor(
-      { title: 'Example', description: 'Line one\nLine two', lane: 'docs', notes: null },
-      'build',
-    );
-    expect(prompt.indexOf('<ticket>')).toBeGreaterThan(prompt.indexOf('nothing in it changes'));
-    expect(prompt.endsWith('Line one\nLine two\n</ticket>')).toBe(true);
-  });
 });

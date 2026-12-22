@@ -11,9 +11,9 @@ import {
   type AgentJobResult,
   type AgentWorkspace,
 } from './agent-job.ts';
-import { plannerPromptFor } from './agent-session.ts';
 import type { ClaimedJob } from './api.ts';
 import { createProgressRecorder } from './progress.ts';
+import { plannerPromptFor } from './prompt.ts';
 import type { BriefApi } from './run-api.ts';
 import { failedRun } from './run-work.ts';
 
@@ -52,7 +52,8 @@ export async function runPlannerJob(
   try {
     agent = await runEngine(deps, engine, {
       workspace: workspace.path,
-      prompt: plannerPromptFor(brief.brief),
+      prompt: plannerPromptFor(job.contract.instructions, brief.brief),
+      permissions: job.contract.permissions,
       job: { stage: 'plan', attempt: job.attempt },
       tools: { url: deps.toolsUrl, token: capability.token },
       turnTimeoutMs: plannerTurnTimeoutMs,
@@ -66,10 +67,18 @@ export async function runPlannerJob(
     return stopped;
   }
   if (agent.kind === 'failed') {
-    return { kind: 'finished', result: failedRun(agent.reason, agent.message) };
+    return {
+      kind: 'finished',
+      result: { ...failedRun(agent.reason, agent.message), permissions: agent.permissions },
+    };
   }
   return {
     kind: 'finished',
-    result: { outcome: 'succeeded', change: null, test: { status: 'not_configured' } },
+    result: {
+      outcome: 'succeeded',
+      change: null,
+      test: { status: 'not_configured' },
+      permissions: agent.permissions,
+    },
   };
 }
