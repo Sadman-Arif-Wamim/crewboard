@@ -47,6 +47,19 @@ describe('createRedactor', () => {
     expect(redactor.redact(`${signature.slice(-20)}\nend`)).toBe('[redacted]\nend');
   });
 
+  it('removes the longer parts of an engine’s command and its variables’ values too', () => {
+    const own = createRedactor(token, [
+      '--acp',
+      '/opt/example',
+      '/opt/example/agent',
+      'example-key',
+    ]);
+    expect(own.redact('Ran /opt/example/agent --acp in /opt/example with example-key.')).toBe(
+      'Ran [redacted] --acp in [redacted] with [redacted].',
+    );
+    expect(own.heldLength('Its key is example-')).toBe('example-'.length);
+  });
+
   it('leaves ordinary text alone, though it starts or ends like a token', () => {
     for (const text of ['', 'key', 'They said ey', '9 of 789', 'An example']) {
       expect(redactor.redact(text)).toBe(text);
