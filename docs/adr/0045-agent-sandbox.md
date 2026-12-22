@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-22
 - Amends: [ADR 0029](0029-runs-push-their-branch-as-a-bundle.md), [ADR 0043](0043-engines-and-agent-profiles.md), [ADR 0044](0044-role-contracts-and-agent-conformance.md)
+- Amended by: [ADR 0046](0046-runner-secrets-and-redaction.md), under which the gateway removes secrets from what agents send to the board's tools
 
 ## Context
 
