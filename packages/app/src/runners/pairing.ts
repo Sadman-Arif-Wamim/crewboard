@@ -6,6 +6,7 @@ import {
   parseRunnerName,
   requestPairing,
   type ApprovedPairing,
+  type EngineName,
   type InvalidRunnerName,
   type OrganizationNotFound,
   type PairingAlreadyApproved,
@@ -43,7 +44,12 @@ export interface PairingRequestDeps {
 /** A runner asks to pair with the organization. Nobody is signed in; anyone may ask. */
 export function requestRunnerPairing(
   deps: PairingRequestDeps,
-  input: { readonly orgId: OrgId; readonly name: string },
+  input: {
+    readonly orgId: OrgId;
+    readonly name: string;
+    /** The engines it says it can start. */
+    readonly engines: readonly EngineName[];
+  },
   signal: CancellationSignal,
 ): Promise<
   Result<RequestedPairing, InvalidRunnerName | OrganizationNotFound | TooManyPairingRequests>
@@ -57,7 +63,12 @@ export function requestRunnerPairing(
       input.orgId,
       deps.clock.nowEpochMs(),
       (organization) =>
-        requestPairing(deps, { orgId: input.orgId, name: name.value, organization }),
+        requestPairing(deps, {
+          orgId: input.orgId,
+          name: name.value,
+          engines: input.engines,
+          organization,
+        }),
       signal,
     );
   });

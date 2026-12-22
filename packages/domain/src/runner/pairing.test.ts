@@ -6,6 +6,7 @@ import {
 } from '@crewboard/kernel/testing';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { defaultRunnerEngines } from '../engine/engine.ts';
 import {
   approvePairing,
   attemptsLeft,
@@ -46,6 +47,7 @@ function aRequest(seed = 1) {
   const requested = requestPairing(deps, {
     orgId,
     name: aName(),
+    engines: defaultRunnerEngines,
     organization: { kind: 'found', pendingCount: 0 },
   });
   if (!requested.ok) {
@@ -106,6 +108,7 @@ describe('requestPairing', () => {
       requestedAtEpochMs: startEpochMs,
       expiresAtEpochMs: startEpochMs + pairingLifetimeMs,
       failedCodeAttempts: 0,
+      engines: ['sim'],
     });
     expect(pairingLifetimeMs).toBe(600_000);
     expect(code).toMatch(/^[A-HJKMNP-TV-Z2-9]{4}-[A-HJKMNP-TV-Z2-9]{4}$/);
@@ -129,6 +132,7 @@ describe('requestPairing', () => {
     const requested = requestPairing(deps, {
       orgId: OrgId.generate(deps.ids),
       name: aName(),
+      engines: defaultRunnerEngines,
       organization: { kind: 'found', pendingCount: 0 },
     });
     expect(requested.ok && requested.value.code).toBe('9999-9999');
@@ -139,6 +143,7 @@ describe('requestPairing', () => {
       {
         orgId: OrgId.generate(deps.ids),
         name: aName(),
+        engines: defaultRunnerEngines,
         organization: { kind: 'found', pendingCount: 0 },
       },
     );
@@ -152,6 +157,7 @@ describe('requestPairing', () => {
       requestPairing(deps, {
         orgId,
         name: aName(),
+        engines: defaultRunnerEngines,
         organization: { kind: 'found', pendingCount: maxPendingPairings - 1 },
       }).ok,
     ).toBe(true);
@@ -159,6 +165,7 @@ describe('requestPairing', () => {
       requestPairing(deps, {
         orgId,
         name: aName(),
+        engines: defaultRunnerEngines,
         organization: { kind: 'found', pendingCount: maxPendingPairings },
       }),
     ).toEqual({
@@ -179,6 +186,7 @@ describe('requestPairing for an organization that does not exist', () => {
       requestPairing(deps, {
         orgId: OrgId.generate(deps.ids),
         name: aName(),
+        engines: defaultRunnerEngines,
         organization: { kind: 'missing' },
       }),
     ).toEqual({
@@ -225,6 +233,7 @@ describe('approvePairing', () => {
         expiresAtEpochMs: pairing.expiresAtEpochMs,
         approvedBy: approver,
         approvedAtEpochMs: now,
+        engines: ['sim'],
       },
     });
   });

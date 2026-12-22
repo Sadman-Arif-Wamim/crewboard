@@ -13,6 +13,7 @@ import {
   TicketId,
   UserId,
 } from '@crewboard/kernel';
+import { enginesField } from '../agent-profiles/agent-profile-rows.ts';
 import {
   dateField,
   integerField,
@@ -21,10 +22,10 @@ import {
   stringField,
 } from '../rows.ts';
 
-export const runnerColumns = 'id, org_id, name, approved_by, paired_at, last_seen_at';
+export const runnerColumns = 'id, org_id, name, approved_by, paired_at, last_seen_at, engines';
 
 export const pairingColumns =
-  'id, org_id, name, requested_at, expires_at, failed_code_attempts, approved_by, approved_at, claimed_at, runner_id';
+  'id, org_id, name, engines, requested_at, expires_at, failed_code_attempts, approved_by, approved_at, claimed_at, runner_id';
 
 function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly ok: false }): T {
   if (!result.ok) {
@@ -41,6 +42,7 @@ export function runnerFrom(row: unknown): Runner {
     approvedBy: parsed(UserId.parse(stringField(row, 'approved_by'))),
     pairedAtEpochMs: dateField(row, 'paired_at').getTime(),
     lastSeenAtEpochMs: dateField(row, 'last_seen_at').getTime(),
+    engines: enginesField(row),
   };
 }
 
@@ -75,6 +77,7 @@ export function pairingFrom(row: unknown): RunnerPairing {
     name: parsed(parseRunnerName(stringField(row, 'name'))),
     requestedAtEpochMs: dateField(row, 'requested_at').getTime(),
     expiresAtEpochMs: dateField(row, 'expires_at').getTime(),
+    engines: enginesField(row),
   };
   const approvedBy = nullableStringField(row, 'approved_by');
   const approvedAt = nullableDateField(row, 'approved_at');

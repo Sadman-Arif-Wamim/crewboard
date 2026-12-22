@@ -1,6 +1,7 @@
 import type { PairingCodes, RunnerRegistry, RunnerStore, Tracer } from '@crewboard/app';
 import type { OrgTransaction } from '@crewboard/db';
 import {
+  maxRunnerEngines,
   maxRunnerNameLength,
   type OrganizationNotFound,
   type PairingNotFound,
@@ -56,6 +57,14 @@ export const runnerName = z
     `What the runner calls itself: 1 to ${String(maxRunnerNameLength)} characters, without control characters. Untrusted: shown only as text.`,
   );
 
+/** What a runner sends about its engines (ADR 0043). */
+export const reportedEngines = z
+  .array(z.string())
+  .max(maxRunnerEngines)
+  .describe(
+    'The names of the engines the runner can start now: lowercase letters, digits and hyphens. Left out, the simulated agent alone, sim. Never send what an engine starts.',
+  );
+
 export const pendingPairingSchema = z.object({
   id: z.string(),
   name: runnerName,
@@ -82,6 +91,9 @@ export const runnerSchema = z.object({
     })
     .nullable()
     .describe('The stage job the runner holds a lease on; null unless it is working.'),
+  engines: z
+    .array(z.string())
+    .describe('The engines it said it can start when it last asked for a job, by name.'),
   last_seen_at: z.string().describe('UTC, ISO 8601. Recorded at most every 30 seconds.'),
   paired_at: z.string().describe('UTC, ISO 8601.'),
 });

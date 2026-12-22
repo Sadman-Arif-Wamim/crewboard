@@ -9,8 +9,10 @@ import {
   revokeRunner,
 } from '@crewboard/app';
 import {
+  defaultRunnerEngines,
   maxRunnerNameLength,
   pairingPollIntervalSeconds,
+  parseRunnerEngines,
   tooManyPairingRequests,
 } from '@crewboard/domain';
 import { err, ok, OrgId, RunnerId, RunnerPairingId } from '@crewboard/kernel';
@@ -40,6 +42,7 @@ import {
   pairingParams,
   pairingPath,
   pendingPairingSchema,
+  reportedEngines,
   runnerName,
   runnerSchema,
   sendDomainProblem,
@@ -67,7 +70,10 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
       'Needs no credential. The runner shows the code in its log and keeps the poll secret; an admin approves by typing the code. The request expires after 10 minutes. Each client may ask 10 times in 10 minutes, and an organization holds at most 20 waiting requests.',
     tags,
     params: orgParams,
-    body: z.object({ name: z.string().max(maxRunnerNameLength * 4) }),
+    body: z.object({
+      name: z.string().max(maxRunnerNameLength * 4),
+      engines: reportedEngines.optional(),
+    }),
     response: {
       201: z.object({
         pairing_id: z.string(),
@@ -83,7 +89,7 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
     },
     problems: {
       404: 'There is no organization with this ID',
-      422: 'The name is invalid',
+      422: 'The name, or the name of an engine, is invalid',
       429: 'Too many requests to pair, from this client or waiting in the organization',
     },
     handler: async ({ request, reply, params, body }) => {
@@ -99,9 +105,13 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
       if (!orgId.ok) {
         return sendDomainProblem(request, reply, organizationNotFound);
       }
+      const engines = parseRunnerEngines(body.engines ?? defaultRunnerEngines);
+      if (!engines.ok) {
+        return sendDomainProblem(request, reply, engines.error);
+      }
       const requested = await requestRunnerPairing(
         pairingDeps,
-        { orgId: orgId.value, name: body.name },
+        { orgId: orgId.value, name: body.name, engines: engines.value },
         requestSignalOf(request),
       );
       if (!requested.ok) {
@@ -360,6 +370,7 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
                   stage: currentJob.stage,
                   lease_expires_at: isoTime(currentJob.leaseExpiresAtEpochMs),
                 },
+          engines: [...runner.engines],
           last_seen_at: isoTime(runner.lastSeenAtEpochMs),
           paired_at: isoTime(runner.pairedAtEpochMs),
         })),

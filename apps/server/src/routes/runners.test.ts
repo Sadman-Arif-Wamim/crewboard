@@ -115,12 +115,13 @@ function askToPair(
   name = 'build-box',
   remoteAddress = '192.0.2.10',
   org: string = orgId,
+  engines?: readonly string[],
 ): Promise<LightMyRequestResponse> {
   return server.inject({
     method: 'POST',
     url: `/v1/orgs/${org}/runner-pairings`,
     remoteAddress,
-    payload: { name },
+    payload: { name, ...(engines === undefined ? {} : { engines }) },
   });
 }
 
@@ -202,6 +203,11 @@ describe('POST /v1/orgs/{org_id}/runner-pairings', () => {
       status: 404,
       code: 'OrganizationNotFound',
     });
+  });
+
+  it('refuses the name of an engine that is not one', async () => {
+    const response = await askToPair('build-box', '192.0.2.10', orgId, ['Not An Engine']);
+    expect(response.json()).toMatchObject({ status: 422, code: 'InvalidEngineName' });
   });
 
   it('limits each client, apart from the others', async () => {
@@ -373,6 +379,7 @@ describe('runners', () => {
           name: 'build-box',
           status: 'idle',
           current_job: null,
+          engines: ['sim'],
           last_seen_at: at(0),
           paired_at: at(0),
         },

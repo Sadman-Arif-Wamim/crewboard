@@ -8,6 +8,7 @@ import {
   type Result,
   type UserId,
 } from '@crewboard/kernel';
+import type { EngineName } from '../engine/engine.ts';
 import { randomBytes } from '../identity/random-bytes.ts';
 import type { RunnerNotFound, RunnerUnauthenticated } from './errors.ts';
 import type { ClaimedPairing, RunnerName } from './pairing.ts';
@@ -29,6 +30,8 @@ export interface Runner {
   readonly approvedBy: UserId;
   readonly pairedAtEpochMs: number;
   readonly lastSeenAtEpochMs: number;
+  /** The engines it last said it can start, by name (ADR 0043). */
+  readonly engines: readonly EngineName[];
 }
 
 /**
@@ -101,6 +104,7 @@ export function decideRunnerPaired(pairing: ClaimedPairing): RunnerPairedDecisio
       approvedBy: pairing.approvedBy,
       pairedAtEpochMs: pairing.claimedAtEpochMs,
       lastSeenAtEpochMs: pairing.claimedAtEpochMs,
+      engines: pairing.engines,
     },
     event: {
       type: 'RunnerPaired',

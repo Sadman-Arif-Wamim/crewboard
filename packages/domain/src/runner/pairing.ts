@@ -11,6 +11,7 @@ import {
   type RunnerId,
   type UserId,
 } from '@crewboard/kernel';
+import type { EngineName } from '../engine/engine.ts';
 import { randomBytes } from '../identity/random-bytes.ts';
 import type {
   InvalidRunnerName,
@@ -77,6 +78,8 @@ interface PairingBase {
   readonly name: RunnerName;
   readonly requestedAtEpochMs: number;
   readonly expiresAtEpochMs: number;
+  /** The engines the runner said it can start when it asked. */
+  readonly engines: readonly EngineName[];
 }
 
 /** Waiting for a person to type its code. */
@@ -147,6 +150,7 @@ export function requestPairing(
   input: {
     readonly orgId: OrgId;
     readonly name: RunnerName;
+    readonly engines: readonly EngineName[];
     readonly organization: PairingOrganization;
   },
 ): Result<RequestedPairing, OrganizationNotFound | TooManyPairingRequests> {
@@ -169,6 +173,7 @@ export function requestPairing(
       name: input.name,
       requestedAtEpochMs: now,
       expiresAtEpochMs: now + pairingLifetimeMs,
+      engines: input.engines,
       failedCodeAttempts: 0,
     },
     code: `${characters.slice(0, 4).join('')}-${characters.slice(4).join('')}`,
@@ -262,6 +267,7 @@ export function approvePairing(
     name: pairing.name,
     requestedAtEpochMs: pairing.requestedAtEpochMs,
     expiresAtEpochMs: pairing.expiresAtEpochMs,
+    engines: pairing.engines,
     approvedBy: input.approvedBy,
     approvedAtEpochMs: nowEpochMs,
   });
