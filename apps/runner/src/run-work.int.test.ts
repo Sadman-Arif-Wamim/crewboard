@@ -259,6 +259,7 @@ describe('runTests', () => {
     env: allowlistedEnvironment(process.env),
     timeoutMs,
     signal,
+    redact: (text: string) => text,
   });
 
   it('passes, fails or times out by what the command does', async () => {

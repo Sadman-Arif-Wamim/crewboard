@@ -185,6 +185,8 @@ export async function runTests(
     readonly cwd: string;
     readonly env: Readonly<Record<string, string>>;
     readonly timeoutMs: number;
+    /** Takes secrets out of the output: the code may print what the agent left in a file. */
+    readonly redact: (text: string) => string;
     readonly signal: AbortSignal;
     readonly start?: StartProgram;
   },
@@ -203,7 +205,10 @@ export async function runTests(
   } catch (error) {
     if (error instanceof ProgramNotStarted) {
       // A command that cannot start is a failed test, and its output says why.
-      return { status: 'failed', exitCode: null, durationMs: 0, outputTail: error.message };
+      return {
+        ...{ status: 'failed', exitCode: null, durationMs: 0 },
+        outputTail: options.redact(error.message),
+      };
     }
     throw error;
   }

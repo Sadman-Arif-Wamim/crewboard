@@ -59,6 +59,11 @@ export interface AgentRunOptions {
   readonly workspace: string;
   /** Starts the agent: in the sandbox, or on this machine, which is the default (ADR 0045). */
   readonly start?: StartProgram;
+  /**
+   * Whether a failed run's message may quote a configured engine's error output, redacted. Only in
+   * the sandbox, where it cannot describe the operator's machine (ADR 0046). False unless given.
+   */
+  readonly quotesErrorOutput?: boolean;
   readonly prompt: string;
   /** What the role's contract lets the agent do when it asks. */
   readonly permissions: RolePermissions;
@@ -134,7 +139,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
   const requests = agentRequests({
     files,
     permissions: options.permissions,
-    redact: (text) => redactor.redact(text),
+    redact: redactor.redact,
     update: (update) => {
       updates.record(update);
     },
@@ -165,7 +170,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
   });
 
   const { name, builtIn } = options.engine;
-  const saidNow = () => redactor.redact(stderr.text(500)).trim();
+  const saidNow = () => stderr.text(500, redactor.redact).trim();
   /** The engine did not start. The server learns only its name; the runner's log says why. */
   const unavailable = (detail: string): AgentRun => {
     options.log.warn(
@@ -367,9 +372,11 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
     const reason = error instanceof AgentExited ? 'agent_crashed' : 'agent_failed';
     const said = saidNow();
     if (!builtIn && said !== '') {
-      // What another vendor's agent prints may describe the machine, so it stays on it.
       options.log.warn({ engine: name, said }, 'the agent failed');
-      return failed(reason, detail);
+      if (options.quotesErrorOutput !== true) {
+        // What another vendor's agent prints may describe the machine, so it stays on it.
+        return failed(reason, detail);
+      }
     }
     return failed(reason, said === '' ? detail : `${detail} It said: ${said}`);
   } finally {
