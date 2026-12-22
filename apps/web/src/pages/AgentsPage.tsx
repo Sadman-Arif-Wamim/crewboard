@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouteContext } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PendingPairing, Runner } from '../api.ts';
+import { AgentProfileSection } from '../components/AgentProfileSection.tsx';
 import { ApproveRunnerDialog } from '../components/ApproveRunnerDialog.tsx';
 import { RevokeRunnerDialog } from '../components/RevokeRunnerDialog.tsx';
 import { Skeleton } from '../components/Skeleton.tsx';
@@ -16,6 +17,7 @@ import {
   timeLeft,
   workingWords,
 } from '../runners.ts';
+import { engineListText } from '../agent-profile.ts';
 import { canManageRunners } from '../organization.ts';
 import './AgentsPage.css';
 
@@ -169,6 +171,7 @@ export function AgentsPage() {
                   <tr>
                     <th scope="col">Name</th>
                     <th scope="col">Status</th>
+                    <th scope="col">Engines</th>
                     <th scope="col">Working on</th>
                     <th scope="col">Lease</th>
                     <th scope="col">Last seen</th>
@@ -187,6 +190,13 @@ export function AgentsPage() {
                         <span className={`agents-status agents-status-${runner.status}`}>
                           {statusLabel(runner.status)}
                         </span>
+                      </td>
+                      <td>
+                        {runner.engines.length === 0 ? (
+                          <span className="agents-none">None work</span>
+                        ) : (
+                          <span className="mono">{engineListText(runner.engines)}</span>
+                        )}
                       </td>
                       <td>
                         {runner.current_job === null ? (
@@ -237,6 +247,12 @@ export function AgentsPage() {
             </div>
           )}
         </section>
+
+        <AgentProfileSection
+          organizationId={organization.id}
+          runners={runners.data}
+          manages={manages}
+        />
       </div>
       <ApproveRunnerDialog
         organizationId={organization.id}

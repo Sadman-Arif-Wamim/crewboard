@@ -81,8 +81,18 @@ export interface FakeRunner {
     readonly stage: string;
     readonly lease_expires_at: string;
   } | null;
+  /** The engines it said it can start, by name. */
+  readonly engines: readonly string[];
   readonly last_seen_at: string;
   readonly paired_at: string;
+}
+
+/** Which engines may fill each role, as the API sends it. */
+export interface FakeAgentProfile {
+  readonly revision: number;
+  readonly planner: readonly string[];
+  readonly builder: readonly string[];
+  readonly qa: readonly string[];
 }
 
 /** A ticket's review as the API sends it, with the diff the fake answers for it. */
@@ -136,6 +146,7 @@ interface FakeState {
   pairings: FakePairing[];
   /** The organization's paired runners, in the order they were paired. */
   runners: FakeRunner[];
+  agentProfile: FakeAgentProfile;
   /** Every ticket's reviews, oldest first; a ticket's latest is the last naming it. */
   reviews: FakeReview[];
   /** How long a decision takes to be answered, so a test can see the buttons pending. */
@@ -276,6 +287,7 @@ export function aFakeRunner(overrides: Partial<FakeRunner> = {}): FakeRunner {
     name: `runner-${String(runnerCount)}`,
     status: 'idle',
     current_job: null,
+    engines: ['sim'],
     last_seen_at: now,
     paired_at: now,
     ...overrides,
@@ -386,9 +398,9 @@ function textOf(body: Readonly<Record<string, unknown>>, field: string): string 
 }
 
 const runnersPath =
-  /^\/v1\/orgs\/([^/]+)\/(runner-pairings|runners)(?:\/([^/]+)(?:\/(approve))?)?$/;
+  /^\/v1\/orgs\/([^/]+)\/(runner-pairings|runners|agent-profile)(?:\/([^/]+)(?:\/(approve))?)?$/;
 
-/** Lists, approves and revokes runners as the server does, once the person is a member. */
+/** Lists, approves and revokes runners, and edits the agent profile, as the server does, once the person is a member. */
 function answerRunners(
   api: FakeApi,
   request: Request,
@@ -406,6 +418,18 @@ function answerRunners(
           expires_at,
         })),
       });
+    case 'GET agent-profile':
+      return json(200, state.agentProfile);
+    case 'PUT agent-profile': {
+      const { revision } = state.agentProfile;
+      if (request.headers()['if-match'] !== `"${String(revision)}"`) {
+        return problem(412, 'AgentProfileChanged', 'Someone edited the profile meanwhile.');
+      }
+      // Safe: the page checks what it sends, and a test reads the result back.
+      const engines = bodyOf(request) as Omit<FakeAgentProfile, 'revision'>;
+      state.agentProfile = { ...engines, revision: revision + 1 };
+      return json(200, state.agentProfile, eventSeqHeader(state));
+    }
     case 'GET runners':
       return json(200, { items: state.runners, next_cursor: null });
     case 'POST runner-pairings/:id/approve': {
@@ -762,6 +786,7 @@ export async function aFakeApi(
       events: [],
       pairings: [],
       runners: [],
+      agentProfile: { revision: 0, planner: ['sim'], builder: ['sim'], qa: ['sim'] },
       reviews: [],
       decisionDelayMs: 0,
       ...overrides,

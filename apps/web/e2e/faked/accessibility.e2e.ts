@@ -111,6 +111,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByRole('button', { name: 'Revoke laptop' }).click();
       await expect(page.getByRole('dialog', { name: 'Revoke runner' })).toBeVisible();
       await expectNoAxeViolations(page);
+      await page.keyboard.press('Escape');
+
+      await page.getByRole('button', { name: 'Edit engines' }).click();
+      await page.getByLabel('Builder').fill('');
+      await page.getByRole('button', { name: 'Save engines' }).click();
+      await expect(page.getByLabel('Builder')).toHaveAttribute('aria-invalid', 'true');
+      await expectNoAxeViolations(page);
     });
 
     test('the create-project dialog, with and without an error', async ({ page }) => {
