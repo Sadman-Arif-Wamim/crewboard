@@ -61,7 +61,7 @@ function anEngine(steps: readonly AgentStep[], builtIn = true): StartableEngine 
     command: [process.execPath, scriptedAgent, JSON.stringify(steps)],
     env: allowlistedEnvironment(process.env),
     builtIn,
-    secrets: [],
+    ...{ secrets: [], keys: [] },
     allowHosts: [],
   };
 }

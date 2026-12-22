@@ -147,7 +147,7 @@ function deps(
         command: [...builtInAgentCommand(), '--seed', '5'],
         env: allowlistedEnvironment(process.env),
         builtIn: true,
-        secrets: [],
+        ...{ secrets: [], keys: [] },
         allowHosts: [],
       },
     ]),

@@ -50,6 +50,11 @@ export interface RunnerConfig {
    * when not set: the runner then offers its built-in simulated agent alone.
    */
   readonly engineFile: string | undefined;
+  /**
+   * The file that holds secrets for engines (ADR 0046), an absolute path. Undefined when not set:
+   * engines then get variables from the runner's environment alone.
+   */
+  readonly secretsFile: string | undefined;
   readonly isolation: Isolation;
   /** How long an agent may take to answer initialize, and then session/new. */
   readonly agentStartTimeoutMs: number;
@@ -125,6 +130,10 @@ const environmentSchema = z.object({
     .min(1_048_576, 'Expected at least 1 MiB, 1048576.')
     .default(1_073_741_824),
   CREWBOARD_RUNNER_CONFIG_FILE: z
+    .string()
+    .default('')
+    .refine((path) => path === '' || isAbsolute(path), 'Expected an absolute path.'),
+  CREWBOARD_RUNNER_SECRETS_FILE: z
     .string()
     .default('')
     .refine((path) => path === '' || isAbsolute(path), 'Expected an absolute path.'),
@@ -221,6 +230,10 @@ export function parseConfig(
     },
     engineFile:
       values.CREWBOARD_RUNNER_CONFIG_FILE === '' ? undefined : values.CREWBOARD_RUNNER_CONFIG_FILE,
+    secretsFile:
+      values.CREWBOARD_RUNNER_SECRETS_FILE === ''
+        ? undefined
+        : values.CREWBOARD_RUNNER_SECRETS_FILE,
     isolation,
     agentStartTimeoutMs: values.CREWBOARD_RUNNER_AGENT_START_TIMEOUT_MS,
     agentSilenceTimeoutMs: values.CREWBOARD_RUNNER_AGENT_SILENCE_TIMEOUT_MS,

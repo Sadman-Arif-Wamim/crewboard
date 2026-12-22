@@ -1,12 +1,17 @@
 // The runner's credential, kept in its own data folder (ADR 0027). Only the runner's own user may
-// read it: the folder is 0700 and the file 0600, written whole or not at all. On start the runner
-// refuses a file that others could read or that another user owns, rather than use a credential
-// that may have leaked. Windows has no such modes, so there the checks are skipped.
+// read it: the folder is 0700 and the file 0600, written whole or not at all, and one that others
+// could read is refused (private-file.ts).
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promises';
+import { chmod, mkdir, open, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { err, ok, OrgId, RunnerId, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
+import {
+  hasPosixModes,
+  readPrivateFile,
+  type PrivateFileOptions,
+  type PrivateFileProblem,
+} from './private-file.ts';
 
 export const credentialFileName = 'credential.json';
 
@@ -19,10 +24,7 @@ export interface StoredCredential {
 }
 
 /** Why the credential file cannot be used. Its contents never appear in a message. */
-export type CredentialFileProblem =
-  | { readonly kind: 'readable-by-others'; readonly mode: number }
-  | { readonly kind: 'owned-by-another-user' }
-  | { readonly kind: 'malformed' };
+export type CredentialFileProblem = PrivateFileProblem | { readonly kind: 'malformed' };
 
 const fileSchema = z.strictObject({
   version: z.literal(1),
@@ -31,49 +33,25 @@ const fileSchema = z.strictObject({
   credential: z.string().startsWith('crewboard_runner_'),
 });
 
-function isMissing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
-}
-
-export interface CredentialFileOptions {
+export interface CredentialFileOptions extends PrivateFileOptions {
   /** The runner's data folder. */
   readonly dir: string;
-  /** Whether files have POSIX owners and modes. Defaults to every platform but Windows. */
-  readonly posix?: boolean;
-  /** The runner's own user ID. Defaults to the process's. */
-  readonly uid?: number;
-}
-
-function posixOf(options: CredentialFileOptions): boolean {
-  return options.posix ?? process.platform !== 'win32';
 }
 
 /** The stored credential; undefined before the runner first pairs. */
 export async function readCredential(
   options: CredentialFileOptions,
 ): Promise<Result<StoredCredential | undefined, CredentialFileProblem>> {
-  const path = join(options.dir, credentialFileName);
-  let text: string;
-  try {
-    if (posixOf(options)) {
-      const stats = await stat(path);
-      if (stats.uid !== (options.uid ?? process.getuid?.())) {
-        return err({ kind: 'owned-by-another-user' });
-      }
-      if ((stats.mode & 0o077) !== 0) {
-        return err({ kind: 'readable-by-others', mode: stats.mode & 0o777 });
-      }
-    }
-    text = await readFile(path, 'utf8');
-  } catch (error) {
-    if (isMissing(error)) {
-      return ok(undefined);
-    }
-    throw error;
+  const read = await readPrivateFile(join(options.dir, credentialFileName), options);
+  if (!read.ok) {
+    return read;
+  }
+  if (read.value === undefined) {
+    return ok(undefined);
   }
   let json: unknown;
   try {
-    json = JSON.parse(text);
+    json = JSON.parse(read.value);
   } catch {
     return err({ kind: 'malformed' });
   }
@@ -95,7 +73,7 @@ export async function writeCredential(
   stored: StoredCredential,
 ): Promise<void> {
   await mkdir(options.dir, { recursive: true, mode: 0o700 });
-  if (posixOf(options)) {
+  if (hasPosixModes(options)) {
     // mkdir leaves an existing folder as it was, and the umask may have widened a new one.
     await chmod(options.dir, 0o700);
   }
