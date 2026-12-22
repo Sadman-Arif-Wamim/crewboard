@@ -14,8 +14,15 @@ import {
 } from '@crewboard/domain';
 import type { Git } from '@crewboard/git';
 import { stageRole } from '@crewboard/pipeline-spec';
-import { promptFor, runAgent, type PromptTicket } from './agent-session.ts';
+import {
+  promptFor,
+  runAgent,
+  type AgentRun,
+  type AgentRunOptions,
+  type PromptTicket,
+} from './agent-session.ts';
 import type { ClaimedJob } from './api.ts';
+import type { EngineSet, StartableEngine } from './engines.ts';
 import { createRedactor } from './redact.ts';
 import type { CapabilityApi } from './run-api.ts';
 import { createProgressRecorder, type ProgressAnswer } from './progress.ts';
@@ -58,11 +65,10 @@ export interface AgentJobDeps {
   /** Where the organization's agents reach the board's tools over MCP. */
   readonly toolsUrl: string;
   readonly git: Git;
-  readonly agent: {
-    readonly command: readonly [string, ...string[]];
-    readonly env: Readonly<Record<string, string>>;
-    readonly startTimeoutMs: number;
-  };
+  /** The engines the runner offers: a job names the one to run it with (ADR 0043). */
+  readonly engines: EngineSet;
+  /** How long an agent may take to answer initialize, and then session/new. */
+  readonly startTimeoutMs: number;
   readonly tests: { readonly env: Readonly<Record<string, string>>; readonly timeoutMs: number };
   /** Where the job's branch bundle is written before it is pushed. */
   bundlePathOf(job: ClaimedJob): string;
@@ -90,6 +96,32 @@ function finished(result: StageJobResult): AgentJobResult {
 /** The simulated agent that ships with the runner, started over stdio by the same Node. */
 export function builtInAgentCommand(): readonly [string, ...string[]] {
   return [process.execPath, fileURLToPath(import.meta.resolve('@crewboard/sim/stdio'))];
+}
+
+/** A job that names an engine this runner does not offer. No other one is run in its place. */
+export function noSuchEngine(job: ClaimedJob): AgentJobResult {
+  return finished(
+    failedRun('engine_unavailable', `The runner does not offer the engine ${job.engine}.`),
+  );
+}
+
+/** Runs the job's agent. An engine that could not start is no longer offered (ADR 0043). */
+export async function runEngine(
+  deps: Pick<AgentJobDeps, 'engines' | 'startTimeoutMs' | 'log'>,
+  engine: StartableEngine,
+  options: Omit<AgentRunOptions, 'engine' | 'startTimeoutMs' | 'log'>,
+): Promise<AgentRun> {
+  const run = await runAgent({
+    ...options,
+    engine,
+    startTimeoutMs: deps.startTimeoutMs,
+    log: deps.log,
+  });
+  if (run.kind === 'failed' && run.reason === 'engine_unavailable') {
+    deps.engines.drop(engine.name);
+    deps.log.warn({ engine: engine.name }, 'not offering this engine again until a restart');
+  }
+  return run;
 }
 
 function isAborted(signal: AbortSignal): boolean {
@@ -140,6 +172,10 @@ export async function runAgentJob(
     throw new Error('A planner’s job was handed to a ticket’s run.');
   }
   const ticketId = job.ticketId;
+  const engine = deps.engines.find(job.engine);
+  if (engine === undefined) {
+    return noSuchEngine(job);
+  }
   const baseCommit = parseCommitId(job.baseCommit);
   if (!baseCommit.ok) {
     return finished(failedRun('invalid_job', 'The server sent a base commit that does not parse.'));
@@ -158,7 +194,7 @@ export async function runAgentJob(
   if (capability.kind !== 'capability') {
     return stopped;
   }
-  const redactor = createRedactor(capability.token);
+  const redactor = createRedactor(capability.token, engine.secrets);
 
   const progress = createProgressRecorder({
     send: (entries) => deps.api.sendProgress(job, entries, signal),
@@ -166,13 +202,11 @@ export async function runAgentJob(
   });
   let agent;
   try {
-    agent = await runAgent({
-      ...deps.agent,
+    agent = await runEngine(deps, engine, {
       workspace: workspace.path,
       prompt: promptFor(ticket.ticket, role),
       job: { stage: role, attempt: job.attempt },
       tools: { url: deps.toolsUrl, token: capability.token },
-      log: deps.log,
       turnTimeoutMs: found.stage.timeoutMinutes * 60_000,
       progress,
       signal,

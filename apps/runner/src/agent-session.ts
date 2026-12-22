@@ -14,6 +14,7 @@ import {
 import { maxRunFailureMessageLength } from '@crewboard/domain';
 import { currentTraceCarrier } from '@crewboard/telemetry';
 import { cleanOutput, OutputTail, startProgram, stopGraceMs } from './programs.ts';
+import type { StartableEngine } from './engines.ts';
 import type { ProgressRecorder } from './progress.ts';
 import { createRedactor, redactUpdates } from './redact.ts';
 import {
@@ -118,9 +119,8 @@ export interface AgentTools {
 }
 
 export interface AgentRunOptions {
-  /** The agent's executable and arguments. */
-  readonly command: readonly [string, ...string[]];
-  readonly env: Readonly<Record<string, string>>;
+  /** The agent to start: its command, its environment, and what of them must not be reported. */
+  readonly engine: StartableEngine;
   readonly workspace: string;
   readonly prompt: string;
   /** The job's stage role and attempt, which session/new tells the agent (ADR 0040). */
@@ -136,11 +136,14 @@ export interface AgentRunOptions {
   readonly signal: AbortSignal;
 }
 
+/** `engine_unavailable`: the agent never answered `initialize`, so it did none of the work. */
+export type AgentFailure = 'agent_failed' | 'agent_timed_out' | 'engine_unavailable';
+
 export type AgentRun =
   | { readonly kind: 'finished' }
   | {
       readonly kind: 'failed';
-      readonly reason: 'agent_failed' | 'agent_timed_out';
+      readonly reason: AgentFailure;
       readonly message: string;
     }
   | { readonly kind: 'stopped' };
@@ -186,9 +189,9 @@ function clientFor(files: WorkspaceFiles, progress: AgentRunOptions['progress'])
 
 /** Runs the agent to the end of its turn, or stops it; never throws for what the agent does. */
 export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
-  const redactor = createRedactor(options.tools.token);
+  const redactor = createRedactor(options.tools.token, options.engine.secrets);
   const updates = redactUpdates(redactor, options.progress.record);
-  const failed = (reason: 'agent_failed' | 'agent_timed_out', message: string): AgentRun => ({
+  const failed = (reason: AgentFailure, message: string): AgentRun => ({
     kind: 'failed',
     reason,
     message:
@@ -199,15 +202,29 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
   });
   const files = await openWorkspaceFiles(options.workspace);
   const program = startProgram({
-    command: options.command,
+    command: options.engine.command,
     cwd: files.root,
-    env: options.env,
+    env: options.engine.env,
   });
   const stderr = new OutputTail(4096);
   program.stderr.on('data', (chunk: Buffer) => {
     stderr.push(chunk);
   });
 
+  const { name, builtIn } = options.engine;
+  const saidNow = () => redactor.redact(stderr.text(500)).trim();
+  /** The engine did not start. The server learns only its name; the runner's log says why. */
+  const unavailable = (detail: string): AgentRun => {
+    options.log.warn(
+      { engine: name, detail: redactor.redact(detail), said: saidNow() },
+      'the engine could not start',
+    );
+    return failed(
+      'engine_unavailable',
+      `The engine ${name} could not start; the runner’s log says why.`,
+    );
+  };
+  const start = { answered: false };
   let ending: Ending | undefined;
   let timer: NodeJS.Timeout | undefined;
   let notifyCancel: (() => Promise<void>) | undefined;
@@ -256,6 +273,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
           `The agent speaks ACP version ${String(initialized.protocolVersion)}; the runner speaks ${String(PROTOCOL_VERSION)}.`,
         );
       }
+      start.answered = true;
       deadline(options.startTimeoutMs, 'session/new');
       const offersTools = initialized.agentCapabilities?.mcpCapabilities?.http === true;
       if (!offersTools) {
@@ -329,14 +347,22 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
     }
   } catch (error) {
     const why: Ending | undefined = ending;
-    if (why?.kind === 'timed-out') {
-      return failed('agent_timed_out', why.message);
-    }
     if (why?.kind === 'stopped') {
       return { kind: 'stopped' };
     }
     const detail = error instanceof Error ? error.message : 'The agent failed.';
-    const said = redactor.redact(stderr.text(500)).trim();
+    if (!start.answered) {
+      return unavailable(why?.kind === 'timed-out' ? why.message : detail);
+    }
+    if (why?.kind === 'timed-out') {
+      return failed('agent_timed_out', why.message);
+    }
+    const said = saidNow();
+    if (!builtIn && said !== '') {
+      // What another vendor's agent prints may describe the machine, so it stays on it.
+      options.log.warn({ engine: name, said }, 'the agent failed');
+      return failed('agent_failed', detail);
+    }
     return failed('agent_failed', said === '' ? detail : `${detail} It said: ${said}`);
   } finally {
     clearTimeout(timer);

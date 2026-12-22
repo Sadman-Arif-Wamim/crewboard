@@ -1,4 +1,9 @@
-import { parseCommitId, type StageJobResult } from '@crewboard/domain';
+import {
+  defaultRunnerEngines,
+  parseCommitId,
+  type EngineName,
+  type StageJobResult,
+} from '@crewboard/domain';
 import { createManualClock, createSeededRandom } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
 import type { ClaimAnswer, ClaimedJob, FencedAnswer, StageJobApi } from './api.ts';
@@ -32,6 +37,7 @@ const aJob: ClaimedJob = {
   runId: '01936d8a-0000-7000-8000-000000000013',
   stage: 'build',
   attempt: 1,
+  engine: 'sim',
   baseCommit: 'c0ffee'.padEnd(40, '0'),
   baseRunId: null,
   fencingToken: 3,
@@ -67,9 +73,11 @@ function aLoop(script: {
   readonly renewals?: Scripted<FencedAnswer>[];
   readonly completions?: Scripted<FencedAnswer>[];
   readonly handler?: JobHandler;
+  readonly engines?: () => readonly EngineName[];
 }) {
   const clock = createManualClock({ startEpochMs: Date.UTC(2027, 0, 15, 8) });
   const calls: string[] = [];
+  const claimed: (readonly EngineName[])[] = [];
   const logs: { readonly level: string; readonly message: string }[] = [];
   const pending: PendingSleep[] = [];
   const waiters: ((sleep: PendingSleep) => void)[] = [];
@@ -78,7 +86,8 @@ function aLoop(script: {
     return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
   };
   const api: StageJobApi = {
-    claim: () => {
+    claim: (engines) => {
+      claimed.push(engines);
       calls.push('claim');
       return answer(script.claims, { kind: 'none' });
     },
@@ -102,6 +111,7 @@ function aLoop(script: {
     {
       api,
       handler: script.handler ?? failsEveryJob,
+      engines: script.engines ?? (() => defaultRunnerEngines),
       clock,
       random: createSeededRandom(7),
       sleep: (durationMs, signal) =>
@@ -147,7 +157,7 @@ function aLoop(script: {
       ? new Promise((resolve) => waiters.push(resolve))
       : Promise.resolve(sleep);
   };
-  return { loop, calls, logs, nextSleep, clock };
+  return { loop, claimed, calls, logs, nextSleep, clock };
 }
 
 /** A handler the test finishes, which records the signal it was given. */
@@ -235,6 +245,25 @@ describe('startClaimLoop', () => {
     await expect
       .poll(() => calls)
       .toEqual(['claim', 'complete succeeded', 'complete failed', 'claim']);
+    await loop.stop();
+  });
+
+  it('names the engines the runner has at each claim, down to none', async () => {
+    let engines = defaultRunnerEngines;
+    const { loop, claimed } = aLoop({
+      claims: [{ kind: 'claimed', job: aJob }],
+      engines: () => engines,
+      handler: {
+        run: () => {
+          engines = [];
+          return Promise.resolve({
+            kind: 'finished',
+            result: failedRun('engine_unavailable', 'The engine sim could not start.'),
+          });
+        },
+      },
+    });
+    await expect.poll(() => claimed).toEqual([['sim'], []]);
     await loop.stop();
   });
 

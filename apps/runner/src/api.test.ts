@@ -1,3 +1,4 @@
+import { defaultRunnerEngines } from '@crewboard/domain';
 import { OrgId } from '@crewboard/kernel';
 import { createCrewboardClient } from '@crewboard/sdk';
 import { describe, expect, it } from 'vitest';
@@ -63,6 +64,7 @@ const job: ClaimedJob = {
   runId: '01936d8a-0000-7000-8000-000000000013',
   stage: 'build',
   attempt: 1,
+  engine: 'sim',
   baseCommit: 'c0ffee'.padEnd(40, '0'),
   baseRunId: null,
   fencingToken: 3,
@@ -86,6 +88,7 @@ describe('stageJobApi', () => {
           run_id: job.runId,
           stage: 'build',
           attempt: 1,
+          engine: 'sim',
           base_commit: job.baseCommit,
           base_run_id: null,
           traceparent: null,
@@ -97,7 +100,9 @@ describe('stageJobApi', () => {
         },
       }),
     );
-    expect(await stageJobApi(client, orgId, credential, newKey).claim(signal)).toEqual({
+    expect(
+      await stageJobApi(client, orgId, credential, newKey).claim(defaultRunnerEngines, signal),
+    ).toEqual({
       kind: 'claimed',
       job,
     });
@@ -107,14 +112,17 @@ describe('stageJobApi', () => {
         path: `/v1/orgs/${orgId}/stage-jobs/claim`,
         authorization: `Bearer ${credential}`,
         idempotencyKey: expect.stringMatching(/^key-\d+$/) as unknown,
-        body: undefined,
+        body: { engines: ['sim'] },
       },
     ]);
   });
 
   it('answers nothing to claim, a revoked credential, and throws on anything else', async () => {
     const claimWith = (response: Response) =>
-      stageJobApi(aClient(() => response).client, orgId, credential, newKey).claim(signal);
+      stageJobApi(aClient(() => response).client, orgId, credential, newKey).claim(
+        defaultRunnerEngines,
+        signal,
+      );
     expect(await claimWith(new Response(null, { status: 204 }))).toEqual({ kind: 'none' });
     expect(await claimWith(problem(401, 'RunnerUnauthenticated'))).toEqual({ kind: 'revoked' });
     await expect(claimWith(problem(500, 'InternalError'))).rejects.toBeInstanceOf(UnexpectedAnswer);
@@ -227,7 +235,9 @@ describe('pairingApi', () => {
         poll_interval_seconds: 5,
       }),
     );
-    expect(await pairingApi(client, orgId).requestPairing('runner-1', signal)).toEqual({
+    expect(
+      await pairingApi(client, orgId).requestPairing('runner-1', defaultRunnerEngines, signal),
+    ).toEqual({
       kind: 'requested',
       pairing: {
         pairingId: 'pairing-1',
@@ -273,7 +283,9 @@ describe('pairingApi', () => {
 
   it('tells an unknown organization apart', async () => {
     const { client } = aClient(() => problem(404, 'OrganizationNotFound'));
-    expect(await pairingApi(client, orgId).requestPairing('runner-1', signal)).toEqual({
+    expect(
+      await pairingApi(client, orgId).requestPairing('runner-1', defaultRunnerEngines, signal),
+    ).toEqual({
       kind: 'unknown-organization',
     });
   });

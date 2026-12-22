@@ -1,3 +1,4 @@
+import { defaultRunnerEngines } from '@crewboard/domain';
 import { createSeededRandom } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
 import type {
@@ -54,7 +55,7 @@ function aPairingRun(script: {
         warn: (details, message) => logs.push({ details, message }),
       },
     },
-    'runner-1',
+    { name: 'runner-1', engines: defaultRunnerEngines },
     controller.signal,
   );
   return { ended, waits, logs, controller };

@@ -2,7 +2,7 @@
 // request; the SDK retries what is worth retrying and sends an Idempotency-Key with every write.
 // An answer the runner has no plan for throws, and the caller backs off and tries again later.
 import { randomUUID } from 'node:crypto';
-import type { StageJobReleaseReason, StageJobResult } from '@crewboard/domain';
+import type { EngineName, StageJobReleaseReason, StageJobResult } from '@crewboard/domain';
 import type { OrgId } from '@crewboard/kernel';
 import type { CrewboardClient } from '@crewboard/sdk';
 import { completionBodyOf } from './completion.ts';
@@ -40,6 +40,8 @@ export interface ClaimedJob {
   readonly runId: string;
   readonly stage: string;
   readonly attempt: number;
+  /** The engine to run it with, by name: one the runner said it has (ADR 0043). */
+  readonly engine: string;
   /** The commit on the project's main the job starts from. */
   readonly baseCommit: string;
   /** The ticket's earlier run whose branch holds the base commit; null when main does. */
@@ -64,7 +66,8 @@ export type FencedAnswer =
 
 /** The runner's calls, once paired. Each rejects on an answer it has no plan for. */
 export interface StageJobApi {
-  claim(signal: AbortSignal): Promise<ClaimAnswer>;
+  /** Claims a job one of `engines` may run; the server keeps them as what the runner has. */
+  claim(engines: readonly EngineName[], signal: AbortSignal): Promise<ClaimAnswer>;
   renew(job: ClaimedJob, signal: AbortSignal): Promise<FencedAnswer>;
   release(
     job: ClaimedJob,
@@ -97,7 +100,11 @@ export interface RepositoryApi {
 }
 
 export interface PairingApi {
-  requestPairing(name: string, signal: AbortSignal): Promise<PairingRequestAnswer>;
+  requestPairing(
+    name: string,
+    engines: readonly EngineName[],
+    signal: AbortSignal,
+  ): Promise<PairingRequestAnswer>;
   pollPairing(pairing: RequestedPairing, signal: AbortSignal): Promise<PairingPollAnswer>;
 }
 
@@ -127,10 +134,10 @@ function bearer(token: string) {
 
 export function pairingApi(client: CrewboardClient, orgId: OrgId): PairingApi {
   return {
-    requestPairing: async (name, signal) => {
+    requestPairing: async (name, engines, signal) => {
       const { data, error, response } = await client.POST('/v1/orgs/{org_id}/runner-pairings', {
         params: { path: { org_id: orgId } },
-        body: { name },
+        body: { name, engines: [...engines] },
         signal,
       });
       if (data !== undefined) {
@@ -213,9 +220,10 @@ export function stageJobApi(
   });
 
   return {
-    claim: async (signal) => {
+    claim: async (engines, signal) => {
       const { data, error, response } = await client.POST('/v1/orgs/{org_id}/stage-jobs/claim', {
         params: { path: { org_id: orgId }, header: { 'idempotency-key': newKey() } },
+        body: { engines: [...engines] },
         headers,
         signal,
       });
@@ -233,6 +241,7 @@ export function stageJobApi(
             runId: data.job.run_id,
             stage: data.job.stage,
             attempt: data.job.attempt,
+            engine: data.job.engine,
             baseCommit: data.job.base_commit,
             baseRunId: data.job.base_run_id,
             fencingToken: data.lease.fencing_token,
