@@ -22,6 +22,7 @@ describe('buildOpenApiDocument', () => {
       '/v1/me/passkeys',
       '/v1/me/passkeys/options',
       '/v1/me/passkeys/{passkey_id}',
+      '/v1/orgs/{org_id}/agent-profile',
       '/v1/orgs/{org_id}/events/stream',
       '/v1/orgs/{org_id}/projects',
       '/v1/orgs/{org_id}/projects/{project_id}/briefs',
@@ -57,6 +58,20 @@ describe('buildOpenApiDocument', () => {
       '/v1/orgs/{org_id}/stage-jobs/{job_id}/ticket',
       '/v1/seeds',
     ]);
+  });
+
+  it('marks a body a request may leave out as optional, and any other as required', async () => {
+    // Safe: @fastify/swagger always returns an OpenAPI document with these two routes.
+    const { paths } = (await buildOpenApiDocument()) as {
+      paths: Record<string, { post?: { requestBody?: unknown }; put?: { requestBody?: unknown } }>;
+    };
+    expect(paths['/v1/orgs/{org_id}/stage-jobs/claim']?.post?.requestBody).toMatchObject({
+      required: false,
+      content: { 'application/json': { schema: { type: 'object' } } },
+    });
+    expect(paths['/v1/orgs/{org_id}/agent-profile']?.put?.requestBody).toMatchObject({
+      required: true,
+    });
   });
 
   it('serializes to the same bytes every time, ending in a newline', async () => {

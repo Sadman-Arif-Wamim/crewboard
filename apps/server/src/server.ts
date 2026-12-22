@@ -15,13 +15,14 @@ import {
   registerErrorHandling,
 } from './http/error-handler.ts';
 import { registerFencedWriteGuard } from './http/fenced-write.ts';
-import { createOpenApiTransform } from './http/openapi-transform.ts';
+import { createOpenApiTransform, withOptionalBodies } from './http/openapi-transform.ts';
 import { registerWriteGuard } from './http/idempotency.ts';
 import { requestLogFields, responseLogFields } from './http/log-serializers.ts';
 import { registerRequestSignal } from './http/request-signal.ts';
 import { registerSecurityHeaders, securityHeaders } from './http/security-headers.ts';
 import { problemJsonSchema } from './http/problems.ts';
 import { registerMcpRoute } from './mcp/route.ts';
+import { registerAgentProfileRoutes } from './routes/agent-profile.ts';
 import { registerBriefRoutes } from './routes/briefs.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
@@ -124,6 +125,10 @@ export async function buildServer(
       },
     },
     transform: createOpenApiTransform(),
+    transformObject: (document) =>
+      'openapiObject' in document
+        ? withOptionalBodies(document.openapiObject)
+        : document.swaggerObject,
   });
 
   // Before the origin check, which reads the session cookie.
@@ -161,6 +166,10 @@ export async function buildServer(
     ...routeDeps,
     registry: deps.runners.registry,
     briefReader: deps.tickets.briefReader,
+  });
+  registerAgentProfileRoutes(app, {
+    ...routeDeps,
+    agentProfiles: deps.stageJobs.agentProfiles,
   });
   registerMcpRoute(app, {
     ...deps.stageJobs.agentTools,
