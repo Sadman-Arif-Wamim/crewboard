@@ -39,7 +39,7 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
  * An organization with a member, a project with two tickets, one waiting for the other, an
  * idempotency record, a paired runner holding a stage job of the first ticket, with one progress
  * entry, an artifact and a request for a review, a merge of the other ticket, a request to pair
- * another runner, and a brief with a planner's job and its proposal.
+ * another runner, a brief with a planner's job and its proposal, and an agent profile.
  */
 export async function aPopulatedOrganization(
   owner: DatabasePool,
@@ -173,7 +173,24 @@ export async function aPopulatedOrganization(
     [plannerJobId, orgId, projectId, briefId, RunId.generate(ids), exampleBaseCommit],
   );
   await aPlanProposal(owner, ids, { orgId, projectId, briefId, jobId: plannerJobId });
+  await anAgentProfile(owner, { orgId, updatedBy: userId, builder: ['sim'] });
   return { orgId, userId, projectId };
+}
+
+/** The organization's agent profile: `builder` for that role, the simulated agent for the others. */
+export async function anAgentProfile(
+  owner: DatabasePool,
+  profile: {
+    readonly orgId: OrgId;
+    readonly updatedBy: UserId;
+    readonly builder: readonly string[];
+  },
+): Promise<void> {
+  await owner.query(
+    `INSERT INTO agent_profiles (org_id, revision, planner, builder, qa, updated_by, updated_at)
+     VALUES ($1, 1, '{sim}', $2, '{sim}', $3, now())`,
+    [profile.orgId, profile.builder, profile.updatedBy],
+  );
 }
 
 /** A project of the organization whose repository is ready, as a worker records it. */
@@ -340,9 +357,9 @@ export async function aQueuedStageJob(
   await owner.query(
     `INSERT INTO stage_jobs (
        id, org_id, project_id, ticket_id, run_id, stage, attempt, base_commit, queued_at, status,
-       fencing_token, traceparent
+       fencing_token, traceparent, role
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $10, $9, $7, 'queued', $8, $11)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $10, $9, $7, 'queued', $8, $11, $12)`,
     [
       id,
       job.orgId,
@@ -355,6 +372,7 @@ export async function aQueuedStageJob(
       job.baseCommit ?? exampleBaseCommit,
       job.attempt ?? 1,
       job.traceparent ?? null,
+      job.stage === 'qa' ? 'qa' : 'builder',
     ],
   );
   return id;

@@ -36,6 +36,7 @@ const scopedTables = [
   ['events', 'org_id'],
   ['outbox', 'org_id'],
   ['idempotency_records', 'org_id'],
+  ['agent_profiles', 'org_id'],
   ['runners', 'org_id'],
   ['runner_pairings', 'org_id'],
   ['stage_jobs', 'org_id'],

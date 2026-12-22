@@ -90,6 +90,7 @@ describe('migrate against Postgres', () => {
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
     );
     expect(tables.rows.map((row) => row.tablename)).toEqual([
+      'agent_profiles',
       'briefs',
       'events',
       'idempotency_records',
