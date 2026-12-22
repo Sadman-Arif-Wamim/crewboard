@@ -37,6 +37,11 @@ export interface RunnerConfig {
   readonly engineFile: string | undefined;
   /** How long an agent may take to answer initialize, and then session/new. */
   readonly agentStartTimeoutMs: number;
+  /**
+   * How long an agent may send nothing during its turn before it is stopped. Real models think for
+   * a long time; the stage's own timeout still applies.
+   */
+  readonly agentSilenceTimeoutMs: number;
   /** How long a stage's test command may run. */
   readonly testTimeoutMs: number;
 }
@@ -113,6 +118,12 @@ const environmentSchema = z.object({
     .min(1_000)
     .max(600_000)
     .default(30_000),
+  CREWBOARD_RUNNER_AGENT_SILENCE_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .max(86_400_000)
+    .default(600_000),
   CREWBOARD_RUNNER_TEST_TIMEOUT_MS: z.coerce
     .number()
     .int()
@@ -160,6 +171,7 @@ export function parseConfig(
     engineFile:
       values.CREWBOARD_RUNNER_CONFIG_FILE === '' ? undefined : values.CREWBOARD_RUNNER_CONFIG_FILE,
     agentStartTimeoutMs: values.CREWBOARD_RUNNER_AGENT_START_TIMEOUT_MS,
+    agentSilenceTimeoutMs: values.CREWBOARD_RUNNER_AGENT_SILENCE_TIMEOUT_MS,
     testTimeoutMs: values.CREWBOARD_RUNNER_TEST_TIMEOUT_MS,
   });
 }

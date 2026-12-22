@@ -28,6 +28,7 @@ describe('parseConfig', () => {
         claims: { idlePollMs: 5_000, maxBackoffMs: 60_000 },
         engineFile: undefined,
         agentStartTimeoutMs: 30_000,
+        agentSilenceTimeoutMs: 600_000,
         testTimeoutMs: 600_000,
       },
     });
@@ -47,6 +48,7 @@ describe('parseConfig', () => {
         CREWBOARD_RUNNER_MAX_BUNDLE_BYTES: '2097152',
         CREWBOARD_RUNNER_CONFIG_FILE: '/etc/crewboard/runner.json',
         CREWBOARD_RUNNER_AGENT_START_TIMEOUT_MS: '5000',
+        CREWBOARD_RUNNER_AGENT_SILENCE_TIMEOUT_MS: '900000',
         CREWBOARD_RUNNER_TEST_TIMEOUT_MS: '120000',
         HOSTNAME: 'ignored',
       }),
@@ -63,6 +65,7 @@ describe('parseConfig', () => {
         claims: { idlePollMs: 1_000, maxBackoffMs: 30_000 },
         engineFile: '/etc/crewboard/runner.json',
         agentStartTimeoutMs: 5_000,
+        agentSilenceTimeoutMs: 900_000,
         testTimeoutMs: 120_000,
       },
     });

@@ -29,8 +29,13 @@ export interface ProgressDeps {
   readonly log: { warn(details: Record<string, unknown>, message: string): void };
 }
 
+/** What the runner answered when the agent asked for something. */
+export type PermissionEntry = Extract<ProgressEntry, { kind: 'permission' }>;
+
 export interface ProgressRecorder {
   record(update: SessionUpdate): void;
+  /** Records a decision of the runner's own on a request of the agent's (ADR 0044). */
+  decided(entry: PermissionEntry): void;
   /** Sends what is waiting, and stops; resolves once every batch has been answered. */
   close(): Promise<void>;
 }
@@ -233,8 +238,17 @@ export function createProgressRecorder(deps: ProgressDeps): ProgressRecorder {
     changed();
   }
 
+  function decided(entry: PermissionEntry): void {
+    if (stopped || closed) {
+      return;
+    }
+    waiting.push({ ...entry, title: entry.title.slice(0, maxProgressTitleLength) });
+    changed();
+  }
+
   return {
     record,
+    decided,
     close: async () => {
       closed = true;
       flush();

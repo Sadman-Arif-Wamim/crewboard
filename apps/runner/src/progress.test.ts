@@ -114,6 +114,27 @@ describe('createProgressRecorder', () => {
     }
   });
 
+  it('sends the runner’s decisions in their place among the agent’s words', async () => {
+    const { recorder, sent } = aRecorder();
+    const refused = {
+      tool: 'execute',
+      decision: 'refused',
+      reason: 'commands_not_allowed',
+    } as const;
+    recorder.record(message('Running the tests.'));
+    recorder.decided({ kind: 'permission', title: 'x'.repeat(600), ...refused });
+    recorder.record(message('Going on without.'));
+    await recorder.close();
+    recorder.decided({ kind: 'permission', title: 'Too late', ...refused });
+    expect(sent).toEqual([
+      [
+        { kind: 'message', text: 'Running the tests.' },
+        { kind: 'permission', title: 'x'.repeat(512), ...refused },
+        { kind: 'message', text: 'Going on without.' },
+      ],
+    ]);
+  });
+
   it('stops sending once the job holds as much progress as it may, saying so once', async () => {
     const { recorder, sent, warnings } = aRecorder(() => 'limit-reached');
     recorder.record(message('First.'));
