@@ -2,7 +2,7 @@
 // lease every third of the lease's duration, then complete it or give it back. With nothing to
 // claim it waits the idle interval; after failures it backs off exponentially. Every wait has
 // jitter, so runners started together do not claim in step.
-import type { StageJobReleaseReason, StageJobResult } from '@crewboard/domain';
+import type { EngineName, StageJobReleaseReason, StageJobResult } from '@crewboard/domain';
 import type { Clock, Random } from '@crewboard/kernel';
 import type { ClaimedJob, FencedAnswer, StageJobApi } from './api.ts';
 import type { JobHandler, JobResult } from './job-handler.ts';
@@ -17,6 +17,8 @@ export interface ClaimLoopLog {
 export interface ClaimLoopDeps {
   readonly api: StageJobApi;
   readonly handler: JobHandler;
+  /** The engines the runner offers, asked before each claim, since one that fails is dropped. */
+  readonly engines: () => readonly EngineName[];
   readonly clock: Clock;
   readonly random: Random;
   /** Resolves after `durationMs`; rejects as soon as `signal` aborts. */
@@ -120,6 +122,7 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
         ...(job.briefId === null ? { ticket_id: job.ticketId } : { brief_id: job.briefId }),
         stage: job.stage,
         attempt: job.attempt,
+        engine: job.engine,
       },
       'claimed a job',
     );
@@ -219,7 +222,7 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
     while (!isStopping()) {
       let answer;
       try {
-        answer = await api.claim(stopping.signal);
+        answer = await api.claim(deps.engines(), stopping.signal);
       } catch (error) {
         if (isStopping()) {
           break;

@@ -4,8 +4,14 @@
 // pushes nothing and runs no tests. Whether a plan was proposed is the server's to say: it refuses
 // a planner's success without one, and the claim loop then fails the job.
 import type { ProgressEntry } from '@crewboard/domain';
-import type { AgentJobDeps, AgentJobResult, AgentWorkspace } from './agent-job.ts';
-import { plannerPromptFor, runAgent } from './agent-session.ts';
+import {
+  noSuchEngine,
+  runEngine,
+  type AgentJobDeps,
+  type AgentJobResult,
+  type AgentWorkspace,
+} from './agent-job.ts';
+import { plannerPromptFor } from './agent-session.ts';
 import type { ClaimedJob } from './api.ts';
 import { createProgressRecorder } from './progress.ts';
 import type { BriefApi } from './run-api.ts';
@@ -26,6 +32,10 @@ export async function runPlannerJob(
   workspace: AgentWorkspace,
   signal: AbortSignal,
 ): Promise<AgentJobResult> {
+  const engine = deps.engines.find(job.engine);
+  if (engine === undefined) {
+    return noSuchEngine(job);
+  }
   const brief = await deps.api.briefOf(job, signal);
   if (brief.kind !== 'brief') {
     return stopped;
@@ -40,13 +50,11 @@ export async function runPlannerJob(
   });
   let agent;
   try {
-    agent = await runAgent({
-      ...deps.agent,
+    agent = await runEngine(deps, engine, {
       workspace: workspace.path,
       prompt: plannerPromptFor(brief.brief),
       job: { stage: 'plan', attempt: job.attempt },
       tools: { url: deps.toolsUrl, token: capability.token },
-      log: deps.log,
       turnTimeoutMs: plannerTurnTimeoutMs,
       progress,
       signal,

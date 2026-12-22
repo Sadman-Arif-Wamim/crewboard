@@ -1,3 +1,4 @@
+import { defaultRunnerEngines } from '@crewboard/domain';
 import { createRequire } from 'node:module';
 import { createSeededRandom, createManualClock } from '@crewboard/kernel/testing';
 import {
@@ -42,6 +43,7 @@ const job: ClaimedJob = {
   runId: 'example-run',
   stage: 'build',
   attempt: 1,
+  engine: 'sim',
   baseCommit: 'c0ffee'.padEnd(40, '0'),
   baseRunId: null,
   fencingToken: 1,
@@ -87,6 +89,7 @@ it('runs and completes a claimed job in the trace it was queued in', async () =>
           return { kind: 'finished', result: failedRun('agent_failed', 'An example.') };
         },
       },
+      engines: () => defaultRunnerEngines,
       clock: createManualClock({ startEpochMs: 1_800_000_000_000 }),
       random: createSeededRandom(39),
       sleep: (_durationMs, signal) =>

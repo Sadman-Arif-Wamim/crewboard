@@ -8,6 +8,7 @@ import { RunnerId } from '@crewboard/kernel';
 import { systemClock, systemRandom } from '@crewboard/kernel/system';
 import { createCrewboardClient } from '@crewboard/sdk';
 import { createUseCaseTracer, type Telemetry } from '@crewboard/telemetry';
+import { simulatedEngine } from '@crewboard/domain';
 import { builtInAgentCommand, runAgentJob } from './agent-job.ts';
 import { runPlannerJob } from './planner-job.ts';
 import { pairingApi, repositoryApi, stageJobApi } from './api.ts';
@@ -21,6 +22,13 @@ import {
   writeCredential,
   type StoredCredential,
 } from './credential-file.ts';
+import {
+  checkEngine,
+  createEngineSet,
+  readEngineFile,
+  type EngineSet,
+  type StartableEngine,
+} from './engines.ts';
 import { createLogger, type Logger } from './logger.ts';
 import { pairRunner } from './pairing.ts';
 import { allowlistedEnvironment } from './programs.ts';
@@ -50,6 +58,7 @@ async function exitWith(code: number, logger: Logger, telemetry: Telemetry): Pro
 /** The credential from the data folder, or a new one from pairing; undefined if stopped first. */
 async function credentialOf(
   config: RunnerConfig,
+  engines: EngineSet,
   logger: Logger,
   telemetry: Telemetry,
   signal: AbortSignal,
@@ -76,7 +85,7 @@ async function credentialOf(
       sleep: abortableSleep,
       log: logger,
     },
-    config.name,
+    { name: config.name, engines: engines.names() },
     signal,
   );
   switch (paired.kind) {
@@ -88,7 +97,7 @@ async function credentialOf(
     case 'refused':
       logger.fatal(
         { code: paired.code },
-        'the server refused the runner’s name, CREWBOARD_RUNNER_NAME',
+        'the server refused the runner’s name, CREWBOARD_RUNNER_NAME, or the name of an engine',
       );
       return exitWith(1, logger, telemetry);
     case 'paired': {
@@ -109,6 +118,45 @@ async function credentialOf(
       return credential;
     }
   }
+}
+
+/**
+ * The engines this machine can start: the simulated agent, and each of the configuration file's
+ * whose program and variables are there. A file that cannot be read stops the runner.
+ */
+async function enginesOf(
+  config: RunnerConfig,
+  logger: Logger,
+  telemetry: Telemetry,
+): Promise<EngineSet> {
+  const configured = await readEngineFile(config.engineFile);
+  if (!configured.ok) {
+    logger.fatal(`CREWBOARD_RUNNER_CONFIG_FILE: ${configured.error.message}`);
+    return exitWith(1, logger, telemetry);
+  }
+  const startable: StartableEngine[] = [
+    {
+      name: simulatedEngine,
+      command: builtInAgentCommand(),
+      env: allowlistedEnvironment(process.env),
+      builtIn: true,
+      secrets: [],
+    },
+  ];
+  for (const engine of configured.value) {
+    const checked = await checkEngine(engine, process.env, logger);
+    if (checked !== undefined) {
+      startable.push(checked);
+    }
+  }
+  const engines = createEngineSet(startable);
+  logger.info({ engines: engines.names() }, 'offering these engines');
+  if (startable.length === 1) {
+    logger.warn(
+      'this runner offers only the built-in simulated agent: it plays scripts, not real work. List a real agent in the file CREWBOARD_RUNNER_CONFIG_FILE names.',
+    );
+  }
+  return engines;
 }
 
 export async function startRunner(config: RunnerConfig, telemetry: Telemetry): Promise<void> {
@@ -141,16 +189,9 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
   process.once('SIGINT', onSignal);
 
   logger.info({ runner_name: config.name, org_id: config.orgId }, 'runner starting');
-  const agentCommand = config.agent.command ?? builtInAgentCommand();
-  if (config.agent.command === undefined) {
-    logger.warn(
-      'CREWBOARD_RUNNER_AGENT_COMMAND is not set, so this runner uses the built-in simulated agent: it plays scripts, not real work. Set it to run a real agent.',
-    );
-  }
-  // Read now, so a variable the configuration names but the host lacks is simply absent.
-  const agentEnv = allowlistedEnvironment(process.env, config.agent.passEnv);
+  const engines = await enginesOf(config, logger, telemetry);
   const testEnv = allowlistedEnvironment(process.env);
-  const stored = await credentialOf(config, logger, telemetry, stopping.signal);
+  const stored = await credentialOf(config, engines, logger, telemetry, stopping.signal);
   if (stored === undefined) {
     return;
   }
@@ -169,7 +210,8 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
     api: runApi(downloads, config.orgId, stored.credential),
     toolsUrl: `${config.serverUrl}/v1/orgs/${config.orgId}/mcp`,
     git,
-    agent: { command: agentCommand, env: agentEnv, startTimeoutMs: config.agent.startTimeoutMs },
+    engines,
+    startTimeoutMs: config.agentStartTimeoutMs,
     tests: { env: testEnv, timeoutMs: config.testTimeoutMs },
     // The downloads folder is swept at startup, so a bundle a crash left is removed then.
     bundlePathOf: (job: { readonly id: string }) =>
@@ -196,6 +238,7 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
               : runPlannerJob(run, job, workspace, signal),
         },
       ),
+      engines: () => engines.names(),
       clock: systemClock,
       random: systemRandom,
       sleep: abortableSleep,

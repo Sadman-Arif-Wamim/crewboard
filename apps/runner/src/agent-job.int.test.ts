@@ -4,7 +4,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseCommitId, type ProgressEntry } from '@crewboard/domain';
+import { parseCommitId, simulatedEngine, type ProgressEntry } from '@crewboard/domain';
 import { createGit, type Git } from '@crewboard/git';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -15,6 +15,7 @@ import {
   type BranchPush,
 } from './agent-job.ts';
 import type { ClaimedJob } from './api.ts';
+import { createEngineSet } from './engines.ts';
 import { allowlistedEnvironment } from './programs.ts';
 
 const git: Git = createGit({ timeoutMs: 30_000, host: process.env });
@@ -89,6 +90,7 @@ function aJob(): ClaimedJob {
     runId: 'example-run',
     stage: 'build',
     attempt: 1,
+    engine: 'sim',
     baseCommit,
     baseRunId: null,
     fencingToken: 1,
@@ -136,11 +138,16 @@ function deps(
     },
     toolsUrl: 'http://127.0.0.1:9/v1/orgs/example/mcp',
     git,
-    agent: {
-      command: [...builtInAgentCommand(), '--seed', '5'],
-      env: allowlistedEnvironment(process.env),
-      startTimeoutMs: 20_000,
-    },
+    engines: createEngineSet([
+      {
+        name: simulatedEngine,
+        command: [...builtInAgentCommand(), '--seed', '5'],
+        env: allowlistedEnvironment(process.env),
+        builtIn: true,
+        secrets: [],
+      },
+    ]),
+    startTimeoutMs: 20_000,
     tests: { env: allowlistedEnvironment(process.env), timeoutMs: 20_000 },
     bundlePathOf: () => join(root, 'branch.bundle'),
     log: { warn: () => undefined },
@@ -278,6 +285,13 @@ describe('runAgentJob with the simulated agent', () => {
       kind: 'finished',
       result: { reason: 'branch_too_large', change: null },
     });
+  }, 60_000);
+
+  it('never runs another engine in place of one it does not offer', async () => {
+    workspace = await aWorkspace({ 'README.md': 'Example\n' });
+    const run = await runAgentJob(deps(), { ...aJob(), engine: 'alt-sim' }, workspace, signal);
+    expect(run).toMatchObject({ kind: 'finished', result: { reason: 'engine_unavailable' } });
+    expect(sentProgress).toEqual([]);
   }, 60_000);
 
   it('fails a job whose stage the pipeline at the base commit cannot run', async () => {

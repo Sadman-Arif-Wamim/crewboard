@@ -1,6 +1,7 @@
 // A runner's first start (ADR 0026): it asks to pair, logs the code for a member to type on the
 // Agents page, and polls until the request is approved and its credential collected. A request
 // that expires unapproved is replaced by a new one, with a new code.
+import type { EngineName } from '@crewboard/domain';
 import type { Random } from '@crewboard/kernel';
 import type { PairingApi, RequestedPairing } from './api.ts';
 import { backoffMs } from './claim-loop.ts';
@@ -26,12 +27,16 @@ export type PairingEnd =
 
 const backoff = { initialMs: 1_000, maxMs: 60_000 };
 
-/** Pairs the runner as `name`. Ends early, `stopped`, once `signal` aborts. */
+/**
+ * Pairs the runner as `name`, telling the server which engines it has. Ends early, `stopped`, once
+ * `signal` aborts.
+ */
 export async function pairRunner(
   deps: PairingDeps,
-  name: string,
+  runner: { readonly name: string; readonly engines: readonly EngineName[] },
   signal: AbortSignal,
 ): Promise<PairingEnd> {
+  const { name, engines } = runner;
   const { api, random, log } = deps;
   let failures = 0;
   // A function, not `signal.aborted` inline: it changes while the run awaits, which the type
@@ -69,7 +74,10 @@ export async function pairRunner(
   };
 
   while (!isStopped()) {
-    const requested = await withRetries(() => api.requestPairing(name, signal), 'ask to pair');
+    const requested = await withRetries(
+      () => api.requestPairing(name, engines, signal),
+      'ask to pair',
+    );
     if (requested === undefined) {
       break;
     }

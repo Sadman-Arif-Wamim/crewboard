@@ -26,7 +26,8 @@ describe('parseConfig', () => {
         logLevel: 'info',
         shutdownTimeoutMs: 10_000,
         claims: { idlePollMs: 5_000, maxBackoffMs: 60_000 },
-        agent: { command: undefined, passEnv: [], startTimeoutMs: 30_000 },
+        engineFile: undefined,
+        agentStartTimeoutMs: 30_000,
         testTimeoutMs: 600_000,
       },
     });
@@ -44,8 +45,7 @@ describe('parseConfig', () => {
         CREWBOARD_RUNNER_IDLE_POLL_MS: '1000',
         CREWBOARD_RUNNER_MAX_BACKOFF_MS: '30000',
         CREWBOARD_RUNNER_MAX_BUNDLE_BYTES: '2097152',
-        CREWBOARD_RUNNER_AGENT_COMMAND: '["/usr/local/bin/example-agent","--acp"]',
-        CREWBOARD_RUNNER_AGENT_PASS_ENV: 'EXAMPLE_AGENT_API_KEY, EXAMPLE_PROXY',
+        CREWBOARD_RUNNER_CONFIG_FILE: '/etc/crewboard/runner.json',
         CREWBOARD_RUNNER_AGENT_START_TIMEOUT_MS: '5000',
         CREWBOARD_RUNNER_TEST_TIMEOUT_MS: '120000',
         HOSTNAME: 'ignored',
@@ -61,11 +61,8 @@ describe('parseConfig', () => {
         logLevel: 'debug',
         shutdownTimeoutMs: 2_500,
         claims: { idlePollMs: 1_000, maxBackoffMs: 30_000 },
-        agent: {
-          command: ['/usr/local/bin/example-agent', '--acp'],
-          passEnv: ['EXAMPLE_AGENT_API_KEY', 'EXAMPLE_PROXY'],
-          startTimeoutMs: 5_000,
-        },
+        engineFile: '/etc/crewboard/runner.json',
+        agentStartTimeoutMs: 5_000,
         testTimeoutMs: 120_000,
       },
     });
@@ -105,19 +102,25 @@ describe('parseConfig', () => {
     expect(config.ok ? '' : config.error.message).not.toContain('secret-looking-value');
   });
 
-  it('refuses an agent command that is not a JSON array of strings', () => {
-    for (const command of ['my-agent --acp', '[]', '[""]', '{"program":"x"}', '[1]']) {
-      expect(issuesOf({ ...required, CREWBOARD_RUNNER_AGENT_COMMAND: command })).toEqual([
-        'CREWBOARD_RUNNER_AGENT_COMMAND',
-      ]);
-    }
+  it('refuses a relative configuration file, and takes an empty one as none', () => {
+    expect(issuesOf({ ...required, CREWBOARD_RUNNER_CONFIG_FILE: 'runner.json' })).toEqual([
+      'CREWBOARD_RUNNER_CONFIG_FILE',
+    ]);
+    expect(parseConfig({ ...required, CREWBOARD_RUNNER_CONFIG_FILE: '' })).toMatchObject({
+      ok: true,
+      value: { engineFile: undefined },
+    });
   });
 
-  it('refuses to pass the runner’s own variables, or names that are not variables, to the agent', () => {
-    for (const names of ['CREWBOARD_RUNNER_CREDENTIAL', 'EXAMPLE, crewboard_x', 'NOT-A-NAME']) {
-      expect(issuesOf({ ...required, CREWBOARD_RUNNER_AGENT_PASS_ENV: names })).toEqual([
-        'CREWBOARD_RUNNER_AGENT_PASS_ENV',
-      ]);
-    }
-  });
+  it.each(['CREWBOARD_RUNNER_AGENT_COMMAND', 'CREWBOARD_RUNNER_AGENT_PASS_ENV'])(
+    'refuses to start with the removed %s set, without repeating it, and ignores it empty',
+    (setting) => {
+      const config = parseConfig({ ...required, [setting]: 'example-old-value' });
+      const message = config.ok ? '' : config.error.message;
+      expect(message).toContain(setting);
+      expect(message).toContain('CREWBOARD_RUNNER_CONFIG_FILE');
+      expect(message).not.toContain('example-old-value');
+      expect(issuesOf({ ...required, [setting]: '' })).toEqual([]);
+    },
+  );
 });

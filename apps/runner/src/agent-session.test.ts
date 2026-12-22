@@ -6,9 +6,11 @@ import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
+import { parseEngineName, simulatedEngine } from '@crewboard/domain';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { plannerPromptFor, promptFor, runAgent, type AgentRunOptions } from './agent-session.ts';
+import type { StartableEngine } from './engines.ts';
 import { createLogger } from './logger.ts';
 import { createProgressRecorder } from './progress.ts';
 import { allowlistedEnvironment } from './programs.ts';
@@ -29,10 +31,37 @@ afterEach(async () => {
   await rm(workspace, { recursive: true, force: true });
 });
 
+/** The simulated agent under another command, or an engine of the operator's with secrets. */
+function anEngine(
+  command: readonly [string, ...string[]],
+  own: Partial<StartableEngine> = {},
+): StartableEngine {
+  return {
+    name: simulatedEngine,
+    command,
+    env: allowlistedEnvironment(process.env),
+    builtIn: true,
+    secrets: [],
+    ...own,
+  };
+}
+
+/** Answers initialize, then does what `then` says with each later request. */
+const answersInitialize = (then: string) => `
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id, method } = JSON.parse(line);
+    if (method === 'initialize') {
+      const result = { protocolVersion: 1, agentCapabilities: {} };
+      console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+      return;
+    }
+    ${then}
+  });
+`;
+
 function options(overrides: Partial<AgentRunOptions> = {}): AgentRunOptions {
   return {
-    command: [process.execPath, simulatedAgent, '--seed', '3'],
-    env: allowlistedEnvironment(process.env),
+    engine: anEngine([process.execPath, simulatedAgent, '--seed', '3']),
     workspace,
     prompt: promptFor(
       {
@@ -103,7 +132,10 @@ describe('runAgent', () => {
       });
     `;
     await runAgent(
-      options({ command: [process.execPath, '-e', agent], job: { stage: 'qa', attempt: 2 } }),
+      options({
+        engine: anEngine([process.execPath, '-e', agent]),
+        job: { stage: 'qa', attempt: 2 },
+      }),
     );
     expect(JSON.parse(await readFile(join(workspace, 'meta.json'), 'utf8'))).toMatchObject({
       'crewboard/stage': 'qa',
@@ -127,37 +159,85 @@ describe('runAgent', () => {
     });
   }, 30_000);
 
-  it('stops an agent that never answers, failing the run as timed out', async () => {
+  it('stops an agent that never opens a session, failing the run as timed out', async () => {
     const run = await runAgent(
       options({
-        command: [process.execPath, '-e', 'process.stdin.resume(); setInterval(() => {}, 1000)'],
-        startTimeoutMs: 300,
+        engine: anEngine([process.execPath, '-e', answersInitialize('')]),
+        startTimeoutMs: 1_500,
       }),
     );
     expect(run).toMatchObject({ kind: 'failed', reason: 'agent_timed_out' });
-    expect(run.kind === 'failed' && run.message).toContain('initialize');
+    expect(run.kind === 'failed' && run.message).toContain('session/new');
   }, 30_000);
 
-  it('fails a run whose agent exits, saying what it wrote to its error stream', async () => {
+  const failsAfterStart = answersInitialize(
+    'console.error("example failure"); process.exitCode = 4; process.stdin.destroy();',
+  );
+
+  it('fails a run whose agent exits, saying what the simulated agent wrote', async () => {
     const run = await runAgent(
-      options({
-        command: [process.execPath, '-e', 'console.error("example failure"); process.exit(4)'],
-      }),
+      options({ engine: anEngine([process.execPath, '-e', failsAfterStart]) }),
     );
     expect(run).toMatchObject({ kind: 'failed', reason: 'agent_failed' });
     expect(run.kind === 'failed' && run.message).toContain('example failure');
   }, 30_000);
 
-  it('fails a run whose agent command does not exist', async () => {
-    const run = await runAgent(options({ command: [join(workspace, 'no-such-agent')] }));
+  it('keeps what an operator’s engine wrote in the runner’s log', async () => {
+    const logged: unknown[] = [];
+    const run = await runAgent(
+      options({
+        engine: anEngine([process.execPath, '-e', failsAfterStart], { builtIn: false }),
+        log: { warn: (details) => logged.push(details) },
+      }),
+    );
     expect(run).toMatchObject({ kind: 'failed', reason: 'agent_failed' });
+    expect(JSON.stringify(run)).not.toContain('example failure');
+    expect(JSON.stringify(logged)).toContain('example failure');
   }, 30_000);
+
+  it.each([
+    ['does not exist', () => [join(workspace, 'no-such-agent')] as const, 20_000],
+    ['exits at once', () => [process.execPath, '-e', 'process.exit(3)'] as const, 20_000],
+    [
+      'never answers initialize',
+      () =>
+        [process.execPath, '-e', 'process.stdin.resume(); setInterval(() => {}, 1000)'] as const,
+      300,
+    ],
+  ])(
+    'answers engine_unavailable, naming only the engine, when it %s',
+    async (_how, command, ms) => {
+      const name = parseEngineName('alt-sim');
+      if (!name.ok) {
+        throw new Error(name.error.message);
+      }
+      const logged: unknown[] = [];
+      const run = await runAgent(
+        options({
+          engine: anEngine(command(), { name: name.value, builtIn: false }),
+          startTimeoutMs: ms,
+          log: { warn: (details) => logged.push(details) },
+        }),
+      );
+      expect(run).toEqual({
+        kind: 'failed',
+        reason: 'engine_unavailable',
+        message: 'The engine alt-sim could not start; the runner’s log says why.',
+      });
+      expect(logged).toMatchObject([{ engine: 'alt-sim' }]);
+    },
+    30_000,
+  );
 
   it('answers stopped when the lease is lost', async () => {
     const lost = new AbortController();
     const running = runAgent(
       options({
-        command: [process.execPath, '-e', 'process.stdin.resume(); setInterval(() => {}, 1000)'],
+        engine: anEngine([
+          process.execPath,
+          '-e',
+          'process.stdin.resume(); setInterval(() => {}, 1000)',
+        ]),
         signal: lost.signal,
       }),
     );
@@ -221,7 +301,7 @@ describe('the run’s capability token', () => {
     });
     const run = await runAgent(
       options({
-        command: [process.execPath, '-e', carelessAgent(mcpCapabilities)],
+        engine: anEngine([process.execPath, '-e', carelessAgent(mcpCapabilities)]),
         progress,
         log: logger,
       }),
