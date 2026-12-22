@@ -10,3 +10,4 @@ export {
   type GitRunOptions,
 } from './git.ts';
 export { pathInside, repositoryPath } from './layout.ts';
+export { changedGitlinks, maxRawDiffBytes, rawDiffArguments } from './gitlinks.ts';
