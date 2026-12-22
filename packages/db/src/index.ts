@@ -1,3 +1,7 @@
+export {
+  agentProfileStoreIn,
+  createAgentProfileReader,
+} from './agent-profiles/agent-profile-store.ts';
 export { agentArtifactStoreIn, agentReviewStoreIn } from './agent-tools/agent-stores.ts';
 export { createDependencyReader } from './agent-tools/dependency-reader.ts';
 export { createToolCallLog, toolCallLogIn } from './agent-tools/tool-call-log.ts';
