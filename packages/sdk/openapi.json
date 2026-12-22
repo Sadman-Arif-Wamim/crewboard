@@ -6783,6 +6783,18 @@
                                   "null"
                                 ]
                               },
+                              "contract_version": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "leased_at": {
                                 "type": [
                                   "string",
@@ -6802,6 +6814,7 @@
                               "trace_url",
                               "runner",
                               "engine",
+                              "contract_version",
                               "leased_at",
                               "lease_expires_at"
                             ],
@@ -6842,11 +6855,50 @@
                                   "null"
                                 ]
                               },
+                              "contract_version": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "outcome": {
                                 "type": "string",
                                 "enum": [
                                   "succeeded",
                                   "failed"
+                                ]
+                              },
+                              "permissions": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "allowed": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "refused": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "allowed",
+                                      "refused"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
                                 ]
                               },
                               "leased_at": {
@@ -6873,7 +6925,9 @@
                               "queued_at",
                               "trace_url",
                               "engine",
+                              "contract_version",
                               "outcome",
+                              "permissions",
                               "leased_at",
                               "completed_at",
                               "progress_pruned_at"
@@ -6915,6 +6969,18 @@
                                   "null"
                                 ]
                               },
+                              "contract_version": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "reason": {
                                 "type": "string",
                                 "enum": [
@@ -6946,6 +7012,7 @@
                               "queued_at",
                               "trace_url",
                               "engine",
+                              "contract_version",
                               "reason",
                               "leased_at",
                               "abandoned_at",
@@ -7206,6 +7273,70 @@
                                   "title",
                                   "tool",
                                   "status"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "permission"
+                                    ]
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "maxLength": 512
+                                  },
+                                  "tool": {
+                                    "type": "string",
+                                    "enum": [
+                                      "read",
+                                      "edit",
+                                      "delete",
+                                      "move",
+                                      "search",
+                                      "execute",
+                                      "think",
+                                      "fetch",
+                                      "switch_mode",
+                                      "other"
+                                    ]
+                                  },
+                                  "decision": {
+                                    "type": "string",
+                                    "enum": [
+                                      "allowed",
+                                      "refused"
+                                    ]
+                                  },
+                                  "reason": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "outside_workspace",
+                                          "path_not_allowed",
+                                          "file_changes_not_allowed",
+                                          "commands_not_allowed",
+                                          "network_not_allowed",
+                                          "unknown_kind",
+                                          "no_allow_once"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "title",
+                                  "tool",
+                                  "decision",
+                                  "reason"
                                 ],
                                 "additionalProperties": false
                               },
@@ -8419,6 +8550,45 @@
                         "engine": {
                           "type": "string"
                         },
+                        "contract": {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "instructions": {
+                              "type": "string"
+                            },
+                            "permissions": {
+                              "type": "object",
+                              "properties": {
+                                "change_files": {
+                                  "type": "boolean"
+                                },
+                                "run_commands": {
+                                  "type": "boolean"
+                                },
+                                "use_network": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "change_files",
+                                "run_commands",
+                                "use_network"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "instructions",
+                            "permissions"
+                          ],
+                          "additionalProperties": false
+                        },
                         "base_commit": {
                           "type": "string"
                         },
@@ -8445,6 +8615,7 @@
                         "stage",
                         "attempt",
                         "engine",
+                        "contract",
                         "base_commit",
                         "base_run_id",
                         "traceparent"
@@ -9015,6 +9186,25 @@
                             ]
                           }
                         ]
+                      },
+                      "permissions": {
+                        "type": "object",
+                        "properties": {
+                          "allowed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "refused": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "refused"
+                        ]
                       }
                     },
                     "required": [
@@ -9046,6 +9236,9 @@
                           "tests_timed_out",
                           "engine_unavailable",
                           "agent_failed",
+                          "agent_crashed",
+                          "agent_silent",
+                          "agent_message_too_large",
                           "agent_timed_out",
                           "agent_stopped",
                           "stage_not_runnable",
@@ -9215,6 +9408,25 @@
                           {
                             "type": "null"
                           }
+                        ]
+                      },
+                      "permissions": {
+                        "type": "object",
+                        "properties": {
+                          "allowed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "refused": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "allowed",
+                          "refused"
                         ]
                       }
                     },
@@ -9915,6 +10127,70 @@
                             "title",
                             "tool",
                             "status"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "permission"
+                              ]
+                            },
+                            "title": {
+                              "type": "string",
+                              "maxLength": 512
+                            },
+                            "tool": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "edit",
+                                "delete",
+                                "move",
+                                "search",
+                                "execute",
+                                "think",
+                                "fetch",
+                                "switch_mode",
+                                "other"
+                              ]
+                            },
+                            "decision": {
+                              "type": "string",
+                              "enum": [
+                                "allowed",
+                                "refused"
+                              ]
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "outside_workspace",
+                                    "path_not_allowed",
+                                    "file_changes_not_allowed",
+                                    "commands_not_allowed",
+                                    "network_not_allowed",
+                                    "unknown_kind",
+                                    "no_allow_once"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "title",
+                            "tool",
+                            "decision",
+                            "reason"
                           ],
                           "additionalProperties": false
                         },

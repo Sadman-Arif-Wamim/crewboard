@@ -29,6 +29,22 @@ export const progressToolKinds = [
   'switch_mode',
   'other',
 ] as const;
+/** Why the runner refused what an agent asked for (ADR 0044). */
+export const permissionRefusalReasons = [
+  /** A path leads outside the workspace, or the request names none. */
+  'outside_workspace',
+  /** A path is under .git, or leads nowhere that can be checked. */
+  'path_not_allowed',
+  'file_changes_not_allowed',
+  'commands_not_allowed',
+  'network_not_allowed',
+  /** The request does not say what kind of thing it asks for, or names a kind nobody may do. */
+  'unknown_kind',
+  /** The agent offered no option that allows it once. */
+  'no_allow_once',
+] as const;
+export type PermissionRefusalReason = (typeof permissionRefusalReasons)[number];
+
 export const progressToolStatuses = ['pending', 'in_progress', 'completed', 'failed'] as const;
 
 const text = z
@@ -48,6 +64,16 @@ const progressEntrySchema = z.discriminatedUnion('kind', [
     title: z.string().max(maxProgressTitleLength),
     tool: z.enum(progressToolKinds),
     status: z.enum(progressToolStatuses),
+  }),
+  // What the runner answered when the agent asked for something: the runner's words, but the title
+  // is the agent's.
+  z.strictObject({
+    kind: z.literal('permission'),
+    title: z.string().max(maxProgressTitleLength),
+    tool: z.enum(progressToolKinds),
+    decision: z.enum(['allowed', 'refused']),
+    /** Null when it was allowed. */
+    reason: z.enum(permissionRefusalReasons).nullable(),
   }),
   z.strictObject({
     kind: z.literal('plan'),

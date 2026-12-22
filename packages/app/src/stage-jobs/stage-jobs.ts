@@ -35,6 +35,7 @@ import {
   type RunnerId,
   type StageJobId,
 } from '@crewboard/kernel';
+import { contractOf } from '@crewboard/role-contracts';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
 import type {
   JobTicket,
@@ -260,7 +261,7 @@ export function completeJob(
   return inUseCaseSpan(deps.tracer, 'completeJob', () =>
     withFencedJob<{ readonly eventSeq: number }, CompletionFailure>(deps, input, async (job) => {
       const { change } = input.result;
-      if (job.subject.kind === 'brief') {
+      if (contractOf(job.role, job.contractVersion).result === 'plan') {
         const checked = await checkPlannerResult(deps, job, input.result);
         if (!checked.ok) {
           return checked;

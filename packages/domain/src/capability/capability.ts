@@ -9,31 +9,14 @@ import {
   type RunId,
   type StageJobId,
 } from '@crewboard/kernel';
+import { boardTools, contractOf, type BoardTool } from '@crewboard/role-contracts';
 import type { FencingToken } from '../lease/lease.ts';
 import type { LeasedStageJob, StageJobSubject } from '../stage-job/stage-job.ts';
 import type { InvalidCapabilityLifetime } from './errors.ts';
 
-/** The board's tools an agent working on a ticket is given (ADR 0005). */
-export const ticketTools = [
-  'get_ticket',
-  'list_dependencies',
-  'post_progress',
-  'attach_artifact',
-  'request_review',
-  'ask_human',
-] as const;
-
-/** The board's tools a planner working on a brief is given: only proposing its plan (ADR 0037). */
-export const plannerTools = ['propose_plan'] as const;
-
-/** Every tool of the board an agent can be given (ADR 0005). */
-export const agentTools = [...ticketTools, ...plannerTools] as const;
-export type AgentTool = (typeof agentTools)[number];
-
-/** The tools a run's capability carries: a ticket's tools, or a planner's, never both. */
-export function toolsFor(subject: StageJobSubject): readonly AgentTool[] {
-  return subject.kind === 'ticket' ? ticketTools : plannerTools;
-}
+/** Every tool of the board an agent can be given; which role gets which is its contract's to say. */
+export const agentTools = boardTools;
+export type AgentTool = BoardTool;
 
 /**
  * What one run's agent may do (ADR 0011): these tools, on this ticket or brief, until it expires
@@ -77,7 +60,7 @@ export function parseCapabilityLifetime(
 
 /**
  * The capability of the run that holds the job's lease, lasting at most `lifetimeMs` from now,
- * with the tools of its kind of job.
+ * with the tools of the contract the job was claimed with (ADR 0044).
  */
 export function capabilityFor(
   job: LeasedStageJob,
@@ -92,7 +75,7 @@ export function capabilityFor(
     runId: job.runId,
     jobId: job.id,
     fencingToken: job.lease.fencingToken,
-    tools: toolsFor(job.subject),
+    tools: contractOf(job.role, job.contractVersion).tools,
     expiresAtEpochMs: endsAtEpochMs - (endsAtEpochMs % 1_000),
   };
 }

@@ -3493,6 +3493,7 @@ export interface paths {
                                     name: string;
                                 };
                                 engine: string | null;
+                                contract_version: number | null;
                                 leased_at: string | null;
                                 lease_expires_at: string;
                             } | {
@@ -3504,8 +3505,13 @@ export interface paths {
                                 queued_at: string;
                                 trace_url: string | null;
                                 engine: string | null;
+                                contract_version: number | null;
                                 /** @enum {string} */
                                 outcome: "succeeded" | "failed";
+                                permissions: {
+                                    allowed: number;
+                                    refused: number;
+                                } | null;
                                 leased_at: string | null;
                                 completed_at: string;
                                 progress_pruned_at: string | null;
@@ -3518,6 +3524,7 @@ export interface paths {
                                 queued_at: string;
                                 trace_url: string | null;
                                 engine: string | null;
+                                contract_version: number | null;
                                 /** @enum {string} */
                                 reason: "lease_expired" | "superseded";
                                 leased_at: string | null;
@@ -3647,6 +3654,15 @@ export interface paths {
                                     tool: "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other";
                                     /** @enum {string} */
                                     status: "pending" | "in_progress" | "completed" | "failed";
+                                } | {
+                                    /** @enum {string} */
+                                    kind: "permission";
+                                    title: string;
+                                    /** @enum {string} */
+                                    tool: "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other";
+                                    /** @enum {string} */
+                                    decision: "allowed" | "refused";
+                                    reason: ("outside_workspace" | "path_not_allowed" | "file_changes_not_allowed" | "commands_not_allowed" | "network_not_allowed" | "unknown_kind" | "no_allow_once") | null;
                                 } | {
                                     /** @enum {string} */
                                     kind: "plan";
@@ -4484,6 +4500,15 @@ export interface paths {
                                 stage: string;
                                 attempt: number;
                                 engine: string;
+                                contract: {
+                                    version: number;
+                                    instructions: string;
+                                    permissions: {
+                                        change_files: boolean;
+                                        run_commands: boolean;
+                                        use_network: boolean;
+                                    };
+                                };
                                 base_commit: string;
                                 base_run_id: string | null;
                                 traceparent: string | null;
@@ -4875,12 +4900,16 @@ export interface paths {
                             duration_ms: number;
                             output_tail: string;
                         };
+                        permissions?: {
+                            allowed: number;
+                            refused: number;
+                        };
                     } | {
                         fencing_token: number;
                         /** @enum {string} */
                         outcome: "failed";
                         /** @enum {string} */
-                        reason: "empty_change" | "tests_failed" | "tests_timed_out" | "engine_unavailable" | "agent_failed" | "agent_timed_out" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "branch_too_large" | "invalid_job";
+                        reason: "empty_change" | "tests_failed" | "tests_timed_out" | "engine_unavailable" | "agent_failed" | "agent_crashed" | "agent_silent" | "agent_message_too_large" | "agent_timed_out" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "branch_too_large" | "invalid_job";
                         message: string;
                         change: {
                             commit: string;
@@ -4910,6 +4939,10 @@ export interface paths {
                             duration_ms: number;
                             output_tail: string;
                         }) | null;
+                        permissions?: {
+                            allowed: number;
+                            refused: number;
+                        };
                     };
                 };
             };
@@ -5424,6 +5457,15 @@ export interface paths {
                             tool: "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other";
                             /** @enum {string} */
                             status: "pending" | "in_progress" | "completed" | "failed";
+                        } | {
+                            /** @enum {string} */
+                            kind: "permission";
+                            title: string;
+                            /** @enum {string} */
+                            tool: "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other";
+                            /** @enum {string} */
+                            decision: "allowed" | "refused";
+                            reason: ("outside_workspace" | "path_not_allowed" | "file_changes_not_allowed" | "commands_not_allowed" | "network_not_allowed" | "unknown_kind" | "no_allow_once") | null;
                         } | {
                             /** @enum {string} */
                             kind: "plan";

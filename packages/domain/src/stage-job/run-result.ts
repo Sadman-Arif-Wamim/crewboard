@@ -30,8 +30,14 @@ export const runFailureReasons = [
   'tests_timed_out',
   /** The runner could not start the engine it claimed the job with (ADR 0043). */
   'engine_unavailable',
-  /** The agent broke the protocol, or exited during the run. */
+  /** The agent broke the protocol, answered an error, or did not produce what its role must. */
   'agent_failed',
+  /** The agent's program ended before its turn did. */
+  'agent_crashed',
+  /** The agent sent nothing for longer than the runner waits, and was stopped (ADR 0044). */
+  'agent_silent',
+  /** The agent sent a message larger than the runner accepts. */
+  'agent_message_too_large',
   /** The agent ran past a timeout and was stopped. */
   'agent_timed_out',
   /** The agent ended its turn without finishing, such as by refusing. */
@@ -93,8 +99,23 @@ export interface NotConfiguredTest {
 
 export type TestRun = PassedTest | FailedTest | TimedOutTest | NotConfiguredTest;
 
+/**
+ * How many of the agent's requests the runner allowed and refused: permission requests, and reads
+ * and writes of files. Progress holds only so many entries, so an agent could fill it and hide a
+ * later refusal there, but not here.
+ */
+export interface PermissionTotals {
+  readonly allowed: number;
+  readonly refused: number;
+}
+
+interface RunRequests {
+  /** Left out when no agent ran, or by a runner from before requests were counted. */
+  readonly permissions?: PermissionTotals;
+}
+
 /** A run that passed: its test passed, or the stage has none. */
-export interface SucceededRun {
+export interface SucceededRun extends RunRequests {
   readonly outcome: 'succeeded';
   /** Null when the run checked the work and found nothing to change. */
   readonly change: RunChange | null;
@@ -102,7 +123,7 @@ export interface SucceededRun {
 }
 
 /** A run that failed, with what it got done before it did. */
-export interface FailedRun {
+export interface FailedRun extends RunRequests {
   readonly outcome: 'failed';
   readonly reason: RunFailureReason;
   /** Says what went wrong, for people; never parsed. */
@@ -116,19 +137,21 @@ export interface FailedRun {
 export type StageJobResult = SucceededRun | FailedRun;
 
 /** A run result as it arrives, before its commit ID and texts are checked. */
-export type RawStageJobResult =
-  | {
-      readonly outcome: 'succeeded';
-      readonly change: RawRunChange | null;
-      readonly test: PassedTest | NotConfiguredTest;
-    }
-  | {
-      readonly outcome: 'failed';
-      readonly reason: RunFailureReason;
-      readonly message: string;
-      readonly change: RawRunChange | null;
-      readonly test: TestRun | null;
-    };
+export type RawStageJobResult = RunRequests &
+  (
+    | {
+        readonly outcome: 'succeeded';
+        readonly change: RawRunChange | null;
+        readonly test: PassedTest | NotConfiguredTest;
+      }
+    | {
+        readonly outcome: 'failed';
+        readonly reason: RunFailureReason;
+        readonly message: string;
+        readonly change: RawRunChange | null;
+        readonly test: TestRun | null;
+      }
+  );
 
 export interface RawRunChange {
   readonly commit: string;
@@ -206,6 +229,13 @@ const requiredTest: Partial<Record<RunFailureReason, TestRun['status']>> = {
 export function parseStageJobResult(
   raw: RawStageJobResult,
 ): Result<StageJobResult, InvalidRunResult> {
+  if (raw.permissions !== undefined) {
+    const { allowed, refused } = raw.permissions;
+    if (![allowed, refused].every(isCount)) {
+      return invalid('permissions counts must be whole numbers, 0 or more.');
+    }
+  }
+  const requests = raw.permissions === undefined ? {} : { permissions: raw.permissions };
   if (raw.outcome === 'succeeded') {
     const change = checkChange(raw.change);
     if (!change.ok) {
@@ -215,7 +245,7 @@ export function parseStageJobResult(
     if (!test.ok) {
       return test;
     }
-    return ok({ outcome: 'succeeded', change: change.value, test: raw.test });
+    return ok({ outcome: 'succeeded', change: change.value, test: raw.test, ...requests });
   }
   if (raw.message.length === 0 || raw.message.length > maxRunFailureMessageLength) {
     return invalid(`message must be 1 to ${String(maxRunFailureMessageLength)} characters.`);
@@ -244,5 +274,6 @@ export function parseStageJobResult(
     message: raw.message,
     change: change.value,
     test: test.value,
+    ...requests,
   });
 }

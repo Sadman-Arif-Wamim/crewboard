@@ -1,6 +1,5 @@
 import {
   defaultRunnerEngines,
-  ticketTools,
   parseCapabilityLifetime,
   parseCommitId,
   parseFencingToken,
@@ -24,6 +23,7 @@ import {
   createSeededIdGenerator,
   createSeededRandom,
 } from '@crewboard/kernel/testing';
+import { currentContract } from '@crewboard/role-contracts';
 import { describe, expect, it } from 'vitest';
 import { claimNextJob } from '../stage-jobs/stage-jobs.ts';
 import { createInMemoryStageJobs } from '../stage-jobs/test-support.ts';
@@ -125,7 +125,7 @@ describe('mintRunCapability', () => {
       runId: job.runId,
       jobId: job.id,
       fencingToken: 1,
-      tools: ticketTools,
+      tools: currentContract('builder').tools,
       expiresAtEpochMs: startEpochMs + 3_600_000,
     });
     expect(jobs.events).toEqual(eventsBefore);

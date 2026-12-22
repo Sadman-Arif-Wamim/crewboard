@@ -95,6 +95,7 @@ describe('claimStageJob', () => {
     expect(claim.job).toMatchObject({
       status: 'leased',
       engine: 'sim',
+      contractVersion: 1,
       lease: {
         status: 'held',
         holder: setup.alice,

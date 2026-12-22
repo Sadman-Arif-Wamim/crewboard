@@ -16,6 +16,7 @@ import {
   parseRunnerEngines,
   simulatedEngine,
   claimStageJob,
+  completeStageJob,
   parseCommitId,
   parseLeaseDuration,
   parseOrganizationName,
@@ -237,11 +238,38 @@ describe('GET /v1/orgs/{org_id}/runs/{run_id}', () => {
           trace_url: `http://localhost:16686/trace/${traceId}`,
           runner: { id: runnerId, name: '<b>runner</b>' },
           engine: 'sim',
+          contract_version: 1,
           leased_at: new Date(clock.nowEpochMs()).toISOString(),
           lease_expires_at: new Date(leased.lease.expiresAtEpochMs).toISOString(),
         },
       ],
     });
+  });
+
+  it('shows how many requests a finished job’s runner allowed and refused', async () => {
+    const { server: app, cookie } = await aServer();
+    const [job] = snapshot.jobs;
+    const result = {
+      outcome: 'failed' as const,
+      ...{ reason: 'agent_failed' as const, message: 'Example.', change: null, test: null },
+    };
+    for (const [permissions, shown] of [
+      [{ permissions: { allowed: 4, refused: 2 } }, { allowed: 4, refused: 2 }],
+      [{}, null],
+    ] as const) {
+      const { job: done } = parsed(
+        completeStageJob(leased, clock, {
+          holder: runnerId,
+          fencingToken: leased.lease.fencingToken,
+          result: { ...result, ...permissions },
+        }),
+      );
+      runShown = { ...snapshot, jobs: [{ ...job, job: done }] };
+      const response = await app.inject({ url: runPath, headers: { cookie } });
+      expect(response.json()).toMatchObject({
+        jobs: [{ status: 'completed', permissions: shown }],
+      });
+    }
   });
 
   it('names the engines a queued job waits for, when no paired runner has any', async () => {

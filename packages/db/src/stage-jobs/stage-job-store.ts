@@ -183,7 +183,8 @@ export function stageJobStoreIn(
     saveClaim: async (job, previousToken, event, traceId) => {
       await update(
         `UPDATE stage_jobs SET status = 'leased', fencing_token = $4, lease_id = $5,
-           holder_runner_id = $6, lease_expires_at = $7, leased_at = $8, engine = $9
+           holder_runner_id = $6, lease_expires_at = $7, leased_at = $8, engine = $9,
+           contract_version = $10
          WHERE org_id = $1 AND id = $2 AND fencing_token = $3 AND status = 'queued'`,
         [
           orgId,
@@ -195,6 +196,7 @@ export function stageJobStoreIn(
           new Date(job.lease.expiresAtEpochMs),
           new Date(event.occurredAtEpochMs),
           event.payload.engine,
+          job.contractVersion,
         ],
       );
       return append(

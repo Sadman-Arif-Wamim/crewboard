@@ -48,6 +48,13 @@ const failed = z.object({
   output_tail: outputTail,
 });
 
+const permissions = z
+  .object({ allowed: count, refused: count })
+  .optional()
+  .describe(
+    'How many of the agent’s requests the runner allowed and refused (ADR 0044): permission requests, and reads and writes of files. Left out when no agent ran.',
+  );
+
 /** A completion's body: an outcome, and the result that goes with it. */
 export const completionBody = z.discriminatedUnion('outcome', [
   z.object({
@@ -55,6 +62,7 @@ export const completionBody = z.discriminatedUnion('outcome', [
     outcome: z.literal('succeeded'),
     change: changeSchema.nullable(),
     test: z.discriminatedUnion('status', [notConfigured, passed]),
+    permissions,
   }),
   z.object({
     fencing_token: fencingTokenField,
@@ -63,6 +71,7 @@ export const completionBody = z.discriminatedUnion('outcome', [
     message: z.string().min(1).max(maxRunFailureMessageLength).describe('Why the run failed.'),
     change: changeSchema.nullable(),
     test: z.discriminatedUnion('status', [notConfigured, passed, timedOut, failed]).nullable(),
+    permissions,
   }),
 ]);
 
@@ -106,6 +115,7 @@ function rawTest(test: TestBody) {
 
 /** The domain's raw result for a completion's body, for `parseStageJobResult` to check. */
 export function rawResultOf(body: CompletionBody): RawStageJobResult {
+  const requests = body.permissions === undefined ? {} : { permissions: body.permissions };
   if (body.outcome === 'succeeded') {
     const test = body.test;
     return {
@@ -115,6 +125,7 @@ export function rawResultOf(body: CompletionBody): RawStageJobResult {
         test.status === 'passed'
           ? { status: 'passed', durationMs: test.duration_ms, outputTail: test.output_tail }
           : test,
+      ...requests,
     };
   }
   return {
@@ -123,5 +134,6 @@ export function rawResultOf(body: CompletionBody): RawStageJobResult {
     message: body.message,
     change: rawChange(body.change),
     test: body.test === null ? null : rawTest(body.test),
+    ...requests,
   };
 }

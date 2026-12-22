@@ -13,7 +13,7 @@ import {
   type IdKind,
 } from '@crewboard/kernel';
 import { z } from 'zod';
-import { agentTools, ticketTools } from '../capability/capability.ts';
+import { agentTools } from '../capability/capability.ts';
 import { maxEnginesPerRole } from '../agent-profile/agent-profile.ts';
 import { toolCallDecisions, toolCallRefusalReasons } from '../capability/decision.ts';
 import { parseEngineName, type EngineName } from '../engine/engine.ts';
@@ -137,8 +137,21 @@ const toolCallFields = {
   decision: z.enum(toolCallDecisions),
   reason: z.enum(toolCallRefusalReasons).nullable(),
 };
-/** Version 1 of `tool_call.decided` knew only a ticket's tools. */
-const toolCallFieldsV1 = { ...toolCallFields, tool: z.enum(ticketTools) };
+/**
+ * Version 1 of `tool_call.decided` knew only a ticket's tools, as they were then. Written out, not
+ * read from a contract, so a new contract never changes what a stored event may hold.
+ */
+const toolCallFieldsV1 = {
+  ...toolCallFields,
+  tool: z.enum([
+    'get_ticket',
+    'list_dependencies',
+    'post_progress',
+    'attach_artifact',
+    'request_review',
+    'ask_human',
+  ]),
+};
 
 // `owner` is what sign-up stored before roles were admin and member (ADR 0041); those events stay.
 const membershipRole = z.enum(['owner', 'admin', 'member']);

@@ -563,6 +563,7 @@ describe('a planner’s job', () => {
       ...queued,
       subject: { kind: 'brief', briefId: BriefId.generate(setup.ids) },
       stage: 'plan',
+      role: 'planner',
     });
     const { job } = await claimedBy(setup, setup.alice);
     const claim = { holder: setup.alice, fencingToken: job.lease.fencingToken };

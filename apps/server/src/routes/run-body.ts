@@ -22,6 +22,21 @@ const engine = z
     'The engine its runner runs it with, by name; null for a job claimed before this was recorded, or never claimed.',
   );
 
+const contractVersion = z
+  .number()
+  .int()
+  .nullable()
+  .describe(
+    'The version of its role’s contract it ran with (ADR 0044); null for a job claimed before this was recorded, or never claimed.',
+  );
+
+const permissions = z
+  .object({ allowed: z.number().int(), refused: z.number().int() })
+  .nullable()
+  .describe(
+    'How many of the agent’s requests its runner allowed and refused, whether or not its progress still holds them; null when no agent ran, or for a job completed before this was counted.',
+  );
+
 const base = {
   id: z.string(),
   stage: z.string().describe('The stage’s name in the pipeline file, or `plan` for a planner.'),
@@ -62,6 +77,7 @@ export const runJobSchema = z.discriminatedUnion('status', [
         })
         .describe('The runner holding the lease.'),
       engine,
+      contract_version: contractVersion,
       leased_at: leasedAt,
       lease_expires_at: time('When the lease runs out unless the runner renews it'),
     })
@@ -71,7 +87,9 @@ export const runJobSchema = z.discriminatedUnion('status', [
       status: z.literal('completed'),
       ...base,
       engine,
+      contract_version: contractVersion,
       outcome: z.enum(['succeeded', 'failed']),
+      permissions,
       leased_at: leasedAt,
       completed_at: time('When its runner finished it'),
       progress_pruned_at: progressPrunedAt,
@@ -82,6 +100,7 @@ export const runJobSchema = z.discriminatedUnion('status', [
       status: z.literal('abandoned'),
       ...base,
       engine,
+      contract_version: contractVersion,
       reason: z.enum(['lease_expired', 'superseded']),
       leased_at: leasedAt,
       abandoned_at: time('When it was abandoned'),
@@ -159,6 +178,7 @@ function runJobBody(
         ...common,
         runner: { id: job.lease.holder, name: runnerNameOf(snapshot, job.lease.holder) },
         engine: job.engine,
+        contract_version: job.contractVersion,
         leased_at,
         lease_expires_at: iso(job.lease.expiresAtEpochMs),
       };
@@ -167,7 +187,9 @@ function runJobBody(
         status: job.status,
         ...common,
         engine: job.engine,
+        contract_version: job.contractVersion,
         outcome: job.outcome,
+        permissions: job.result?.permissions ?? null,
         leased_at,
         completed_at: iso(job.completedAtEpochMs),
         progress_pruned_at,
@@ -177,6 +199,7 @@ function runJobBody(
         status: job.status,
         ...common,
         engine: job.engine,
+        contract_version: job.contractVersion,
         reason: job.reason,
         leased_at,
         abandoned_at: iso(job.abandonedAtEpochMs),

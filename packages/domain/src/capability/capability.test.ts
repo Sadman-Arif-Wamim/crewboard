@@ -6,25 +6,29 @@ import {
   RunnerId,
   StageJobId,
   TicketId,
+  type IdGenerator,
 } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
   createSeededRandom,
 } from '@crewboard/kernel/testing';
+import {
+  agentRoles,
+  currentContract,
+  releasedContracts,
+  type AgentRole,
+} from '@crewboard/role-contracts';
 import { describe, expect, it } from 'vitest';
 import { simulatedEngine } from '../engine/engine.ts';
 import { parseFencingToken, parseLeaseDuration } from '../lease/lease.ts';
 import { parseCommitId } from '../project/repository.ts';
 import { claimStageJob, type StageJobSubject } from '../stage-job/stage-job.ts';
 import {
-  agentTools,
   capabilityFor,
   maxCapabilityLifetimeMs,
   minCapabilityLifetimeMs,
   parseCapabilityLifetime,
-  plannerTools,
-  ticketTools,
 } from './capability.ts';
 
 function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly ok: false }): T {
@@ -34,19 +38,23 @@ function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly
   return result.value;
 }
 
-function aLeasedJob(
-  subjectOf: (ids: ReturnType<typeof createSeededIdGenerator>) => StageJobSubject,
-) {
+function subjectFor(role: AgentRole, ids: IdGenerator): StageJobSubject {
+  return role === 'planner'
+    ? { kind: 'brief', briefId: BriefId.generate(ids) }
+    : { kind: 'ticket', ticketId: TicketId.generate(ids) };
+}
+
+function aLeasedJob(role: AgentRole) {
   const clock = createManualClock({ startEpochMs: 1_800_000_000_250 });
   const ids = createSeededIdGenerator(clock, createSeededRandom(13));
   const work = {
     id: StageJobId.generate(ids),
     orgId: OrgId.generate(ids),
     projectId: ProjectId.generate(ids),
-    subject: subjectOf(ids),
+    subject: subjectFor(role, ids),
     runId: RunId.generate(ids),
     stage: 'build',
-    role: 'builder' as const,
+    role,
     attempt: 1,
     baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
     baseRunId: null,
@@ -72,10 +80,7 @@ function aLeasedJob(
 
 describe('capabilityFor', () => {
   it('names the job, its ticket and its lease’s token, and expires in whole seconds', () => {
-    const { clock, work, job } = aLeasedJob((ids) => ({
-      kind: 'ticket',
-      ticketId: TicketId.generate(ids),
-    }));
+    const { clock, work, job } = aLeasedJob('builder');
     expect(
       capabilityFor(job, clock, { lifetimeMs: parsed(parseCapabilityLifetime(60_000)) }),
     ).toEqual({
@@ -85,23 +90,23 @@ describe('capabilityFor', () => {
       runId: work.runId,
       jobId: work.id,
       fencingToken: 5,
-      tools: ticketTools,
+      tools: currentContract('builder').tools,
       expiresAtEpochMs: 1_800_000_060_000,
     });
   });
 
-  it('gives a planner’s run only propose_plan, and a ticket’s run never', () => {
+  it.each(agentRoles)('gives a %s the tools of its contract, and no others', (role) => {
+    const { clock, job } = aLeasedJob(role);
     const lifetimeMs = parsed(parseCapabilityLifetime(60_000));
-    const planner = aLeasedJob((ids) => ({ kind: 'brief', briefId: BriefId.generate(ids) }));
-    const ticket = aLeasedJob((ids) => ({ kind: 'ticket', ticketId: TicketId.generate(ids) }));
+    expect(capabilityFor(job, clock, { lifetimeMs }).tools).toEqual(currentContract(role).tools);
+  });
 
-    expect(capabilityFor(planner.job, planner.clock, { lifetimeMs }).tools).toEqual([
-      'propose_plan',
-    ]);
-    expect(capabilityFor(ticket.job, ticket.clock, { lifetimeMs }).tools).not.toContain(
-      'propose_plan',
+  it('gives a job claimed before versions were recorded the first contract’s tools', () => {
+    const { clock, job } = aLeasedJob('qa');
+    const lifetimeMs = parsed(parseCapabilityLifetime(60_000));
+    expect(capabilityFor({ ...job, contractVersion: null }, clock, { lifetimeMs }).tools).toEqual(
+      releasedContracts.qa[0].tools,
     );
-    expect(agentTools).toEqual([...ticketTools, ...plannerTools]);
   });
 });
 

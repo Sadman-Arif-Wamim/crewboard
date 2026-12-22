@@ -145,6 +145,7 @@ const succeeded: StageJobResult = {
   outcome: 'succeeded',
   change: { commit: pushedCommit, diff: { filesChanged: 2, insertions: 7, deletions: 1 } },
   test: { status: 'passed', durationMs: 340, outputTail: '# pass 3\n# fail 0\n' },
+  permissions: { allowed: 4, refused: 1 },
 };
 
 const claim = (orgId: OrgId, runnerId: RunnerId, engines = defaultRunnerEngines) =>
@@ -186,6 +187,12 @@ describe('claiming', () => {
       outcome: null,
       completed_by: null,
     });
+    const stored = await createStageJobReader({ pool: postgres.app }).findJob(
+      org.orgId,
+      oldest,
+      signal,
+    );
+    expect(stored).toMatchObject({ contractVersion: 1 });
     const [event] = await eventsOf(org.orgId);
     expect(event).toMatchObject({
       type: 'stage_job.claimed',
@@ -311,7 +318,7 @@ describe('claiming by role and engine', () => {
     expect(await claim(org.orgId, org.alice)).toEqual({ kind: 'none' });
     expect(await claim(org.orgId, org.bob, bothEngines)).toMatchObject({
       engine: 'alt-sim',
-      job: { id: build, role: 'builder', engine: 'alt-sim' },
+      job: { id: build, role: 'builder', engine: 'alt-sim', contractVersion: 1 },
     });
     expect((await eventsOf(org.orgId)).at(-1)).toMatchObject({
       type: 'stage_job.claimed',

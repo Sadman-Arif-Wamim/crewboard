@@ -69,6 +69,11 @@ export function jsonField(row: unknown, column: string): unknown {
   return fieldOf(row, column);
 }
 
+/** A nullable integer column. */
+export function nullableIntegerField(row: unknown, column: string): number | null {
+  return fieldOf(row, column) === null ? null : integerField(row, column);
+}
+
 /** A nullable timestamp column. */
 export function nullableDateField(row: unknown, column: string): Date | null {
   return fieldOf(row, column) === null ? null : dateField(row, column);
