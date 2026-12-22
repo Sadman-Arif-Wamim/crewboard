@@ -104,6 +104,11 @@ export type Runner = JsonOf<
   paths['/v1/orgs/{org_id}/runners']['get']['responses'][200]
 >['items'][number];
 
+/** Which engines may fill each role, the preferred first, and its revision (ADR 0043). */
+export type AgentProfile = JsonOf<
+  paths['/v1/orgs/{org_id}/agent-profile']['get']['responses'][200]
+>;
+
 /** A page of a ticket's history, newest first, and where the next, older one starts. */
 export interface TicketHistoryPage {
   readonly events: readonly TicketEvent[];
@@ -579,6 +584,33 @@ export function createApi(client: CrewboardClient) {
         cursor = result.data.next_cursor ?? undefined;
       } while (cursor !== undefined);
       return runners;
+    },
+
+    /** Which engines may fill each role in the organization. */
+    async agentProfile(organizationId: string): Promise<AgentProfile> {
+      const result = await client.GET('/v1/orgs/{org_id}/agent-profile', {
+        params: { path: { org_id: organizationId } },
+      });
+      if (result.data === undefined) {
+        throw new UnexpectedResponseError('Reading the agent profile', result.response.status);
+      }
+      return result.data;
+    },
+
+    /** Replaces the engines, if nobody edited them since `edited.revision` was read. */
+    async updateAgentProfile(
+      organizationId: string,
+      { revision, ...engines }: AgentProfile,
+      idempotencyKey: string,
+    ): Promise<Answer<AgentProfile>> {
+      const result = await client.PUT('/v1/orgs/{org_id}/agent-profile', {
+        params: {
+          path: { org_id: organizationId },
+          header: { 'idempotency-key': idempotencyKey, 'if-match': `"${String(revision)}"` },
+        },
+        body: engines,
+      });
+      return answer('Saving the agent profile', result, [403, 412, 422]);
     },
 
     /** Approves a runner by the code the person typed from its log. */
