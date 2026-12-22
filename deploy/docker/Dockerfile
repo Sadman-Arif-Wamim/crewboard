@@ -1,10 +1,11 @@
-# Images for the crewboard server, worker and runner. Build from the repository root:
+# Images for the crewboard server, worker, runner and the runner's sandbox. Build from the repository root:
 #
 #   docker build -f deploy/docker/Dockerfile --target server .
 #   docker build -f deploy/docker/Dockerfile --target worker .
 #   docker build -f deploy/docker/Dockerfile --target runner .
+#   docker build -f deploy/docker/Dockerfile --target sandbox .
 #
-# deploy/compose/compose.yaml builds all three. Workspace packages export TypeScript source, which
+# deploy/compose/compose.yaml builds all four. Workspace packages export TypeScript source, which
 # Node.js runs by stripping types, but only outside node_modules (ADR 0015). So each image keeps
 # the workspace layout: the packages it needs as source under /app/packages, reached through
 # pnpm's workspace symlinks, plus a production-only node_modules.
@@ -111,17 +112,16 @@ USER node
 # Node runs as PID 1 in exec form, so SIGTERM reaches the worker's own shutdown handler.
 CMD ["node", "apps/worker/src/main.ts"]
 
-# The runner, which claims stage jobs and runs agents in them (ADRs 0027, 0029). Agents work in git
-# checkouts, so it needs git, unpinned for the worker's reason. Its data folder holds its
-# credential: created owned by node, the user it runs as, and closed to everyone else; Docker
-# copies both into an empty named volume mounted there.
-FROM runtime AS runner
+# What the runner and its sandbox share: the runner's code, git, unpinned for the worker's reason,
+# and the folder both mount for a job's workspace (ADR 0045). Only `job` belongs to node, the user
+# the runner and the agent run as, so neither can put anything beside it; Docker copies both owners
+# into an empty named volume mounted there.
+FROM runtime AS runner-files
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /var/lib/crewboard-runner \
-    && chown node:node /var/lib/crewboard-runner \
-    && chmod 0700 /var/lib/crewboard-runner
+    && mkdir -p /var/lib/crewboard-sandbox/job \
+    && chown node:node /var/lib/crewboard-sandbox/job
 COPY --from=runner-deps /app/package.json /app/package.json
 COPY --from=runner-deps /app/node_modules /app/node_modules
 COPY --from=runner-deps /app/packages/kernel /app/packages/kernel
@@ -133,6 +133,22 @@ COPY --from=runner-deps /app/packages/sim /app/packages/sim
 COPY --from=runner-deps /app/packages/telemetry /app/packages/telemetry
 COPY --from=runner-deps /app/packages/git /app/packages/git
 COPY --from=runner-deps /app/apps/runner /app/apps/runner
+
+# The sandbox a runner's agents and tests run in (ADR 0045). Its launcher is root in the container,
+# with only the capabilities to start programs as node and to end them, and it refuses to run in a
+# container set up any other way than compose.yaml does. To run real agents, build an image from this
+# one that has their programs.
+FROM runner-files AS sandbox
+EXPOSE 7070
+CMD ["node", "apps/runner/src/sandbox/launcher-main.ts"]
+
+# The runner, which claims stage jobs and has agents do them (ADRs 0027, 0029). Its data folder holds
+# its credential: created owned by node, the user it runs as, and closed to everyone else; Docker
+# copies both into an empty named volume mounted there.
+FROM runner-files AS runner
+RUN mkdir -p /var/lib/crewboard-runner \
+    && chown node:node /var/lib/crewboard-runner \
+    && chmod 0700 /var/lib/crewboard-runner
 ENV CREWBOARD_RUNNER_DATA_DIR=/var/lib/crewboard-runner
 USER node
 # Node runs as PID 1 in exec form, so SIGTERM reaches the runner's own shutdown handler.
