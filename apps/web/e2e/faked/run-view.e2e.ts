@@ -52,6 +52,8 @@ test.describe('the run view', () => {
     await expect(facts).toContainText('Running');
     await expect(facts).toContainText('example-runner');
     await expect(facts).toContainText('sim');
+    await expect(facts).toContainText('Version 1');
+    await expect(facts).toContainText('Counted when the job ends');
     await expect(facts).toContainText(/\d+ (s|min|h)/);
     const trace = page.getByRole('link', { name: /Open the trace/ });
     await expect(trace).toHaveAttribute(
@@ -100,6 +102,27 @@ test.describe('the run view', () => {
     await expect(log(page).getByText(attack)).toBeVisible();
     await expect(log(page).locator('img')).toHaveCount(0);
     expect(await page.evaluate(() => 'pwned' in window)).toBe(false);
+  });
+
+  test('shows what the runner refused, and why', async ({ page }) => {
+    const api = await aRunPage(page, 0);
+    api.plans.progress.set(job.id, [
+      {
+        seq: 1,
+        recorded_at: '2027-01-15T08:01:00.000Z',
+        entry: {
+          kind: 'permission',
+          title: attack,
+          tool: 'execute',
+          decision: 'refused',
+          reason: 'commands_not_allowed',
+        },
+      },
+    ]);
+    await page.goto(`/runs/${runId}`);
+
+    await expect(log(page)).toContainText('Refused');
+    await expect(log(page)).toContainText(`${attack} (this role may not run commands)`);
   });
 
   test('says when the run does not exist', async ({ page }) => {

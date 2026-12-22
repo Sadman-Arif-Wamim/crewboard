@@ -27,6 +27,14 @@ describe('parseProgressBatch', () => {
         status: 'completed',
       },
       {
+        kind: 'permission',
+        title: 'Run the tests',
+        tool: 'execute',
+        decision: 'refused',
+        reason: 'commands_not_allowed',
+      },
+      { kind: 'permission', title: 'Edit', tool: 'edit', decision: 'allowed', reason: null },
+      {
         kind: 'plan',
         entries: [{ content: 'Write the module', status: 'pending', priority: 'high' }],
       },

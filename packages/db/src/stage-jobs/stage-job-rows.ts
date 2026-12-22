@@ -32,12 +32,13 @@ import {
   dateField,
   integerField,
   nullableDateField,
+  nullableIntegerField,
   nullableStringField,
   stringField,
 } from '../rows.ts';
 
 export const stageJobColumns =
-  'id, org_id, project_id, ticket_id, brief_id, run_id, stage, role, attempt, base_commit, base_run_id, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at, result, abandoned_at, abandon_reason, engine';
+  'id, org_id, project_id, ticket_id, brief_id, run_id, stage, role, attempt, base_commit, base_run_id, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at, result, abandoned_at, abandon_reason, engine, contract_version';
 
 function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly ok: false }): T {
   if (!result.ok) {
@@ -119,6 +120,11 @@ function engineFrom(row: unknown): EngineName | null {
   return stored === null ? null : parsed(parseEngineName(stored));
 }
 
+/** The contract version of the job's last claim; null before one, or before it was recorded. */
+function contractVersionFrom(row: unknown): number | null {
+  return nullableIntegerField(row, 'contract_version');
+}
+
 /** A job's state follows from its status; the table's checks keep the other columns whole. */
 export function stageJobFrom(row: unknown): StageJob {
   const baseRunId = nullableStringField(row, 'base_run_id');
@@ -154,6 +160,7 @@ export function stageJobFrom(row: unknown): StageJob {
           expiresAtEpochMs: present(nullableDateField(row, 'lease_expires_at')).getTime(),
         },
         engine: engineFrom(row),
+        contractVersion: contractVersionFrom(row),
       };
     case 'completed': {
       const outcome = present(nullableStringField(row, 'outcome'));
@@ -165,6 +172,7 @@ export function stageJobFrom(row: unknown): StageJob {
         status,
         lease: { status: 'available', fencingToken },
         engine: engineFrom(row),
+        contractVersion: contractVersionFrom(row),
         outcome,
         result: storedResultOf(row),
         completedBy: parsed(RunnerId.parse(present(nullableStringField(row, 'completed_by')))),
@@ -181,6 +189,7 @@ export function stageJobFrom(row: unknown): StageJob {
         status,
         lease: { status: 'available', fencingToken },
         engine: engineFrom(row),
+        contractVersion: contractVersionFrom(row),
         reason,
         abandonedAtEpochMs: present(nullableDateField(row, 'abandoned_at')).getTime(),
       };

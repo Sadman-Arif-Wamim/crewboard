@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ProgressEntry, ProgressRecord, RunJob } from './api.ts';
 import {
+  contractWords,
   durationWords,
   engineWords,
   isJobOpen,
   jobWords,
+  permissionWords,
   progressRows,
   prunedProgressNotice,
   safeTraceUrl,
@@ -19,6 +21,17 @@ const base = {
 };
 const leasedAt = '2026-12-19T10:00:05.000Z';
 const leasedAtMs = Date.parse(leasedAt);
+const completedJob = {
+  status: 'completed',
+  ...base,
+  engine: 'sim',
+  contract_version: 1,
+  outcome: 'succeeded',
+  permissions: null,
+  leased_at: leasedAt,
+  completed_at: '2026-12-19T10:00:35.000Z',
+  progress_pruned_at: null,
+} as const satisfies RunJob;
 
 describe('durationWords', () => {
   it.each([
@@ -53,6 +66,7 @@ describe('jobWords', () => {
     const abandoned = {
       status: 'abandoned',
       ...base,
+      contract_version: null,
       reason: 'superseded',
       leased_at: null,
       abandoned_at: leasedAt,
@@ -63,11 +77,28 @@ describe('jobWords', () => {
     expect(engineWords({ ...abandoned, engine: null })).toBe('Not recorded');
   });
 
+  it('says which contract version a job ran with, and when it is not known', () => {
+    expect(contractWords({ status: 'queued', ...base, waiting_for: null })).toBe('Not chosen yet');
+    expect(contractWords({ ...completedJob, contract_version: 2 })).toBe('Version 2');
+    expect(contractWords({ ...completedJob, contract_version: null })).toBe('Not recorded');
+  });
+
+  it('counts the requests allowed and refused once the job has ended', () => {
+    expect(permissionWords({ status: 'queued', ...base, waiting_for: null })).toBe(
+      'Counted when the job ends',
+    );
+    expect(permissionWords({ ...completedJob, permissions: { allowed: 4, refused: 2 } })).toBe(
+      '4 allowed, 2 refused',
+    );
+    expect(permissionWords(completedJob)).toBe('Not recorded');
+  });
+
   it('names the runner holding the job, and how long since its lease, by the given clock', () => {
     const job: RunJob = {
       status: 'leased',
       ...base,
       engine: 'sim',
+      contract_version: 1,
       runner: { id: 'runner-1', name: '<b>example-runner</b>' },
       leased_at: leasedAt,
       lease_expires_at: '2026-12-19T10:05:05.000Z',
@@ -84,7 +115,9 @@ describe('jobWords', () => {
       status: 'completed',
       ...base,
       engine: 'sim',
+      contract_version: 1,
       outcome: 'failed',
+      permissions: null,
       leased_at: leasedAt,
       completed_at: '2026-12-19T10:00:35.000Z',
       progress_pruned_at: null,
@@ -100,6 +133,7 @@ describe('jobWords', () => {
       status: 'abandoned',
       ...base,
       engine: 'sim',
+      contract_version: 1,
       reason: 'lease_expired',
       leased_at: null,
       abandoned_at: '2026-12-19T10:10:00.000Z',
@@ -118,7 +152,9 @@ describe('prunedProgressNotice', () => {
     status: 'completed',
     ...base,
     engine: 'sim',
+    contract_version: 1,
     outcome: 'succeeded',
+    permissions: null,
     leased_at: leasedAt,
     completed_at: '2026-12-19T10:00:35.000Z',
     progress_pruned_at: null,
@@ -144,6 +180,7 @@ describe('prunedProgressNotice', () => {
       status: 'abandoned',
       ...base,
       engine: 'sim',
+      contract_version: 1,
       reason: 'superseded',
       leased_at: null,
       abandoned_at: '2026-12-19T10:10:00.000Z',

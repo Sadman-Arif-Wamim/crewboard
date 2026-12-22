@@ -1,4 +1,5 @@
 import { err, ok, type DomainError, type OrgId, type Result, type UserId } from '@crewboard/kernel';
+import { agentRoles, type AgentRole } from '@crewboard/role-contracts';
 import {
   parseEngineName,
   simulatedEngine,
@@ -6,9 +7,7 @@ import {
   type InvalidEngineName,
 } from '../engine/engine.ts';
 
-/** What an agent is needed for: planning a brief, building a ticket, or checking the work. */
-export const agentRoles = ['planner', 'builder', 'qa'] as const;
-export type AgentRole = (typeof agentRoles)[number];
+export { agentRoles, type AgentRole };
 
 /** The most engines one role may list. */
 export const maxEnginesPerRole = 8;

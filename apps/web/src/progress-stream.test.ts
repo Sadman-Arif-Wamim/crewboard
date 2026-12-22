@@ -91,6 +91,14 @@ describe('parseProgressRecord', () => {
         tool: 'execute',
         status: 'in_progress',
       },
+      {
+        kind: 'permission',
+        title: 'Run tests',
+        tool: 'execute',
+        decision: 'refused',
+        reason: 'commands_not_allowed',
+      },
+      { kind: 'permission', title: 'Edit', tool: 'edit', decision: 'allowed', reason: null },
       { kind: 'plan', entries: [{ content: 'Write it', status: 'pending', priority: 'high' }] },
     ];
     for (const entry of entries) {
@@ -110,6 +118,13 @@ describe('parseProgressRecord', () => {
     [
       'a tool of no known kind',
       frame(1, { kind: 'tool_call', id: 'a', title: 'b', tool: 'x', status: 'pending' }),
+    ],
+    [
+      'a permission with an unknown reason',
+      frame(1, {
+        ...{ kind: 'permission', title: 'b', tool: 'edit', decision: 'refused' },
+        reason: 'x',
+      }),
     ],
     [
       'a plan entry without content',

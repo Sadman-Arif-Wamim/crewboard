@@ -12,6 +12,7 @@ import {
   StageJobId,
   type TicketId,
 } from '@crewboard/kernel';
+import { currentContract } from '@crewboard/role-contracts';
 import type { AgentRole } from '../agent-profile/agent-profile.ts';
 import type { EngineName } from '../engine/engine.ts';
 import type { LeaseExpired, StaleLease } from '../lease/errors.ts';
@@ -101,6 +102,11 @@ export interface LeasedStageJob extends StageJobWork {
   readonly lease: HeldLease;
   /** The engine the claim chose; null only for a claim made before engines were recorded. */
   readonly engine: EngineName | null;
+  /**
+   * The version of its role's contract the claim gave it (ADR 0044); null only for a claim made
+   * before versions were recorded.
+   */
+  readonly contractVersion: number | null;
 }
 
 /** A runner finished the job. Its lease keeps the last token, so no older write gets through. */
@@ -109,6 +115,8 @@ export interface CompletedStageJob extends StageJobWork {
   readonly lease: AvailableLease;
   /** The engine that ran it; null only for a job claimed before engines were recorded. */
   readonly engine: EngineName | null;
+  /** The contract version it ran with; null only for a job claimed before that was recorded. */
+  readonly contractVersion: number | null;
   /** Always the result's outcome, kept apart for jobs completed before results were recorded. */
   readonly outcome: StageJobOutcome;
   /** What the run produced; null only for a job completed before runners reported results. */
@@ -123,6 +131,8 @@ export interface AbandonedStageJob extends StageJobWork {
   readonly lease: AvailableLease;
   /** The engine its last claim chose; null if no runner held it. */
   readonly engine: EngineName | null;
+  /** The contract version of its last claim; null if no runner held it. */
+  readonly contractVersion: number | null;
   readonly reason: StageJobAbandonReason;
   readonly abandonedAtEpochMs: number;
 }
@@ -287,6 +297,7 @@ export function abandonStageJob(
 ): StageJobDecision<AbandonedStageJob, StageJobAbandoned> {
   const { lease, ...work } = job;
   const engine = job.status === 'leased' ? job.engine : null;
+  const contractVersion = job.status === 'leased' ? job.contractVersion : null;
   const nowEpochMs = clock.nowEpochMs();
   return {
     job: {
@@ -294,6 +305,7 @@ export function abandonStageJob(
       status: 'abandoned',
       lease: { status: 'available', fencingToken: lease.fencingToken },
       engine,
+      contractVersion,
       reason,
       abandonedAtEpochMs: nowEpochMs,
     },
@@ -306,7 +318,10 @@ export function abandonStageJob(
   };
 }
 
-/** Grants a queued job to `runner`, to run with `engine`, with its next token, for `durationMs`. */
+/**
+ * Grants a queued job to `runner`, to run with `engine` under its role's current contract, with its
+ * next token, for `durationMs`.
+ */
 export function claimStageJob(
   job: StageJob,
   deps: { readonly clock: Clock; readonly ids: IdGenerator },
@@ -327,7 +342,13 @@ export function claimStageJob(
     throw new Error('A queued stage job has a lease that someone holds.');
   }
   return ok({
-    job: { ...job, status: 'leased', lease: lease.value, engine: input.engine },
+    job: {
+      ...job,
+      status: 'leased',
+      lease: lease.value,
+      engine: input.engine,
+      contractVersion: currentContract(job.role).version,
+    },
     event: {
       type: 'StageJobClaimed',
       version: 3,
@@ -396,7 +417,7 @@ export function releaseStageJob(
     return leased;
   }
   const { lease } = leased.value;
-  // Without the engine: whoever claims it next chooses its own.
+  // Without the engine and contract version: the next claim chooses its own.
   const work: StageJobWork = workOf(leased.value);
   return ok({
     job: {

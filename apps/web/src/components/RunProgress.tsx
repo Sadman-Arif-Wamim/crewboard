@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { ProgressRecord } from '../api.ts';
 import type { ProgressState } from '../progress-stream.ts';
 import { visibleText } from '../review.ts';
-import { progressRows, toolStatusWords, type ProgressRow } from '../run-view.ts';
+import { progressRows, refusalWords, toolStatusWords, type ProgressRow } from '../run-view.ts';
 import './Runs.css';
 
 /** How close to the end, in pixels, still counts as reading the newest entries. */
@@ -123,6 +123,21 @@ function RowContent({ row }: { readonly row: ProgressRow }) {
           </span>
           <span className="run-tool-kind mono">{row.tool}</span>
           <span>{row.title === '' ? 'Untitled tool call' : visibleText(row.title)}</span>
+        </p>
+      );
+    case 'permission':
+      return (
+        <p className="run-text run-tool">
+          <span
+            className={`run-tool-status run-tool-${row.decision === 'allowed' ? 'completed' : 'failed'}`}
+          >
+            {row.decision === 'allowed' ? 'Allowed' : 'Refused'}
+          </span>
+          <span className="run-tool-kind mono">{row.tool}</span>
+          <span>
+            {row.title === '' ? 'Untitled request' : visibleText(row.title)}
+            {row.reason === null ? '' : ` (${refusalWords[row.reason]})`}
+          </span>
         </p>
       );
     case 'plan':

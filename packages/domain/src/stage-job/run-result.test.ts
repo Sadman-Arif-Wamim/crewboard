@@ -104,6 +104,20 @@ describe('parseStageJobResult', () => {
     expect(failed({ test: { ...failedTest, durationMs: 1.5 } }).ok).toBe(false);
   });
 
+  it('keeps how many requests were allowed and refused, and refuses counts that are none', () => {
+    const permissions = { allowed: 3, refused: 2 };
+    expect(failed({ permissions })).toMatchObject({ ok: true, value: { permissions } });
+    expect(
+      parseStageJobResult({ outcome: 'succeeded', change, test: passed, permissions }),
+    ).toMatchObject({ ok: true, value: { permissions } });
+    expect(failed({ permissions: { allowed: -1, refused: 0 } })).toMatchObject({
+      error: { message: 'permissions counts must be whole numbers, 0 or more.' },
+    });
+    expect(failed({ permissions: { allowed: 0, refused: 0.5 } }).ok).toBe(false);
+    const without = failed({});
+    expect(without.ok && 'permissions' in without.value).toBe(false);
+  });
+
   it('accepts a failure before any change or test', () => {
     expect(failed({ reason: 'agent_timed_out', change: null, test: null }).ok).toBe(true);
   });

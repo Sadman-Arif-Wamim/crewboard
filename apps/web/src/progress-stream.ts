@@ -31,6 +31,7 @@ export function progressStreamUrl(
 }
 
 type ToolCall = Extract<ProgressEntry, { kind: 'tool_call' }>;
+type Permission = Extract<ProgressEntry, { kind: 'permission' }>;
 type PlanItem = Extract<ProgressEntry, { kind: 'plan' }>['entries'][number];
 
 const toolKinds: readonly ToolCall['tool'][] = [
@@ -50,6 +51,16 @@ const toolStatuses: readonly ToolCall['status'][] = [
   'in_progress',
   'completed',
   'failed',
+];
+const decisions: readonly Permission['decision'][] = ['allowed', 'refused'];
+const refusalReasons: readonly NonNullable<Permission['reason']>[] = [
+  'outside_workspace',
+  'path_not_allowed',
+  'file_changes_not_allowed',
+  'commands_not_allowed',
+  'network_not_allowed',
+  'unknown_kind',
+  'no_allow_once',
 ];
 const planStatuses: readonly PlanItem['status'][] = ['pending', 'in_progress', 'completed'];
 const priorities: readonly PlanItem['priority'][] = ['high', 'medium', 'low'];
@@ -87,6 +98,21 @@ function parseEntry(value: unknown): ProgressEntry | undefined {
         return undefined;
       }
       return { kind: 'tool_call', id, title, tool, status };
+    }
+    case 'permission': {
+      const { title } = value;
+      const tool = oneOf(value['tool'], toolKinds);
+      const decision = oneOf(value['decision'], decisions);
+      const reason = value['reason'] === null ? null : oneOf(value['reason'], refusalReasons);
+      if (
+        typeof title !== 'string' ||
+        tool === undefined ||
+        decision === undefined ||
+        reason === undefined
+      ) {
+        return undefined;
+      }
+      return { kind: 'permission', title, tool, decision, reason };
     }
     case 'plan': {
       const entries = value['entries'];

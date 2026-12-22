@@ -168,6 +168,7 @@ beforeEach(async () => {
     stage: 'build',
     role: 'builder',
     engine: null,
+    contractVersion: null,
     attempt: 1,
     baseCommit: base,
     baseRunId: null,

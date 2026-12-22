@@ -29,6 +29,7 @@ import {
   type LeaseDurationMs,
 } from '@crewboard/domain';
 import { assertNever, type Clock, type IdGenerator, type StageJobId } from '@crewboard/kernel';
+import { contractOf } from '@crewboard/role-contracts';
 import { inRemoteTrace } from '@crewboard/telemetry';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -149,6 +150,23 @@ const claimedSchema = z.object({
       .describe(
         'The engine to run it with, by name: the first of its role’s engines the runner reported. Run no other in its place.',
       ),
+    contract: z
+      .object({
+        version: z.number().int().describe('The version of the contract, recorded on the job.'),
+        instructions: z
+          .string()
+          .describe(
+            'The start of the agent’s prompt. Replace each {{id}} with one random ID made for the job, and put the untrusted text after it between tags that carry that ID.',
+          ),
+        permissions: z
+          .object({
+            change_files: z.boolean(),
+            run_commands: z.boolean(),
+            use_network: z.boolean(),
+          })
+          .describe('What to allow when the agent asks. Refuse everything else.'),
+      })
+      .describe('What the job’s role is told and may do (ADR 0044).'),
     base_commit: z
       .string()
       .describe(
@@ -180,6 +198,19 @@ function leaseJson(job: LeasedStageJob, leaseDurationMs: LeaseDurationMs) {
     fencing_token: job.lease.fencingToken,
     expires_at: new Date(job.lease.expiresAtEpochMs).toISOString(),
     lease_duration_ms: leaseDurationMs,
+  };
+}
+
+function contractJson(job: LeasedStageJob) {
+  const { version, instructions, permissions } = contractOf(job.role, job.contractVersion);
+  return {
+    version,
+    instructions,
+    permissions: {
+      change_files: permissions.changeFiles,
+      run_commands: permissions.runCommands,
+      use_network: permissions.useNetwork,
+    },
   };
 }
 
@@ -259,6 +290,7 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
             stage: job.stage,
             attempt: job.attempt,
             engine: claimed.engine,
+            contract: contractJson(job),
             base_commit: job.baseCommit,
             base_run_id: job.baseRunId,
             traceparent,

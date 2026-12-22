@@ -5,6 +5,7 @@
 import {
   parseStageJobResult,
   runFailureReasons,
+  type PermissionTotals,
   type RawRunChange,
   type RawStageJobResult,
   type RunFailureReason,
@@ -48,14 +49,25 @@ function testJson(test: TestRun | null): JsonValue {
 
 /** The JSON a result is stored as. */
 export function stageJobResultJson(result: StageJobResult): { [key: string]: JsonValue } {
+  const { permissions } = result;
+  const requests =
+    permissions === undefined
+      ? {}
+      : { permissions: { allowed: permissions.allowed, refused: permissions.refused } };
   return result.outcome === 'succeeded'
-    ? { outcome: result.outcome, change: changeJson(result.change), test: testJson(result.test) }
+    ? {
+        outcome: result.outcome,
+        change: changeJson(result.change),
+        test: testJson(result.test),
+        ...requests,
+      }
     : {
         outcome: result.outcome,
         reason: result.reason,
         message: result.message,
         change: changeJson(result.change),
         test: testJson(result.test),
+        ...requests,
       };
 }
 
@@ -130,6 +142,14 @@ function testFrom(value: unknown): TestRun {
   }
 }
 
+function permissionsFrom(result: Json): { readonly permissions?: PermissionTotals } {
+  if (result['permissions'] === undefined) {
+    return {};
+  }
+  const { allowed, refused } = objectOf(result['permissions']);
+  return { permissions: { allowed: numberOf(allowed), refused: numberOf(refused) } };
+}
+
 function isFailureReason(value: unknown): value is RunFailureReason {
   return runFailureReasons.some((reason) => reason === value);
 }
@@ -141,7 +161,12 @@ function rawResultFrom(value: unknown): RawStageJobResult {
     if (test.status !== 'passed' && test.status !== 'not_configured') {
       throw new NotAResult();
     }
-    return { outcome: 'succeeded', change: changeFrom(result['change']), test };
+    return {
+      outcome: 'succeeded',
+      change: changeFrom(result['change']),
+      test,
+      ...permissionsFrom(result),
+    };
   }
   if (result['outcome'] === 'failed' && isFailureReason(result['reason'])) {
     return {
@@ -150,6 +175,7 @@ function rawResultFrom(value: unknown): RawStageJobResult {
       message: stringOf(result['message']),
       change: changeFrom(result['change']),
       test: result['test'] === null ? null : testFrom(result['test']),
+      ...permissionsFrom(result),
     };
   }
   throw new NotAResult();

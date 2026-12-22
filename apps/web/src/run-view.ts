@@ -110,6 +110,28 @@ export function engineWords(job: RunJob): string {
   return job.status === 'queued' ? 'Not chosen yet' : (job.engine ?? 'Not recorded');
 }
 
+/** The version of the role's contract a job ran with. */
+export function contractWords(job: RunJob): string {
+  return job.status === 'queued'
+    ? 'Not chosen yet'
+    : job.contract_version === null
+      ? 'Not recorded'
+      : `Version ${String(job.contract_version)}`;
+}
+
+/**
+ * How many of the agent's requests were allowed and refused, from the job's result. The session's
+ * log holds only so many entries, so a refusal may be counted here and not shown there.
+ */
+export function permissionWords(job: RunJob): string {
+  if (isJobOpen(job)) {
+    return 'Counted when the job ends';
+  }
+  return job.status === 'completed' && job.permissions !== null
+    ? `${String(job.permissions.allowed)} allowed, ${String(job.permissions.refused)} refused`
+    : 'Not recorded';
+}
+
 const outcomeWords: Record<Extract<RunJob, { status: 'completed' }>['outcome'], string> = {
   succeeded: 'Succeeded',
   failed: 'Failed',
@@ -134,6 +156,7 @@ export function safeTraceUrl(url: string | null): string | undefined {
 }
 
 type ToolCall = Extract<ProgressEntry, { kind: 'tool_call' }>;
+type Permission = Extract<ProgressEntry, { kind: 'permission' }>;
 
 /** One line of a session: an entry, or a tool call at its latest report. */
 export type ProgressRow =
@@ -145,6 +168,7 @@ export type ProgressRow =
       readonly tool: ToolCall['tool'];
       readonly status: ToolCall['status'];
     }
+  | ({ readonly key: string } & Permission)
   | {
       readonly key: string;
       readonly kind: 'plan';
@@ -188,6 +212,9 @@ export function progressRows(records: readonly ProgressRecord[]): readonly Progr
         }
         break;
       }
+      case 'permission':
+        rows.push({ key, ...entry });
+        break;
       case 'plan':
         rows.push({ key, kind: 'plan', entries: entry.entries });
         break;
@@ -202,4 +229,15 @@ export const toolStatusWords: Record<ToolCall['status'], string> = {
   in_progress: 'Running',
   completed: 'Done',
   failed: 'Failed',
+};
+
+/** Why the runner refused a request, in words. */
+export const refusalWords: Record<NonNullable<Permission['reason']>, string> = {
+  outside_workspace: 'outside the workspace',
+  path_not_allowed: 'a path the agent may not use',
+  file_changes_not_allowed: 'this role may not change files',
+  commands_not_allowed: 'this role may not run commands',
+  network_not_allowed: 'this role may not use the network',
+  unknown_kind: 'it did not say what it would do',
+  no_allow_once: 'it could not be allowed just once',
 };

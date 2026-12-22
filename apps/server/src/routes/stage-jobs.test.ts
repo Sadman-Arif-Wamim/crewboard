@@ -31,6 +31,7 @@ import {
   createSeededIdGenerator,
   createSeededRandom,
 } from '@crewboard/kernel/testing';
+import { currentContract } from '@crewboard/role-contracts';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCapabilityTokens } from '../auth/capability-tokens.ts';
@@ -371,6 +372,11 @@ describe('POST /v1/orgs/{org_id}/stage-jobs/claim', () => {
         stage: 'build',
         attempt: 1,
         engine: 'sim',
+        contract: {
+          version: 1,
+          instructions: currentContract('builder').instructions,
+          permissions: { change_files: true, run_commands: false, use_network: false },
+        },
         base_commit: baseCommit,
       },
       lease: {
