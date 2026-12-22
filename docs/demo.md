@@ -4,7 +4,7 @@ The demo on Windows with Docker Desktop: one paragraph becomes merged commits in
 
 ## What you need
 
-- **Docker Desktop**, running, with Linux containers (its default).
+- **Docker Desktop**, running, with Linux containers (its default) and Docker Engine 28 or later.
 - **Chrome**, whose virtual authenticator stands in for a real passkey.
 - A clone of the repository. Node.js and pnpm are not needed.
 

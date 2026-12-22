@@ -21,6 +21,7 @@ sh deploy/compose/wait-healthy.sh    # with COMPOSE_FILE=deploy/compose/compose.
 | `server`             | The crewboard server, serving the board              | <http://localhost:8080>                                        |
 | `worker`             | The Temporal worker                                  | <http://127.0.0.1:8081/healthz> (health check)                 |
 | `runner`             | A runner, only with `--profile runner`               |                                                                |
+| `sandbox`            | Where the runner's agents and tests run, with it     |                                                                |
 
 Every long-running service has a health check, and each service starts only after the services it needs are ready. The `server` and `worker` images are built from this checkout by [`deploy/docker/Dockerfile`](../docker/Dockerfile); `docker compose up --build` rebuilds them after a change. They run as an unprivileged user, with production dependencies only. Temporal keeps its data in its own `temporal` and `temporal_visibility` databases, owned by its own role, on the same Postgres (ADR 0004).
 
@@ -70,7 +71,7 @@ The worker's settings and their defaults are in [`apps/worker/.env.example`](../
 
 ## A runner
 
-A runner claims stage jobs from the server and runs an agent in each ([ADR 0027](../../docs/adr/0027-stage-jobs-and-the-runner-claim-protocol.md)). For each job it fetches the project's repository from the server and checks out the job's base commit in a workspace of its own, removed when the job ends ([ADR 0028](../../docs/adr/0028-runners-fetch-repositories-as-bundles.md)). It runs the agent there, commits its work, pushes the run's branch to the server, runs the stage's test command and completes the job with the result ([ADR 0029](../../docs/adr/0029-runs-push-their-branch-as-a-bundle.md)). The image runs the built-in simulated agent, which plays scripts rather than doing real work, and warns at startup that it does; to run others, list them as engines in a file and name it in `CREWBOARD_RUNNER_CONFIG_FILE` ([ADR 0043](../../docs/adr/0043-engines-and-agent-profiles.md)); this needs an image that has their programs, and the file and that setting added to the `runner` service. Tests run inside the runner's container, as its user, without further isolation until phase 2. It belongs to one organization, so it starts only with the `runner` profile, once you have set that organization's ID, shown on the Agents page, in `.env` as `CREWBOARD_RUNNER_ORG_ID`:
+A runner claims stage jobs from the server and runs an agent in each ([ADR 0027](../../docs/adr/0027-stage-jobs-and-the-runner-claim-protocol.md)). For each job it fetches the project's repository from the server and checks out the job's base commit in a workspace of its own, removed when the job ends ([ADR 0028](../../docs/adr/0028-runners-fetch-repositories-as-bundles.md)). It runs the agent there, commits its work, pushes the run's branch to the server, runs the stage's test command and completes the job with the result ([ADR 0029](../../docs/adr/0029-runs-push-their-branch-as-a-bundle.md)). The image runs the built-in simulated agent, which plays scripts rather than doing real work, and warns at startup that it does; to run others, list them as engines in a file and name it in `CREWBOARD_RUNNER_CONFIG_FILE` ([ADR 0043](../../docs/adr/0043-engines-and-agent-profiles.md)); the file and that setting go on the `runner` service, and the programs in the sandbox, as below. It belongs to one organization, so it starts only with the `runner` profile, once you have set that organization's ID, shown on the Agents page, in `.env` as `CREWBOARD_RUNNER_ORG_ID`:
 
 ```bash
 docker compose -f deploy/compose/compose.yaml --profile runner up -d runner
@@ -79,6 +80,38 @@ docker compose -f deploy/compose/compose.yaml logs runner
 
 On first start it asks to pair and logs a pairing code: approve it on the Agents page by typing that code. It names itself `CREWBOARD_RUNNER_NAME`, `runner-1` unless set, never the machine's host name. Its credential stays in its own `runner-data` volume, at `/var/lib/crewboard-runner/credential.json`, readable only by the unprivileged user it runs as; it refuses to start if others could read the file. Its workspaces and its cache of each project's repository are in the same volume; it removes what an earlier run left when it starts. If you revoke the runner, it stops and says so: delete the volume, `docker compose -f deploy/compose/compose.yaml rm -sv runner && docker volume rm crewboard_runner-data`, then start it again to pair anew. Its settings are in [`apps/runner/.env.example`](../../apps/runner/.env.example).
 
+### The sandbox
+
+Agents, and the tests of the projects they change, run in the `sandbox` container, never in the runner's ([ADR 0045](../../docs/adr/0045-agent-sandbox.md)). It starts with the runner. It holds no credential, its system is read-only, and a program in it can use at most 2 GiB of memory, 2 processors and 512 processes. Its network has only the runner on it. This needs **Docker Engine 28 or later** (`docker version` shows the server's): an older one does not know the network's isolated mode.
+
+To run a real agent, put its program in an image built from the sandbox's, and name that image for the `sandbox` service in a Compose file of your own:
+
+```dockerfile
+FROM crewboard-sandbox:local
+RUN npm install --global example-agent@1.2.3
+```
+
+An engine reaches the board's tools and the addresses you list for it, and nothing else. Each is a host and a port, without wildcards:
+
+```json
+{
+  "engines": [
+    {
+      "name": "example",
+      "command": ["example-agent", "--acp"],
+      "pass_env": ["EXAMPLE_API_KEY"],
+      "allow_hosts": ["api.example.com:443"]
+    }
+  ]
+}
+```
+
+The addresses are reached through the proxy that `HTTP_PROXY` and `HTTPS_PROXY` name, so the agent must honour those. The runner's log names each address it refused. The variables `pass_env` names are the engine's to read, and so the agent's: give it a key you can revoke, with a spending limit.
+
+A project's tests have no network at all, except to servers they start themselves on `localhost`, so they cannot install dependencies.
+
+If the sandbox is unreachable, or a program in it can get out, the runner claims no job until that is fixed, and its log says why. One sandbox serves one runner: a second runner needs a sandbox, a network and a workspace volume of its own.
+
 ## Traces
 
 The server and the worker send OpenTelemetry traces to this stack's Jaeger with no configuration. Open <http://127.0.0.1:16686> and pick `crewboard-server` or `crewboard-worker`. Each request to the server is one trace, with a span for every Postgres query it makes; `/healthz` is not traced. Log lines written during a request carry its `trace_id` and `span_id`, so a line leads to its trace.
@@ -86,5 +119,7 @@ The server and the worker send OpenTelemetry traces to this stack's Jaeger with 
 `CREWBOARD_OTLP_ENDPOINT`, `CREWBOARD_ENVIRONMENT` and `CREWBOARD_TRACE_SAMPLE_RATIO` change where traces go and how many are kept; see [`apps/server/.env.example`](../../apps/server/.env.example). Spans never hold SQL parameter values, headers, bodies, query strings, client addresses, or the host and user they run under, and `OTEL_*` variables cannot add them back.
 
 ## Tests
+
+`CREWBOARD_SANDBOX_TEST=true pnpm exec vitest run --project integration deploy/compose/sandbox.int.test.ts` runs a hostile agent in the sandbox, and beside the runner to show its attacks are real. It needs the stack running and the `runner` and `sandbox` images built, and CI runs it too.
 
 With the stack running, `pnpm test:integration` checks that every service answers on its port. The worker's integration tests that run an outbox dispatcher start a Postgres of their own with Testcontainers, so they also need Docker, and use the stack's Temporal: the stack's worker delivers every event in the stack's database, and would take theirs. `pnpm --filter @crewboard/web run test:e2e:real` starts the stack itself, then checks in Chromium that the worker and server are healthy and that a person can sign up and sign in with a virtual passkey and see the empty board. CI runs the stack and both test suites on amd64 and arm64 for every pull request.

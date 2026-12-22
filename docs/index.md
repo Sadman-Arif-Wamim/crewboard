@@ -8,7 +8,7 @@ The platform never calls a model itself and needs no API key. You bring the agen
 
 ## Status
 
-Phase 1, a working slice, is built: a one-paragraph brief becomes a plan a person approves, simulated agents build and check each ticket, and every approved change is merged into a local git repository. Real agents are not supported yet in any tested way, and agents and tests run without container isolation, so it is not ready for real use. The [demo script](demo) shows the whole path, and the [architecture overview](architecture) marks what exists and what is planned.
+Phase 1, a working slice, is built: a one-paragraph brief becomes a plan a person approves, simulated agents build and check each ticket, and every approved change is merged into a local git repository. Agents and tests run in a sandbox container without network access of their own, but real agents are not supported yet in any tested way, so it is not ready for real use. The [demo script](demo) shows the whole path, and the [architecture overview](architecture) marks what exists and what is planned.
 
 ## Why
 

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-17
-- Amended by: [ADR 0043](0043-engines-and-agent-profiles.md), which replaces the two agent settings with engines, and [ADR 0044](0044-role-contracts-and-agent-conformance.md), which judges permission requests by the role's contract
+- Amended by: [ADR 0043](0043-engines-and-agent-profiles.md), which replaces the two agent settings with engines, [ADR 0044](0044-role-contracts-and-agent-conformance.md), which judges permission requests by the role's contract, and [ADR 0045](0045-agent-sandbox.md), which runs agents and tests in a sandbox and refuses new submodules
 
 ## Context
 
