@@ -14,6 +14,7 @@ import {
 } from '@crewboard/kernel/testing';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { simulatedEngine } from '../engine/engine.ts';
 import { parseFencingToken, parseLeaseDuration } from '../lease/lease.ts';
 import { parseCommitId } from '../project/repository.ts';
 import {
@@ -48,7 +49,11 @@ function aSetup(tools: readonly AgentTool[] = ['get_ticket', 'post_progress']) {
       claimStageJob(
         from,
         { clock, ids },
-        { runner: RunnerId.generate(ids), durationMs: parsed(parseLeaseDuration(durationMs)) },
+        {
+          runner: RunnerId.generate(ids),
+          engine: simulatedEngine,
+          durationMs: parsed(parseLeaseDuration(durationMs)),
+        },
       ),
     ).job;
   const job = claim(
@@ -59,6 +64,7 @@ function aSetup(tools: readonly AgentTool[] = ['get_ticket', 'post_progress']) {
       subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
       runId: RunId.generate(ids),
       stage: 'build',
+      role: 'builder',
       attempt: 1,
       baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
       baseRunId: null,

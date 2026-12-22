@@ -1,4 +1,5 @@
 import {
+  simulatedEngine,
   capabilityFor,
   claimStageJob,
   parseCapabilityLifetime,
@@ -103,6 +104,7 @@ function aSetup() {
     const { job } = value(
       claimStageJob(queued, deps, {
         runner: RunnerId.generate(ids),
+        engine: simulatedEngine,
         durationMs: value(parseLeaseDuration(60_000)),
       }),
     );

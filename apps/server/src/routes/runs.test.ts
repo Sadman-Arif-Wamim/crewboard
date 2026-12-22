@@ -13,6 +13,8 @@ import {
   type InMemoryIdentityStore,
 } from '@crewboard/app/testing';
 import {
+  parseRunnerEngines,
+  simulatedEngine,
   claimStageJob,
   parseCommitId,
   parseLeaseDuration,
@@ -74,6 +76,7 @@ const work = {
   subject: { kind: 'ticket' as const, ticketId },
   runId,
   stage: 'build',
+  role: 'builder' as const,
   baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
   baseRunId: null,
 };
@@ -84,6 +87,7 @@ const { job: leased } = parsed(
     { clock, ids },
     {
       runner: runnerId,
+      engine: simulatedEngine,
       durationMs: parsed(parseLeaseDuration(30_000)),
     },
   ),
@@ -94,7 +98,13 @@ const snapshot: RunSnapshot = {
   projectId,
   subject: work.subject,
   jobs: [
-    { job: leased, leasedAtEpochMs: clock.nowEpochMs(), progressPrunedAtEpochMs: null, traceId },
+    {
+      job: leased,
+      leasedAtEpochMs: clock.nowEpochMs(),
+      progressPrunedAtEpochMs: null,
+      traceId,
+      waitingFor: null,
+    },
   ],
   runnerNames: new Map([[runnerId, '<b>runner</b>']]),
   eventSeq: 12,
@@ -122,9 +132,12 @@ const page: ProgressPage = {
   jobEnded: true,
 };
 
+/** The run the reader answers; a test may set another. */
+let runShown = snapshot;
+
 const reader: RunReader = {
   read: (inOrg, id) =>
-    Promise.resolve(inOrg === orgId && id === runId ? ok(snapshot) : err(runNotFound)),
+    Promise.resolve(inOrg === orgId && id === runId ? ok(runShown) : err(runNotFound)),
   readProgress: (inOrg, id, jobId, request) => {
     if (inOrg !== orgId || id !== runId) {
       return Promise.resolve(err(runNotFound));
@@ -146,6 +159,7 @@ const reader: RunReader = {
 let server: FastifyInstance | undefined;
 
 afterEach(async () => {
+  runShown = snapshot;
   await server?.close();
   server = undefined;
 });
@@ -222,11 +236,29 @@ describe('GET /v1/orgs/{org_id}/runs/{run_id}', () => {
           queued_at: new Date(leased.queuedAtEpochMs).toISOString(),
           trace_url: `http://localhost:16686/trace/${traceId}`,
           runner: { id: runnerId, name: '<b>runner</b>' },
+          engine: 'sim',
           leased_at: new Date(clock.nowEpochMs()).toISOString(),
           lease_expires_at: new Date(leased.lease.expiresAtEpochMs).toISOString(),
         },
       ],
     });
+  });
+
+  it('names the engines a queued job waits for, when no paired runner has any', async () => {
+    const { server: app, cookie } = await aServer();
+    const [job] = snapshot.jobs;
+    const names = parsed(parseRunnerEngines(['alt-sim']));
+    for (const [waitingFor, shown] of [
+      [names, ['alt-sim']],
+      [null, null],
+    ] as const) {
+      runShown = {
+        ...snapshot,
+        jobs: [{ ...job, job: queued, leasedAtEpochMs: null, waitingFor }],
+      };
+      const response = await app.inject({ url: runPath, headers: { cookie } });
+      expect(response.json()).toMatchObject({ jobs: [{ status: 'queued', waiting_for: shown }] });
+    }
   });
 
   it('links to no trace when no trace viewer is configured', async () => {

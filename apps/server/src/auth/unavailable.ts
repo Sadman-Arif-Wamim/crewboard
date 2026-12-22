@@ -196,6 +196,8 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
   return {
     jobTraceparentIn: () => Promise.resolve(null),
     stageJobStoreIn: () => ({
+      recordEngines: unavailable,
+      agentProfile: unavailable,
       lockNextDue: unavailable,
       lock: unavailable,
       hasProposal: unavailable,
@@ -226,5 +228,9 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
     runReader: { read: unavailable, readProgress: unavailable },
     traceUrlTemplate: undefined,
     progressHub: createFeedHub(),
+    agentProfiles: {
+      reader: { read: unavailable },
+      storeIn: () => ({ lock: unavailable, save: unavailable }),
+    },
   };
 }

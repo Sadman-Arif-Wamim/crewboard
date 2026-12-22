@@ -50,6 +50,7 @@ const { job } = queueStageJob(
     subject,
     runId,
     stage: 'build',
+    role: 'builder',
     baseCommit: value(parseCommitId('c0ffee'.padEnd(40, '0'))),
     baseRunId: null,
   },
@@ -60,7 +61,9 @@ const snapshot: RunSnapshot = {
   runId,
   projectId,
   subject,
-  jobs: [{ job, leasedAtEpochMs: null, progressPrunedAtEpochMs: null, traceId: null }],
+  jobs: [
+    { job, leasedAtEpochMs: null, progressPrunedAtEpochMs: null, traceId: null, waitingFor: null },
+  ],
   runnerNames: new Map(),
   eventSeq: 7,
 };

@@ -1,4 +1,10 @@
-import type { ProgressEntry, StageJob, StageJobNotFound, StageJobSubject } from '@crewboard/domain';
+import type {
+  EngineName,
+  ProgressEntry,
+  StageJob,
+  StageJobNotFound,
+  StageJobSubject,
+} from '@crewboard/domain';
 import type {
   CancellationSignal,
   DomainError,
@@ -39,6 +45,11 @@ export interface RunJob {
   readonly progressPrunedAtEpochMs: number | null;
   /** The trace of the decision that queued the job; null for a job queued before it was recorded. */
   readonly traceId: string | null;
+  /**
+   * The engines a queued job waits for, when no paired runner has any of them (ADR 0043); null
+   * when one does, and for a job that is not queued.
+   */
+  readonly waitingFor: readonly EngineName[] | null;
 }
 
 /** A run: the jobs of one ticket's stage run or of one brief's planner, read in one snapshot. */

@@ -10,6 +10,7 @@ import {
 } from '@crewboard/app';
 import { createRecordingTracer } from '@crewboard/app/testing';
 import {
+  defaultRunnerEngines,
   capabilityFor,
   eventCatalogue,
   parseCapabilityLifetime,
@@ -110,7 +111,7 @@ async function aRun() {
           store: stageJobStoreIn(transaction, eventStore),
           leaseDurationMs: parsed(parseLeaseDuration(30_000)),
         },
-        { runnerId, traceId },
+        { runnerId, engines: defaultRunnerEngines, traceId },
       ),
     );
     if (claimed.kind === 'none') {

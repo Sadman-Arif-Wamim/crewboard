@@ -4,6 +4,8 @@ import {
   completeJob,
   releaseJob,
   renewJobLease,
+  type AgentProfileReader,
+  type AgentProfileStore,
   type BriefReader,
   type CapabilityTokens,
   type ProgressStore,
@@ -16,6 +18,8 @@ import {
 } from '@crewboard/app';
 import type { OrgTransaction } from '@crewboard/db';
 import {
+  defaultRunnerEngines,
+  parseRunnerEngines,
   parseStageJobResult,
   runBranchName,
   stageJobReleaseReasons,
@@ -47,6 +51,7 @@ import {
   type RepositoryBundler,
 } from '../repositories/bundles.ts';
 import { eventSeqHeader } from './projects.ts';
+import { reportedEngines } from './runner-contract.ts';
 import { completionBody, rawResultOf } from './run-result-body.ts';
 import { registerRunRoutes } from './stage-job-runs.ts';
 
@@ -87,6 +92,12 @@ export interface StageJobRouteConfig {
   readonly traceUrlTemplate: string | undefined;
   /** Fed by the server's one listening connection (start.ts), to wake progress streams. */
   readonly progressHub: FeedHub;
+  /** Which engines may fill each role: read by members, edited by admins (ADR 0043). */
+  readonly agentProfiles: {
+    readonly reader: AgentProfileReader;
+    /** The profile inside an admin's write transaction. */
+    readonly storeIn: (transaction: OrgTransaction) => AgentProfileStore;
+  };
 }
 
 export interface StageJobRouteDeps extends StageJobRouteConfig {
@@ -133,6 +144,11 @@ const claimedSchema = z.object({
     run_id: z.string(),
     stage: z.string().describe('The stage to run, such as build, or plan for a brief.'),
     attempt: z.number().int().describe('1 for the stage’s first attempt.'),
+    engine: z
+      .string()
+      .describe(
+        'The engine to run it with, by name: the first of its role’s engines the runner reported. Run no other in its place.',
+      ),
     base_commit: z
       .string()
       .describe(
@@ -186,19 +202,29 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
     url: '/v1/orgs/:org_id/stage-jobs/claim',
     caller,
     summary: 'A runner claims the oldest stage job waiting to run',
-    description: `${credentialNote} Answers 204 when no job is waiting. Otherwise the job is the runner's until its lease runs out; Crewboard-Event-Seq holds the seq of its stage_job.claimed event.`,
+    description: `${credentialNote} The job is one whose role the runner has an engine for, by the organization’s agent profile. Answers 204 when none is waiting. Otherwise the job is the runner's until its lease runs out; Crewboard-Event-Seq holds the seq of its stage_job.claimed event.`,
     tags,
     params: z.object({ org_id: z.string() }),
+    // A runner of an earlier release sends no body, which Fastify hands over as null.
+    body: z.object({ engines: reportedEngines.optional() }).nullish(),
     response: {
       200: claimedSchema,
       204: z.null().describe('No job is waiting. Claim again after a pause.'),
     },
-    handler: async ({ context, transaction }) => {
+    problems: {
+      422: 'The name of an engine is invalid, or the Idempotency-Key was used for another request',
+    },
+    handler: async ({ request, body, context, transaction }) => {
       if (context.principal.kind !== 'runner') {
         throw new Error('A runner route ran for another caller.');
       }
+      const engines = parseRunnerEngines(body?.engines ?? defaultRunnerEngines);
+      if (!engines.ok) {
+        return resultResponse(request, engines, { status: 200 });
+      }
       const claimed = await claimNextJob(useCaseDeps(transaction), {
         runnerId: context.principal.runnerId,
+        engines: engines.value,
         traceId: deps.traceId(),
       });
       if (claimed.kind === 'none') {
@@ -232,6 +258,7 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
             run_id: job.runId,
             stage: job.stage,
             attempt: job.attempt,
+            engine: claimed.engine,
             base_commit: job.baseCommit,
             base_run_id: job.baseRunId,
             traceparent,

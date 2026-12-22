@@ -21,6 +21,16 @@ const stageJob = {
   fencing_token: 3,
 };
 
+const claimed = { ...stageJob, engine: 'alt-sim' };
+const profile = {
+  org_id: orgId,
+  updated_by: userId,
+  revision: 1,
+  planner: ['sim'],
+  builder: ['alt-sim', 'sim'],
+  qa: ['sim'],
+};
+
 const ticket = { org_id: orgId, project_id: projectId, ticket_id: ticketId };
 const ticketRun = { ...ticket, run_id: stageJob.run_id };
 const stageAttempt = {
@@ -125,7 +135,9 @@ const valid = [
   ['stage_job.queued', stageAttempt],
   ['stage_job.abandoned', abandoned],
   ['stage_job.abandoned', { ...abandoned, reason: 'superseded' }],
-  ['stage_job.claimed', stageJob],
+  ['stage_job.claimed', claimed],
+  ['stage_job.claimed', { ...claimed, engine: null }],
+  ['agent_profile.updated', profile],
   ['stage_job.released', { ...stageJob, reason: 'shutdown' }],
   ['stage_job.released', { ...stageJob, reason: 'runner_error' }],
   ['stage_job.completed', { ...stageJob, outcome: 'succeeded' }],
@@ -136,7 +148,7 @@ const valid = [
   ['review.requested', agent],
   ['stage_job.queued', forBrief(stageAttempt)],
   ['stage_job.abandoned', forBrief(abandoned)],
-  ['stage_job.claimed', forBrief(stageJob)],
+  ['stage_job.claimed', forBrief(claimed)],
   ['stage_job.released', forBrief({ ...stageJob, reason: 'shutdown' })],
   ['stage_job.completed', forBrief({ ...stageJob, outcome: 'succeeded' })],
   ['tool_call.decided', plannerCall],
@@ -267,11 +279,15 @@ describe('the catalogue event types', () => {
     ['stage_job.queued', stageJob, 'payload'],
     ['stage_job.abandoned', { ...abandoned, fencing_token: -1 }, 'payload.fencing_token'],
     ['stage_job.abandoned', { ...abandoned, reason: 'bored' }, 'payload.reason'],
-    ['stage_job.claimed', { ...stageJob, stage: 'Build' }, 'payload.stage'],
-    ['stage_job.claimed', { ...stageJob, stage: 'build stage' }, 'payload.stage'],
-    ['stage_job.claimed', { ...stageJob, attempt: 0 }, 'payload.attempt'],
-    ['stage_job.claimed', { ...stageJob, fencing_token: 0 }, 'payload.fencing_token'],
-    ['stage_job.claimed', { ...stageJob, job_id: 'not-an-id' }, 'payload.job_id'],
+    ['stage_job.claimed', stageJob, 'payload.engine'],
+    ['stage_job.claimed', { ...claimed, engine: '/usr/bin/agent' }, 'payload.engine'],
+    ['agent_profile.updated', { ...profile, qa: [] }, 'payload.qa'],
+    ['agent_profile.updated', { ...profile, revision: 0 }, 'payload.revision'],
+    ['stage_job.claimed', { ...claimed, stage: 'Build' }, 'payload.stage'],
+    ['stage_job.claimed', { ...claimed, stage: 'build stage' }, 'payload.stage'],
+    ['stage_job.claimed', { ...claimed, attempt: 0 }, 'payload.attempt'],
+    ['stage_job.claimed', { ...claimed, fencing_token: 0 }, 'payload.fencing_token'],
+    ['stage_job.claimed', { ...claimed, job_id: 'not-an-id' }, 'payload.job_id'],
     ['stage_job.released', stageJob, 'payload.reason'],
     ['stage_job.released', { ...stageJob, reason: 'tired' }, 'payload.reason'],
     ['stage_job.completed', { ...stageJob, outcome: 'passed' }, 'payload.outcome'],
@@ -283,8 +299,8 @@ describe('the catalogue event types', () => {
     ['artifact.attached', { ...attached, name: 'Test report' }, 'payload'],
     ['review.requested', { ...agent, summary: 'Done.' }, 'payload'],
     ['review.requested', { ...agent, fencing_token: 0 }, 'payload.fencing_token'],
-    ['stage_job.claimed', { ...stageJob, brief_id: briefId }, 'payload.ticket_id'],
-    ['stage_job.claimed', { ...forBrief(stageJob), brief_id: 'x' }, 'payload.brief_id'],
+    ['stage_job.claimed', { ...claimed, brief_id: briefId }, 'payload.ticket_id'],
+    ['stage_job.claimed', { ...forBrief(claimed), brief_id: 'x' }, 'payload.brief_id'],
     ['stage_job.queued', { ...forBrief(stageAttempt), brief_id: undefined }, 'payload.ticket_id'],
     ['tool_call.decided', { ...plannerCall, ticket_id: ticketId }, 'payload.ticket_id'],
     ['artifact.attached', forBrief(attached), 'payload.ticket_id'],
@@ -317,7 +333,16 @@ describe('the catalogue event types', () => {
     expect(upcast).toMatchObject({ ok: false, error: { path: 'payload.tool' } });
   });
 
-  it('have version 2 only for the events of jobs, which may be a brief’s', () => {
+  it('read a claim from before engines were recorded as one without an engine', () => {
+    const { ok, value } = eventCatalogue['stage_job.claimed'].readVersion(2, stageJob) as {
+      ok: boolean;
+      value: unknown;
+    };
+
+    expect([ok, value]).toEqual([true, { ...stageJob, engine: null }]);
+  });
+
+  it('have version 2 only for the events of jobs, which may be a brief’s, and 3 for claims', () => {
     const second = [
       'stage_job.queued',
       'stage_job.claimed',
@@ -327,7 +352,8 @@ describe('the catalogue event types', () => {
       'tool_call.decided',
     ];
     for (const [type, versions] of Object.entries(eventCatalogue)) {
-      expect(versions.latestVersion, type).toBe(second.includes(type) ? 2 : 1);
+      const latest = type === 'stage_job.claimed' ? 3 : second.includes(type) ? 2 : 1;
+      expect(versions.latestVersion, type).toBe(latest);
     }
   });
 });

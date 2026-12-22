@@ -14,7 +14,9 @@ import {
 } from '@crewboard/kernel';
 import { z } from 'zod';
 import { agentTools, ticketTools } from '../capability/capability.ts';
+import { maxEnginesPerRole } from '../agent-profile/agent-profile.ts';
 import { toolCallDecisions, toolCallRefusalReasons } from '../capability/decision.ts';
+import { parseEngineName, type EngineName } from '../engine/engine.ts';
 import { maxPlanTickets } from '../plan/plan-draft.ts';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
 import { reviewDecisionKinds } from '../review/review.ts';
@@ -34,6 +36,12 @@ const commitId = z.custom<CommitId>(
   (value) => typeof value === 'string' && parseCommitId(value).ok,
   'must be a commit ID of 40 lowercase hexadecimal digits',
 );
+
+const engineName = z.custom<EngineName>(
+  (value) => typeof value === 'string' && parseEngineName(value).ok,
+  'must be an engine name',
+);
+const roleEngines = z.array(engineName).min(1).max(maxEnginesPerRole);
 
 /** Which edge a blocker event is about: `ticket_id` waits for `blocker_id`. */
 const blockerChange = z.strictObject({
@@ -213,15 +221,30 @@ export const eventCatalogue = {
   'runner.revoked': eventType(
     z.strictObject({ org_id: id(OrgId), runner_id: id(RunnerId), revoked_by: id(UserId) }),
   ),
+  // Which engines may fill each role from now on, preferred first (ADR 0043).
+  'agent_profile.updated': eventType(
+    z.strictObject({
+      org_id: id(OrgId),
+      updated_by: id(UserId),
+      revision: z.number().int().min(1),
+      planner: roleEngines,
+      builder: roleEngines,
+      qa: roleEngines,
+    }),
+  ),
   // Version 2: a job works for a ticket or, as a planner's, for a brief (ADR 0037).
   'stage_job.queued': eventType(z.strictObject(stageAttemptFields)).next(
     ofTicketOrBrief(attemptFields),
     (v1) => v1,
   ),
-  'stage_job.claimed': eventType(z.strictObject(stageJobFields)).next(
-    ofTicketOrBrief({ ...attemptFields, ...runnerFields }),
-    (v1) => v1,
-  ),
+  // Version 3 says which engine runs the job, the one name an event holds beside IDs (ADR 0043). It
+  // was not recorded before, so an older claim upcasts to null.
+  'stage_job.claimed': eventType(z.strictObject(stageJobFields))
+    .next(ofTicketOrBrief({ ...attemptFields, ...runnerFields }), (v1) => v1)
+    .next(
+      ofTicketOrBrief({ ...attemptFields, ...runnerFields, engine: engineName.nullable() }),
+      (v2) => ({ ...v2, engine: null }),
+    ),
   'stage_job.released': eventType(z.strictObject({ ...stageJobFields, ...releasedFields })).next(
     ofTicketOrBrief({ ...attemptFields, ...runnerFields, ...releasedFields }),
     (v1) => v1,

@@ -21,7 +21,12 @@ import {
   startupTimeoutMs,
   type TestPostgres,
 } from '@crewboard/db/testing';
-import { eventCatalogue, parseLeaseDuration, type LeasedStageJob } from '@crewboard/domain';
+import {
+  defaultRunnerEngines,
+  eventCatalogue,
+  parseLeaseDuration,
+  type LeasedStageJob,
+} from '@crewboard/domain';
 import { ProjectId, RunnerId, TicketId, type Clock, type OrgId } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { createUseCaseTracer } from '@crewboard/telemetry';
@@ -183,7 +188,9 @@ function asRunner<T>(
 }
 
 const claimOnce = (orgId: OrgId, runnerId: RunnerId): Promise<ClaimedJob> =>
-  asRunner(orgId, (deps) => claimNextJob(deps, { runnerId, traceId }));
+  asRunner(orgId, (deps) =>
+    claimNextJob(deps, { runnerId, engines: defaultRunnerEngines, traceId }),
+  );
 
 /** Polls for a job as a runner does, until the pipeline has queued one. */
 async function claim(orgId: OrgId, runnerId: RunnerId): Promise<LeasedStageJob> {

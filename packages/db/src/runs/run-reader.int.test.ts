@@ -8,6 +8,8 @@ import {
 } from '@crewboard/app';
 import { createInMemoryRunBranches, createRecordingTracer } from '@crewboard/app/testing';
 import {
+  parseRunnerEngines,
+  defaultRunnerEngines,
   eventCatalogue,
   parseCommitId,
   parseLeaseDuration,
@@ -25,6 +27,7 @@ import { stringField } from '../rows.ts';
 import { progressStoreIn } from '../stage-jobs/progress-store.ts';
 import { stageJobStoreIn } from '../stage-jobs/stage-job-store.ts';
 import {
+  anAgentProfile,
   anOrganization,
   aPairedRunner,
   aQueuedStageJob,
@@ -110,12 +113,14 @@ async function aRun() {
     ...{ orgId, projectId, ticketId, runId },
     queuedAtEpochMs: clock.nowEpochMs() - 1_000,
   });
-  return { orgId, projectId, ticketId, runnerId, runId, jobId };
+  return { orgId, userId, projectId, ticketId, runnerId, runId, jobId };
 }
 
 /** Claims the organization's next job for `runnerId`, and the fenced write of its lease. */
 async function claimFor(orgId: OrgId, runnerId: RunnerId, jobId: StageJobId): Promise<FencedWrite> {
-  const claimed = await inOrg(orgId, (deps) => claimNextJob(deps, { runnerId, traceId }));
+  const claimed = await inOrg(orgId, (deps) =>
+    claimNextJob(deps, { runnerId, engines: defaultRunnerEngines, traceId }),
+  );
   if (claimed.kind !== 'claimed' || claimed.job.id !== jobId) {
     throw new Error('Expected the run’s job to be claimed.');
   }
@@ -125,6 +130,18 @@ async function claimFor(orgId: OrgId, runnerId: RunnerId, jobId: StageJobId): Pr
 const reader = () => createRunReader({ pool: postgres.app, eventStore });
 
 describe('createRunReader', () => {
+  it('names the engines a queued job waits for only while no paired runner has one', async () => {
+    const { orgId, runId, runnerId, userId } = await aRun();
+    const waitingFor = async () =>
+      parsed(await reader().read(orgId, runId, signal)).jobs[0].waitingFor;
+    expect(await waitingFor()).toBeNull();
+    await anAgentProfile(postgres.owner, { orgId, updatedBy: userId, builder: ['alt-sim'] });
+    expect(await waitingFor()).toEqual(['alt-sim']);
+    const both = parsed(parseRunnerEngines(['sim', 'alt-sim']));
+    await inOrg(orgId, (deps) => deps.store.recordEngines(runnerId, both));
+    expect(await waitingFor()).toBeNull();
+  });
+
   it('reads a run’s job, waiting for a runner, with no claim time yet', async () => {
     const { orgId, projectId, ticketId, runId, jobId } = await aRun();
 

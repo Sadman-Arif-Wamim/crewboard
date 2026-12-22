@@ -18,6 +18,7 @@ import {
   type StageJobAttachments,
 } from '@crewboard/app';
 import {
+  simulatedEngine,
   claimStageJob,
   completeStageJob,
   createTicket,
@@ -203,7 +204,9 @@ export function aPipelineTicket(options: {
     }
     const holder = RunnerId.generate(ids);
     const durationMs = parsed(parseLeaseDuration(30_000));
-    const { job } = parsed(claimStageJob(queued, deps, { runner: holder, durationMs }));
+    const { job } = parsed(
+      claimStageJob(queued, deps, { runner: holder, engine: simulatedEngine, durationMs }),
+    );
     const { fencingToken } = job.lease;
     const ended = parsed(completeStageJob(job, clock, { holder, fencingToken, result }));
     pipelines.jobs.set(jobId, ended.job);

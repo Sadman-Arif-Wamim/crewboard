@@ -15,6 +15,7 @@ import {
 } from '@crewboard/kernel/testing';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { simulatedEngine } from '../engine/engine.ts';
 import { parseCommitId } from '../project/repository.ts';
 import { parseFencingToken, parseLeaseDuration, type FencingToken } from '../lease/lease.ts';
 import {
@@ -104,6 +105,7 @@ describe('stage jobs under any interleaving of claims, waits and writes', () => 
             subject: { kind: 'ticket', ticketId: TicketId.generate(fixedIds) },
             runId: RunId.generate(fixedIds),
             stage: 'build',
+            role: 'builder',
             attempt: 1,
             baseCommit,
             baseRunId: null,
@@ -124,7 +126,11 @@ describe('stage jobs under any interleaving of claims, waits and writes', () => 
                 const { job: ended } = abandonStageJob(job, clock, 'lease_expired');
                 job = queueStageJob(deps, ended, ended).job;
               }
-              const claim = claimStageJob(job, deps, { runner, durationMs });
+              const claim = claimStageJob(job, deps, {
+                runner,
+                engine: simulatedEngine,
+                durationMs,
+              });
               if (claim.ok) {
                 expect(claim.value.job.lease.fencingToken).toBe(
                   (latestGranted ?? startingToken) + 1,

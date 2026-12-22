@@ -1,4 +1,5 @@
 import {
+  simulatedEngine,
   abandonStageJob,
   claimStageJob,
   completeStageJob,
@@ -98,7 +99,9 @@ function aSetup() {
     if (queued === undefined) {
       throw new Error('Expected the job.');
     }
-    const { job } = parsed(claimStageJob(queued, deps, { runner, durationMs }));
+    const { job } = parsed(
+      claimStageJob(queued, deps, { runner, engine: simulatedEngine, durationMs }),
+    );
     const { fencingToken } = job.lease;
     const done = parsed(completeStageJob(job, clock, { holder: runner, fencingToken, result })).job;
     pipelines.jobs.set(jobId, done);
@@ -320,6 +323,7 @@ describe('startStageAttempt', () => {
     }
     const lease = {
       runner: RunnerId.generate(setup.ids),
+      engine: simulatedEngine,
       durationMs: parsed(parseLeaseDuration(30_000)),
     };
     setup.jobs.set(first.jobId, parsed(claimStageJob(queued, setup.deps, lease)).job);

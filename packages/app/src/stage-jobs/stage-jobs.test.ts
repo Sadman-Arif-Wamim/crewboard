@@ -1,7 +1,10 @@
 import {
+  defaultRunnerEngines,
   parseCommitId,
   parseFencingToken,
   parseLeaseDuration,
+  parseRoleEngines,
+  parseRunnerEngines,
   type FencingToken,
   type ProgressEntry,
   type QueuedStageJob,
@@ -101,6 +104,7 @@ function aSetup() {
       subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
       runId: RunId.generate(ids),
       stage: 'build',
+      role: 'builder',
       attempt: 1,
       baseCommit,
       baseRunId: null,
@@ -117,7 +121,11 @@ function aSetup() {
 type Setup = ReturnType<typeof aSetup>;
 
 async function claimedBy(setup: Setup, runnerId: RunnerId) {
-  const claim = await claimNextJob(setup.deps, { runnerId, traceId });
+  const claim = await claimNextJob(setup.deps, {
+    runnerId,
+    engines: defaultRunnerEngines,
+    traceId,
+  });
   if (claim.kind !== 'claimed') {
     throw new Error('Expected a job to claim.');
   }
@@ -141,7 +149,13 @@ describe('claimNextJob', () => {
   it('finds nothing to claim in an organization without queued jobs', async () => {
     const setup = aSetup();
     setup.aJob(0, 0, OrgId.generate(setup.ids));
-    expect(await claimNextJob(setup.deps, { runnerId: setup.alice, traceId })).toEqual({
+    expect(
+      await claimNextJob(setup.deps, {
+        runnerId: setup.alice,
+        engines: defaultRunnerEngines,
+        traceId,
+      }),
+    ).toEqual({
       kind: 'none',
     });
     expect(setup.jobs.events).toEqual([]);
@@ -169,7 +183,13 @@ describe('claimNextJob', () => {
     await claimedBy(setup, setup.alice);
     await claimedBy(setup, setup.alice);
     setup.clock.advanceMs(29_999);
-    expect(await claimNextJob(setup.deps, { runnerId: setup.bob, traceId })).toEqual({
+    expect(
+      await claimNextJob(setup.deps, {
+        runnerId: setup.bob,
+        engines: defaultRunnerEngines,
+        traceId,
+      }),
+    ).toEqual({
       kind: 'none',
     });
     setup.clock.advanceMs(1);
@@ -195,10 +215,74 @@ describe('claimNextJob', () => {
     const job = setup.aJob();
     await claimedBy(setup, setup.alice);
     setup.clock.advanceMs(30_000);
-    expect(await claimNextJob(setup.deps, { runnerId: setup.bob, traceId })).toEqual({
+    expect(
+      await claimNextJob(setup.deps, {
+        runnerId: setup.bob,
+        engines: defaultRunnerEngines,
+        traceId,
+      }),
+    ).toEqual({
       kind: 'none',
     });
     expect(setup.jobs.job(job.id)?.status).toBe('abandoned');
+  });
+});
+
+describe('claiming by role and engine', () => {
+  const engines = (...names: string[]) => parsed(parseRunnerEngines(names));
+  const builderOn = (setup: Setup, ...builder: string[]) => {
+    const roles = { planner: ['sim'], builder, qa: ['sim'] };
+    setup.jobs.setProfile(setup.orgId, { revision: 1, engines: parsed(parseRoleEngines(roles)) });
+  };
+  const claimWith = (setup: Setup, runnerId: RunnerId, ...names: string[]) =>
+    claimNextJob(setup.deps, { runnerId, engines: engines(...names), traceId });
+
+  it('gives a job only to a runner with one of its role’s engines', async () => {
+    const setup = aSetup();
+    builderOn(setup, 'alt-sim');
+    const job = setup.aJob();
+    expect(await claimWith(setup, setup.alice, 'sim')).toEqual({ kind: 'none' });
+    expect(await claimWith(setup, setup.bob, 'sim', 'alt-sim')).toMatchObject({
+      kind: 'claimed',
+      engine: 'alt-sim',
+      job: { id: job.id, engine: 'alt-sim' },
+    });
+  });
+
+  it('runs a job with the first of the role’s engines the runner has', async () => {
+    const setup = aSetup();
+    builderOn(setup, 'first', 'second');
+    setup.aJob(2_000);
+    setup.aJob(1_000);
+    expect(await claimWith(setup, setup.alice, 'second')).toMatchObject({ engine: 'second' });
+    expect(await claimWith(setup, setup.bob, 'second', 'first')).toMatchObject({ engine: 'first' });
+  });
+
+  it('follows an edit of the profile for a job already waiting', async () => {
+    const setup = aSetup();
+    builderOn(setup, 'alt-sim');
+    setup.aJob();
+    expect((await claimWith(setup, setup.alice, 'sim')).kind).toBe('none');
+    builderOn(setup, 'sim');
+    expect((await claimWith(setup, setup.alice, 'sim')).kind).toBe('claimed');
+  });
+
+  it('abandons an overdue job whose engine the claiming runner does not have', async () => {
+    const setup = aSetup();
+    builderOn(setup, 'alt-sim');
+    const job = setup.aJob();
+    await claimWith(setup, setup.alice, 'alt-sim');
+    setup.clock.advanceMs(30_000);
+    expect(await claimWith(setup, setup.bob, 'sim')).toEqual({ kind: 'none' });
+    expect(setup.jobs.job(job.id)).toMatchObject({ status: 'abandoned', engine: 'alt-sim' });
+  });
+
+  it('records what the runner has now, even when it claims nothing', async () => {
+    const setup = aSetup();
+    await claimWith(setup, setup.alice, 'sim', 'alt-sim');
+    expect(setup.jobs.enginesOf(setup.alice)).toEqual(['alt-sim', 'sim']);
+    await claimWith(setup, setup.alice);
+    expect(setup.jobs.enginesOf(setup.alice)).toEqual([]);
   });
 });
 

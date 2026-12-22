@@ -2,16 +2,19 @@
 // rely on from Postgres: an organization sees only its own jobs, claims look at the oldest due
 // job first, and every save is a conditional update that throws when nothing matches.
 import {
+  defaultAgentProfile,
   parseLane,
   progressEntryBytes,
   parseTicketDescription,
   parseTicketTitle,
+  type AgentProfile,
   type CommitId,
+  type EngineName,
   type LeaseClaim,
   type ProgressEntry,
   type StageJob,
 } from '@crewboard/domain';
-import type { OrgId, StageJobId } from '@crewboard/kernel';
+import type { OrgId, RunnerId, StageJobId } from '@crewboard/kernel';
 import type {
   JobTicket,
   ProgressStore,
@@ -50,6 +53,10 @@ export interface InMemoryStageJobs {
   /** Adds a job, as the pipeline will once it creates them, with its ticket's text. */
   add(job: StageJob, ticket?: JobTicket): void;
   job(id: StageJobId): StageJob | undefined;
+  /** Sets the organization's agent profile; the default one until then. */
+  setProfile(orgId: OrgId, profile: AgentProfile): void;
+  /** The engines the runner reported with its last claim. */
+  enginesOf(id: RunnerId): readonly EngineName[] | undefined;
   /** Records that the planner's run of the job proposed a plan. */
   propose(id: StageJobId): void;
   /** Types of the events appended, in order. */
@@ -70,6 +77,8 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
   const tickets = new Map<StageJobId, JobTicket>();
   const progress = new Map<StageJobId, ProgressEntry[]>();
   const proposedBy = new Set<StageJobId>();
+  const profiles = new Map<OrgId, AgentProfile>();
+  const engines = new Map<RunnerId, readonly EngineName[]>();
   const events: string[] = [];
 
   const save = (job: StageJob, matches: boolean, eventType?: string) => {
@@ -91,13 +100,18 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
         return job?.orgId === orgId ? job : undefined;
       };
       return {
-        lockNextDue: (nowEpochMs) =>
+        recordEngines: (runnerId, reported) => {
+          engines.set(runnerId, reported);
+          return Promise.resolve();
+        },
+        agentProfile: () => Promise.resolve(profiles.get(orgId) ?? defaultAgentProfile),
+        lockNextDue: (nowEpochMs, roles) =>
           Promise.resolve(
             [...jobs.values()]
               .filter(
                 (job) =>
                   job.orgId === orgId &&
-                  (job.status === 'queued' ||
+                  ((job.status === 'queued' && roles.includes(job.role)) ||
                     (job.status === 'leased' && nowEpochMs >= job.lease.expiresAtEpochMs)),
               )
               .toSorted(
@@ -175,6 +189,10 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
       }
     },
     job: (id) => jobs.get(id),
+    setProfile: (orgId, profile) => {
+      profiles.set(orgId, profile);
+    },
+    enginesOf: (id) => engines.get(id),
     propose: (id) => {
       proposedBy.add(id);
     },

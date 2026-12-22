@@ -1,7 +1,13 @@
 import { runJobNotFound, runNotFound, type RunJob, type RunReader } from '@crewboard/app';
-import { parseProgressBatch, type ProgressEntry } from '@crewboard/domain';
+import {
+  missingEngines,
+  parseProgressBatch,
+  type EngineName,
+  type ProgressEntry,
+} from '@crewboard/domain';
 import { err, ok, RunnerId, type CancellationSignal, type OrgId } from '@crewboard/kernel';
 import { withAbortSignal } from '../abort-signal.ts';
+import { enginesField, readAgentProfileRow } from '../agent-profiles/agent-profile-rows.ts';
 import type { EventStore } from '../events/event-store.ts';
 import {
   dateField,
@@ -16,6 +22,7 @@ import {
   queryRunnerOf,
   withOrgTransaction,
   type OrgTransaction,
+  type QueryRunner,
   type TransactionPool,
 } from '../transaction.ts';
 
@@ -25,6 +32,9 @@ WHERE org_id = $1 AND run_id = $2
 ORDER BY queued_at, id`;
 
 const runnerNamesSql = 'SELECT id, name FROM runners WHERE org_id = $1 AND id = ANY($2::uuid[])';
+
+/** What each paired runner said it can start, with its last claim. */
+const pairedEnginesSql = 'SELECT engines FROM runners WHERE org_id = $1 AND revoked_at IS NULL';
 
 const jobOfRunSql = 'SELECT status FROM stage_jobs WHERE org_id = $1 AND id = $2 AND run_id = $3';
 
@@ -54,13 +64,33 @@ function runnerIdFrom(text: string): RunnerId {
   return id.value;
 }
 
-function runJobFrom(row: unknown): RunJob {
+function runJobFrom(row: unknown): Omit<RunJob, 'waitingFor'> {
   return {
     job: stageJobFrom(row),
     leasedAtEpochMs: nullableDateField(row, 'leased_at')?.getTime() ?? null,
     progressPrunedAtEpochMs: nullableDateField(row, 'progress_pruned_at')?.getTime() ?? null,
     traceId: nullableStringField(row, 'trace_id'),
   };
+}
+
+/** Adds what each queued job waits for, read only when the run has one. */
+async function withWaitingFor(
+  runner: QueryRunner,
+  orgId: OrgId,
+  jobs: readonly Omit<RunJob, 'waitingFor'>[],
+): Promise<RunJob[]> {
+  if (!jobs.some(({ job }) => job.status === 'queued')) {
+    return jobs.map((job) => ({ ...job, waitingFor: null }));
+  }
+  const profile = await readAgentProfileRow(runner, orgId);
+  const paired: readonly EngineName[] = (
+    await runner.query(pairedEnginesSql, [orgId])
+  ).rows.flatMap(enginesField);
+  return jobs.map((entry) => ({
+    ...entry,
+    waitingFor:
+      entry.job.status === 'queued' ? missingEngines(profile, entry.job.role, paired) : null,
+  }));
 }
 
 /**
@@ -93,9 +123,8 @@ export function createRunReader(deps: {
         const runner = queryRunnerOf(transaction);
         // The snapshot starts here, so the seq and everything read after it agree exactly.
         const eventSeq = await deps.eventStore.lastSeq(transaction);
-        const [first, ...rest] = (await runner.query(runJobsSql, [orgId, runId])).rows.map(
-          runJobFrom,
-        );
+        const found = (await runner.query(runJobsSql, [orgId, runId])).rows.map(runJobFrom);
+        const [first, ...rest] = await withWaitingFor(runner, orgId, found);
         if (first === undefined) {
           return err(runNotFound);
         }
