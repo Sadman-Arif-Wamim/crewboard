@@ -39,6 +39,7 @@ RETURNING ${pairingColumns}`;
  * runner the page starts after, or null for the first page.
  */
 export const listRunnersSql = `SELECT r.id, r.org_id, r.name, r.approved_by, r.paired_at, r.last_seen_at,
+  r.engines,
   j.id AS job_id, j.project_id AS job_project_id, j.ticket_id AS job_ticket_id,
   j.stage AS job_stage, j.lease_expires_at AS job_lease_expires_at, t.title AS job_ticket_title
 FROM runners r
@@ -110,8 +111,8 @@ export function createRunnerRegistry(deps: {
         const { pairing, code, pollSecret } = decided.value;
         await runner.query(
           `INSERT INTO runner_pairings
-             (id, org_id, name, code_hash, poll_secret_hash, requested_at, expires_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+             (id, org_id, name, code_hash, poll_secret_hash, requested_at, expires_at, engines)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
           [
             pairing.id,
             pairing.orgId,
@@ -120,6 +121,7 @@ export function createRunnerRegistry(deps: {
             secretHash(pollSecret),
             new Date(pairing.requestedAtEpochMs),
             new Date(pairing.expiresAtEpochMs),
+            pairing.engines,
           ],
         );
         return decided;
@@ -157,8 +159,8 @@ export function createRunnerRegistry(deps: {
         const { runner: paired, event } = decide(pairing);
         await runner.query(
           `INSERT INTO runners
-             (id, org_id, name, credential_hash, approved_by, paired_at, last_seen_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $6)`,
+             (id, org_id, name, credential_hash, approved_by, paired_at, last_seen_at, engines)
+           VALUES ($1, $2, $3, $4, $5, $6, $6, $7)`,
           [
             paired.id,
             paired.orgId,
@@ -166,6 +168,7 @@ export function createRunnerRegistry(deps: {
             secretHash(input.credential),
             paired.approvedBy,
             new Date(paired.pairedAtEpochMs),
+            paired.engines,
           ],
         );
         const appended = await deps.eventStore.append(transaction, {

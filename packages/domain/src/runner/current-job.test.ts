@@ -5,6 +5,7 @@ import {
   createSeededRandom,
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
+import { defaultRunnerEngines } from '../engine/engine.ts';
 import { runnerWorkStatus, type RunnerCurrentJob } from './current-job.ts';
 import { parseRunnerName } from './pairing.ts';
 import type { Runner } from './runner.ts';
@@ -27,6 +28,7 @@ function aRunner(): Runner {
     approvedBy: UserId.generate(ids),
     pairedAtEpochMs: lastSeenAtEpochMs,
     lastSeenAtEpochMs,
+    engines: defaultRunnerEngines,
   };
 }
 

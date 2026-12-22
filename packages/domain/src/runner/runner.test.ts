@@ -5,6 +5,7 @@ import {
   createSeededRandom,
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
+import { defaultRunnerEngines } from '../engine/engine.ts';
 import { parseRunnerName, type ClaimedPairing } from './pairing.ts';
 import {
   authenticateRunner,
@@ -42,6 +43,7 @@ function aClaimedPairing(): ClaimedPairing {
     approvedAtEpochMs: claimedAtEpochMs - 30_000,
     claimedAtEpochMs,
     runnerId: RunnerId.generate(deps.ids),
+    engines: defaultRunnerEngines,
   };
 }
 
@@ -60,6 +62,7 @@ describe('decideRunnerPaired', () => {
         approvedBy: pairing.approvedBy,
         pairedAtEpochMs: claimedAtEpochMs,
         lastSeenAtEpochMs: claimedAtEpochMs,
+        engines: ['sim'],
       },
       event: {
         type: 'RunnerPaired',

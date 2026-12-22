@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  defaultRunnerEngines,
   approvePairing,
   decideRevokeRunner,
   decideRunnerPaired,
@@ -78,7 +79,10 @@ async function aRequest(
     orgId,
     nowEpochMs,
     (organization) =>
-      requestPairing({ clock: requestClock, ids, random }, { orgId, name, organization }),
+      requestPairing(
+        { clock: requestClock, ids, random },
+        { orgId, name, engines: defaultRunnerEngines, organization },
+      ),
     neverAborts,
   );
   if (!requested.ok) {
@@ -174,7 +178,10 @@ describe('the runner registry and store', () => {
       missing,
       startEpochMs,
       (organization) =>
-        requestPairing({ clock, ids, random }, { orgId: missing, name, organization }),
+        requestPairing(
+          { clock, ids, random },
+          { orgId: missing, name, engines: defaultRunnerEngines, organization },
+        ),
       neverAborts,
     );
     expect(answer).toMatchObject({ ok: false, error: { code: 'OrganizationNotFound' } });

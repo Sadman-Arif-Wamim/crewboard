@@ -13,7 +13,7 @@ import {
   createSeededIdGenerator,
   createSeededRandom,
 } from '@crewboard/kernel/testing';
-import type { RequestedPairing } from '@crewboard/domain';
+import { defaultRunnerEngines, type RequestedPairing } from '@crewboard/domain';
 import { describe, expect, it } from 'vitest';
 import { createRecordingTracer } from '../testing.ts';
 import { approveRunnerPairing, claimRunnerPairing, requestRunnerPairing } from './pairing.ts';
@@ -50,7 +50,7 @@ type Setup = ReturnType<typeof aSetup>;
 async function aRequest(setup: Setup, name = 'build-box'): Promise<RequestedPairing> {
   const requested = await requestRunnerPairing(
     setup.deps,
-    { orgId: setup.orgId, name },
+    { orgId: setup.orgId, name, engines: defaultRunnerEngines },
     neverAborts,
   );
   if (!requested.ok) {
@@ -102,12 +102,16 @@ describe('requestRunnerPairing', () => {
   it('refuses a bad name, an unknown organization, and more than 20 waiting', async () => {
     const setup = aSetup();
     expect(
-      await requestRunnerPairing(setup.deps, { orgId: setup.orgId, name: '' }, neverAborts),
+      await requestRunnerPairing(
+        setup.deps,
+        { orgId: setup.orgId, name: '', engines: defaultRunnerEngines },
+        neverAborts,
+      ),
     ).toMatchObject({ ok: false, error: { code: 'InvalidRunnerName' } });
     expect(
       await requestRunnerPairing(
         setup.deps,
-        { orgId: OrgId.generate(setup.ids), name: 'build-box' },
+        { orgId: OrgId.generate(setup.ids), name: 'build-box', engines: defaultRunnerEngines },
         neverAborts,
       ),
     ).toMatchObject({ ok: false, error: { code: 'OrganizationNotFound' } });
@@ -115,7 +119,11 @@ describe('requestRunnerPairing', () => {
       await aRequest(setup);
     }
     expect(
-      await requestRunnerPairing(setup.deps, { orgId: setup.orgId, name: 'one-more' }, neverAborts),
+      await requestRunnerPairing(
+        setup.deps,
+        { orgId: setup.orgId, name: 'one-more', engines: defaultRunnerEngines },
+        neverAborts,
+      ),
     ).toMatchObject({ ok: false, error: { code: 'TooManyPairingRequests' } });
   });
 });
