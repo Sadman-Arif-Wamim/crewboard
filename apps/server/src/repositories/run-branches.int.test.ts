@@ -274,6 +274,43 @@ describe('importing a run’s branch', () => {
     expect(await branches().tipOf(job, signal)).toBeUndefined();
   });
 
+  it('refuses a new or moved submodule, and leaves alone one the project has', async () => {
+    const [first, second] = ['c0ffee', 'decade'].map((start) => start.padEnd(40, '0'));
+    /** A commit on `parent` whose tree is a file and the gitlink `sub`. */
+    const withSubmodule = async (repo: string, sub: string, parent: CommitId, file: string) => {
+      const index = join(root, `index-${String(Math.random()).slice(2)}`);
+      const run = (...args: string[]) =>
+        git.run([`--git-dir=${repo}`, ...args], { signal, env: { GIT_INDEX_FILE: index } });
+      const blob = (await run('hash-object', '-w', await writeTemp(file))).trim();
+      await run('update-index', '--add', '--cacheinfo', `100644,${blob},a.txt`);
+      await run('update-index', '--add', '--cacheinfo', `160000,${sub},sub`);
+      const tree = (await run('write-tree')).trim();
+      return commitId(await run('commit-tree', tree, '-m', 'Example commit', '-p', parent));
+    };
+    const refused = {
+      kind: 'refused',
+      message: expect.stringContaining('submodule') as string,
+    };
+    const added = await withSubmodule(work, String(first), base, 'a\n');
+    expect(
+      await branches().importBundle(job, await aBundle(runBranchRef(job), added), signal),
+    ).toMatchObject(refused);
+
+    // A project that already has the submodule, as an imported one may.
+    const owned = await withSubmodule(gitDir, String(first), base, 'a\n');
+    await git.run([`--git-dir=${gitDir}`, 'update-ref', 'refs/heads/main', owned], { signal });
+    await git.run([`--git-dir=${work}`, 'fetch', '--quiet', gitDir, 'refs/heads/main'], { signal });
+    const later = { ...job, baseCommit: owned };
+    const moved = await withSubmodule(work, String(second), owned, 'a\n');
+    expect(
+      await branches().importBundle(later, await aBundle(runBranchRef(job), moved, owned), signal),
+    ).toMatchObject(refused);
+    const kept = await withSubmodule(work, String(first), owned, 'b\n');
+    expect(
+      await branches().importBundle(later, await aBundle(runBranchRef(job), kept, owned), signal),
+    ).toEqual({ kind: 'imported', commit: kept });
+  });
+
   it('refuses more commits than the limit, and a file that is not a bundle', async () => {
     let tip = base;
     for (let n = 0; n < 3; n += 1) {

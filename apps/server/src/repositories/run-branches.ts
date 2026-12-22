@@ -14,7 +14,16 @@ import {
   type LeasedStageJob,
   type StageJobWork,
 } from '@crewboard/domain';
-import { GitFailed, gitIdentity, repositoryPath, type Git } from '@crewboard/git';
+import {
+  changedGitlinks,
+  GitFailed,
+  gitIdentity,
+  GitOutputTooLarge,
+  maxRawDiffBytes,
+  rawDiffArguments,
+  repositoryPath,
+  type Git,
+} from '@crewboard/git';
 import type { GitSlots } from './git-slots.ts';
 
 /** What importing a run's branch came to; the app's port of the same name. */
@@ -184,6 +193,30 @@ export function createRunBranches(deps: RunBranchDeps): RunBranches {
   const { git } = deps;
   const gitDirOf = (job: StageJobWork) => repositoryPath(deps.reposDir, job.orgId, job.projectId);
 
+  /**
+   * Whether the branch adds or moves a gitlink. Later runs start from this tip, and git would run
+   * what an agent wrote in a submodule's folder there (ADR 0045).
+   */
+  async function changesSubmodules(
+    at: string,
+    base: CommitId,
+    tip: CommitId,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    try {
+      const raw = await git.run([at, 'diff-tree', '-r', ...rawDiffArguments, base, tip], {
+        signal,
+        maxOutputBytes: maxRawDiffBytes,
+      });
+      return changedGitlinks(raw).length > 0;
+    } catch (error) {
+      if (error instanceof GitOutputTooLarge) {
+        throw new Refused('The run’s branch changes too many files to check.');
+      }
+      throw error;
+    }
+  }
+
   /** Checks the pushed commits in the scratch repository and answers the tip. */
   async function checkIncoming(
     scratch: string,
@@ -224,6 +257,9 @@ export function createRunBranches(deps: RunBranchDeps): RunBranches {
     const expected = `${gitIdentity.name} <${gitIdentity.email}>`;
     if (identities.split('\n').some((line) => line !== '' && line !== expected)) {
       throw new Refused(`Every commit on the run’s branch must be by ${expected}.`);
+    }
+    if (await changesSubmodules(at, job.baseCommit, tip.value, signal)) {
+      throw new Refused('The run’s branch adds a submodule, or moves one to another commit.');
     }
     return tip.value;
   }
