@@ -48,7 +48,9 @@ export const runFailureReasons = [
   'repository_unavailable',
   /** The job's repository is larger than the runner accepts. */
   'repository_too_large',
-  /** The run's branch is larger than the server accepts. */
+  /** The change holds a key its engine was given, so the runner did not push it (ADR 0046). */
+  'secret_in_change',
+  /** The run's branch is larger than the server accepts, or than the runner can search for keys. */
   'branch_too_large',
   /** The job the server sent does not parse. */
   'invalid_job',

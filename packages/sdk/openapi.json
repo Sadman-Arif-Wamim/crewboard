@@ -9244,6 +9244,7 @@
                           "stage_not_runnable",
                           "repository_unavailable",
                           "repository_too_large",
+                          "secret_in_change",
                           "branch_too_large",
                           "invalid_job"
                         ]
