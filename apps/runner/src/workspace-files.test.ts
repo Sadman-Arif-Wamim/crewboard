@@ -182,15 +182,27 @@ describe.skipIf(process.platform !== 'linux')('while the agent is changing the w
     // Another process swaps the two as fast as it can, as an agent would.
     const swapper = spawn(process.execPath, [
       '-e',
-      `const { renameSync } = require('node:fs');
+      // While nothing is at `place`, a write may make a folder there: clear it and try again.
+      `const { renameSync, rmSync } = require('node:fs');
        const [real, link, place] = process.argv.slice(1);
+       const move = (from, to) => {
+         for (;;) {
+           try {
+             renameSync(from, to);
+             return;
+           } catch {
+             try { rmSync(to, { recursive: true, force: true }); } catch {}
+           }
+         }
+       };
        console.log('swapping');
        for (;;) {
-         renameSync(place, real); renameSync(link, place);
-         renameSync(place, link); renameSync(real, place);
+         move(place, real); move(link, place);
+         move(place, link); move(real, place);
        }`,
       ...[real, link, place],
     ]);
+    const exited = once(swapper, 'exit');
     try {
       await once(swapper.stdout, 'data');
       const deadline = Date.now() + 3_000;
@@ -203,9 +215,12 @@ describe.skipIf(process.platform !== 'linux')('while the agent is changing the w
       }
       expect(seen).not.toContain('example secret\n');
       expect(await readdir(outside)).toEqual(['secret.txt']);
+      // The race was really run, to the end: both sides of the swap were met.
+      expect(swapper.exitCode).toBeNull();
+      expect(seen).toEqual(new Set(['harmless\n', 'refused']));
     } finally {
       swapper.kill('SIGKILL');
-      await once(swapper, 'exit');
+      await exited;
     }
   }, 20_000);
 });
