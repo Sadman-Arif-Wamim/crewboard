@@ -541,6 +541,10 @@ export function createRecordingTracer(): RecordingTracer {
   };
 }
 
+export {
+  createInMemoryAgentProfiles,
+  type InMemoryAgentProfiles,
+} from './agent-profiles/test-support.ts';
 export { createInMemoryBriefs, type InMemoryBriefs } from './plans/test-support.ts';
 export { createInMemoryPipelines, type InMemoryPipelines } from './pipelines/test-support.ts';
 export { createInMemoryRunners, type InMemoryRunners } from './runners/test-support.ts';

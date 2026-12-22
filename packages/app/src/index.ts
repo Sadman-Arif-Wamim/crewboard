@@ -1,3 +1,5 @@
+export { readAgentProfile, updateAgentProfile } from './agent-profiles/agent-profiles.ts';
+export type { AgentProfileReader, AgentProfileStore } from './agent-profiles/ports.ts';
 export type {
   AgentArtifactStore,
   AgentReviewStore,
