@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-17
-- Amended by: [ADR 0037](0037-planner-runs-and-plan-approval.md)
+- Amended by: [ADR 0037](0037-planner-runs-and-plan-approval.md), and [ADR 0044](0044-role-contracts-and-agent-conformance.md), which takes a run's tools from its role's contract
 
 ## Context
 

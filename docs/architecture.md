@@ -22,20 +22,21 @@ crewboard is one codebase built from hexagonal modules ([ADR 0007](adr/0007-modu
 Dependencies point inward only, and `pnpm check:boundaries` fails the build on any edge that breaks the rule:
 
 ```text
-kernel  <-  domain, pipeline-spec  <-  app  <-  db, telemetry, git, sim  <-  apps/*
+kernel  <-  role-contracts  <-  domain, pipeline-spec  <-  app  <-  db, telemetry, git, sim  <-  apps/*
 ```
 
-| Package                  | What it holds today                                                                                                                                                                                                       |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/kernel`        | `Result`, branded IDs, the `Clock`, `IdGenerator` and `Random` ports, and error base types.                                                                                                                               |
-| `packages/domain`        | Pure rules: identity, projects, tickets and their graph, leases, stage jobs and their results, reviews, briefs and plans, and the event catalogue.                                                                        |
-| `packages/pipeline-spec` | The [pipeline file](reference/pipeline)'s schema, validator and default, and what each stage does for its ticket.                                                                                                         |
-| `packages/app`           | The use cases for identity, projects, tickets, runners, stage jobs, pipelines, reviews, plans and agents' tools, written against ports the package defines.                                                               |
-| `packages/db`            | Postgres adapters: migrations, the event store and outbox, idempotency records, and the storage each use case needs.                                                                                                      |
-| `packages/telemetry`     | OpenTelemetry setup for the server, the worker and the runner, exporting OTLP.                                                                                                                                            |
-| `packages/sdk`           | The TypeScript client generated from the server's OpenAPI description, with idempotent retries ([ADR 0019](adr/0019-generated-sdk)).                                                                                      |
-| `packages/git`           | Runs git with an argument array and a minimal environment, for the worker, the server and the runner, without hooks, signing or the host's configuration. Only the runner's agent and test commands start other programs. |
-| `packages/sim`           | A simulated ACP agent that plays scripted sessions, the demo's among them, the same for the same script, seed, stage and attempt ([ADR 0040](adr/0040-telling-agents-their-stage-and-attempt)).                           |
+| Package                   | What it holds today                                                                                                                                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/kernel`         | `Result`, branded IDs, the `Clock`, `IdGenerator` and `Random` ports, and error base types.                                                                                                                               |
+| `packages/domain`         | Pure rules: identity, projects, tickets and their graph, leases, stage jobs and their results, reviews, briefs and plans, and the event catalogue.                                                                        |
+| `packages/role-contracts` | What each agent role is told, may use and must produce, as versioned files (ADR 0044).                                                                                                                                    |
+| `packages/pipeline-spec`  | The [pipeline file](reference/pipeline)'s schema, validator and default, and what each stage does for its ticket.                                                                                                         |
+| `packages/app`            | The use cases for identity, projects, tickets, runners, stage jobs, pipelines, reviews, plans and agents' tools, written against ports the package defines.                                                               |
+| `packages/db`             | Postgres adapters: migrations, the event store and outbox, idempotency records, and the storage each use case needs.                                                                                                      |
+| `packages/telemetry`      | OpenTelemetry setup for the server, the worker and the runner, exporting OTLP.                                                                                                                                            |
+| `packages/sdk`            | The TypeScript client generated from the server's OpenAPI description, with idempotent retries ([ADR 0019](adr/0019-generated-sdk)).                                                                                      |
+| `packages/git`            | Runs git with an argument array and a minimal environment, for the worker, the server and the runner, without hooks, signing or the host's configuration. Only the runner's agent and test commands start other programs. |
+| `packages/sim`            | A simulated ACP agent that plays scripted sessions, the demo's among them, the same for the same script, seed, stage and attempt ([ADR 0040](adr/0040-telling-agents-their-stage-and-attempt)).                           |
 
 Workspace packages export their TypeScript source, with no build step ([ADR 0015](adr/0015-workspace-packages-export-typescript-source)).
 
