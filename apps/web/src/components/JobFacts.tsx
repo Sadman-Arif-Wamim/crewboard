@@ -1,5 +1,5 @@
 import type { RunJob } from '../api.ts';
-import { isJobOpen, jobWords, safeTraceUrl } from '../run-view.ts';
+import { engineWords, isJobOpen, jobWords, safeTraceUrl } from '../run-view.ts';
 import { useNow } from './use-live-reads.ts';
 import './Runs.css';
 
@@ -16,6 +16,8 @@ export function JobFacts({ job }: { readonly job: RunJob }) {
       <dd>{words.state}</dd>
       <dt>Runner</dt>
       <dd>{words.holder}</dd>
+      <dt>Engine</dt>
+      <dd>{engineWords(job)}</dd>
       <dt>Elapsed</dt>
       <dd>{words.elapsed ?? 'Not started'}</dd>
       <dt>Trace</dt>

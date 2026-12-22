@@ -15,6 +15,13 @@ import {
   type LinkedTicket,
   runsOf,
 } from '../ticket-detail.ts';
+import {
+  engineWords,
+  latestJob,
+  runQuery,
+  waitingRunRefetchMs,
+  waitingWords,
+} from '../run-view.ts';
 import { ReviewSection } from './ReviewSection.tsx';
 import { Skeleton } from './Skeleton.tsx';
 import './TicketPanel.css';
@@ -204,6 +211,28 @@ function Details({ ticket }: { readonly ticket: Ticket }) {
   );
 }
 
+/** The engine working on the ticket now, or what its job waits for. Nothing until it is read. */
+function RunNow({ runId }: { readonly runId: string }) {
+  const { organization } = workspace.useRouteContext();
+  const { api } = useRouteContext({ from: '__root__' });
+  // Read again while shown, whatever its job does: the panel does not follow the run's events.
+  const run = useQuery({
+    ...runQuery(api, organization.id, runId),
+    refetchInterval: waitingRunRefetchMs,
+  });
+  const job = run.data === undefined || run.data === null ? undefined : latestJob(run.data.value);
+  if (job === undefined) {
+    return null;
+  }
+  return (
+    <p className="panel-run">
+      {job.status === 'queued'
+        ? `${waitingWords(job.waiting_for)}.`
+        : `Engine: ${engineWords(job)}`}
+    </p>
+  );
+}
+
 function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
   const { organization } = workspace.useRouteContext();
   const { api } = useRouteContext({ from: '__root__' });
@@ -230,11 +259,14 @@ function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
           <p className="panel-description">{ticket.description}</p>
         )}
         {ticket.status === 'in_progress' || ticket.status === 'in_qa' ? (
-          <p>
-            <Link className="panel-link" to="/runs/$runId" params={{ runId: ticket.run_id }}>
-              Watch the run
-            </Link>
-          </p>
+          <>
+            <RunNow runId={ticket.run_id} />
+            <p>
+              <Link className="panel-link" to="/runs/$runId" params={{ runId: ticket.run_id }}>
+                Watch the run
+              </Link>
+            </p>
+          </>
         ) : null}
         <ReviewSection ticket={ticket} />
         <section className="panel-section" aria-labelledby="panel-history">

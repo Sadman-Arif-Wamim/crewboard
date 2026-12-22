@@ -9,11 +9,19 @@ export function runQueryKey(organizationId: string, runId: string) {
   return ['run', organizationId, runId] as const;
 }
 
+/**
+ * How often a run is read again while its newest job waits: a runner that starts offering the
+ * engine it needs, or is paired, makes no event about the run.
+ */
+export const waitingRunRefetchMs = 15_000;
+
 /** A run and its jobs, with the seq it was read at. */
 export function runQuery(api: Api, organizationId: string, runId: string) {
   return queryOptions({
     queryKey: runQueryKey(organizationId, runId),
     queryFn: () => api.run(organizationId, runId),
+    refetchInterval: ({ state }) =>
+      state.data?.value.jobs.at(-1)?.status === 'queued' ? waitingRunRefetchMs : false,
   });
 }
 
@@ -68,7 +76,7 @@ export function jobWords(job: RunJob, nowEpochMs: number): JobWords {
     leasedAt === null ? undefined : durationWords(until - Date.parse(leasedAt));
   switch (job.status) {
     case 'queued':
-      return { state: 'Queued', holder: 'Waiting for a runner', elapsed: undefined };
+      return { state: 'Queued', holder: waitingWords(job.waiting_for), elapsed: undefined };
     case 'leased':
       return {
         state: 'Running',
@@ -88,6 +96,18 @@ export function jobWords(job: RunJob, nowEpochMs: number): JobWords {
         elapsed: since(job.leased_at, Date.parse(job.abandoned_at)),
       };
   }
+}
+
+/** What a queued job waits for: a runner, and which engines it must have when none has any. */
+export function waitingWords(engines: readonly string[] | null): string {
+  return engines === null
+    ? 'Waiting for a runner'
+    : `Waiting for a runner with: ${engines.join(' or ')}`;
+}
+
+/** The engine that runs or ran a job. */
+export function engineWords(job: RunJob): string {
+  return job.status === 'queued' ? 'Not chosen yet' : (job.engine ?? 'Not recorded');
 }
 
 const outcomeWords: Record<Extract<RunJob, { status: 'completed' }>['outcome'], string> = {
