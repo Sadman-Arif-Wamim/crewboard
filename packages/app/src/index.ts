@@ -13,6 +13,7 @@ export {
   type AgentReadDeps,
   type AgentReadFailure,
 } from './agent-tools/read-tools.ts';
+export { refuseAgentTool } from './agent-tools/refuse-tool.ts';
 export {
   attachAgentArtifact,
   postAgentProgress,

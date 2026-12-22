@@ -6,6 +6,7 @@ import {
   parseCommitId,
   parseFencingToken,
   parseLeaseDuration,
+  type AgentRole,
   type Artifact,
   type ArtifactAttached,
   type LeasedStageJob,
@@ -15,6 +16,7 @@ import {
   type ToolCallDecided,
 } from '@crewboard/domain';
 import {
+  BriefId,
   OrgId,
   RunId,
   RunnerId,
@@ -118,10 +120,14 @@ function parsed<T>(result: Result<T, unknown>): T {
 
 /**
  * A run whose job a runner holds for 30 seconds, its capability, its ticket "Add a greeting", and
- * a second ticket "Set up the project" that the first one waits for.
+ * a second ticket "Set up the project" that the first one waits for. A planner's job is a brief's.
  */
-export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: IdGenerator }) {
-  const { clock, ids } = deps;
+export async function anAgentRun(deps: {
+  readonly clock: Clock;
+  readonly ids: IdGenerator;
+  readonly role?: AgentRole;
+}) {
+  const { clock, ids, role: jobRole = 'builder' } = deps;
   const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
   const tracer = createRecordingTracer();
   const projects = createInMemoryProjectStore();
@@ -162,10 +168,13 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
     id: jobId,
     orgId,
     projectId: project.id,
-    subject: { kind: 'ticket', ticketId: ticket.id },
+    subject:
+      jobRole === 'planner'
+        ? { kind: 'brief', briefId: BriefId.generate(ids) }
+        : { kind: 'ticket', ticketId: ticket.id },
     runId: RunId.generate(ids),
-    stage: 'build',
-    role: 'builder',
+    stage: { planner: 'plan', builder: 'build', qa: 'qa' }[jobRole],
+    role: jobRole,
     attempt: 1,
     baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
     baseRunId: null,
