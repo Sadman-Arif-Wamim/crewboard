@@ -2,9 +2,8 @@
 // operator lists them in a file on the runner's machine. The server learns names only. The
 // command, its arguments, and the variables it gets and their values stay here: they never go into
 // a request, and what this file logs or answers about a bad engine never repeats a value.
-import { constants } from 'node:fs';
-import { access, readFile, stat } from 'node:fs/promises';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { isAbsolute } from 'node:path';
 import {
   maxRunnerEngines,
   parseEngineName,
@@ -25,7 +24,12 @@ export interface ConfiguredEngine {
   readonly command: Command;
   /** Host variables it gets besides the base ones, such as its own API key's. */
   readonly passEnv: readonly string[];
+  /** The addresses it may reach from the sandbox, each `host:port` in lower case (ADR 0045). */
+  readonly allowHosts: readonly string[];
 }
+
+/** Where a program is on the machine that will run it; undefined if nowhere. */
+export type LocateProgram = (program: string) => Promise<string | undefined>;
 
 /** An engine whose program and variables this machine has. */
 export interface StartableEngine {
@@ -36,10 +40,13 @@ export interface StartableEngine {
   readonly builtIn: boolean;
   /** What must never leave the runner: parts of the command, and the values of its variables. */
   readonly secrets: readonly string[];
+  readonly allowHosts: readonly string[];
 }
 
 const variableName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const pathSeparator = /[/\\]/;
+/** A name or an IPv4 address, and a port. No wildcard: each address is one the operator chose. */
+const hostAndPort = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?:([1-9]\d{0,4})$/;
 
 const fileSchema = z.strictObject({
   engines: z
@@ -48,6 +55,7 @@ const fileSchema = z.strictObject({
         name: z.string(),
         command: z.array(z.string().min(1)).min(1),
         pass_env: z.array(z.string()).default([]),
+        allow_hosts: z.array(z.string()).max(64).default([]),
       }),
     )
     // One less than a runner may report: the simulated agent is always there too.
@@ -62,7 +70,7 @@ export interface InvalidEngineFile {
 
 const invalid = (message: string) => err({ code: 'InvalidEngineFile' as const, message });
 
-/** Parses the runner's configuration file: `{"engines":[{"name","command","pass_env"}]}`. */
+/** Parses the runner's file: `{"engines":[{"name","command","pass_env","allow_hosts"}]}`. */
 export function parseEngineFile(
   text: string,
 ): Result<readonly ConfiguredEngine[], InvalidEngineFile> {
@@ -82,7 +90,7 @@ export function parseEngineFile(
         : `${where} is missing, empty, too long or of the wrong type`;
     });
     return invalid(
-      `${[...new Set(places)].join('; ')}. Each engine has a name, a command (a list of the program and its arguments) and, if it needs any, pass_env (a list of variable names).`,
+      `${[...new Set(places)].join('; ')}. Each engine has a name, a command (a list of the program and its arguments) and, if it needs any, pass_env (a list of variable names) and allow_hosts (a list of host:port).`,
     );
   }
   const engines: ConfiguredEngine[] = [];
@@ -118,7 +126,17 @@ export function parseEngineFile(
         );
       }
     }
-    engines.push({ name: name.value, command: [program, ...args], passEnv: entry.pass_env });
+    const allowHosts = entry.allow_hosts.map((address) => address.toLowerCase());
+    for (const [at, address] of allowHosts.entries()) {
+      if (Number(hostAndPort.exec(address)?.[2] ?? 65_536) > 65_535) {
+        return invalid(
+          `${where}.allow_hosts.${String(at)} is not a host and a port, such as api.example.com:443.`,
+        );
+      }
+    }
+    engines.push({
+      ...{ name: name.value, command: [program, ...args], passEnv: entry.pass_env, allowHosts },
+    });
   }
   return ok(engines);
 }
@@ -140,45 +158,22 @@ export async function readEngineFile(
   return parseEngineFile(text);
 }
 
-const isWindows = process.platform === 'win32';
-
-async function isExecutable(path: string): Promise<boolean> {
-  try {
-    await access(path, isWindows ? constants.F_OK : constants.X_OK);
-    return (await stat(path)).isFile();
-  } catch {
-    return false;
-  }
-}
-
-/** Where the program is: itself if absolute, else its first match on PATH; undefined if nowhere. */
-async function findProgram(program: string, host: Environment): Promise<string | undefined> {
-  const folders = isAbsolute(program)
-    ? ['']
-    : (host['PATH'] ?? '').split(delimiter).filter((folder) => isAbsolute(folder));
-  for (const folder of folders) {
-    const path = folder === '' ? program : join(folder, program);
-    for (const candidate of isWindows ? [path, `${path}.exe`] : [path]) {
-      if (await isExecutable(candidate)) {
-        return candidate;
-      }
-    }
-  }
-  return undefined;
-}
-
 export interface EngineLog {
   warn(details: Record<string, unknown>, message: string): void;
 }
 
 /**
- * The engine as this machine can start it. One whose program is not there, or whose variable is
+ * The engine as it can be started where `place` says, this machine or the sandbox. One whose program is not there, or whose variable is
  * not set, is left out and the log says why, naming the variable and never its value.
  */
 export async function checkEngine(
   engine: ConfiguredEngine,
   host: Environment,
   log: EngineLog,
+  place: {
+    readonly locate: LocateProgram;
+    readonly baseEnvironment?: readonly string[] | undefined;
+  },
 ): Promise<StartableEngine | undefined> {
   const leaveOut = (details: Record<string, unknown>, why: string) => {
     log.warn({ engine: engine.name, ...details }, `not offering this engine: ${why}`);
@@ -190,18 +185,19 @@ export async function checkEngine(
     return;
   }
   const [program, ...args] = engine.command;
-  const path = await findProgram(program, host);
+  const path = await place.locate(program);
   if (path === undefined) {
-    leaveOut({}, 'its program is not on this machine, or may not be run');
+    leaveOut({}, 'its program is not where engines run, or may not be run');
     return;
   }
   const values = engine.passEnv.map((name) => host[name] ?? '');
   return {
     name: engine.name,
     command: [path, ...args],
-    env: allowlistedEnvironment(host, engine.passEnv),
+    env: allowlistedEnvironment(host, engine.passEnv, place.baseEnvironment),
     builtIn: false,
     secrets: [...new Set([...engine.command, path, ...values])],
+    allowHosts: engine.allowHosts,
   };
 }
 

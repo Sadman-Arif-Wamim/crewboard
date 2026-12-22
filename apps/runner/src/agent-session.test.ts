@@ -45,6 +45,7 @@ function anEngine(
     env: allowlistedEnvironment(process.env),
     builtIn: true,
     secrets: [],
+    allowHosts: [],
     ...own,
   };
 }

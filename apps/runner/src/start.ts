@@ -31,11 +31,13 @@ import {
 } from './engines.ts';
 import { createLogger, type Logger } from './logger.ts';
 import { pairRunner } from './pairing.ts';
-import { allowlistedEnvironment } from './programs.ts';
 import { runApi } from './run-api.ts';
+import { createSandbox } from './sandbox/client.ts';
+import { environmentIn, machinePlace, sandboxPlace, type ProgramPlace } from './sandbox/place.ts';
+import { createReadiness } from './sandbox/readiness.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
 import { inWorkspaces } from './workspace-handler.ts';
-import { createWorkspaces } from './workspace.ts';
+import { createWorkspaces, type SharedWorkspace } from './workspace.ts';
 
 /**
  * Bounds a whole repository download, which can be large, where other calls get the SDK's
@@ -120,12 +122,64 @@ async function credentialOf(
   }
 }
 
+/** Where this runner's jobs run their programs, as its configuration says (ADR 0045). */
+interface Surroundings {
+  readonly place: ProgramPlace;
+  /** Present with a sandbox: whether it can be used now. */
+  readonly isReady?: (signal: AbortSignal) => Promise<boolean>;
+  readonly shared?: SharedWorkspace;
+}
+
+function surroundingsOf(config: RunnerConfig, logger: Logger): Surroundings {
+  const { isolation } = config;
+  switch (isolation.kind) {
+    case 'sandbox': {
+      const sandbox = createSandbox(isolation);
+      const readiness = createReadiness({ sandbox, serverUrl: config.serverUrl, log: logger });
+      return {
+        place: sandboxPlace(sandbox, logger),
+        isReady: (signal) => readiness.isReady(signal),
+        shared: {
+          path: isolation.workspace,
+          empty: (signal) => sandbox.emptyWorkspace(signal),
+        },
+      };
+    }
+    case 'none':
+      logger.warn(
+        'this runner has no sandbox: it runs only the simulated agent, and no project’s tests. Set CREWBOARD_RUNNER_SANDBOX.',
+      );
+      return { place: machinePlace({ host: process.env, unsafe: false }) };
+    case 'unsafe':
+      logger.warn(
+        'CREWBOARD_RUNNER_UNSAFE_NO_SANDBOX is set: agents, and the code they write, run as this user with everything it can reach, this runner’s credential included',
+      );
+      return { place: machinePlace({ host: process.env, unsafe: true }) };
+  }
+}
+
+/** Waits until the sandbox can be used; false if the runner is stopped first. */
+async function untilReady(
+  isReady: NonNullable<Surroundings['isReady']>,
+  pollMs: number,
+  signal: AbortSignal,
+): Promise<boolean> {
+  while (!(await isReady(signal))) {
+    if (signal.aborted) {
+      return false;
+    }
+    await abortableSleep(pollMs, signal).catch(() => undefined);
+  }
+  return true;
+}
+
 /**
- * The engines this machine can start: the simulated agent, and each of the configuration file's
+ * The engines this runner can start: the simulated agent, and each of the configuration file's
  * whose program and variables are there. A file that cannot be read stops the runner.
  */
 async function enginesOf(
   config: RunnerConfig,
+  place: ProgramPlace,
   logger: Logger,
   telemetry: Telemetry,
 ): Promise<EngineSet> {
@@ -138,13 +192,21 @@ async function enginesOf(
     {
       name: simulatedEngine,
       command: builtInAgentCommand(),
-      env: allowlistedEnvironment(process.env),
+      env: environmentIn(place, process.env),
       builtIn: true,
       secrets: [],
+      allowHosts: [],
     },
   ];
   for (const engine of configured.value) {
-    const checked = await checkEngine(engine, process.env, logger);
+    if (!place.runsConfiguredEngines) {
+      logger.warn(
+        { engine: engine.name },
+        'not offering this engine: this runner has no sandbox to run it in. Set CREWBOARD_RUNNER_SANDBOX, or CREWBOARD_RUNNER_UNSAFE_NO_SANDBOX to run it with nothing to contain it.',
+      );
+      continue;
+    }
+    const checked = await checkEngine(engine, process.env, logger, place);
     if (checked !== undefined) {
       startable.push(checked);
     }
@@ -189,8 +251,13 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
   process.once('SIGINT', onSignal);
 
   logger.info({ runner_name: config.name, org_id: config.orgId }, 'runner starting');
-  const engines = await enginesOf(config, logger, telemetry);
-  const testEnv = allowlistedEnvironment(process.env);
+  const { place, isReady, shared } = surroundingsOf(config, logger);
+  // Before pairing: which engines it offers depends on what is installed in the sandbox.
+  const { idlePollMs } = config.claims;
+  if (isReady !== undefined && !(await untilReady(isReady, idlePollMs, stopping.signal))) {
+    return;
+  }
+  const engines = await enginesOf(config, place, logger, telemetry);
   const stored = await credentialOf(config, engines, logger, telemetry, stopping.signal);
   if (stored === undefined) {
     return;
@@ -198,7 +265,10 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
   // Workspaces a previous run left, such as after a crash, belong to jobs whose leases have run
   // out: nothing will finish them.
   const git = createGit({ timeoutMs: repositoryTimeoutMs, host: process.env });
-  const workspaces = createWorkspaces({ git, dataDir: config.dataDir });
+  const workspaces = createWorkspaces({
+    ...{ git, dataDir: config.dataDir },
+    ...(shared === undefined ? {} : { shared }),
+  });
   logger.info(await workspaces.sweep(stopping.signal), 'removed what earlier runs left');
   const client = createCrewboardClient({ baseUrl: config.serverUrl, fetch: tracedFetch() });
   const downloads = createCrewboardClient({
@@ -211,9 +281,10 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
     toolsUrl: `${config.serverUrl}/v1/orgs/${config.orgId}/mcp`,
     git,
     engines,
+    place,
     startTimeoutMs: config.agentStartTimeoutMs,
     silenceTimeoutMs: config.agentSilenceTimeoutMs,
-    tests: { env: testEnv, timeoutMs: config.testTimeoutMs },
+    tests: { env: environmentIn(place, process.env), timeoutMs: config.testTimeoutMs },
     // The downloads folder is swept at startup, so a bundle a crash left is removed then.
     bundlePathOf: (job: { readonly id: string }) =>
       pathInside(join(config.dataDir, 'downloads'), `${job.id}.branch.bundle`),
@@ -240,6 +311,7 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
         },
       ),
       engines: () => engines.names(),
+      ...(isReady === undefined ? {} : { isReady }),
       clock: systemClock,
       random: systemRandom,
       sleep: abortableSleep,

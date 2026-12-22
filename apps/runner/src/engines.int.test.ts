@@ -17,9 +17,11 @@ import { startClaimLoop } from './claim-loop.ts';
 import { checkEngine, createEngineSet, readEngineFile, type StartableEngine } from './engines.ts';
 import { allowlistedEnvironment } from './programs.ts';
 import { runApi } from './run-api.ts';
+import { machinePlace } from './sandbox/place.ts';
 
 const git = createGit({ timeoutMs: 30_000, host: process.env });
 const signal = new AbortController().signal;
+const place = machinePlace({ host: process.env, unsafe: true });
 const branch = 'crewboard/example-ticket/example-run';
 const variable = 'EXAMPLE_ENGINE_VARIABLE';
 const value = 'example-engine-variable-value';
@@ -104,7 +106,12 @@ async function altSim(command: readonly string[]): Promise<StartableEngine> {
   const [entry] = configured.ok ? configured.value : [];
   const checked =
     entry &&
-    (await checkEngine(entry, { ...process.env, [variable]: value }, { warn: () => undefined }));
+    (await checkEngine(
+      entry,
+      { ...process.env, [variable]: value },
+      { warn: () => undefined },
+      place,
+    ));
   if (checked === undefined) {
     throw new Error('Expected an engine that can start.');
   }
@@ -173,7 +180,7 @@ async function runOneJob(command: readonly string[]) {
   const engines = createEngineSet([await altSim(command)]);
   const run = {
     api: runApi(client, orgId, 'example-credential'),
-    ...{ toolsUrl: 'http://127.0.0.1:9/mcp', git, engines, startTimeoutMs: 20_000 },
+    ...{ toolsUrl: 'http://127.0.0.1:9/mcp', git, engines, place, startTimeoutMs: 20_000 },
     silenceTimeoutMs: 20_000,
     tests: { env: allowlistedEnvironment(process.env), timeoutMs: 20_000 },
     bundlePathOf: () => join(root, 'branch.bundle'),

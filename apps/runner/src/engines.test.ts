@@ -11,11 +11,16 @@ import {
   type ConfiguredEngine,
   type StartableEngine,
 } from './engines.ts';
+import { findProgram } from './find-program.ts';
 
 /** Stands for a secret typed where it does not belong: no message may repeat it. */
 const misplaced = 'example-client-secret';
 
 const fileOf = (...engines: readonly object[]) => JSON.stringify({ engines });
+/** The machine an engine is looked for on, with these variables. */
+const on = (host: Readonly<Record<string, string | undefined>>) => ({
+  locate: (program: string) => findProgram(program, host['PATH']),
+});
 const altSim = { name: 'alt-sim', command: [process.execPath, '--acp'] };
 
 function engineOf(entry: object): ConfiguredEngine {
@@ -34,10 +39,38 @@ describe('parseEngineFile', () => {
     ).toEqual({
       ok: true,
       value: [
-        { name: 'alt-sim', command: [process.execPath, '--acp'], passEnv: [] },
-        { name: 'other', command: ['agent'], passEnv: ['A_KEY'] },
+        { name: 'alt-sim', command: [process.execPath, '--acp'], passEnv: [], allowHosts: [] },
+        { name: 'other', command: ['agent'], passEnv: ['A_KEY'], allowHosts: [] },
       ],
     });
+  });
+
+  it('reads the addresses an engine may reach, in lower case, and refuses anything else', () => {
+    const allow_hosts = ['API.example.com:443', '10.0.0.7:11434'];
+    expect(engineOf({ ...altSim, allow_hosts }).allowHosts).toEqual([
+      'api.example.com:443',
+      '10.0.0.7:11434',
+    ]);
+    for (const address of [
+      'api.example.com',
+      'https://api.example.com:443',
+      '*.example.com:443',
+      'api.example.com:0',
+      'api.example.com:65536',
+      'user@api.example.com:443',
+      '',
+    ]) {
+      const parsed = parseEngineFile(fileOf({ ...altSim, allow_hosts: [address] }));
+      expect(parsed.ok ? '' : parsed.error.message, address).toContain('engines.0.allow_hosts.0');
+    }
+  });
+
+  it('gives an engine in the sandbox none of this machine’s own variables', async () => {
+    const engine = engineOf({ ...altSim, pass_env: ['EXAMPLE_KEY'] });
+    const host = { PATH: '/usr/bin', HOME: '/example/home', EXAMPLE_KEY: 'example-value' };
+    const place = { ...on(host), baseEnvironment: [] };
+    const checked = await checkEngine(engine, host, { warn: () => undefined }, place);
+    expect(checked?.env).toEqual({ EXAMPLE_KEY: 'example-value' });
   });
 
   it('accepts a file that lists none', () => {
@@ -115,12 +148,13 @@ describe('with files on disk', () => {
   it('gives an engine its variables alone, and keeps its command and values as secrets', async () => {
     const engine = engineOf({ ...altSim, pass_env: ['EXAMPLE_KEY'] });
     const host = { EXAMPLE_KEY: 'example-value', OTHER_KEY: 'other-value' };
-    expect(await checkEngine(engine, host, log)).toEqual({
+    expect(await checkEngine(engine, host, log, on(host))).toEqual({
       name: 'alt-sim',
       command: [process.execPath, '--acp'],
       env: { EXAMPLE_KEY: 'example-value' },
       builtIn: false,
       secrets: [process.execPath, '--acp', 'example-value'],
+      allowHosts: [],
     });
     expect(logged).toEqual([]);
   });
@@ -128,7 +162,7 @@ describe('with files on disk', () => {
   it('leaves out an engine whose variable is unset or empty, naming it and no value', async () => {
     const engine = engineOf({ ...altSim, pass_env: ['SET_KEY', 'EMPTY_KEY', 'UNSET_KEY'] });
     const host = { SET_KEY: misplaced, EMPTY_KEY: '' };
-    expect(await checkEngine(engine, host, log)).toBeUndefined();
+    expect(await checkEngine(engine, host, log, on(host))).toBeUndefined();
     expect(logged).toMatchObject([
       { details: { engine: 'alt-sim', variables: ['EMPTY_KEY', 'UNSET_KEY'] } },
     ]);
@@ -138,10 +172,10 @@ describe('with files on disk', () => {
   it('leaves out an engine whose program is missing, or is a folder', async () => {
     for (const program of [join(folder, 'no-such-agent'), folder, 'no-such-agent']) {
       const engine = engineOf({ ...altSim, command: [program] });
-      expect(await checkEngine(engine, { PATH: folder }, log)).toBeUndefined();
+      expect(await checkEngine(engine, {}, log, on({ PATH: folder }))).toBeUndefined();
     }
     expect(logged).toHaveLength(3);
-    expect(logged[0]?.message).toContain('its program is not on this machine');
+    expect(logged[0]?.message).toContain('its program is not where engines run');
   });
 
   it('finds a bare name in PATH’s absolute folders only, and starts that very file', async () => {
@@ -151,14 +185,18 @@ describe('with files on disk', () => {
     await mkdir(join(folder, 'empty'));
     const engine = engineOf({ ...altSim, command: ['example-agent', '--acp'] });
     const path = ['.', join(folder, 'empty'), folder].join(delimiter);
-    expect((await checkEngine(engine, { PATH: path }, log))?.command).toEqual([file, '--acp']);
-    expect(await checkEngine(engine, { PATH: '.' }, log)).toBeUndefined();
+    expect((await checkEngine(engine, {}, log, on({ PATH: path })))?.command).toEqual([
+      file,
+      '--acp',
+    ]);
+    expect(await checkEngine(engine, {}, log, on({ PATH: '.' }))).toBeUndefined();
   });
 });
 
 describe('createEngineSet', () => {
   const startable = (entry: ConfiguredEngine): StartableEngine => ({
     ...{ name: entry.name, command: entry.command, env: {}, builtIn: false, secrets: [] },
+    allowHosts: [],
   });
 
   it('offers its engines by name until one is dropped, for good', () => {
