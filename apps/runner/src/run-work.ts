@@ -159,7 +159,7 @@ export async function bundleBranch(
 
 /**
  * Runs the stage's test command in the workspace, without a shell, with the test environment and
- * a timeout. Tests run on the runner's own machine without isolation until phase 2.
+ * a timeout. Tests run on the runner's own machine, and nothing isolates them from it.
  */
 export async function runTests(
   stage: AgentStage,

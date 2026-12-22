@@ -6,6 +6,7 @@ import { createCrewboardClient } from '@crewboard/sdk';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { UnexpectedAnswer, type ClaimedJob } from './api.ts';
 import { runApi } from './run-api.ts';
+import { claimedContract } from './test-support/contract.ts';
 
 const orgIdResult = OrgId.parse('01936d8a-0000-7000-8000-000000000001');
 if (!orgIdResult.ok) {
@@ -24,6 +25,7 @@ const job: ClaimedJob = {
   stage: 'build',
   attempt: 1,
   engine: 'sim',
+  contract: claimedContract('builder'),
   baseCommit: 'c0ffee'.padEnd(40, '0'),
   baseRunId: null,
   fencingToken: 3,

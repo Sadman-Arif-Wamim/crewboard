@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import type { EngineName, StageJobReleaseReason, StageJobResult } from '@crewboard/domain';
 import type { OrgId } from '@crewboard/kernel';
+import type { RolePermissions } from '@crewboard/role-contracts';
 import type { CrewboardClient } from '@crewboard/sdk';
 import { completionBodyOf } from './completion.ts';
 
@@ -42,6 +43,12 @@ export interface ClaimedJob {
   readonly attempt: number;
   /** The engine to run it with, by name: one the runner said it has (ADR 0043). */
   readonly engine: string;
+  /** What its role is told and may do, by the contract version the server recorded (ADR 0044). */
+  readonly contract: {
+    readonly version: number;
+    readonly instructions: string;
+    readonly permissions: RolePermissions;
+  };
   /** The commit on the project's main the job starts from. */
   readonly baseCommit: string;
   /** The ticket's earlier run whose branch holds the base commit; null when main does. */
@@ -242,6 +249,15 @@ export function stageJobApi(
             stage: data.job.stage,
             attempt: data.job.attempt,
             engine: data.job.engine,
+            contract: {
+              version: data.job.contract.version,
+              instructions: data.job.contract.instructions,
+              permissions: {
+                changeFiles: data.job.contract.permissions.change_files,
+                runCommands: data.job.contract.permissions.run_commands,
+                useNetwork: data.job.contract.permissions.use_network,
+              },
+            },
             baseCommit: data.job.base_commit,
             baseRunId: data.job.base_run_id,
             fencingToken: data.lease.fencing_token,

@@ -43,6 +43,7 @@ function testJson(test: TestRun) {
 
 /** The completion body for a run's result, without the fencing token. */
 export function completionBodyOf(result: StageJobResult): CompletionBody {
+  const requests = result.permissions === undefined ? {} : { permissions: result.permissions };
   if (result.outcome === 'succeeded') {
     return {
       outcome: 'succeeded',
@@ -55,6 +56,7 @@ export function completionBodyOf(result: StageJobResult): CompletionBody {
               output_tail: result.test.outputTail,
             }
           : { status: 'not_configured' },
+      ...requests,
     };
   }
   return {
@@ -63,5 +65,6 @@ export function completionBodyOf(result: StageJobResult): CompletionBody {
     message: result.message,
     change: changeJson(result.change),
     test: result.test === null ? null : testJson(result.test),
+    ...requests,
   };
 }

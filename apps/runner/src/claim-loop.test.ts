@@ -10,6 +10,7 @@ import type { ClaimAnswer, ClaimedJob, FencedAnswer, StageJobApi } from './api.t
 import { backoffMs, jittered, startClaimLoop, type ClaimLoopOptions } from './claim-loop.ts';
 import type { JobHandler, JobResult } from './job-handler.ts';
 import { failedRun } from './run-work.ts';
+import { claimedContract } from './test-support/contract.ts';
 
 const exampleCommit = parseCommitId('c0ffee'.padEnd(40, '0'));
 if (!exampleCommit.ok) {
@@ -38,6 +39,7 @@ const aJob: ClaimedJob = {
   stage: 'build',
   attempt: 1,
   engine: 'sim',
+  contract: claimedContract('builder'),
   baseCommit: 'c0ffee'.padEnd(40, '0'),
   baseRunId: null,
   fencingToken: 3,
@@ -77,6 +79,7 @@ function aLoop(script: {
 }) {
   const clock = createManualClock({ startEpochMs: Date.UTC(2027, 0, 15, 8) });
   const calls: string[] = [];
+  const completed: StageJobResult[] = [];
   const claimed: (readonly EngineName[])[] = [];
   const logs: { readonly level: string; readonly message: string }[] = [];
   const pending: PendingSleep[] = [];
@@ -101,6 +104,7 @@ function aLoop(script: {
     },
     complete: (_job, result) => {
       calls.push(`complete ${result.outcome}`);
+      completed.push(result);
       return answer(script.completions, { kind: 'done' });
     },
   };
@@ -157,7 +161,15 @@ function aLoop(script: {
       ? new Promise((resolve) => waiters.push(resolve))
       : Promise.resolve(sleep);
   };
-  return { loop, claimed, calls, logs, nextSleep, clock };
+  return {
+    completed,
+    loop,
+    claimed,
+    calls,
+    logs,
+    nextSleep,
+    clock,
+  };
 }
 
 /** A handler the test finishes, which records the signal it was given. */
@@ -237,14 +249,18 @@ describe('startClaimLoop', () => {
   });
 
   it('fails a planner’s job whose success the server refuses for want of a plan', async () => {
-    const { loop, calls } = aLoop({
+    const permissions = { allowed: 3, refused: 1 };
+    const { loop, calls, completed } = aLoop({
       claims: [{ kind: 'claimed', job: { ...aJob, ticketId: null, briefId: aJob.ticketId } }],
       completions: [{ kind: 'lost', code: 'PlanNotProposed' }],
-      handler: { run: () => Promise.resolve({ kind: 'finished', result: succeededRun }) },
+      handler: {
+        run: () => Promise.resolve({ kind: 'finished', result: { ...succeededRun, permissions } }),
+      },
     });
     await expect
       .poll(() => calls)
       .toEqual(['claim', 'complete succeeded', 'complete failed', 'claim']);
+    expect(completed.map((result) => result.permissions)).toEqual([permissions, permissions]);
     await loop.stop();
   });
 

@@ -17,6 +17,7 @@ import {
 import type { ClaimedJob } from './api.ts';
 import { createEngineSet } from './engines.ts';
 import { allowlistedEnvironment } from './programs.ts';
+import { claimedContract } from './test-support/contract.ts';
 
 const git: Git = createGit({ timeoutMs: 30_000, host: process.env });
 const signal = new AbortController().signal;
@@ -91,6 +92,7 @@ function aJob(): ClaimedJob {
     stage: 'build',
     attempt: 1,
     engine: 'sim',
+    contract: claimedContract('builder'),
     baseCommit,
     baseRunId: null,
     fencingToken: 1,
@@ -148,9 +150,10 @@ function deps(
       },
     ]),
     startTimeoutMs: 20_000,
+    silenceTimeoutMs: 20_000,
     tests: { env: allowlistedEnvironment(process.env), timeoutMs: 20_000 },
     bundlePathOf: () => join(root, 'branch.bundle'),
-    log: { warn: () => undefined },
+    log: { info: () => undefined, warn: () => undefined },
   };
 }
 
@@ -257,7 +260,7 @@ describe('runAgentJob with the simulated agent', () => {
     expect(pushedBundles).toEqual([]);
   }, 60_000);
 
-  it('fails as agent_failed when the agent refuses, pushing nothing', async () => {
+  it('fails as agent_stopped when the agent refuses, pushing nothing', async () => {
     workspace = await aWorkspace({
       '.crewboard/pipeline.json': pipelineTesting('process.exit(0)'),
     });
@@ -267,7 +270,7 @@ describe('runAgentJob with the simulated agent', () => {
       workspace,
       signal,
     );
-    expect(run).toMatchObject({ kind: 'finished', result: { reason: 'agent_failed' } });
+    expect(run).toMatchObject({ kind: 'finished', result: { reason: 'agent_stopped' } });
     expect(pushedBundles).toEqual([]);
   }, 60_000);
 

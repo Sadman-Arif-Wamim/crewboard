@@ -106,7 +106,10 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
     return answer.kind === 'lost' && answer.code === 'PlanNotProposed'
       ? api.complete(
           job,
-          failedRun('agent_failed', 'The planner finished without proposing a plan.'),
+          {
+            ...failedRun('agent_failed', 'The planner finished without proposing a plan.'),
+            ...(result.permissions === undefined ? {} : { permissions: result.permissions }),
+          },
           unstoppable,
         )
       : answer;
@@ -123,6 +126,7 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
         stage: job.stage,
         attempt: job.attempt,
         engine: job.engine,
+        contract_version: job.contract.version,
       },
       'claimed a job',
     );

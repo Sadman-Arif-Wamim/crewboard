@@ -1,15 +1,18 @@
 // The files an agent may read and write through the runner (ACP's fs/read_text_file and
-// fs/write_text_file), and the permissions it is granted: only inside the job's workspace. Every
+// fs/write_text_file), and the permissions it is granted: only what its role's contract allows
+// (ADR 0044), and only inside the job's workspace. Every
 // path is resolved to its real path before it is checked, so a symlink inside the workspace
 // cannot reach outside it, and nothing under .git is ever touched.
 //
-// A limit, stated plainly: the agent is a program running as the runner's user, with the
-// workspace as its folder, and between the check and the read or write it could swap a folder
-// for a symlink (a time-of-check to time-of-use race). These checks keep an agent that uses ACP
-// honestly inside its workspace; they are not a sandbox. Phase 2 runs agents in containers.
+// A limit, stated plainly: this answers what an agent asks, and nothing makes an agent ask. It is a
+// program running as the runner's user, so it can open any file and start any program that user can
+// without a word to the runner. Between the check and the read or write it could also swap a folder
+// for a symlink. These checks keep an agent that uses ACP honestly inside its workspace and its
+// role's contract. They are not a sandbox, and nothing here isolates the agent (ADR 0044).
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { PermissionRefusalReason } from '@crewboard/domain';
 
 /** The largest file the agent may read through the runner. */
 export const maxReadableFileBytes = 1024 * 1024;
@@ -17,6 +20,13 @@ export const maxReadableFileBytes = 1024 * 1024;
 /** A path the agent may not use; `message` says why, and goes back to the agent. */
 export class PathRefused extends Error {
   override readonly name = 'PathRefused';
+  /** The rule that refused it; null when the path is allowed but the file cannot be used. */
+  readonly refusal: PermissionRefusalReason | null;
+
+  constructor(message: string, refusal: PermissionRefusalReason | null) {
+    super(message);
+    this.refusal = refusal;
+  }
 }
 
 export interface WorkspaceFiles {
@@ -29,8 +39,8 @@ export interface WorkspaceFiles {
   ): Promise<string>;
   /** Writes a text file, making its folders; replaces the file in one step. */
   writeText(path: string, content: string): Promise<void>;
-  /** Whether `path` is a path the agent may use: inside the workspace, not under .git. */
-  allows(path: string): Promise<boolean>;
+  /** Why the agent may not use `path`; null when it may: inside the workspace, not under .git. */
+  refusalOf(path: string): Promise<PermissionRefusalReason | null>;
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -68,14 +78,14 @@ export async function openWorkspaceFiles(workspace: string): Promise<WorkspaceFi
 
   async function resolveReal(path: string): Promise<Resolved> {
     if (!isAbsolute(path)) {
-      throw new PathRefused(`${path} is not an absolute path.`);
+      throw new PathRefused(`${path} is not an absolute path.`, 'path_not_allowed');
     }
     let known = resolve(path);
     const missing: string[] = [];
     while (!(await existing(known))) {
       const parent = dirname(known);
       if (parent === known) {
-        throw new PathRefused(`${path} is outside the workspace.`);
+        throw new PathRefused(`${path} is outside the workspace.`, 'outside_workspace');
       }
       missing.unshift(known.slice(parent.length).replace(/^[\\/]+/, ''));
       known = parent;
@@ -85,7 +95,10 @@ export async function openWorkspaceFiles(workspace: string): Promise<WorkspaceFi
       realExisting = await realpath(known);
     } catch (error) {
       if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ELOOP') {
-        throw new PathRefused(`${path} goes through a link that leads nowhere.`);
+        throw new PathRefused(
+          `${path} goes through a link that leads nowhere.`,
+          'path_not_allowed',
+        );
       }
       throw error;
     }
@@ -96,11 +109,14 @@ export async function openWorkspaceFiles(workspace: string): Promise<WorkspaceFi
   function checkInside(path: string, real: string): void {
     const inside = relative(root, real);
     if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
-      throw new PathRefused(`${path} is outside the workspace.`);
+      throw new PathRefused(`${path} is outside the workspace.`, 'outside_workspace');
     }
     const names = inside.split(sep).map((name) => (caseless ? name.toLowerCase() : name));
     if (names.includes('.git')) {
-      throw new PathRefused(`${path} is under .git, which the agent may not touch.`);
+      throw new PathRefused(
+        `${path} is under .git, which the agent may not touch.`,
+        'path_not_allowed',
+      );
     }
   }
 
@@ -116,14 +132,17 @@ export async function openWorkspaceFiles(workspace: string): Promise<WorkspaceFi
     readText: async (path, range) => {
       const { real, missing } = await allowed(path);
       if (missing.length > 0) {
-        throw new PathRefused(`${path} does not exist.`);
+        throw new PathRefused(`${path} does not exist.`, null);
       }
       const stats = await lstat(real);
       if (!stats.isFile()) {
-        throw new PathRefused(`${path} is not a file.`);
+        throw new PathRefused(`${path} is not a file.`, null);
       }
       if (stats.size > maxReadableFileBytes) {
-        throw new PathRefused(`${path} is larger than ${String(maxReadableFileBytes)} bytes.`);
+        throw new PathRefused(
+          `${path} is larger than ${String(maxReadableFileBytes)} bytes.`,
+          null,
+        );
       }
       const text = await readFile(real, 'utf8');
       const line = range?.line ?? undefined;
@@ -146,7 +165,7 @@ export async function openWorkspaceFiles(workspace: string): Promise<WorkspaceFi
       checkInside(path, join(parent, 'placeholder'));
       const target = join(parent, real.slice(dirname(real).length + 1));
       if ((await existing(target)) && !(await lstat(target)).isFile()) {
-        throw new PathRefused(`${path} is not a file.`);
+        throw new PathRefused(`${path} is not a file.`, null);
       }
       const temporary = join(parent, `.crewboard-write-${randomUUID()}`);
       try {
@@ -158,57 +177,16 @@ export async function openWorkspaceFiles(workspace: string): Promise<WorkspaceFi
       }
     },
 
-    allows: async (path) => {
+    refusalOf: async (path) => {
       try {
         await allowed(path);
-        return true;
+        return null;
       } catch (error) {
         if (error instanceof PathRefused) {
-          return false;
+          return error.refusal;
         }
         throw error;
       }
     },
   };
-}
-
-/** A permission option an agent offers, as ACP describes it. */
-export interface PermissionOption {
-  readonly optionId: string;
-  readonly kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always';
-}
-
-/** What a permission request asks about, as ACP describes it. */
-export interface PermissionRequest {
-  readonly toolCall: { readonly locations?: readonly { readonly path: string }[] | null };
-  readonly options: readonly PermissionOption[];
-}
-
-export type PermissionOutcome =
-  { readonly outcome: 'selected'; readonly optionId: string } | { readonly outcome: 'cancelled' };
-
-/**
- * The strict rule: a request is allowed only when it names at least one location and every one
- * is inside the workspace. Anything else, a command without locations included, is denied.
- * Answers "allow once" or "reject once", never "always", so each request is decided afresh.
- */
-export async function decidePermission(
-  files: WorkspaceFiles,
-  request: PermissionRequest,
-): Promise<PermissionOutcome> {
-  const locations = request.toolCall.locations ?? [];
-  const allow =
-    locations.length > 0 &&
-    (await Promise.all(locations.map((location) => files.allows(location.path)))).every(Boolean);
-  const wanted: readonly PermissionOption['kind'][] = allow
-    ? ['allow_once']
-    : ['reject_once', 'reject_always'];
-  const option = wanted
-    .map((kind) => request.options.find((offered) => offered.kind === kind))
-    .find((offered) => offered !== undefined);
-  if (option !== undefined) {
-    return { outcome: 'selected', optionId: option.optionId };
-  }
-  // Allowed but only "always" offered, or nothing to reject with: refuse by cancelling.
-  return { outcome: 'cancelled' };
 }

@@ -6,6 +6,7 @@ import { openAsBlob } from 'node:fs';
 import type { OrgId } from '@crewboard/kernel';
 import type { CrewboardClient } from '@crewboard/sdk';
 import type { LostLease, RunApi } from './agent-job.ts';
+import type { PromptBrief } from './prompt.ts';
 import { UnexpectedAnswer, type ClaimedJob } from './api.ts';
 
 export type CapabilityAnswer =
@@ -20,12 +21,6 @@ export type CapabilityAnswer =
 /** Gets the token a run's agent calls the board's tools with (ADR 0011). */
 export interface CapabilityApi {
   capabilityOf(job: ClaimedJob, signal: AbortSignal): Promise<CapabilityAnswer>;
-}
-
-/** What a planner's agent plans from: a person's brief, untrusted text (ADR 0037). */
-export interface PromptBrief {
-  readonly title: string;
-  readonly text: string;
 }
 
 /** Reads the brief of a planner's job. */
