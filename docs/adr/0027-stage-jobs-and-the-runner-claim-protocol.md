@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: [ADR 0032](0032-agent-stages-complete-asynchronously.md), [ADR 0037](0037-planner-runs-and-plan-approval.md)
+- Amended by: [ADR 0032](0032-agent-stages-complete-asynchronously.md), [ADR 0037](0037-planner-runs-and-plan-approval.md), [ADR 0043](0043-engines-and-agent-profiles.md)
 
 ## Context
 
