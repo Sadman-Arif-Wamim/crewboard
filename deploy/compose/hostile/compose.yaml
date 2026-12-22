@@ -1,0 +1,9 @@
+# Only for the hostile agent's test (sandbox.int.test.ts): puts its programs in both containers.
+# Used on top of ../compose.yaml. The images never hold them.
+services:
+  sandbox:
+    volumes:
+      - ./hostile:/app/deploy/compose/hostile:ro
+  runner:
+    volumes:
+      - ./hostile:/app/deploy/compose/hostile:ro
