@@ -69,6 +69,12 @@ function stageOf(event: TicketEvent): string {
   return typeof stage === 'string' ? `the ${stage} stage` : 'a stage';
 }
 
+/** The engine a runner picked a job up with, once claims recorded it. */
+function engineOf(event: TicketEvent): string {
+  const engine = event.payload['engine'];
+  return typeof engine === 'string' ? ` with the ${engine} engine` : '';
+}
+
 /** The board's tool an agent's call was about, as words. */
 function toolOf(event: TicketEvent): string {
   const tool = event.payload['tool'];
@@ -124,7 +130,7 @@ export function eventWords(event: TicketEvent, titleOf: (ticketId: string) => st
         ? `Lost the runner for ${stageOf(event)}`
         : `Stopped waiting for ${stageOf(event)}`;
     case 'stage_job.claimed':
-      return `Picked up for ${stageOf(event)}`;
+      return `Picked up for ${stageOf(event)}${engineOf(event)}`;
     case 'stage_job.released':
       return `Put back in the queue for ${stageOf(event)}`;
     case 'stage_job.completed':

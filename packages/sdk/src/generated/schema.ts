@@ -3479,6 +3479,7 @@ export interface paths {
                                 attempt: number;
                                 queued_at: string;
                                 trace_url: string | null;
+                                waiting_for: string[] | null;
                             } | {
                                 /** @enum {string} */
                                 status: "leased";
@@ -3491,6 +3492,7 @@ export interface paths {
                                     id: string;
                                     name: string;
                                 };
+                                engine: string | null;
                                 leased_at: string | null;
                                 lease_expires_at: string;
                             } | {
@@ -3501,6 +3503,7 @@ export interface paths {
                                 attempt: number;
                                 queued_at: string;
                                 trace_url: string | null;
+                                engine: string | null;
                                 /** @enum {string} */
                                 outcome: "succeeded" | "failed";
                                 leased_at: string | null;
@@ -3514,6 +3517,7 @@ export interface paths {
                                 attempt: number;
                                 queued_at: string;
                                 trace_url: string | null;
+                                engine: string | null;
                                 /** @enum {string} */
                                 reason: "lease_expired" | "superseded";
                                 leased_at: string | null;
@@ -3820,6 +3824,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         name: string;
+                        engines?: string[];
                     };
                 };
             };
@@ -3848,7 +3853,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description The name is invalid */
+                /** @description The name, or the name of an engine, is invalid */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -4294,6 +4299,7 @@ export interface paths {
                                     stage: string;
                                     lease_expires_at: string;
                                 } | null;
+                                engines: string[];
                                 last_seen_at: string;
                                 paired_at: string;
                             }[];
@@ -4438,7 +4444,7 @@ export interface paths {
         put?: never;
         /**
          * A runner claims the oldest stage job waiting to run
-         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. Answers 204 when no job is waiting. Otherwise the job is the runner's until its lease runs out; Crewboard-Event-Seq holds the seq of its stage_job.claimed event.
+         * @description For runners only: send the runner credential as a bearer token. A session cookie is ignored. The job is one whose role the runner has an engine for, by the organization’s agent profile. Answers 204 when none is waiting. Otherwise the job is the runner's until its lease runs out; Crewboard-Event-Seq holds the seq of its stage_job.claimed event.
          */
         post: {
             parameters: {
@@ -4452,7 +4458,13 @@ export interface paths {
                 };
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        engines?: string[];
+                    };
+                };
+            };
             responses: {
                 /** @description Default Response */
                 200: {
@@ -4471,6 +4483,7 @@ export interface paths {
                                 run_id: string;
                                 stage: string;
                                 attempt: number;
+                                engine: string;
                                 base_commit: string;
                                 base_run_id: string | null;
                                 traceparent: string | null;
@@ -4526,7 +4539,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description The Idempotency-Key was already used for a different request */
+                /** @description The name of an engine is invalid, or the Idempotency-Key was used for another request */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -4867,7 +4880,7 @@ export interface paths {
                         /** @enum {string} */
                         outcome: "failed";
                         /** @enum {string} */
-                        reason: "empty_change" | "tests_failed" | "tests_timed_out" | "agent_failed" | "agent_timed_out" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "branch_too_large" | "invalid_job";
+                        reason: "empty_change" | "tests_failed" | "tests_timed_out" | "engine_unavailable" | "agent_failed" | "agent_timed_out" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "branch_too_large" | "invalid_job";
                         message: string;
                         change: {
                             commit: string;
@@ -5625,6 +5638,222 @@ export interface paths {
                 };
                 /** @description RunBranchImportBusy or RunBranchImportTimedOut: try again after Retry-After. */
                 503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/agent-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Shows which engines may fill each role
+         * @description ETag holds the revision: send it back as If-Match to edit. Engines are names; only a runner knows what each one starts.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            planner: string[];
+                            builder: string[];
+                            qa: string[];
+                            revision: number;
+                        };
+                    };
+                };
+                /** @description Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not come from a signed-in person */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /**
+         * Replaces which engines may fill each role
+         * @description Send the ETag the profile was read with as If-Match, and a new Idempotency-Key for each edit. Jobs already waiting follow the new profile. Crewboard-Event-Seq holds the seq of its agent_profile.updated event.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                    "if-match"?: string;
+                };
+                path: {
+                    org_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        planner: string[];
+                        builder: string[];
+                        qa: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            planner: string[];
+                            builder: string[];
+                            qa: string[];
+                            revision: number;
+                        };
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A request with the same Idempotency-Key is still being processed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Someone edited the profile after it was read. Read it again. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A role has no engine, too many or one twice, a name is invalid, or the Idempotency-Key was used for another request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request has no If-Match header */
+                428: {
                     headers: {
                         [name: string]: unknown;
                     };

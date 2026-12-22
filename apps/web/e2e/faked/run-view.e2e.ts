@@ -51,6 +51,7 @@ test.describe('the run view', () => {
     await expect(facts).toContainText('build');
     await expect(facts).toContainText('Running');
     await expect(facts).toContainText('example-runner');
+    await expect(facts).toContainText('sim');
     await expect(facts).toContainText(/\d+ (s|min|h)/);
     const trace = page.getByRole('link', { name: /Open the trace/ });
     await expect(trace).toHaveAttribute(
@@ -59,6 +60,19 @@ test.describe('the run view', () => {
     );
     await expect(trace).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(trace).toHaveAttribute('target', '_blank');
+  });
+
+  test('says which engine a waiting job needs, in the run and in its ticket', async ({ page }) => {
+    const api = await aRunPage(page, 0);
+    api.plans.runs[0] = {
+      ...aRun(),
+      jobs: [{ ...job, status: 'queued', waiting_for: ['alt-sim'] }],
+    };
+    await page.goto(`/runs/${runId}`);
+    await expect(page.locator('.run-facts')).toContainText('Waiting for a runner with: alt-sim');
+
+    await page.goto(`/projects/${project.id}/tickets/${building.id}`);
+    await expect(page.getByRole('dialog')).toContainText('Waiting for a runner with: alt-sim.');
   });
 
   test('draws a 2,000-entry session in fewer than 100 rows, following its end', async ({

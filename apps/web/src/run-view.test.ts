@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProgressEntry, ProgressRecord, RunJob } from './api.ts';
 import {
   durationWords,
+  engineWords,
   isJobOpen,
   jobWords,
   progressRows,
@@ -33,7 +34,7 @@ describe('durationWords', () => {
 
 describe('jobWords', () => {
   it('says a queued job waits for a runner, with no time yet', () => {
-    const job: RunJob = { status: 'queued', ...base };
+    const job: RunJob = { status: 'queued', ...base, waiting_for: null };
     expect(jobWords(job, leasedAtMs + 60_000)).toEqual({
       state: 'Queued',
       holder: 'Waiting for a runner',
@@ -42,10 +43,31 @@ describe('jobWords', () => {
     expect(isJobOpen(job)).toBe(true);
   });
 
+  it('names the engines a queued job needs when no paired runner has any', () => {
+    const job: RunJob = { status: 'queued', ...base, waiting_for: ['alt-sim', 'other'] };
+    expect(jobWords(job, 0).holder).toBe('Waiting for a runner with: alt-sim or other');
+  });
+
+  it('names the engine of a claimed job, and says when it is not known', () => {
+    const queued: RunJob = { status: 'queued', ...base, waiting_for: null };
+    const abandoned = {
+      status: 'abandoned',
+      ...base,
+      reason: 'superseded',
+      leased_at: null,
+      abandoned_at: leasedAt,
+      progress_pruned_at: null,
+    } as const;
+    expect(engineWords(queued)).toBe('Not chosen yet');
+    expect(engineWords({ ...abandoned, engine: 'alt-sim' })).toBe('alt-sim');
+    expect(engineWords({ ...abandoned, engine: null })).toBe('Not recorded');
+  });
+
   it('names the runner holding the job, and how long since its lease, by the given clock', () => {
     const job: RunJob = {
       status: 'leased',
       ...base,
+      engine: 'sim',
       runner: { id: 'runner-1', name: '<b>example-runner</b>' },
       leased_at: leasedAt,
       lease_expires_at: '2026-12-19T10:05:05.000Z',
@@ -61,6 +83,7 @@ describe('jobWords', () => {
     const completed: RunJob = {
       status: 'completed',
       ...base,
+      engine: 'sim',
       outcome: 'failed',
       leased_at: leasedAt,
       completed_at: '2026-12-19T10:00:35.000Z',
@@ -76,6 +99,7 @@ describe('jobWords', () => {
     const abandoned: RunJob = {
       status: 'abandoned',
       ...base,
+      engine: 'sim',
       reason: 'lease_expired',
       leased_at: null,
       abandoned_at: '2026-12-19T10:10:00.000Z',
@@ -93,6 +117,7 @@ describe('prunedProgressNotice', () => {
   const ended: RunJob = {
     status: 'completed',
     ...base,
+    engine: 'sim',
     outcome: 'succeeded',
     leased_at: leasedAt,
     completed_at: '2026-12-19T10:00:35.000Z',
@@ -118,6 +143,7 @@ describe('prunedProgressNotice', () => {
     const notice = prunedProgressNotice({
       status: 'abandoned',
       ...base,
+      engine: 'sim',
       reason: 'superseded',
       leased_at: null,
       abandoned_at: '2026-12-19T10:10:00.000Z',

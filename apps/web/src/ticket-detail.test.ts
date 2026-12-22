@@ -117,6 +117,12 @@ describe('eventWords', () => {
     ['stage_job.completed', { stage: 'build', outcome: 'failed' }, 'Failed the build stage'],
     ['stage_job.claimed', {}, 'Picked up for a stage'],
     [
+      'stage_job.claimed',
+      { stage: 'build', engine: 'alt-sim' },
+      'Picked up for the build stage with the alt-sim engine',
+    ],
+    ['stage_job.claimed', { stage: 'qa', engine: null }, 'Picked up for the qa stage'],
+    [
       'tool_call.decided',
       { tool: 'get_ticket', decision: 'allowed' },
       'Called the get_ticket tool',

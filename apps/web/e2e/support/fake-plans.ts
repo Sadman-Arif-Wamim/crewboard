@@ -109,6 +109,7 @@ export function aFakeRunJob(overrides: Readonly<Record<string, unknown>> = {}): 
     queued_at: '2027-01-15T08:00:00.000Z',
     trace_url: 'http://localhost:16686/trace/4bf92f3577b34da6a3ce929d0e0e4736',
     runner: { id: 'runner-example-1', name: 'example-runner' },
+    engine: 'sim',
     leased_at: '2027-01-15T08:00:05.000Z',
     lease_expires_at: '2099-01-15T08:05:05.000Z',
     ...overrides,
