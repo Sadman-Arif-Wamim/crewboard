@@ -1,4 +1,20 @@
 export {
+  agentRoles,
+  claimableRoles,
+  decideUpdateAgentProfile,
+  defaultAgentProfile,
+  engineFor,
+  maxEnginesPerRole,
+  missingEngines,
+  parseRoleEngines,
+  type AgentProfile,
+  type AgentProfileChanged,
+  type AgentProfileUpdated,
+  type AgentRole,
+  type InvalidAgentProfile,
+  type RoleEngines,
+} from './agent-profile/agent-profile.ts';
+export {
   agentTools,
   capabilityFor,
   maxCapabilityLifetimeMs,
@@ -32,6 +48,16 @@ export {
   type ToolCallRefusal,
   type ToolCallResource,
 } from './capability/policy.ts';
+export {
+  defaultRunnerEngines,
+  maxRunnerEngines,
+  parseEngineName,
+  parseRunnerEngines,
+  sameEngines,
+  simulatedEngine,
+  type EngineName,
+  type InvalidEngineName,
+} from './engine/engine.ts';
 export {
   checkNewEvent,
   eventType,

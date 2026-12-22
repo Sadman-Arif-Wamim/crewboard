@@ -192,6 +192,10 @@ const statusByCode = {
   ProposalSuperseded: 409,
   InvalidPlanRejectionReason: 422,
   PlanNotProposed: 409,
+  // Engines and agent profiles (ADR 0043). An edit names the revision it was made from.
+  InvalidEngineName: 422,
+  InvalidAgentProfile: 422,
+  AgentProfileChanged: 412,
   // What members read about runs (ADR 0038).
   RunNotFound: 404,
 } as const satisfies Record<LiteralCodes<KnownDomainError['code']>, number>;
@@ -262,6 +266,8 @@ const serverStatusByCode = {
   // Over a per-client or per-session rate limit, and a person without the role (ADR 0041).
   TooManyRequests: 429,
   AdminRequired: 403,
+  // An edit without the revision it was made from (ADR 0043).
+  IfMatchRequired: 428,
   // A review's diff (ADR 0036): computed with git, capped in time and sharing the git slots.
   ReviewDiffUnavailable: 409,
   ReviewDiffBusy: 503,
