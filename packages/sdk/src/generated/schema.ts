@@ -4909,7 +4909,7 @@ export interface paths {
                         /** @enum {string} */
                         outcome: "failed";
                         /** @enum {string} */
-                        reason: "empty_change" | "tests_failed" | "tests_timed_out" | "engine_unavailable" | "agent_failed" | "agent_crashed" | "agent_silent" | "agent_message_too_large" | "agent_timed_out" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "branch_too_large" | "invalid_job";
+                        reason: "empty_change" | "tests_failed" | "tests_timed_out" | "engine_unavailable" | "agent_failed" | "agent_crashed" | "agent_silent" | "agent_message_too_large" | "agent_timed_out" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "secret_in_change" | "branch_too_large" | "invalid_job";
                         message: string;
                         change: {
                             commit: string;
