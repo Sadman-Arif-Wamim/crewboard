@@ -19,6 +19,7 @@ apps/                       composition roots: wire adapters to ports, nothing e
   cli/
 packages/
   kernel/                   Result, branded IDs, Clock, IdGenerator, Random, error base types
+  role-contracts/           what each agent role is told, may call and may do, as versioned data
   domain/                   tickets, graph, pipelines, leases: pure rules, no I/O
   app/                      use cases (commands and queries) written against ports
   db/                       Postgres adapters: repositories, event store, outbox, idempotency store
@@ -35,10 +36,10 @@ docs/devlog/                one short note per sprint
 Dependencies point inward only:
 
 ```text
-kernel  <-  domain  <-  app  <-  db, telemetry, sim  <-  apps/*
+kernel, role-contracts  <-  domain  <-  app  <-  db, telemetry, sim  <-  apps/*
 ```
 
-`domain` imports only `kernel`. `app` defines the ports it needs (`TicketRepository`, `EventStore`, `Clock`) and never imports an adapter. `pnpm check:boundaries` fails the build on any edge that breaks this rule. A package is created only when an issue needs it.
+`domain` imports only `kernel` and `role-contracts`. `app` defines the ports it needs (`TicketRepository`, `EventStore`, `Clock`) and never imports an adapter. `pnpm check:boundaries` fails the build on any edge that breaks this rule. A package is created only when an issue needs it.
 
 ## Commands
 

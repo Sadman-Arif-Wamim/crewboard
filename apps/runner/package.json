@@ -15,6 +15,7 @@
     "@crewboard/git": "workspace:*",
     "@crewboard/kernel": "workspace:*",
     "@crewboard/pipeline-spec": "workspace:*",
+    "@crewboard/role-contracts": "workspace:*",
     "@crewboard/sdk": "workspace:*",
     "@crewboard/sim": "workspace:*",
     "@crewboard/telemetry": "workspace:*",

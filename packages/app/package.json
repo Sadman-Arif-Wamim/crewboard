@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@crewboard/domain": "workspace:*",
-    "@crewboard/kernel": "workspace:*"
+    "@crewboard/kernel": "workspace:*",
+    "@crewboard/role-contracts": "workspace:*"
   }
 }
