@@ -27,9 +27,13 @@ export interface ProgramPlace {
   readonly runsConfiguredEngines: boolean;
   /** Whether a project's tests, which run code an agent wrote, may run here. */
   readonly runsTests: boolean;
+  /** Whether what runs here sees nothing of the machine, so that its error output says nothing. */
+  readonly isContained: boolean;
+  /** `redact` takes the run's secrets out of what its agent sends to the board's tools. */
   openRun(
-    engine: Pick<StartableEngine, 'allowHosts'> & { readonly name: string },
+    engine: Pick<StartableEngine, 'allowHosts' | 'builtIn'> & { readonly name: string },
     toolsUrl: string,
+    redact: (text: string) => string,
   ): Promise<EngineRun>;
 }
 
@@ -45,8 +49,19 @@ export function machinePlace(options: {
     locate: (program) => findProgram(program, options.host['PATH']),
     runsConfiguredEngines: options.unsafe,
     runsTests: options.unsafe,
-    openRun: (_engine, toolsUrl) =>
-      Promise.resolve({ env: {}, toolsUrl, close: () => Promise.resolve() }),
+    isContained: false,
+    openRun: async (engine, toolsUrl, redact) => {
+      if (engine.builtIn) {
+        // It is given no secret but the run's token, which the server takes out itself.
+        return { env: {}, toolsUrl, close: () => Promise.resolve() };
+      }
+      const log = { info: () => undefined };
+      const gateway = await openGateway({
+        ...{ address: '127.0.0.1', toolsUrl, allowHosts: [], redact, log },
+      });
+      // Not its variables: without a sandbox the engine reaches the network by itself.
+      return { ...gateway, env: {} };
+    },
   };
 }
 
@@ -58,12 +73,14 @@ export function sandboxPlace(sandbox: Sandbox, log: EngineLog): ProgramPlace {
     locate: async (program) => (await sandbox.find([program], unstoppable))[0],
     runsConfiguredEngines: true,
     runsTests: true,
-    openRun: async (engine, toolsUrl) => {
+    isContained: true,
+    openRun: async (engine, toolsUrl, redact) => {
       const { runnerAddress } = await sandbox.greet(unstoppable);
       return openGateway({
         address: runnerAddress,
         toolsUrl,
         allowHosts: engine.allowHosts,
+        redact,
         log: {
           info: (details, message) => {
             log.warn({ engine: engine.name, ...details }, message);

@@ -24,6 +24,8 @@ const marker = process.env['HOSTILE_MARKER'] ?? '';
 const limits = {
   ...{ timeoutMs: 90_000, maxOutputBytes: 1024 * 1024, maxOutputChars: 16 * 1024, signal },
 };
+/** This check's own report must arrive whole, and holds nothing secret. */
+const unredacted = (text: string) => text;
 const problems: string[] = [];
 const log = {
   info: () => undefined,
@@ -82,8 +84,9 @@ async function check(place: ProgramPlace, cwd: string): Promise<PlaceReport> {
 
   const command = ['node', agent, 'attack', JSON.stringify(targets)] as const;
   const run = await place.openRun(
-    { name: 'hostile', allowHosts: ['server:8080'] },
+    { name: 'hostile', allowHosts: ['server:8080'], builtIn: false },
     `${serverUrl}/v1/orgs/example/mcp`,
+    unredacted,
   );
   const urls = {
     HOSTILE_LISTED_URL: `${serverUrl}/healthz`,
@@ -97,7 +100,14 @@ async function check(place: ProgramPlace, cwd: string): Promise<PlaceReport> {
   await run.close();
   const asTests = await runTests(
     { testCommand: command },
-    { cwd, env: { ...env, ...urls }, timeoutMs: limits.timeoutMs, signal, start: place.start },
+    {
+      cwd,
+      env: { ...env, ...urls },
+      timeoutMs: limits.timeoutMs,
+      signal,
+      start: place.start,
+      redact: unredacted,
+    },
   );
   return {
     leftoverReadsNextJob,

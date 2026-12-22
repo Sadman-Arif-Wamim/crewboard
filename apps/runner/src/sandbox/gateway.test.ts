@@ -1,12 +1,21 @@
 import { createServer, request, type IncomingMessage, type Server } from 'node:http';
 import { connect, type AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openGateway, type Gateway } from './gateway.ts';
+import { maxToolsBodyBytes, openGateway, type Gateway } from './gateway.ts';
+
+/** Stands for a secret of the engine's. */
+const key = 'example-engine-key';
+/** Printed beside it: where the key is looked for and not found, this must be. */
+const marker = 'example-harmless-marker';
 
 /** Stands for every address outside: the crewboard server and a model's endpoint. */
 let outside: Server;
 let port: number;
-let seen: { readonly url: string; readonly headers: IncomingMessage['headers'] }[];
+let seen: {
+  readonly url: string;
+  readonly headers: IncomingMessage['headers'];
+  readonly body: string;
+}[];
 let gateway: Gateway;
 let refused: unknown[];
 
@@ -14,10 +23,10 @@ beforeEach(async () => {
   seen = [];
   refused = [];
   outside = createServer((incoming, response) => {
-    seen.push({ url: incoming.url ?? '', headers: incoming.headers });
     let body = '';
     incoming.on('data', (chunk: Buffer) => (body += chunk.toString()));
     incoming.on('end', () => {
+      seen.push({ url: incoming.url ?? '', headers: incoming.headers, body });
       response.writeHead(201, { 'x-example': 'yes' });
       response.end(`outside got ${body}`);
     });
@@ -28,6 +37,7 @@ beforeEach(async () => {
     address: '127.0.0.1',
     toolsUrl: `http://127.0.0.1:${String(port)}/v1/orgs/example/mcp`,
     allowHosts: [`127.0.0.1:${String(port)}`],
+    redact: (text) => text.replaceAll(key, '[redacted]'),
     log: { info: (details) => refused.push(details) },
   });
 });
@@ -41,7 +51,11 @@ afterEach(async () => {
 const at = () => new URL(gateway.toolsUrl);
 
 /** Asks the gateway for `path`, which for a proxy's request is a whole URL. */
-function ask(path: string, headers: Record<string, string> = {}) {
+function ask(
+  path: string,
+  headers: Record<string, string> = {},
+  message: string | readonly string[] = '"a message"',
+) {
   return new Promise<{ status: number; body: string; headers: IncomingMessage['headers'] }>(
     (resolve, reject) => {
       const { hostname, port: gatewayPort } = at();
@@ -56,7 +70,10 @@ function ask(path: string, headers: Record<string, string> = {}) {
         },
       );
       sent.on('error', reject);
-      sent.end('a message');
+      for (const part of typeof message === 'string' ? [] : message) {
+        sent.write(part);
+      }
+      sent.end(typeof message === 'string' ? message : undefined);
     },
   );
 }
@@ -84,7 +101,7 @@ function tunnel(address: string): Promise<string> {
 describe('the board’s tools', () => {
   it('are reached at exactly one address, with the run’s token and answer passed on', async () => {
     const answer = await ask('/mcp', { authorization: 'Bearer example-token' });
-    expect(answer).toMatchObject({ status: 201, body: 'outside got a message' });
+    expect(answer).toMatchObject({ status: 201, body: 'outside got "a message"' });
     expect(answer.headers['x-example']).toBe('yes');
     expect(seen).toMatchObject([
       {
@@ -101,6 +118,59 @@ describe('the board’s tools', () => {
       expect(seen).toEqual([]);
     },
   );
+});
+
+describe('what is sent to the board’s tools', () => {
+  const authorization = `Bearer ${key}`;
+
+  it('arrives without secrets in its texts, names or headers, and with its own length', async () => {
+    const message = {
+      ...{ jsonrpc: '2.0', id: 7, method: 'tools/call' },
+      params: {
+        name: 'post_progress',
+        arguments: { text: `é ${marker} ${key}`, [key]: [key, null] },
+      },
+    };
+    const text = JSON.stringify(message);
+    // In pieces, so it arrives without a length and with the key split.
+    const at = text.indexOf(key) + 5;
+    const answer = await ask('/mcp', { authorization, 'x-example': `${marker} ${key}` }, [
+      ...[text.slice(0, at), text.slice(at)],
+    ]);
+    expect(answer.status).toBe(201);
+    const [arrived] = seen;
+    expect(JSON.parse(arrived?.body ?? '')).toEqual({
+      ...message,
+      params: {
+        name: 'post_progress',
+        arguments: { text: `é ${marker} [redacted]`, '[redacted]': ['[redacted]', null] },
+      },
+    });
+    expect(arrived?.headers).toMatchObject({
+      // The run's token has to arrive.
+      authorization,
+      'x-example': `${marker} [redacted]`,
+      'content-length': String(Buffer.byteLength(arrived?.body ?? '')),
+    });
+    expect(arrived?.headers['transfer-encoding']).toBeUndefined();
+    expect(arrived?.body).toContain(marker);
+    expect(arrived?.body).not.toContain(key);
+  });
+
+  it('finds a key that JSON wrote with escapes', async () => {
+    const escaped = key.replace('e', String.raw`\u0065`);
+    await ask('/mcp', {}, `{"text":"${marker} ${escaped}"}`);
+    expect(seen.map(({ body }) => body)).toEqual([`{"text":"${marker} [redacted]"}`]);
+  });
+
+  it('is refused when it cannot be searched, or is too large, and never passed on', async () => {
+    expect((await ask('/mcp', {}, `not JSON ${key}`)).status).toBe(400);
+    expect((await ask('/mcp', { 'content-encoding': 'gzip' })).status).toBe(415);
+    expect((await ask('/mcp', {}, `"${'x'.repeat(maxToolsBodyBytes)}"`)).status).toBe(413);
+    expect(seen).toEqual([]);
+    // What was refused no longer counts against what may arrive.
+    expect((await ask('/mcp')).status).toBe(201);
+  });
 });
 
 describe('the engine’s addresses', () => {

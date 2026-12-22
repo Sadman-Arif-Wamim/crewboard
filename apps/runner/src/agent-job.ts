@@ -10,16 +10,16 @@ import {
   type CommitId,
   type RunChange,
   type StageJobResult,
-  type TestRun,
 } from '@crewboard/domain';
 import type { Git } from '@crewboard/git';
 import { stageRole } from '@crewboard/pipeline-spec';
 import { runAgent, type AgentLog, type AgentRun, type AgentRunOptions } from './agent-session.ts';
 import type { ClaimedJob } from './api.ts';
 import type { EngineSet, StartableEngine } from './engines.ts';
+import { findKeyInChange } from './key-in-change.ts';
 import { removeNestedGit } from './nested-git.ts';
 import { cleanOutput } from './programs.ts';
-import { createRedactor } from './redact.ts';
+import { createRedactor, type Redactor } from './redact.ts';
 import { promptFor, type PromptTicket } from './prompt.ts';
 import type { CapabilityApi } from './run-api.ts';
 import type { ProgramPlace } from './sandbox/place.ts';
@@ -119,16 +119,18 @@ export async function runEngine(
   engine: StartableEngine,
   options: Omit<
     AgentRunOptions,
-    'engine' | 'start' | 'startTimeoutMs' | 'silenceTimeoutMs' | 'log'
+    'engine' | 'start' | 'quotesErrorOutput' | 'startTimeoutMs' | 'silenceTimeoutMs' | 'log'
   >,
 ): Promise<AgentRun> {
-  const surroundings = await deps.place.openRun(engine, options.tools.url);
+  const { redact } = createRedactor(options.tools.token, engine.secrets);
+  const surroundings = await deps.place.openRun(engine, options.tools.url, redact);
   let run: AgentRun;
   try {
     run = await runAgent({
       ...options,
       engine: { ...engine, env: { ...engine.env, ...surroundings.env } },
       start: deps.place.start,
+      quotesErrorOutput: deps.place.isContained,
       tools: { ...options.tools, url: surroundings.toolsUrl },
       startTimeoutMs: deps.startTimeoutMs,
       silenceTimeoutMs: deps.silenceTimeoutMs,
@@ -140,11 +142,10 @@ export async function runEngine(
   const removed = await removeNestedGit(options.workspace);
   if (removed.length > 0) {
     deps.log.warn({ count: removed.length }, 'removed nested .git entries from the workspace');
-    const redactor = createRedactor(options.tools.token, engine.secrets);
     for (const path of removed.slice(0, maxNotedRepositories)) {
       options.progress.decided({
         kind: 'permission',
-        title: `Keep a nested repository: ${redactor.redact(cleanOutput(path))}`,
+        title: `Keep a nested repository: ${redact(cleanOutput(path))}`,
         ...{ tool: 'other', decision: 'refused', reason: 'path_not_allowed' },
       });
     }
@@ -158,6 +159,39 @@ export async function runEngine(
 
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
+}
+
+/** How the run ends if its change holds a key of its engine's, which must not be pushed. */
+async function refusedForKey(
+  deps: Pick<AgentJobDeps, 'git' | 'log'>,
+  engine: StartableEngine,
+  redactor: Redactor,
+  checkout: RunCheckout,
+  commit: CommitId,
+  signal: AbortSignal,
+): Promise<StageJobResult | undefined> {
+  const search = await findKeyInChange(deps.git, checkout, commit, engine.keys, signal);
+  switch (search.kind) {
+    case 'none':
+      return undefined;
+    case 'too-large':
+      return failedRun(
+        'branch_too_large',
+        'The run’s change is too large to be searched for the engine’s keys, so it was not pushed.',
+      );
+    case 'found': {
+      // The name of a file may hold the key too.
+      const path = redactor.redact(cleanOutput(search.path)).slice(0, 500);
+      deps.log.warn(
+        { engine: engine.name, variable: search.variable, path },
+        'a change holds the value of an engine’s variable, so it was not pushed',
+      );
+      return failedRun(
+        'secret_in_change',
+        `The change holds a key that the engine was given, in ${path}. Nothing was pushed.`,
+      );
+    }
+  }
 }
 
 /** Pushes the run's branch, whose tip is `commit`; answers how the run ends if it cannot go on. */
@@ -282,6 +316,10 @@ export async function runAgentJob(
 
   let change: RunChange | null = null;
   if (work.kind === 'committed') {
+    const refused = await refusedForKey(deps, engine, redactor, checkout, work.commit, signal);
+    if (refused !== undefined) {
+      return ended(refused);
+    }
     // Pushed before the tests run, so a failed test's change is on the server to look at.
     const unpushed = await pushWork(deps, job, checkout, work.commit, signal);
     if (unpushed !== undefined) {
@@ -290,13 +328,10 @@ export async function runAgentJob(
     change = { commit: work.commit, diff: work.diff };
   }
 
-  const ran = await runTests(found.stage, {
+  const test = await runTests(found.stage, {
     ...{ cwd: workspace.path, ...deps.tests, signal },
-    start: deps.place.start,
+    ...{ start: deps.place.start, redact: redactor.redact },
   });
-  // The tests run the agent's code, which may print what the agent left in a file.
-  const test: TestRun =
-    ran.status === 'not_configured' ? ran : { ...ran, outputTail: redactor.redact(ran.outputTail) };
   // Read again: the narrowing from the check above does not hold across awaits.
   if (isAborted(signal)) {
     return stopped;

@@ -129,6 +129,9 @@ describe('cleanOutput and OutputTail', () => {
     for (const part of ['ab', 'cd', 'ef', 'gh']) {
       tail.push(Buffer.from(part));
     }
-    expect(tail.text(10)).toBe('efgh');
+    const asItIs = (text: string) => text;
+    expect(tail.text(10, asItIs)).toBe('efgh');
+    // Redacted whole, then cut: the other order would leave a piece of what is redacted.
+    expect(tail.text(2, (text) => text.replace('fgh', '--'))).toBe('--');
   });
 });

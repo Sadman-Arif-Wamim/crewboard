@@ -181,11 +181,14 @@ export class OutputTail {
     }
   }
 
-  /** The tail, at most `maxChars` characters, cut at the start. */
-  text(maxChars: number): string {
+  /**
+   * The tail, at most `maxChars` characters, cut at the start. `redact` sees it before the cut, so
+   * no secret is cut into a piece that nothing recognizes.
+   */
+  text(maxChars: number, redact: (text: string) => string): string {
     const all = Buffer.concat(this.chunks);
     const kept = all.subarray(Math.max(0, all.length - this.maxBytes));
-    return cleanOutput(kept.toString('utf8')).slice(-maxChars);
+    return redact(cleanOutput(kept.toString('utf8'))).slice(-maxChars);
   }
 }
 
@@ -221,6 +224,8 @@ export async function runToEnd(
     readonly timeoutMs: number;
     readonly maxOutputBytes: number;
     readonly maxOutputChars: number;
+    /** Takes secrets out of the output; it is kept as it is unless given. */
+    readonly redact?: (text: string) => string;
     readonly signal: AbortSignal;
     /** Where it runs; on this machine unless given. */
     readonly start?: StartProgram;
@@ -246,7 +251,7 @@ export async function runToEnd(
   try {
     const exit = await program.exited;
     const durationMs = Math.round(performance.now() - started);
-    const outputTail = tail.text(options.maxOutputChars);
+    const outputTail = tail.text(options.maxOutputChars, options.redact ?? ((text) => text));
     options.signal.throwIfAborted();
     return timing.timedOut
       ? { kind: 'timed-out', durationMs, outputTail }

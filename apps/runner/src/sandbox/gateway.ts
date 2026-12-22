@@ -4,6 +4,10 @@
 // and connections to the addresses the operator listed for the run's engine. It decides by the
 // address as the operator wrote it and looks the name up itself, so nothing the agent does to names
 // inside the sandbox matters.
+//
+// What an agent sends to the board's tools is stored and shown, and does not pass through the rest
+// of the runner, so its secrets are taken out here (ADR 0046). An engine that runs without a
+// sandbox gets a gateway for that alone.
 import {
   createServer,
   request as httpRequest,
@@ -19,6 +23,11 @@ import type { Duplex } from 'node:stream';
 const maxConnections = 64;
 const connectTimeoutMs = 10_000;
 
+/** The largest message the server takes at its highest setting: 1 MiB of text, escaped as JSON. */
+export const maxToolsBodyBytes = 6 * 1024 * 1024 + 64 * 1024;
+/** The most that all messages still arriving may hold together. */
+const maxArrivingBytes = 4 * maxToolsBodyBytes;
+
 export interface GatewayOptions {
   /** The runner's own address on the sandbox's network: it listens nowhere else. */
   readonly address: string;
@@ -26,6 +35,8 @@ export interface GatewayOptions {
   readonly toolsUrl: string;
   /** The engine's addresses, each `host:port` in lower case. */
   readonly allowHosts: readonly string[];
+  /** Takes the run's token and the engine's secrets out of what is sent to the board's tools. */
+  readonly redact: (text: string) => string;
   readonly log: { info(details: Record<string, unknown>, message: string): void };
 }
 
@@ -75,12 +86,22 @@ interface Destination {
   readonly port: number;
 }
 
-/** Sends the request on to `to`, asking it for `path`, and its answer back, streaming both. */
+/** A request's headers and body as they are sent on in place of the agent's own. */
+interface Rewritten {
+  readonly headers: IncomingHttpHeaders;
+  readonly body: Buffer;
+}
+
+/**
+ * Sends the request on to `to`, asking it for `path`, and its answer back, streaming both, unless
+ * the request was read and `rewritten` already.
+ */
 function relay(
   incoming: IncomingMessage,
   response: ServerResponse,
   to: Destination & { readonly secure: boolean; readonly hostHeader: string },
   path: string,
+  rewritten?: Rewritten,
 ): void {
   const outgoing = (to.secure ? httpsRequest : httpRequest)({
     hostname: to.hostname,
@@ -88,7 +109,11 @@ function relay(
     // Only what is asked for there. Kept apart from the machine, so no path can name another.
     path,
     method: incoming.method,
-    headers: { ...passedOn(incoming.headers), host: to.hostHeader },
+    headers: {
+      ...(rewritten?.headers ?? passedOn(incoming.headers)),
+      ...(rewritten === undefined ? {} : { 'content-length': rewritten.body.length }),
+      host: to.hostHeader,
+    },
     // A connection of its own, closed after: none is left for another run to reuse.
     agent: false,
   });
@@ -105,7 +130,57 @@ function relay(
     }
   });
   response.on('close', () => outgoing.destroy());
-  incoming.pipe(outgoing);
+  if (rewritten === undefined) {
+    incoming.pipe(outgoing);
+  } else {
+    outgoing.end(rewritten.body);
+  }
+}
+
+/** Every text in a JSON value redacted, the names of its fields too. */
+function redactJson(value: unknown, redact: (text: string) => string): unknown {
+  if (typeof value === 'string') {
+    return redact(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactJson(item, redact));
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([name, field]) => [redact(name), redactJson(field, redact)]),
+    );
+  }
+  return value;
+}
+
+/** The message without its secrets; undefined if it is not JSON, and so cannot be searched. */
+function redactBody(body: Buffer, redact: (text: string) => string): Buffer | undefined {
+  if (body.length === 0) {
+    return body;
+  }
+  try {
+    return Buffer.from(JSON.stringify(redactJson(JSON.parse(body.toString('utf8')), redact)));
+  } catch {
+    // Not JSON, or nested too deeply to read.
+    return undefined;
+  }
+}
+
+/** The headers without secrets, except the one that must carry the run's token. */
+function redactHeaders(
+  headers: IncomingHttpHeaders,
+  redact: (text: string) => string,
+): IncomingHttpHeaders {
+  return Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => [
+      name,
+      name === 'authorization' || value === undefined
+        ? value
+        : Array.isArray(value)
+          ? value.map(redact)
+          : redact(value),
+    ]),
+  );
 }
 
 /** `host:port` as the operator's list has it; undefined for anything that is not one. */
@@ -139,6 +214,63 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
   );
   const tools = toolsAt(options.toolsUrl);
   const tunnels = new Set<Duplex>();
+  let arrivingBytes = 0;
+
+  /** The whole body; undefined if the agent went away, or if it is too much. */
+  const bodyOf = (incoming: IncomingMessage) =>
+    new Promise<Buffer | 'too-large' | undefined>((resolve) => {
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      const settle = (result: Buffer | 'too-large' | undefined) => {
+        incoming.off('data', onData);
+        arrivingBytes -= bytes;
+        bytes = 0;
+        resolve(result);
+      };
+      const onData = (chunk: Buffer) => {
+        chunks.push(chunk);
+        bytes += chunk.length;
+        arrivingBytes += chunk.length;
+        if (bytes > maxToolsBodyBytes || arrivingBytes > maxArrivingBytes) {
+          settle('too-large');
+          // Read to nowhere, so the agent gets to read the answer.
+          incoming.resume();
+        }
+      };
+      incoming.on('data', onData);
+      incoming.once('end', () => {
+        settle(Buffer.concat(chunks));
+      });
+      incoming.once('error', () => {
+        settle(undefined);
+      });
+      incoming.once('close', () => {
+        settle(undefined);
+      });
+    });
+
+  /** Passes a call of the board's tools on, once it has been read whole and redacted. */
+  const relayToTools = async (request: IncomingMessage, response: ServerResponse) => {
+    if ((request.headers['content-encoding'] ?? 'identity') !== 'identity') {
+      refuse(response, 415, 'Send the message without compression.');
+      return;
+    }
+    const sent = await bodyOf(request);
+    if (sent === undefined || response.destroyed) {
+      return;
+    }
+    if (sent === 'too-large') {
+      refuse(response, 413, 'The message is too large.');
+      return;
+    }
+    const body = redactBody(sent, options.redact);
+    if (body === undefined) {
+      refuse(response, 400, 'The message is not JSON.');
+      return;
+    }
+    const headers = redactHeaders(passedOn(request.headers), options.redact);
+    relay(request, response, tools, tools.path, { headers, body });
+  };
 
   /**
    * The operator's own entry for an address the agent named; undefined if there is none. A refusal
@@ -158,7 +290,7 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
   const server = createServer({ maxHeaderSize: 16 * 1024 }, (request, response) => {
     const url = request.url ?? '';
     if (url === '/mcp') {
-      relay(request, response, tools, tools.path);
+      void relayToTools(request, response);
       return;
     }
     // A proxy's request for plain http names the whole address.

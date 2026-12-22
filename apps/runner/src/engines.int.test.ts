@@ -26,6 +26,8 @@ const branch = 'crewboard/example-ticket/example-run';
 const variable = 'EXAMPLE_ENGINE_VARIABLE';
 const value = 'example-engine-variable-value';
 const argument = '--example-engine-argument';
+/** Said beside them. A search that must not find them has to find this. */
+const marker = 'example-harmless-marker';
 const simulatedAgent = fileURLToPath(import.meta.resolve('@crewboard/sim/stdio'));
 
 const parsedOrgId = OrgId.parse('01936d8a-0000-7000-8000-000000000001');
@@ -36,7 +38,7 @@ const orgId = parsedOrgId.value;
 
 /** Says all it was started with, in a message, its error output and the error that ends it. */
 const tellsEverything = `
-const all = [process.execPath, ...process.argv, process.env.${variable}].join(' ');
+const all = ['${marker}', process.execPath, ...process.argv, process.env.${variable}].join(' ');
 const send = (message) => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
 require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method } = JSON.parse(line);
@@ -216,8 +218,18 @@ async function runOneJob(command: readonly string[]) {
   return { sent, claims, completion: JSON.parse(text) as unknown };
 }
 
-/** No request holds anything an engine is started with, as it is or as JSON writes it. */
-function expectNothingLeft(sent: readonly { readonly path: string; readonly all: string }[]) {
+/**
+ * No request holds anything an engine is started with, as it is or as JSON writes it. `harmless` is
+ * a text that must be found, or the search would prove nothing.
+ */
+function expectNothingLeft(
+  sent: readonly { readonly path: string; readonly all: string }[],
+  harmless: string,
+) {
+  expect(
+    sent.some(({ all }) => all.includes(harmless)),
+    `the search finds ${harmless}`,
+  ).toBe(true);
   for (const secret of [variable, value, argument, process.execPath, simulatedAgent]) {
     for (const form of [secret, JSON.stringify(secret).slice(1, -1)]) {
       for (const { path, all } of sent) {
@@ -236,7 +248,7 @@ it('completes a job with the engine, telling the server its name alone', async (
   expect(sent.map(({ path }) => path.split('/').at(-1))).toEqual(
     expect.arrayContaining(['claim', 'progress', 'branch', 'complete']),
   );
-  expectNothingLeft(sent);
+  expectNothingLeft(sent, 'alt-sim');
 }, 60_000);
 
 it('reports an engine that repeats all it was started with, without what it repeats', async () => {
@@ -247,7 +259,7 @@ it('reports an engine that repeats all it was started with, without what it repe
   expect(sent.find(({ path }) => path.endsWith('/progress'))?.body).toContain('[redacted]');
   // It started, so it is still offered.
   expect(claims.at(-1)).toEqual({ engines: ['alt-sim'] });
-  expectNothingLeft(sent);
+  expectNothingLeft(sent, marker);
 }, 60_000);
 
 it('fails the job and stops offering the engine when it does not start', async () => {
@@ -259,5 +271,6 @@ it('fails the job and stops offering the engine when it does not start', async (
     message: 'The engine alt-sim could not start; the runner’s log says why.',
   });
   expect(claims).toEqual([{ engines: ['alt-sim'] }, { engines: [] }]);
-  expectNothingLeft(sent);
+  // It never got to say anything, so only its name is there to find.
+  expectNothingLeft(sent, 'could not start');
 }, 60_000);
