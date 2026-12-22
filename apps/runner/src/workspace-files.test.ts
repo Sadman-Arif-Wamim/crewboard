@@ -1,10 +1,26 @@
 // The agent's file access, against a real file system: symlinks and junctions that lead out of
 // the workspace are refused, as is anything under .git.
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openWorkspaceFiles, PathRefused, type WorkspaceFiles } from './workspace-files.ts';
+import {
+  maxReadableFileBytes,
+  openWorkspaceFiles,
+  PathRefused,
+  type WorkspaceFiles,
+} from './workspace-files.ts';
 
 let root: string;
 let workspace: string;
@@ -53,6 +69,18 @@ describe('reading and writing inside the workspace', () => {
     expect(await files.readText(path)).toBe('export {};\n');
     // Nothing temporary is left behind.
     expect(await readdir(join(workspace, 'src', 'deep', 'er'))).toEqual(['greeting.js']);
+  });
+
+  it('refuses a folder, a missing file, and one larger than it may read', async () => {
+    await writeFile(join(workspace, 'large.txt'), 'x'.repeat(maxReadableFileBytes + 1));
+    for (const [name, why] of [
+      ['src', 'not a file'],
+      ['missing.txt', 'does not exist'],
+      ['large.txt', 'larger than'],
+    ] as const) {
+      await expect(files.readText(join(workspace, name))).rejects.toThrow(why);
+    }
+    await expect(files.writeText(join(workspace, 'src'), 'x')).rejects.toThrow('not a file');
   });
 
   it('reads a range of lines, counted from 1', async () => {
@@ -125,6 +153,61 @@ describe('refusing paths outside the workspace', () => {
     }
     expect(await readdir(join(workspace, '.git'))).toEqual([]);
   });
+});
+
+describe.skipIf(process.platform !== 'linux')('while the agent is changing the workspace', () => {
+  it('refuses named pipes at once, however many, and goes on working', async () => {
+    const pipes = Array.from({ length: 12 }, (_, n) => join(workspace, `pipe-${String(n)}`));
+    execFileSync('mkfifo', pipes);
+    // More than Node's four file threads: opened to wait, these would stop all file work for good.
+    const reads = await Promise.allSettled(pipes.map((pipe) => files.readText(pipe)));
+    for (const read of reads) {
+      expect(read).toMatchObject({ status: 'rejected', reason: { name: 'PathRefused' } });
+    }
+    for (const pipe of pipes) {
+      await expect(files.writeText(pipe, 'x')).rejects.toBeInstanceOf(PathRefused);
+    }
+    expect(await files.readText(join(workspace, 'src', 'lines.txt'), { limit: 1 })).toBe('one');
+  }, 10_000);
+
+  it('never reads or writes outside when a folder is swapped for a link meanwhile', async () => {
+    const [real, link, place] = ['real', 'link', 'swapped'].map((name) => join(workspace, name));
+    if (real === undefined || link === undefined || place === undefined) {
+      throw new Error('Expected three paths.');
+    }
+    await mkdir(real);
+    await writeFile(join(real, 'secret.txt'), 'harmless\n');
+    await symlink(outside, link);
+    await rename(real, place);
+    // Another process swaps the two as fast as it can, as an agent would.
+    const swapper = spawn(process.execPath, [
+      '-e',
+      `const { renameSync } = require('node:fs');
+       const [real, link, place] = process.argv.slice(1);
+       console.log('swapping');
+       for (;;) {
+         renameSync(place, real); renameSync(link, place);
+         renameSync(place, link); renameSync(real, place);
+       }`,
+      ...[real, link, place],
+    ]);
+    try {
+      await once(swapper.stdout, 'data');
+      const deadline = Date.now() + 3_000;
+      const seen = new Set<string>();
+      while (Date.now() < deadline) {
+        const path = join(place, 'secret.txt');
+        seen.add(await files.readText(path).catch(() => 'refused'));
+        await files.writeText(join(place, 'new.txt'), 'x').catch(() => undefined);
+        await files.writeText(join(place, 'made', 'new.txt'), 'x').catch(() => undefined);
+      }
+      expect(seen).not.toContain('example secret\n');
+      expect(await readdir(outside)).toEqual(['secret.txt']);
+    } finally {
+      swapper.kill('SIGKILL');
+      await once(swapper, 'exit');
+    }
+  }, 20_000);
 });
 
 describe('refusalOf', () => {

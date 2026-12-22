@@ -4,14 +4,28 @@
 // path is resolved to its real path before it is checked, so a symlink inside the workspace
 // cannot reach outside it, and nothing under .git is ever touched.
 //
-// A limit, stated plainly: this answers what an agent asks, and nothing makes an agent ask. It is a
-// program running as the runner's user, so it can open any file and start any program that user can
-// without a word to the runner. Between the check and the read or write it could also swap a folder
-// for a symlink. These checks keep an agent that uses ACP honestly inside its workspace and its
-// role's contract. They are not a sandbox, and nothing here isolates the agent (ADR 0044).
+// The runner does this in its own container, where its credential is, for an agent that is running
+// and may swap a folder for a symlink at any moment (ADR 0045). So on Linux what counts is not the
+// path but what was opened: a file's or folder's real path is asked of the kernel once it is open,
+// and folders are then used through their open handles. Elsewhere only the paths are checked, and
+// an agent quick enough could win: there is no sandbox there either.
+//
+// A named pipe would block whoever opens it, and a few would block all of Node's file work, the
+// lease's renewal included. So files are opened without waiting, and used only if they are regular.
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { constants } from 'node:fs';
+import {
+  lstat,
+  mkdir,
+  open,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  writeFile,
+  type FileHandle,
+} from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { PermissionRefusalReason } from '@crewboard/domain';
 
 /** The largest file the agent may read through the runner. */
@@ -58,6 +72,62 @@ async function existing(path: string): Promise<boolean> {
       return false;
     }
     throw error;
+  }
+}
+
+const isLinux = process.platform === 'linux';
+
+/** Never waits for a pipe's other end, and never follows a link in the last part of the path. */
+const readFlags = isLinux
+  ? constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW
+  : constants.O_RDONLY;
+
+/** The real path of what is open, as the kernel knows it, whatever its name points at by now. */
+const openedPath = (handle: FileHandle) => readlink(`/proc/self/fd/${String(handle.fd)}`);
+
+/** An open folder. `at` names an entry of that very folder, even if its path now leads elsewhere. */
+interface Folder {
+  at(name: string): string;
+  close(): Promise<void>;
+}
+
+/** Opens a folder, and calls `check` with where it really is. */
+async function openFolder(path: string, check: (real: string) => void): Promise<Folder> {
+  if (!isLinux) {
+    const real = await realpath(path);
+    check(real);
+    return { at: (name) => join(real, name), close: () => Promise.resolve() };
+  }
+  const handle = await open(
+    path,
+    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+  );
+  try {
+    check(await openedPath(handle));
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+  return {
+    at: (name) => `/proc/self/fd/${String(handle.fd)}/${name}`,
+    close: () => handle.close(),
+  };
+}
+
+/** The whole of an open file; undefined if it holds more than `maxBytes`, or grows past it. */
+async function readUpTo(handle: FileHandle, maxBytes: number): Promise<string | undefined> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for (;;) {
+    const { bytesRead, buffer } = await handle.read(Buffer.alloc(64 * 1024));
+    if (bytesRead === 0) {
+      return Buffer.concat(chunks).toString('utf8');
+    }
+    total += bytesRead;
+    if (total > maxBytes) {
+      return undefined;
+    }
+    chunks.push(buffer.subarray(0, bytesRead));
   }
 }
 
@@ -126,6 +196,53 @@ export async function openWorkspaceFiles(workspace: string): Promise<WorkspaceFi
     return resolved;
   }
 
+  /** Opens the folder a file goes in, making those that are missing, each inside the last. */
+  async function openParent(path: string, { realExisting, missing }: Resolved): Promise<Folder> {
+    const check = (real: string) => {
+      checkInside(path, join(real, 'placeholder'));
+    };
+    const toMake = missing.slice(0, -1);
+    let folder = await openFolder(missing.length > 0 ? realExisting : dirname(realExisting), check);
+    for (const name of toMake) {
+      const next = folder.at(name);
+      try {
+        await mkdir(next).catch((error: unknown) => {
+          if (errorCode(error) !== 'EEXIST') {
+            throw error;
+          }
+        });
+        const inner = await openFolder(next, check);
+        await folder.close();
+        folder = inner;
+      } catch (error) {
+        await folder.close();
+        throw error;
+      }
+    }
+    return folder;
+  }
+
+  /** Opens a file to read; a link, socket or pipe put there since the check is refused. */
+  async function openToRead(path: string, real: string): Promise<FileHandle> {
+    try {
+      return await open(real, readFlags);
+    } catch (error) {
+      switch (errorCode(error)) {
+        case 'ENOENT':
+        case 'ENOTDIR':
+          throw new PathRefused(`${path} does not exist.`, null);
+        case 'ELOOP':
+          throw new PathRefused(`${path} is a link.`, 'path_not_allowed');
+        case 'EISDIR':
+        case 'ENXIO':
+          throw new PathRefused(`${path} is not a file.`, null);
+        case undefined:
+        default:
+          throw error;
+      }
+    }
+  }
+
   return {
     root,
 
@@ -134,17 +251,25 @@ export async function openWorkspaceFiles(workspace: string): Promise<WorkspaceFi
       if (missing.length > 0) {
         throw new PathRefused(`${path} does not exist.`, null);
       }
-      const stats = await lstat(real);
-      if (!stats.isFile()) {
-        throw new PathRefused(`${path} is not a file.`, null);
+      const file = await openToRead(path, real);
+      let text: string | undefined;
+      try {
+        if (!(await file.stat()).isFile()) {
+          throw new PathRefused(`${path} is not a file.`, null);
+        }
+        if (isLinux) {
+          checkInside(path, await openedPath(file));
+        }
+        text = await readUpTo(file, maxReadableFileBytes);
+      } finally {
+        await file.close();
       }
-      if (stats.size > maxReadableFileBytes) {
+      if (text === undefined) {
         throw new PathRefused(
           `${path} is larger than ${String(maxReadableFileBytes)} bytes.`,
           null,
         );
       }
-      const text = await readFile(real, 'utf8');
       const line = range?.line ?? undefined;
       const limit = range?.limit ?? undefined;
       if (line === undefined && limit === undefined) {
@@ -156,24 +281,23 @@ export async function openWorkspaceFiles(workspace: string): Promise<WorkspaceFi
     },
 
     writeText: async (path, content) => {
-      const { realExisting, missing, real } = await allowed(path);
-      if (missing.length > 1) {
-        await mkdir(join(realExisting, ...missing.slice(0, -1)), { recursive: true });
-      }
-      // Checked again now that its folders exist: they must still lead inside the workspace.
-      const parent = await realpath(dirname(real));
-      checkInside(path, join(parent, 'placeholder'));
-      const target = join(parent, real.slice(dirname(real).length + 1));
-      if ((await existing(target)) && !(await lstat(target)).isFile()) {
-        throw new PathRefused(`${path} is not a file.`, null);
-      }
-      const temporary = join(parent, `.crewboard-write-${randomUUID()}`);
+      const resolved = await allowed(path);
+      const parent = await openParent(path, resolved);
       try {
-        await writeFile(temporary, content, { encoding: 'utf8', flag: 'wx', mode: 0o644 });
-        // A rename replaces the name itself: a link at `target` is replaced, never followed.
-        await rename(temporary, target);
+        const target = parent.at(basename(resolved.real));
+        if ((await existing(target)) && !(await lstat(target)).isFile()) {
+          throw new PathRefused(`${path} is not a file.`, null);
+        }
+        const temporary = parent.at(`.crewboard-write-${randomUUID()}`);
+        try {
+          await writeFile(temporary, content, { encoding: 'utf8', flag: 'wx', mode: 0o644 });
+          // A rename replaces the name itself: a link at `target` is replaced, never followed.
+          await rename(temporary, target);
+        } finally {
+          await rm(temporary, { force: true });
+        }
       } finally {
-        await rm(temporary, { force: true });
+        await parent.close();
       }
     },
 
