@@ -1,4 +1,5 @@
-// Keeps a run's capability token out of what the runner forwards and reports (P1-31). The agent
+// Keeps a run's capability token, and what an engine is started with (ADR 0043), out of what the
+// runner forwards and reports (P1-31). The agent
 // holds the token, so anything it says may repeat it: its messages, its tool calls' titles, its
 // error output and what its code prints under test. This guards against an accident, such as an
 // agent printing its configuration. An agent that means to leak its token can write it another
@@ -7,6 +8,9 @@ import type { SessionUpdate } from '@agentclientprotocol/sdk';
 
 const replacement = '[redacted]';
 
+/** A shorter part of a command or value, such as `--acp` or `true`, is ordinary text. */
+const minSecretLength = 8;
+
 /**
  * The shortest piece at the edge of a text that counts as a cut-off token. Shorter ones are
  * ordinary text: a token starts with `ey`, and so do words.
@@ -14,9 +18,9 @@ const replacement = '[redacted]';
 const minFragmentLength = 16;
 
 export interface Redactor {
-  /** `text` without the token, its signature, or a piece of it cut off at either edge. */
+  /** `text` without the token, its signature, the other secrets, or a piece cut off at an edge. */
   redact(text: string): string;
-  /** How long an ending of `text` could be the start of the token or of its signature. */
+  /** How long an ending of `text` could be the start of the token or of another secret. */
   heldLength(text: string): number;
 }
 
@@ -32,9 +36,17 @@ function longestOverlap(text: string, secret: string): number {
 
 const reversed = (text: string) => Array.from(text).reverse().join('');
 
-export function createRedactor(token: string): Redactor {
-  // The signature alone too: without it the rest of a token is no token.
-  const secrets = [token, token.slice(token.lastIndexOf('.') + 1)];
+/** Redacts the run's token and `others`, the parts of its engine's command and its variables' values. */
+export function createRedactor(token: string, others: readonly string[] = []): Redactor {
+  const secrets = [
+    token,
+    // The signature alone too: without it the rest of a token is no token.
+    token.slice(token.lastIndexOf('.') + 1),
+    // The longest first, so one that is part of another does not leave the rest of it behind.
+    ...others
+      .filter((secret) => secret.length >= minSecretLength)
+      .toSorted((left, right) => right.length - left.length),
+  ];
   const heldLength = (text: string) =>
     Math.max(...secrets.map((secret) => longestOverlap(text, secret)));
   return {
