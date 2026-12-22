@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-17
+- Amended by: [ADR 0043](0043-engines-and-agent-profiles.md), which replaces the two agent settings with engines
 
 ## Context
 
