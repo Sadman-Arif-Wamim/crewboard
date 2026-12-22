@@ -108,6 +108,26 @@ An engine reaches the board's tools and the addresses you list for it, and nothi
 
 The addresses are reached through the proxy that `HTTP_PROXY` and `HTTPS_PROXY` name, so the agent must honour those. The runner's log names each address it refused. The variables `pass_env` names are the engine's to read, and so the agent's: give it a key you can revoke, with a spending limit.
 
+#### Its keys
+
+Keep an engine's keys in a file that only the runner's user can read, not in the `runner` service's `environment` ([ADR 0046](../../docs/adr/0046-runner-secrets-and-redaction.md)). It is a JSON object of variable names to values:
+
+```json
+{ "EXAMPLE_API_KEY": "example-client-secret" }
+```
+
+The runner refuses to start if others can read the file. Docker Desktop for Windows cannot show a mounted Windows file as private, so write it into the runner's own volume, which works everywhere. With the object in `engine-keys.json`:
+
+```bash
+docker compose -f deploy/compose/compose.yaml --profile runner run --rm --no-deps -T --entrypoint sh runner \
+  -c 'umask 077 && cat > /var/lib/crewboard-runner/engine-keys.json && chmod 600 /var/lib/crewboard-runner/engine-keys.json' \
+  < engine-keys.json
+```
+
+PowerShell has no `<`: there, start the line with `Get-Content -Raw engine-keys.json |` instead. Then delete your copy, and set `CREWBOARD_RUNNER_SECRETS_FILE` to `/var/lib/crewboard-runner/engine-keys.json` on the `runner` service. Deleting the `runner-data` volume deletes the keys too.
+
+A value must have at least 8 characters, and a name may not also be set in the runner's environment. The runner takes the values out of all it sends to the server, and fails a run with `secret_in_change`, pushing nothing, when its change holds one. That goes for every variable in `pass_env`, so put plain settings, such as an address the project may also mention, in your sandbox image with `ENV` instead.
+
 A project's tests have no network at all, except to servers they start themselves on `localhost`, so they cannot install dependencies.
 
 If the sandbox is unreachable, or a program in it can get out, the runner claims no job until that is fixed, and its log says why. One sandbox serves one runner: a second runner needs a sandbox, a network and a workspace volume of its own.
@@ -122,4 +142,4 @@ The server and the worker send OpenTelemetry traces to this stack's Jaeger with 
 
 `CREWBOARD_SANDBOX_TEST=true pnpm exec vitest run --project integration deploy/compose/sandbox.int.test.ts` runs a hostile agent in the sandbox, and beside the runner to show its attacks are real. It needs the stack running and the `runner` and `sandbox` images built, and CI runs it too.
 
-With the stack running, `pnpm test:integration` checks that every service answers on its port. The worker's integration tests that run an outbox dispatcher start a Postgres of their own with Testcontainers, so they also need Docker, and use the stack's Temporal: the stack's worker delivers every event in the stack's database, and would take theirs. `pnpm --filter @crewboard/web run test:e2e:real` starts the stack itself, then checks in Chromium that the worker and server are healthy and that a person can sign up and sign in with a virtual passkey and see the empty board. CI runs the stack and both test suites on amd64 and arm64 for every pull request.
+With the stack running, `pnpm test:integration` checks that every service answers on its port. The worker's integration tests that run an outbox dispatcher start a Postgres of their own with Testcontainers, so they also need Docker, and use the stack's Temporal: the stack's worker delivers every event in the stack's database, and would take theirs. `pnpm --filter @crewboard/web run test:e2e:real` starts the stack itself, then checks in Chromium that the worker and server are healthy and that a person can sign up and sign in with a virtual passkey and see the empty board. It also has an engine print a made-up key everywhere it can, and searches the databases, logs, traces and API for it; that test and the phase 1 gate replace the stack's runner. CI runs the stack and both test suites on amd64 and arm64 for every pull request.
