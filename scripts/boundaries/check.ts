@@ -36,21 +36,24 @@ const scope = '@crewboard/';
 /** Higher ranks may depend on strictly lower ranks only: kernel <- domain <- app <- adapters <- apps. */
 const packageRanks: ReadonlyMap<string, number> = new Map([
   [`${scope}kernel`, 0],
-  [`${scope}domain`, 1],
+  // What each agent role may do, as data: domain builds capabilities from it (ADR 0044).
+  [`${scope}role-contracts`, 1],
+  [`${scope}domain`, 2],
   // Pure, like domain: the worker, runner and docs share it, and domain never needs it.
-  [`${scope}pipeline-spec`, 1],
-  [`${scope}app`, 2],
-  [`${scope}db`, 3],
-  [`${scope}telemetry`, 3],
-  [`${scope}git`, 3],
-  [`${scope}sim`, 3],
-  [`${scope}sdk`, 3],
+  [`${scope}pipeline-spec`, 2],
+  [`${scope}app`, 3],
+  [`${scope}db`, 4],
+  [`${scope}telemetry`, 4],
+  [`${scope}git`, 4],
+  [`${scope}sim`, 4],
+  [`${scope}sdk`, 4],
 ]);
-const appRank = 4;
+const appRank = 5;
 
 /** The pure core may import nothing from Node or npm except these packages. */
 const coreAllowlist: ReadonlyMap<string, readonly string[]> = new Map([
   [`${scope}kernel`, []],
+  [`${scope}role-contracts`, []],
   [`${scope}domain`, ['zod']],
   [`${scope}pipeline-spec`, ['zod']],
   [`${scope}app`, []],

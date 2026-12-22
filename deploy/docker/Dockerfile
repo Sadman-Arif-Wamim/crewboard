@@ -63,6 +63,7 @@ RUN apt-get update \
 COPY --from=server-deps /app/package.json /app/package.json
 COPY --from=server-deps /app/node_modules /app/node_modules
 COPY --from=server-deps /app/packages/kernel /app/packages/kernel
+COPY --from=server-deps /app/packages/role-contracts /app/packages/role-contracts
 COPY --from=server-deps /app/packages/domain /app/packages/domain
 COPY --from=server-deps /app/packages/app /app/packages/app
 COPY --from=server-deps /app/packages/db /app/packages/db
@@ -92,6 +93,7 @@ RUN apt-get update \
 COPY --from=worker-deps /app/package.json /app/package.json
 COPY --from=worker-deps /app/node_modules /app/node_modules
 COPY --from=worker-deps /app/packages/kernel /app/packages/kernel
+COPY --from=worker-deps /app/packages/role-contracts /app/packages/role-contracts
 COPY --from=worker-deps /app/packages/domain /app/packages/domain
 COPY --from=worker-deps /app/packages/pipeline-spec /app/packages/pipeline-spec
 COPY --from=worker-deps /app/packages/app /app/packages/app
@@ -123,6 +125,7 @@ RUN apt-get update \
 COPY --from=runner-deps /app/package.json /app/package.json
 COPY --from=runner-deps /app/node_modules /app/node_modules
 COPY --from=runner-deps /app/packages/kernel /app/packages/kernel
+COPY --from=runner-deps /app/packages/role-contracts /app/packages/role-contracts
 COPY --from=runner-deps /app/packages/domain /app/packages/domain
 COPY --from=runner-deps /app/packages/pipeline-spec /app/packages/pipeline-spec
 COPY --from=runner-deps /app/packages/sdk /app/packages/sdk

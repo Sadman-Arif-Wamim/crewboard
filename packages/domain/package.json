@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@crewboard/kernel": "workspace:*",
+    "@crewboard/role-contracts": "workspace:*",
     "zod": "4.6.7"
   }
 }
