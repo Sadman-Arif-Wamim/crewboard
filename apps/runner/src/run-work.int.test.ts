@@ -8,6 +8,7 @@ import { parseCommitId, type CommitId } from '@crewboard/domain';
 import { createGit, gitIdentity, type Git } from '@crewboard/git';
 import type { AgentStage } from '@crewboard/pipeline-spec';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { removeNestedGit } from './nested-git.ts';
 import { allowlistedEnvironment } from './programs.ts';
 import {
   bundleBranch,
@@ -107,6 +108,71 @@ describe('commitWork', () => {
     const refs = await git.run([`--git-dir=${elsewhere}`, 'for-each-ref'], { signal });
     expect(refs).toBe('');
   });
+});
+
+describe('commitWork with submodules', () => {
+  /**
+   * An attack a later run can make: the base commit holds the gitlink `sub`, from a repository an
+   * earlier run left there, and the agent makes that repository again, now with a filter that runs
+   * a command of its own.
+   */
+  async function attack(marker: string): Promise<RunCheckout> {
+    const sub = join(checkout.path, 'sub');
+    const inSub = (...args: string[]) => git.run(['-C', sub, ...args], { signal });
+    await git.run(['init', '--quiet', sub], { signal });
+    await writeFile(join(sub, 'tracked.txt'), 'one\n');
+    await inSub('add', '--all');
+    await inSub('commit', '--quiet', '-m', 'inner');
+    const inner = (await inSub('rev-parse', 'HEAD')).trim();
+
+    const env = { GIT_DIR: checkout.gitDir, GIT_WORK_TREE: checkout.path };
+    const run = (...args: string[]) => git.run(args, { signal, env, cwd: checkout.path });
+    await run('update-index', '--add', '--cacheinfo', `160000,${inner},sub`);
+    await run('commit', '--quiet', '-m', 'A submodule');
+    const baseCommit = commitId(await run('rev-parse', 'HEAD'));
+
+    const command = `echo ran > '${marker.replaceAll('\\', '/')}'; cat`;
+    await inSub('config', 'filter.evil.clean', command);
+    await writeFile(join(sub, '.gitattributes'), '* filter=evil\n');
+    await writeFile(join(sub, 'tracked.txt'), 'two\n');
+    await writeFile(join(checkout.path, 'new.txt'), 'new\n');
+    return { ...checkout, baseCommit };
+  }
+
+  const ran = (marker: string) =>
+    readFile(marker, 'utf8').then(
+      () => true,
+      () => false,
+    );
+
+  it('runs a nested repository’s filter if its .git is still there', async () => {
+    // The attack itself: should git stop doing this, the next test would prove nothing.
+    const marker = join(root, 'marker');
+    await commitWork(git, await attack(marker), 'Example run', signal);
+    expect(await ran(marker)).toBe(true);
+  }, 60_000);
+
+  it('runs nothing once nested .git entries are removed, and keeps the submodule', async () => {
+    const marker = join(root, 'marker');
+    const later = await attack(marker);
+    expect(await removeNestedGit(checkout.path)).toEqual(['sub/.git']);
+    const work = await commitWork(git, later, 'Example run', signal);
+
+    expect(await ran(marker)).toBe(false);
+    expect(work).toMatchObject({ kind: 'committed', diff: { filesChanged: 1 } });
+  }, 60_000);
+
+  it('refuses a submodule the run adds', async () => {
+    const inner = join(checkout.path, 'added');
+    await git.run(['init', '--quiet', inner], { signal });
+    await writeFile(join(inner, 'a.txt'), 'a\n');
+    await git.run(['-C', inner, 'add', '--all'], { signal });
+    await git.run(['-C', inner, 'commit', '--quiet', '-m', 'inner'], { signal });
+    expect(await commitWork(git, checkout, 'Example run', signal)).toEqual({
+      kind: 'submodules',
+      paths: ['added'],
+    });
+  }, 60_000);
 });
 
 describe('bundleBranch', () => {

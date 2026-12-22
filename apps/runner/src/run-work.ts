@@ -12,7 +12,13 @@ import {
   type RunFailureReason,
   type TestRun,
 } from '@crewboard/domain';
-import { GitFailed, type Git } from '@crewboard/git';
+import {
+  changedGitlinks,
+  GitFailed,
+  maxRawDiffBytes,
+  rawDiffArguments,
+  type Git,
+} from '@crewboard/git';
 import {
   defaultPipeline,
   parsePipelineFile,
@@ -20,7 +26,7 @@ import {
   type AgentStage,
   type PipelineSpec,
 } from '@crewboard/pipeline-spec';
-import { ProgramNotStarted, runToEnd } from './programs.ts';
+import { ProgramNotStarted, runToEnd, type StartProgram } from './programs.ts';
 
 /** A job's checkout as the runner commits it. */
 export interface RunCheckout {
@@ -103,11 +109,14 @@ export function diffStatsOf(numstat: string): DiffStats {
 
 export type CommittedWork =
   | { readonly kind: 'empty' }
+  /** The work adds or moves submodules, at these paths, which no run may (ADR 0045). */
+  | { readonly kind: 'submodules'; readonly paths: readonly string[] }
   | { readonly kind: 'committed'; readonly commit: CommitId; readonly diff: DiffStats };
 
 /**
  * Commits everything in the workspace on the run's branch, as crewboard. Answers `empty` when the
- * agent changed nothing, or only what .gitignore leaves out.
+ * agent changed nothing, or only what .gitignore leaves out. Nested repositories must be gone from
+ * the workspace first (nested-git.ts): `git add` would run what their configuration names.
  */
 export async function commitWork(
   git: Git,
@@ -117,9 +126,17 @@ export async function commitWork(
 ): Promise<CommittedWork> {
   const env = inCheckout(checkout);
   await git.run(['add', '--all'], { signal, env, cwd: checkout.path });
-  const staged = await git.run(['diff', '--cached', '--name-only', '-z'], { signal, env });
+  const staged = await git.run(['diff', '--cached', ...rawDiffArguments], {
+    signal,
+    env,
+    maxOutputBytes: maxRawDiffBytes,
+  });
   if (staged === '') {
     return { kind: 'empty' };
+  }
+  const submodules = changedGitlinks(staged);
+  if (submodules.length > 0) {
+    return { kind: 'submodules', paths: submodules };
   }
   await git.run(['commit', '--quiet', '--no-verify', '-m', message], {
     signal,
@@ -159,15 +176,17 @@ export async function bundleBranch(
 
 /**
  * Runs the stage's test command in the workspace, without a shell, with the test environment and
- * a timeout. Tests run on the runner's own machine, and nothing isolates them from it.
+ * a timeout. It runs code the agent wrote, so `start` is the sandbox's, unless the operator chose to
+ * do without one (ADR 0045).
  */
 export async function runTests(
-  stage: AgentStage,
+  stage: Pick<AgentStage, 'testCommand'>,
   options: {
     readonly cwd: string;
     readonly env: Readonly<Record<string, string>>;
     readonly timeoutMs: number;
     readonly signal: AbortSignal;
+    readonly start?: StartProgram;
   },
 ): Promise<TestRun> {
   if (stage.testCommand === undefined) {

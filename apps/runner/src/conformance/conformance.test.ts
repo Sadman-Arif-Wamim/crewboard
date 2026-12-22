@@ -17,6 +17,7 @@ import { createEngineSet, type StartableEngine } from '../engines.ts';
 import { runPlannerJob, type PlannerJobDeps } from '../planner-job.ts';
 import { allowlistedEnvironment } from '../programs.ts';
 import type { PermissionEntry } from '../progress.ts';
+import { machinePlace } from '../sandbox/place.ts';
 import { claimedContract } from '../test-support/contract.ts';
 import type { AgentStep } from '../test-support/scripted-agent.ts';
 
@@ -61,6 +62,7 @@ function anEngine(steps: readonly AgentStep[], builtIn = true): StartableEngine 
     env: allowlistedEnvironment(process.env),
     builtIn,
     secrets: [],
+    allowHosts: [],
   };
 }
 
@@ -365,6 +367,7 @@ describe('the job of an agent that misbehaves', () => {
       toolsUrl: 'http://127.0.0.1:9/mcp',
       git: createGit({ timeoutMs: 10_000, host: process.env }),
       engines: createEngineSet([anEngine(steps)]),
+      place: machinePlace({ host: process.env, unsafe: true }),
       ...{ startTimeoutMs: 20_000, silenceTimeoutMs: 500 },
       tests: { env: {}, timeoutMs: 1_000 },
       bundlePathOf: () => join(root, 'unused.bundle'),

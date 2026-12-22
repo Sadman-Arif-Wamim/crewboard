@@ -17,6 +17,7 @@ import {
 import type { ClaimedJob } from './api.ts';
 import { createEngineSet } from './engines.ts';
 import { allowlistedEnvironment } from './programs.ts';
+import { machinePlace } from './sandbox/place.ts';
 import { claimedContract } from './test-support/contract.ts';
 
 const git: Git = createGit({ timeoutMs: 30_000, host: process.env });
@@ -147,8 +148,10 @@ function deps(
         env: allowlistedEnvironment(process.env),
         builtIn: true,
         secrets: [],
+        allowHosts: [],
       },
     ]),
+    place: machinePlace({ host: process.env, unsafe: true }),
     startTimeoutMs: 20_000,
     silenceTimeoutMs: 20_000,
     tests: { env: allowlistedEnvironment(process.env), timeoutMs: 20_000 },
@@ -287,6 +290,35 @@ describe('runAgentJob with the simulated agent', () => {
     expect(run).toMatchObject({
       kind: 'finished',
       result: { reason: 'branch_too_large', change: null },
+    });
+  }, 60_000);
+
+  it('runs no agent and no tests on a runner with no sandbox, when the stage has tests', async () => {
+    workspace = await aWorkspace({
+      '.crewboard/pipeline.json': pipelineTesting('process.exit(0)'),
+    });
+    const place = machinePlace({ host: process.env, unsafe: false });
+    const run = await runAgentJob({ ...deps(), place }, aJob(), workspace, signal);
+    expect(run).toMatchObject({
+      kind: 'finished',
+      result: {
+        reason: 'engine_unavailable',
+        message: expect.stringContaining('no sandbox') as string,
+      },
+    });
+    expect(sentProgress).toEqual([]);
+  }, 60_000);
+
+  it('notes in the run’s progress each nested repository it removes', async () => {
+    workspace = await aWorkspace({
+      '.crewboard/pipeline.json': pipelineTesting('process.exit(0)'),
+    });
+    await mkdir(join(workspace.path, 'sub', '.git'), { recursive: true });
+    const run = await runAgentJob(deps(), aJob(), workspace, signal);
+    expect(run).toMatchObject({ kind: 'finished', result: { outcome: 'succeeded' } });
+    expect(sentProgress).toContainEqual({
+      ...{ kind: 'permission', title: 'Keep a nested repository: sub/.git', tool: 'other' },
+      ...{ decision: 'refused', reason: 'path_not_allowed' },
     });
   }, 60_000);
 

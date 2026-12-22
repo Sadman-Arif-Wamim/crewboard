@@ -17,9 +17,12 @@ import { stageRole } from '@crewboard/pipeline-spec';
 import { runAgent, type AgentLog, type AgentRun, type AgentRunOptions } from './agent-session.ts';
 import type { ClaimedJob } from './api.ts';
 import type { EngineSet, StartableEngine } from './engines.ts';
+import { removeNestedGit } from './nested-git.ts';
+import { cleanOutput } from './programs.ts';
 import { createRedactor } from './redact.ts';
 import { promptFor, type PromptTicket } from './prompt.ts';
 import type { CapabilityApi } from './run-api.ts';
+import type { ProgramPlace } from './sandbox/place.ts';
 import { createProgressRecorder, type ProgressAnswer } from './progress.ts';
 import type { ProgressEntry } from '@crewboard/domain';
 import {
@@ -62,6 +65,8 @@ export interface AgentJobDeps {
   readonly git: Git;
   /** The engines the runner offers: a job names the one to run it with (ADR 0043). */
   readonly engines: EngineSet;
+  /** Where the agent and the project's tests run (ADR 0045). */
+  readonly place: ProgramPlace;
   /** How long an agent may take to answer initialize, and then session/new. */
   readonly startTimeoutMs: number;
   /** How long an agent may send nothing during its turn, whatever the stage's timeout. */
@@ -102,19 +107,48 @@ export function noSuchEngine(job: ClaimedJob): AgentJobResult {
   );
 }
 
-/** Runs the job's agent. An engine that could not start is no longer offered (ADR 0043). */
+/** How many removed repositories a run's progress lists; the log has them all. */
+const maxNotedRepositories = 20;
+
+/**
+ * Runs the job's agent, and once it is dead makes its workspace safe for git. An engine that could
+ * not start is no longer offered (ADR 0043).
+ */
 export async function runEngine(
-  deps: Pick<AgentJobDeps, 'engines' | 'startTimeoutMs' | 'silenceTimeoutMs' | 'log'>,
+  deps: Pick<AgentJobDeps, 'engines' | 'place' | 'startTimeoutMs' | 'silenceTimeoutMs' | 'log'>,
   engine: StartableEngine,
-  options: Omit<AgentRunOptions, 'engine' | 'startTimeoutMs' | 'silenceTimeoutMs' | 'log'>,
+  options: Omit<
+    AgentRunOptions,
+    'engine' | 'start' | 'startTimeoutMs' | 'silenceTimeoutMs' | 'log'
+  >,
 ): Promise<AgentRun> {
-  const run = await runAgent({
-    ...options,
-    engine,
-    startTimeoutMs: deps.startTimeoutMs,
-    silenceTimeoutMs: deps.silenceTimeoutMs,
-    log: deps.log,
-  });
+  const surroundings = await deps.place.openRun(engine, options.tools.url);
+  let run: AgentRun;
+  try {
+    run = await runAgent({
+      ...options,
+      engine: { ...engine, env: { ...engine.env, ...surroundings.env } },
+      start: deps.place.start,
+      tools: { ...options.tools, url: surroundings.toolsUrl },
+      startTimeoutMs: deps.startTimeoutMs,
+      silenceTimeoutMs: deps.silenceTimeoutMs,
+      log: deps.log,
+    });
+  } finally {
+    await surroundings.close();
+  }
+  const removed = await removeNestedGit(options.workspace);
+  if (removed.length > 0) {
+    deps.log.warn({ count: removed.length }, 'removed nested .git entries from the workspace');
+    const redactor = createRedactor(options.tools.token, engine.secrets);
+    for (const path of removed.slice(0, maxNotedRepositories)) {
+      options.progress.decided({
+        kind: 'permission',
+        title: `Keep a nested repository: ${redactor.redact(cleanOutput(path))}`,
+        ...{ tool: 'other', decision: 'refused', reason: 'path_not_allowed' },
+      });
+    }
+  }
   if (run.kind === 'failed' && run.reason === 'engine_unavailable') {
     deps.engines.drop(engine.name);
     deps.log.warn({ engine: engine.name }, 'not offering this engine again until a restart');
@@ -183,6 +217,15 @@ export async function runAgentJob(
   if (!found.ok) {
     return finished(failedRun('stage_not_runnable', found.message));
   }
+  if (found.stage.testCommand !== undefined && !deps.place.runsTests) {
+    // Before the agent does any work. Another runner may have a sandbox, so it is worth retrying.
+    return finished(
+      failedRun(
+        'engine_unavailable',
+        'This runner has no sandbox, so it does not run the project’s tests. Set CREWBOARD_RUNNER_SANDBOX on it.',
+      ),
+    );
+  }
   const role = stageRole(found.stage) === 'qa' ? 'qa' : 'build';
   const ticket = await deps.api.ticketOf(job, signal);
   if (ticket.kind !== 'ticket') {
@@ -229,6 +272,10 @@ export async function runAgentJob(
     `crewboard: ${job.stage} for ticket ${ticketId}\n\nRun ${job.runId}, attempt ${String(job.attempt)}.`,
     signal,
   );
+  if (work.kind === 'submodules') {
+    const paths = redactor.redact(cleanOutput(work.paths.slice(0, 5).join(', '))).slice(0, 500);
+    return ended(failedRun('agent_failed', `The agent added a submodule, or moved one: ${paths}.`));
+  }
   if (work.kind === 'empty' && role !== 'qa') {
     return ended(failedRun('empty_change', 'The agent finished without changing any file.'));
   }
@@ -243,7 +290,10 @@ export async function runAgentJob(
     change = { commit: work.commit, diff: work.diff };
   }
 
-  const ran = await runTests(found.stage, { cwd: workspace.path, ...deps.tests, signal });
+  const ran = await runTests(found.stage, {
+    ...{ cwd: workspace.path, ...deps.tests, signal },
+    start: deps.place.start,
+  });
   // The tests run the agent's code, which may print what the agent left in a file.
   const test: TestRun =
     ran.status === 'not_configured' ? ran : { ...ran, outputTail: redactor.redact(ran.outputTail) };
