@@ -76,6 +76,7 @@ function aLoop(script: {
   readonly completions?: Scripted<FencedAnswer>[];
   readonly handler?: JobHandler;
   readonly engines?: () => readonly EngineName[];
+  readonly isReady?: () => Promise<boolean>;
 }) {
   const clock = createManualClock({ startEpochMs: Date.UTC(2027, 0, 15, 8) });
   const calls: string[] = [];
@@ -116,6 +117,7 @@ function aLoop(script: {
       api,
       handler: script.handler ?? failsEveryJob,
       engines: script.engines ?? (() => defaultRunnerEngines),
+      ...(script.isReady === undefined ? {} : { isReady: script.isReady }),
       clock,
       random: createSeededRandom(7),
       sleep: (durationMs, signal) =>
@@ -238,6 +240,22 @@ describe('startClaimLoop', () => {
     expect(waits[3]).toBeGreaterThanOrEqual(2_500);
     expect(waits[4]).toBeLessThanOrEqual(1_000);
     expect(logs.filter((line) => line.level === 'warn')).toHaveLength(4);
+    await loop.stop();
+  });
+
+  it('claims nothing while it is not ready, waiting the idle interval, and then goes on', async () => {
+    const answers = [false, false, true];
+    const { loop, calls, nextSleep } = aLoop({
+      isReady: () => Promise.resolve(answers.shift() ?? true),
+    });
+    for (let n = 0; n < 2; n += 1) {
+      const sleep = await nextSleep();
+      expect(sleep.durationMs).toBeGreaterThanOrEqual(2_500);
+      expect(calls).toEqual([]);
+      sleep.wake();
+    }
+    await nextSleep();
+    expect(calls).toEqual(['claim']);
     await loop.stop();
   });
 

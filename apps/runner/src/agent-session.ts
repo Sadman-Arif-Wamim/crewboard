@@ -21,10 +21,12 @@ import {
   startProgram,
   stopGraceMs,
   type ProgramExit,
+  type StartProgram,
 } from './programs.ts';
 import type { StartableEngine } from './engines.ts';
 import type { ProgressRecorder } from './progress.ts';
 import { createRedactor, redactUpdates } from './redact.ts';
+import { SandboxUnavailable } from './sandbox/client.ts';
 import { openWorkspaceFiles } from './workspace-files.ts';
 
 /** The largest message either side may send; a file the agent writes must fit in one. */
@@ -55,6 +57,8 @@ export interface AgentRunOptions {
   /** The agent to start: its command, its environment, and what of them must not be reported. */
   readonly engine: StartableEngine;
   readonly workspace: string;
+  /** Starts the agent: in the sandbox, or on this machine, which is the default (ADR 0045). */
+  readonly start?: StartProgram;
   readonly prompt: string;
   /** What the role's contract lets the agent do when it asks. */
   readonly permissions: RolePermissions;
@@ -117,7 +121,11 @@ class AgentExited extends Error {
   }
 }
 
-/** Runs the agent to the end of its turn, or stops it; never throws for what the agent does. */
+/**
+ * Runs the agent to the end of its turn, or stops it. Never throws for what the agent does; it does
+ * throw when the sandbox cannot say that the agent is dead, since nothing may then be done with the
+ * workspace.
+ */
 export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
   const redactor = createRedactor(options.tools.token, options.engine.secrets);
   const updates = redactUpdates(redactor, options.progress.record);
@@ -146,7 +154,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
         .slice(0, maxRunFailureMessageLength) || reason,
     permissions: requests.totals(),
   });
-  const program = startProgram({
+  const program = (options.start ?? startProgram)({
     command: options.engine.command,
     cwd: files.root,
     env: options.engine.env,
@@ -300,7 +308,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
       : Promise.race([
           exited.then(
             (exit) => new AgentExited(exit),
-            () => error,
+            (why: unknown) => (why instanceof SandboxUnavailable ? why : error),
           ),
           new Promise((resolve) => setTimeout(resolve, exitWaitMs, error).unref()),
         ]);
@@ -342,7 +350,13 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
         `The agent sent a message larger than ${String(maxAgentMessageBytes)} bytes.`,
       );
     }
+    if (thrown instanceof SandboxUnavailable) {
+      throw thrown;
+    }
     const error = await exitBehind(thrown);
+    if (error instanceof SandboxUnavailable) {
+      throw error;
+    }
     const detail = error instanceof Error ? error.message : 'The agent failed.';
     if (!start.answered) {
       return unavailable(why?.kind === 'timed-out' ? why.message : detail);

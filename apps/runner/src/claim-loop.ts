@@ -19,6 +19,11 @@ export interface ClaimLoopDeps {
   readonly handler: JobHandler;
   /** The engines the runner offers, asked before each claim, since one that fails is dropped. */
   readonly engines: () => readonly EngineName[];
+  /**
+   * Whether a job could be run now, asked before each claim. While it is not so, such as when the
+   * sandbox is gone (ADR 0045), nothing is claimed: a job claimed only to be released helps no one.
+   */
+  readonly isReady?: (signal: AbortSignal) => Promise<boolean>;
   readonly clock: Clock;
   readonly random: Random;
   /** Resolves after `durationMs`; rejects as soon as `signal` aborts. */
@@ -224,6 +229,10 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
   async function run(): Promise<ClaimLoopEnd> {
     let failures = 0;
     while (!isStopping()) {
+      if (deps.isReady !== undefined && !(await deps.isReady(stopping.signal))) {
+        await wait(jittered(options.idlePollMs, random));
+        continue;
+      }
       let answer;
       try {
         answer = await api.claim(deps.engines(), stopping.signal);

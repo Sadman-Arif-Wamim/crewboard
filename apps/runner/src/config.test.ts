@@ -27,6 +27,7 @@ describe('parseConfig', () => {
         shutdownTimeoutMs: 10_000,
         claims: { idlePollMs: 5_000, maxBackoffMs: 60_000 },
         engineFile: undefined,
+        isolation: { kind: 'none' },
         agentStartTimeoutMs: 30_000,
         agentSilenceTimeoutMs: 600_000,
         testTimeoutMs: 600_000,
@@ -47,6 +48,8 @@ describe('parseConfig', () => {
         CREWBOARD_RUNNER_MAX_BACKOFF_MS: '30000',
         CREWBOARD_RUNNER_MAX_BUNDLE_BYTES: '2097152',
         CREWBOARD_RUNNER_CONFIG_FILE: '/etc/crewboard/runner.json',
+        CREWBOARD_RUNNER_SANDBOX: 'sandbox:7070',
+        CREWBOARD_RUNNER_SANDBOX_WORKSPACE: '/shared/job',
         CREWBOARD_RUNNER_AGENT_START_TIMEOUT_MS: '5000',
         CREWBOARD_RUNNER_AGENT_SILENCE_TIMEOUT_MS: '900000',
         CREWBOARD_RUNNER_TEST_TIMEOUT_MS: '120000',
@@ -64,6 +67,7 @@ describe('parseConfig', () => {
         shutdownTimeoutMs: 2_500,
         claims: { idlePollMs: 1_000, maxBackoffMs: 30_000 },
         engineFile: '/etc/crewboard/runner.json',
+        isolation: { kind: 'sandbox', host: 'sandbox', port: 7070, workspace: '/shared/job' },
         agentStartTimeoutMs: 5_000,
         agentSilenceTimeoutMs: 900_000,
         testTimeoutMs: 120_000,
@@ -113,6 +117,22 @@ describe('parseConfig', () => {
       ok: true,
       value: { engineFile: undefined },
     });
+  });
+
+  it('does without a sandbox only when told so, and never with both settings', () => {
+    const unsafe = { ...required, CREWBOARD_RUNNER_UNSAFE_NO_SANDBOX: 'true' };
+    expect(parseConfig(unsafe)).toMatchObject({ value: { isolation: { kind: 'unsafe' } } });
+    for (const off of ['', 'false']) {
+      const none = { ...required, CREWBOARD_RUNNER_UNSAFE_NO_SANDBOX: off };
+      expect(parseConfig(none)).toMatchObject({ value: { isolation: { kind: 'none' } } });
+    }
+    expect(issuesOf({ ...unsafe, CREWBOARD_RUNNER_UNSAFE_NO_SANDBOX: 'yes' })).toHaveLength(1);
+    expect(issuesOf({ ...unsafe, CREWBOARD_RUNNER_SANDBOX: 'sandbox:7070' })).toEqual([
+      'CREWBOARD_RUNNER_UNSAFE_NO_SANDBOX',
+    ]);
+    expect(issuesOf({ ...required, CREWBOARD_RUNNER_SANDBOX: 'http://sandbox' })).toEqual([
+      'CREWBOARD_RUNNER_SANDBOX',
+    ]);
   });
 
   it.each(['CREWBOARD_RUNNER_AGENT_COMMAND', 'CREWBOARD_RUNNER_AGENT_PASS_ENV'])(
