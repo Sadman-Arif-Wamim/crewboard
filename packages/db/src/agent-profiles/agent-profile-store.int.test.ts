@@ -1,0 +1,94 @@
+import { updateAgentProfile } from '@crewboard/app';
+import { createRecordingTracer } from '@crewboard/app/testing';
+import { eventCatalogue } from '@crewboard/domain';
+import type { OrgId, UserId } from '@crewboard/kernel';
+import {
+  createManualClock,
+  createSeededIdGenerator,
+  createSeededRandom,
+} from '@crewboard/kernel/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createEventStore } from '../events/event-store.ts';
+import {
+  startMigratedPostgres,
+  startupTimeoutMs,
+  type TestPostgres,
+} from '../test-support/postgres.ts';
+import { anOrganization, aUser } from '../test-support/seed.ts';
+import { withOrgTransaction } from '../transaction.ts';
+import { agentProfileStoreIn, createAgentProfileReader } from './agent-profile-store.ts';
+
+const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
+const ids = createSeededIdGenerator(clock, createSeededRandom(43));
+const eventStore = createEventStore({ clock, ids, catalogue: eventCatalogue });
+
+let postgres: TestPostgres;
+
+beforeAll(async () => {
+  postgres = await startMigratedPostgres();
+}, startupTimeoutMs);
+
+afterAll(async () => {
+  await postgres.stop();
+});
+
+const read = (orgId: OrgId) =>
+  createAgentProfileReader({ pool: postgres.app }).read(orgId, AbortSignal.timeout(10_000));
+
+const update = (orgId: OrgId, updatedBy: UserId, expectedRevision: number, builder: string[]) =>
+  withOrgTransaction(
+    postgres.app,
+    orgId,
+    (transaction) =>
+      updateAgentProfile(
+        {
+          clock,
+          store: agentProfileStoreIn(transaction, eventStore),
+          tracer: createRecordingTracer(),
+        },
+        {
+          ...{ orgId, updatedBy, expectedRevision },
+          engines: { planner: ['sim'], builder, qa: ['sim'] },
+          traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
+        },
+      ),
+    { signal: AbortSignal.timeout(10_000) },
+  );
+
+describe('the agent profile store', () => {
+  it('answers the default until an edit, then the edit, for its organization alone', async () => {
+    const [orgId, other] = [
+      await anOrganization(postgres.owner, ids),
+      await anOrganization(postgres.owner, ids),
+    ];
+    const userId = await aUser(postgres.owner, ids);
+    expect((await read(orgId)).revision).toBe(0);
+
+    expect((await update(orgId, userId, 0, ['alt-sim', 'sim'])).ok).toBe(true);
+    expect((await update(orgId, userId, 1, ['sim', 'alt-sim'])).ok).toBe(true);
+
+    expect(await read(orgId)).toEqual({
+      revision: 2,
+      engines: { planner: ['sim'], builder: ['sim', 'alt-sim'], qa: ['sim'] },
+    });
+    expect((await read(other)).revision).toBe(0);
+    const events = await postgres.owner.query<{ type: string; payload: unknown }>(
+      'SELECT type, payload FROM events WHERE org_id = $1 ORDER BY seq',
+      [orgId],
+    );
+    expect(events.rows).toMatchObject([
+      { type: 'agent_profile.updated', payload: { revision: 1, builder: ['alt-sim', 'sim'] } },
+      { type: 'agent_profile.updated', payload: { revision: 2, updated_by: userId } },
+    ]);
+  });
+
+  it('lets one of several edits of the same revision through, the first one included', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const userId = await aUser(postgres.owner, ids);
+    const edits = await Promise.all(
+      Array.from({ length: 5 }, (_, n) => update(orgId, userId, 0, [`engine-${String(n)}`])),
+    );
+    expect(edits.filter((edit) => edit.ok)).toHaveLength(1);
+    expect((await read(orgId)).revision).toBe(1);
+  });
+});

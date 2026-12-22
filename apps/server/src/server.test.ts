@@ -228,6 +228,7 @@ describe('server', () => {
         '/v1/me/passkeys',
         '/v1/me/passkeys/options',
         '/v1/me/passkeys/{passkey_id}',
+        '/v1/orgs/{org_id}/agent-profile',
         '/v1/orgs/{org_id}/events/stream',
         '/v1/orgs/{org_id}/projects',
         '/v1/orgs/{org_id}/projects/{project_id}/briefs',

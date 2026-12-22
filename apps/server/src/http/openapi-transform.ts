@@ -56,3 +56,53 @@ export function createOpenApiTransform(): Transform {
     };
   };
 }
+
+/** The parts of an OpenAPI document that say what a JSON body is, and whether it is required. */
+interface DocumentBodies {
+  readonly paths?: Readonly<
+    Record<
+      string,
+      Readonly<
+        Record<
+          string,
+          {
+            readonly requestBody?: {
+              required?: boolean;
+              readonly content: Readonly<Record<string, { schema?: object }>>;
+            };
+          }
+        >
+      >
+    >
+  >;
+}
+
+/** The one schema a body takes besides null, which Fastify hands over for a body left out. */
+function schemaBesidesNull(schema: object | undefined): object | undefined {
+  const options: unknown = schema !== undefined && 'anyOf' in schema ? schema.anyOf : undefined;
+  if (!Array.isArray(options)) {
+    return undefined;
+  }
+  const present = (options as readonly unknown[]).filter(
+    (option): option is object =>
+      typeof option === 'object' &&
+      option !== null &&
+      !('type' in option && option.type === 'null'),
+  );
+  return present.length === 1 && options.length === 2 ? present[0] : undefined;
+}
+
+/** Marks each body a request may leave out as optional; @fastify/swagger calls every one required. */
+export function withOptionalBodies<Document extends object>(document: Document): Document {
+  // Safe: @fastify/swagger builds the document, whose operations all have this shape.
+  const { paths } = document as DocumentBodies;
+  for (const { requestBody } of Object.values(paths ?? {}).flatMap((path) => Object.values(path))) {
+    const media = requestBody?.content['application/json'];
+    const present = schemaBesidesNull(media?.schema);
+    if (requestBody !== undefined && media !== undefined && present !== undefined) {
+      requestBody.required = false;
+      media.schema = present;
+    }
+  }
+  return document;
+}
