@@ -126,6 +126,67 @@ test.describe('agents page', () => {
   });
 });
 
+test.describe('engines for each role', () => {
+  const runners = [
+    aFakeRunner({ name: 'laptop', engines: ['alt-sim', 'sim'] }),
+    aFakeRunner({ name: 'broken', engines: [] }),
+  ];
+
+  test('shows each runner’s engines, and lets an admin edit each role’s', async ({ page }) => {
+    const api = await aFakeApi(page, { signedIn: true, runners });
+    await page.goto('/agents');
+    await expect(page.getByRole('row', { name: /laptop/ })).toContainText('alt-sim, sim');
+    await expect(page.getByRole('row', { name: /broken/ })).toContainText('None work');
+
+    const section = page.getByRole('region', { name: 'Engines for each role' });
+    await section.getByRole('button', { name: 'Edit engines' }).click();
+    await expect(section.getByLabel('Planner')).toBeFocused();
+    await expect(section).toContainText('Your runners offer: alt-sim, sim.');
+
+    // A mistake is caught before sending.
+    await section.getByLabel('Builder').fill('Alt Sim');
+    await section.getByRole('button', { name: 'Save engines' }).click();
+    await expect(section).toContainText('“Alt Sim” is not an engine’s name');
+    await expect(section.getByLabel('Builder')).toBeFocused();
+    expect(api.requests.filter((request) => request.method === 'PUT')).toEqual([]);
+
+    await section.getByLabel('Builder').fill('alt-sim, sim');
+    await section.getByRole('button', { name: 'Save engines' }).click();
+    await expect(section.getByRole('status')).toHaveText('Engines saved.');
+    await expect(section.getByRole('definition').nth(1)).toHaveText('alt-sim, sim');
+    expect(api.state.agentProfile).toMatchObject({ revision: 1, builder: ['alt-sim', 'sim'] });
+  });
+
+  test('shows what someone else saved meanwhile, instead of overwriting it', async ({ page }) => {
+    const api = await aFakeApi(page, { signedIn: true, runners });
+    await page.goto('/agents');
+    const section = page.getByRole('region', { name: 'Engines for each role' });
+    await section.getByRole('button', { name: 'Edit engines' }).click();
+    api.state.agentProfile = { revision: 1, planner: ['sim'], builder: ['sim'], qa: ['alt-sim'] };
+    await section.getByLabel('Builder').fill('alt-sim');
+    await section.getByRole('button', { name: 'Save engines' }).click();
+    await expect(section.getByRole('alert')).toContainText('Someone else changed the engines');
+    await expect(section.getByLabel('Builder')).toHaveValue('sim');
+    await expect(section.getByLabel('QA')).toHaveValue('alt-sim');
+    expect(api.state.agentProfile.revision).toBe(1);
+  });
+
+  test('says when no paired runner has a role’s engine, and offers a member no editing', async ({
+    page,
+  }) => {
+    await aFakeApi(page, {
+      signedIn: true,
+      organizations: [{ id: 'org-example-1', name: 'Example Org', role: 'member' }],
+      runners: [aFakeRunner({ name: 'laptop' })],
+      agentProfile: { revision: 1, planner: ['sim'], builder: ['alt-sim'], qa: ['sim'] },
+    });
+    await page.goto('/agents');
+    const section = page.getByRole('region', { name: 'Engines for each role' });
+    await expect(section.getByText('No paired runner has this yet')).toHaveCount(1);
+    await expect(section.getByRole('button', { name: 'Edit engines' })).toHaveCount(0);
+  });
+});
+
 test.describe('agents page for a member', () => {
   test('offers neither approving nor revoking', async ({ page }) => {
     await aFakeApi(page, {
