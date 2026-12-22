@@ -32,6 +32,7 @@ import {
 import { createLogger, type Logger } from './logger.ts';
 import { pairRunner } from './pairing.ts';
 import { runApi } from './run-api.ts';
+import { readSecretsFile, type EngineSecrets } from './secrets-file.ts';
 import { createSandbox } from './sandbox/client.ts';
 import { environmentIn, machinePlace, sandboxPlace, type ProgramPlace } from './sandbox/place.ts';
 import { createReadiness } from './sandbox/readiness.ts';
@@ -180,6 +181,7 @@ async function untilReady(
 async function enginesOf(
   config: RunnerConfig,
   place: ProgramPlace,
+  secrets: EngineSecrets,
   logger: Logger,
   telemetry: Telemetry,
 ): Promise<EngineSet> {
@@ -195,6 +197,7 @@ async function enginesOf(
       env: environmentIn(place, process.env),
       builtIn: true,
       secrets: [],
+      keys: [],
       allowHosts: [],
     },
   ];
@@ -206,7 +209,7 @@ async function enginesOf(
       );
       continue;
     }
-    const checked = await checkEngine(engine, process.env, logger, place);
+    const checked = await checkEngine(engine, process.env, logger, place, secrets);
     if (checked !== undefined) {
       startable.push(checked);
     }
@@ -251,13 +254,19 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
   process.once('SIGINT', onSignal);
 
   logger.info({ runner_name: config.name, org_id: config.orgId }, 'runner starting');
+  // First of all: a file that others can read must be noticed even while the sandbox is away.
+  const secrets = await readSecretsFile(config.secretsFile, process.env);
+  if (!secrets.ok) {
+    logger.fatal(`CREWBOARD_RUNNER_SECRETS_FILE: ${secrets.error.message}`);
+    return exitWith(1, logger, telemetry);
+  }
   const { place, isReady, shared } = surroundingsOf(config, logger);
   // Before pairing: which engines it offers depends on what is installed in the sandbox.
   const { idlePollMs } = config.claims;
   if (isReady !== undefined && !(await untilReady(isReady, idlePollMs, stopping.signal))) {
     return;
   }
-  const engines = await enginesOf(config, place, logger, telemetry);
+  const engines = await enginesOf(config, place, secrets.value, logger, telemetry);
   const stored = await credentialOf(config, engines, logger, telemetry, stopping.signal);
   if (stored === undefined) {
     return;

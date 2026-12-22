@@ -154,9 +154,31 @@ describe('with files on disk', () => {
       env: { EXAMPLE_KEY: 'example-value' },
       builtIn: false,
       secrets: [process.execPath, '--acp', 'example-value'],
+      keys: [{ variable: 'EXAMPLE_KEY', value: 'example-value' }],
       allowHosts: [],
     });
     expect(logged).toEqual([]);
+  });
+
+  it('gives an engine the secrets its pass_env names, and no other engine or value', async () => {
+    const secrets = new Map([
+      ['EXAMPLE_KEY', 'example-file-value'],
+      ['LANG', 'example-other-value'],
+    ]);
+    const place = { ...on({}), baseEnvironment: ['LANG'] };
+    const engine = engineOf({ ...altSim, pass_env: ['EXAMPLE_KEY'] });
+    const given = await checkEngine(engine, {}, log, place, secrets);
+    expect(given).toMatchObject({
+      env: { EXAMPLE_KEY: 'example-file-value' },
+      keys: [{ variable: 'EXAMPLE_KEY', value: 'example-file-value' }],
+      secrets: expect.arrayContaining(['example-file-value']) as unknown,
+    });
+    const other = await checkEngine(engineOf(altSim), {}, log, place, secrets);
+    expect(other).toMatchObject({ env: {}, keys: [] });
+    // The search finds a value where there is one.
+    expect(JSON.stringify(given)).toContain('example-file-value');
+    expect(JSON.stringify(given)).not.toContain('example-other-value');
+    expect(JSON.stringify(other)).not.toContain('example-');
   });
 
   it('leaves out an engine whose variable is unset or empty, naming it and no value', async () => {
@@ -196,7 +218,7 @@ describe('with files on disk', () => {
 describe('createEngineSet', () => {
   const startable = (entry: ConfiguredEngine): StartableEngine => ({
     ...{ name: entry.name, command: entry.command, env: {}, builtIn: false, secrets: [] },
-    allowHosts: [],
+    ...{ keys: [], allowHosts: [] },
   });
 
   it('offers its engines by name until one is dropped, for good', () => {

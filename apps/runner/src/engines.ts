@@ -13,6 +13,7 @@ import {
 import { err, ok, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
 import { allowlistedEnvironment } from './programs.ts';
+import type { EngineSecrets } from './secrets-file.ts';
 
 type Environment = Readonly<Record<string, string | undefined>>;
 type Command = readonly [string, ...string[]];
@@ -22,7 +23,10 @@ export interface ConfiguredEngine {
   readonly name: EngineName;
   /** The program and its arguments, started without a shell. */
   readonly command: Command;
-  /** Host variables it gets besides the base ones, such as its own API key's. */
+  /**
+   * Variables it gets besides the base ones, such as its own API key's: from the runner's secrets
+   * file, or else from its environment.
+   */
   readonly passEnv: readonly string[];
   /** The addresses it may reach from the sandbox, each `host:port` in lower case (ADR 0045). */
   readonly allowHosts: readonly string[];
@@ -30,6 +34,11 @@ export interface ConfiguredEngine {
 
 /** Where a program is on the machine that will run it; undefined if nowhere. */
 export type LocateProgram = (program: string) => Promise<string | undefined>;
+
+export interface EngineKey {
+  readonly variable: string;
+  readonly value: string;
+}
 
 /** An engine whose program and variables this machine has. */
 export interface StartableEngine {
@@ -40,6 +49,8 @@ export interface StartableEngine {
   readonly builtIn: boolean;
   /** What must never leave the runner: parts of the command, and the values of its variables. */
   readonly secrets: readonly string[];
+  /** The variables it was given by name, whose values no change of a run may hold (ADR 0046). */
+  readonly keys: readonly EngineKey[];
   readonly allowHosts: readonly string[];
 }
 
@@ -174,12 +185,16 @@ export async function checkEngine(
     readonly locate: LocateProgram;
     readonly baseEnvironment?: readonly string[] | undefined;
   },
+  secrets: EngineSecrets = new Map(),
 ): Promise<StartableEngine | undefined> {
   const leaveOut = (details: Record<string, unknown>, why: string) => {
     log.warn({ engine: engine.name, ...details }, `not offering this engine: ${why}`);
     return undefined;
   };
-  const unset = engine.passEnv.filter((name) => (host[name] ?? '') === '');
+  const given = Object.fromEntries(
+    engine.passEnv.map((name) => [name, secrets.get(name) ?? host[name] ?? '']),
+  );
+  const unset = engine.passEnv.filter((name) => given[name] === '');
   if (unset.length > 0) {
     leaveOut({ variables: unset }, 'variables it is given are not set');
     return;
@@ -190,13 +205,17 @@ export async function checkEngine(
     leaveOut({}, 'its program is not where engines run, or may not be run');
     return;
   }
-  const values = engine.passEnv.map((name) => host[name] ?? '');
+  const keys = Object.entries(given).map(([variable, value]) => ({ variable, value }));
   return {
     name: engine.name,
     command: [path, ...args],
-    env: allowlistedEnvironment(host, engine.passEnv, place.baseEnvironment),
+    env: {
+      ...allowlistedEnvironment(host, [], place.baseEnvironment),
+      ...allowlistedEnvironment(given, engine.passEnv, []),
+    },
     builtIn: false,
-    secrets: [...new Set([...engine.command, path, ...values])],
+    secrets: [...new Set([...engine.command, path, ...keys.map(({ value }) => value)])],
+    keys,
     allowHosts: engine.allowHosts,
   };
 }
