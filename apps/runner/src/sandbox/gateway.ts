@@ -69,12 +69,26 @@ function refuse(response: ServerResponse, status: number, message: string): void
   response.end(`${message}\n`);
 }
 
-/** Sends the request on to `target`, and its answer back, streaming both. */
-function relay(incoming: IncomingMessage, response: ServerResponse, target: URL): void {
-  const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
-  const outgoing = send(target, {
+/** A machine the gateway connects to: always one the operator wrote, never the agent's spelling. */
+interface Destination {
+  readonly hostname: string;
+  readonly port: number;
+}
+
+/** Sends the request on to `to`, asking it for `path`, and its answer back, streaming both. */
+function relay(
+  incoming: IncomingMessage,
+  response: ServerResponse,
+  to: Destination & { readonly secure: boolean; readonly hostHeader: string },
+  path: string,
+): void {
+  const outgoing = (to.secure ? httpsRequest : httpRequest)({
+    hostname: to.hostname,
+    port: to.port,
+    // Only what is asked for there. Kept apart from the machine, so no path can name another.
+    path,
     method: incoming.method,
-    headers: { ...passedOn(incoming.headers), host: target.host },
+    headers: { ...passedOn(incoming.headers), host: to.hostHeader },
     // A connection of its own, closed after: none is left for another run to reuse.
     agent: false,
   });
@@ -99,27 +113,52 @@ function addressOf(target: string): string | undefined {
   return /^[a-z0-9.-]+:\d{1,5}$/i.test(target) ? target.toLowerCase() : undefined;
 }
 
+/** The board's tools as a destination, and their path there. */
+function toolsAt(toolsUrl: string) {
+  const { protocol, hostname, port, host, pathname, search } = new URL(toolsUrl);
+  const secure = protocol === 'https:';
+  return {
+    // URL puts an IPv6 address in brackets, and a connection takes it without them.
+    hostname: hostname.replace(/^\[|\]$/g, ''),
+    port: port === '' ? (secure ? 443 : 80) : Number(port),
+    secure,
+    hostHeader: host,
+    path: `${pathname}${search}`,
+  };
+}
+
+/** A listed `host:port`, split. */
+function destinationOf(address: string): Destination {
+  const split = address.lastIndexOf(':');
+  return { hostname: address.slice(0, split), port: Number(address.slice(split + 1)) };
+}
+
 export async function openGateway(options: GatewayOptions): Promise<Gateway> {
-  const allowed = new Set(options.allowHosts);
-  const tools = new URL(options.toolsUrl);
+  const allowed = new Map(
+    options.allowHosts.map((address) => [address, destinationOf(address)] as const),
+  );
+  const tools = toolsAt(options.toolsUrl);
   const tunnels = new Set<Duplex>();
 
-  /** Whether the engine may reach the address. A refusal is logged: it may be a missing entry. */
-  const mayReach = (address: string | undefined): address is string => {
-    const may = address !== undefined && allowed.has(address);
-    if (!may) {
+  /**
+   * The operator's own entry for an address the agent named; undefined if there is none. A refusal
+   * is logged: it may be a missing entry.
+   */
+  const listed = (address: string | undefined): Destination | undefined => {
+    const entry = address === undefined ? undefined : allowed.get(address);
+    if (entry === undefined) {
       options.log.info(
         { address: address ?? 'not an address' },
         'refused a connection out of the sandbox: the engine’s allow_hosts does not list it',
       );
     }
-    return may;
+    return entry;
   };
 
   const server = createServer({ maxHeaderSize: 16 * 1024 }, (request, response) => {
     const url = request.url ?? '';
     if (url === '/mcp') {
-      relay(request, response, tools);
+      relay(request, response, tools, tools.path);
       return;
     }
     // A proxy's request for plain http names the whole address.
@@ -128,11 +167,14 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
       refuse(response, 404, 'There is nothing here.');
       return;
     }
-    if (!mayReach(addressOf(`${target.hostname}:${target.port === '' ? '80' : target.port}`))) {
+    const to = listed(addressOf(`${target.hostname}:${target.port === '' ? '80' : target.port}`));
+    if (to === undefined) {
       refuse(response, 403, 'This address is not listed for this engine.');
       return;
     }
-    relay(request, response, target);
+    const hostHeader = to.port === 80 ? to.hostname : `${to.hostname}:${String(to.port)}`;
+    const path = `${target.pathname}${target.search}`;
+    relay(request, response, { ...to, secure: false, hostHeader }, path);
   });
   server.maxConnections = maxConnections;
 
@@ -140,16 +182,12 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
     tunnels.add(socket);
     socket.on('close', () => tunnels.delete(socket));
     socket.on('error', () => socket.destroy());
-    const address = addressOf(request.url ?? '');
-    if (!mayReach(address)) {
+    const to = listed(addressOf(request.url ?? ''));
+    if (to === undefined) {
       socket.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\n\r\n');
       return;
     }
-    const split = address.lastIndexOf(':');
-    const out: Socket = connect({
-      host: address.slice(0, split),
-      port: Number(address.slice(split + 1)),
-    });
+    const out: Socket = connect({ host: to.hostname, port: to.port });
     out.setTimeout(connectTimeoutMs, () => out.destroy());
     out.once('connect', () => {
       out.setTimeout(0);

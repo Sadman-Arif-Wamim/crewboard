@@ -122,6 +122,20 @@ describe('the engine’s addresses', () => {
     expect(refused).toContainEqual({ address: `127.0.0.1:${other}` });
   });
 
+  it('cannot be left through a path that looks like another address', async () => {
+    const listed = `http://127.0.0.1:${String(port)}`;
+    for (const path of ['//example.com/x', '/\\example.com/x', '/@example.com/x']) {
+      expect((await ask(`${listed}${path}`)).status, path).toBe(201);
+    }
+    // Each arrived at the listed address, as a path there.
+    expect(seen.map(({ url }) => url)).toEqual([
+      '//example.com/x',
+      '//example.com/x',
+      '/@example.com/x',
+    ]);
+    expect(seen[0]?.headers.host).toBe(`127.0.0.1:${String(port)}`);
+  });
+
   it('cannot be claimed in a header instead', async () => {
     const answer = await ask('http://example.com/', { host: `127.0.0.1:${String(port)}` });
     expect(answer.status).toBe(403);
