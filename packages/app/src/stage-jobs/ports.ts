@@ -1,7 +1,10 @@
 import type {
   AbandonedStageJob,
+  AgentProfile,
+  AgentRole,
   CommitId,
   CompletedStageJob,
+  EngineName,
   FencingToken,
   Lane,
   LeaseClaim,
@@ -18,7 +21,7 @@ import type {
   TicketDescription,
   TicketTitle,
 } from '@crewboard/domain';
-import type { CancellationSignal, OrgId, StageJobId } from '@crewboard/kernel';
+import type { CancellationSignal, OrgId, RunnerId, StageJobId } from '@crewboard/kernel';
 
 /** What a runner is told of a job's ticket: the text its agent works from. */
 export interface JobTicket {
@@ -53,12 +56,16 @@ export interface StageJobReader {
  * the job is locked, so a mismatch means a bug, never a race.
  */
 export interface StageJobStore {
+  /** Stores the engines the runner says it has now; writes nothing when they are as stored. */
+  recordEngines(runnerId: RunnerId, engines: readonly EngineName[]): Promise<void>;
+  /** The organization's agent profile, the default one until an admin edits it (ADR 0043). */
+  agentProfile(): Promise<AgentProfile>;
   /**
-   * The organization's oldest job that is queued, or whose lease ran out by `nowEpochMs` and must
-   * be abandoned, locked until the transaction ends. Jobs other transactions have locked are
+   * The organization's oldest job that is queued for one of `roles`, or whose lease ran out by
+   * `nowEpochMs` and must be abandoned, whatever its role, locked until the transaction ends. Jobs other transactions have locked are
    * skipped, so two runners claiming at once never get the same one. Undefined if there is none.
    */
-  lockNextDue(nowEpochMs: number): Promise<StageJob | undefined>;
+  lockNextDue(nowEpochMs: number, roles: readonly AgentRole[]): Promise<StageJob | undefined>;
   /** The job, locked until the transaction ends; undefined if the organization has none. */
   lock(id: StageJobId): Promise<StageJob | undefined>;
   /** Whether the planner's run of this job proposed a plan (ADR 0037). */

@@ -23,7 +23,12 @@ import {
   type DatabasePool,
 } from '@crewboard/db';
 import { aQueuedStageJob } from '@crewboard/db/testing';
-import { eventCatalogue, parseCapabilityLifetime, parseLeaseDuration } from '@crewboard/domain';
+import {
+  defaultRunnerEngines,
+  eventCatalogue,
+  parseCapabilityLifetime,
+  parseLeaseDuration,
+} from '@crewboard/domain';
 import { ProjectId, RunnerId, TicketId, type Result } from '@crewboard/kernel';
 import { systemClock, systemIdGenerator, systemRandom } from '@crewboard/kernel/system';
 import { playSession } from '@crewboard/sim/testing';
@@ -187,7 +192,7 @@ async function aClaimedJob(traceparent?: string) {
           store: stageJobStoreIn(transaction, eventStore),
           leaseDurationMs: parsed(parseLeaseDuration(60_000)),
         },
-        { runnerId, traceId: currentTraceId() },
+        { runnerId, engines: defaultRunnerEngines, traceId: currentTraceId() },
       ),
     { signal },
   );

@@ -359,6 +359,7 @@ export function startPlannerAttempt(
         subject: { kind: 'brief', briefId: brief.id },
         runId: input.runId,
         stage: plannerStage,
+        role: 'planner',
         baseCommit: input.baseCommit,
         baseRunId: null,
       },

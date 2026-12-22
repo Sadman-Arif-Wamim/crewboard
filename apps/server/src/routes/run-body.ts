@@ -15,6 +15,13 @@ const progressPrunedAt = time(
   'When the job�s session entries were deleted to limit storage; null while they are kept',
 ).nullable();
 
+const engine = z
+  .string()
+  .nullable()
+  .describe(
+    'The engine its runner runs it with, by name; null for a job claimed before this was recorded, or never claimed.',
+  );
+
 const base = {
   id: z.string(),
   stage: z.string().describe('The stage’s name in the pipeline file, or `plan` for a planner.'),
@@ -30,7 +37,18 @@ const base = {
 
 /** A job of a run in exactly one state; each carries only the fields valid in it. */
 export const runJobSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('queued'), ...base }).describe('Waiting for a runner.'),
+  z
+    .object({
+      status: z.literal('queued'),
+      ...base,
+      waiting_for: z
+        .array(z.string())
+        .nullable()
+        .describe(
+          'The engines that may run it, when no paired runner has any of them; null when one does.',
+        ),
+    })
+    .describe('Waiting for a runner.'),
   z
     .object({
       status: z.literal('leased'),
@@ -43,6 +61,7 @@ export const runJobSchema = z.discriminatedUnion('status', [
             .describe('The runner’s own name for itself. Untrusted: show it only as text.'),
         })
         .describe('The runner holding the lease.'),
+      engine,
       leased_at: leasedAt,
       lease_expires_at: time('When the lease runs out unless the runner renews it'),
     })
@@ -51,6 +70,7 @@ export const runJobSchema = z.discriminatedUnion('status', [
     .object({
       status: z.literal('completed'),
       ...base,
+      engine,
       outcome: z.enum(['succeeded', 'failed']),
       leased_at: leasedAt,
       completed_at: time('When its runner finished it'),
@@ -61,6 +81,7 @@ export const runJobSchema = z.discriminatedUnion('status', [
     .object({
       status: z.literal('abandoned'),
       ...base,
+      engine,
       reason: z.enum(['lease_expired', 'superseded']),
       leased_at: leasedAt,
       abandoned_at: time('When it was abandoned'),
@@ -112,7 +133,7 @@ function runnerNameOf(snapshot: RunSnapshot, runnerId: RunnerId): string {
 }
 
 function runJobBody(
-  { job, leasedAtEpochMs, progressPrunedAtEpochMs, traceId }: RunJob,
+  { job, leasedAtEpochMs, progressPrunedAtEpochMs, traceId, waitingFor }: RunJob,
   snapshot: RunSnapshot,
   traceUrlTemplate: string | undefined,
 ): z.infer<typeof runJobSchema> {
@@ -127,12 +148,17 @@ function runJobBody(
   const progress_pruned_at = progressPrunedAtEpochMs === null ? null : iso(progressPrunedAtEpochMs);
   switch (job.status) {
     case 'queued':
-      return { status: job.status, ...common };
+      return {
+        status: job.status,
+        ...common,
+        waiting_for: waitingFor === null ? null : [...waitingFor],
+      };
     case 'leased':
       return {
         status: job.status,
         ...common,
         runner: { id: job.lease.holder, name: runnerNameOf(snapshot, job.lease.holder) },
+        engine: job.engine,
         leased_at,
         lease_expires_at: iso(job.lease.expiresAtEpochMs),
       };
@@ -140,6 +166,7 @@ function runJobBody(
       return {
         status: job.status,
         ...common,
+        engine: job.engine,
         outcome: job.outcome,
         leased_at,
         completed_at: iso(job.completedAtEpochMs),
@@ -149,6 +176,7 @@ function runJobBody(
       return {
         status: job.status,
         ...common,
+        engine: job.engine,
         reason: job.reason,
         leased_at,
         abandoned_at: iso(job.abandonedAtEpochMs),

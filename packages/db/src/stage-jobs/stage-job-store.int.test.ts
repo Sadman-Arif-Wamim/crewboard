@@ -9,6 +9,9 @@ import {
 } from '@crewboard/app';
 import { createInMemoryRunBranches, createRecordingTracer } from '@crewboard/app/testing';
 import {
+  agentRoles,
+  parseRunnerEngines,
+  defaultRunnerEngines,
   eventCatalogue,
   parseCommitId,
   parseFencingToken,
@@ -24,12 +27,20 @@ import {
 } from '@crewboard/kernel/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore } from '../events/event-store.ts';
-import { anOrganization, aQueuedStageJob, aUser, exampleBaseCommit } from '../test-support/seed.ts';
+import {
+  anAgentProfile,
+  anOrganization,
+  aQueuedStageJob,
+  aUser,
+  exampleBaseCommit,
+  manyQueuedStageJobs,
+} from '../test-support/seed.ts';
 import {
   startMigratedPostgres,
   startupTimeoutMs,
   type TestPostgres,
 } from '../test-support/postgres.ts';
+import { stringField } from '../rows.ts';
 import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
 import { progressStoreIn } from './progress-store.ts';
 import { createStageJobReader } from './stage-job-reader.ts';
@@ -87,15 +98,19 @@ async function anOrganizationWithRunners() {
       [runnerId, orgId, name, createHash('sha256').update(runnerId).digest(), userId],
     );
   }
-  const aJob = (fencingToken = 0, ageMs = 0) =>
+  const aJob = (fencingToken = 0, ageMs = 0, stage = 'build') =>
     aQueuedStageJob(postgres.owner, ids, {
       orgId,
       projectId,
       ticketId,
       queuedAtEpochMs: clock.nowEpochMs() - ageMs,
       fencingToken,
+      stage,
     });
-  return { orgId, alice, bob, aJob };
+  /** The organization's profile lets only `alt-sim` build. */
+  const onlyAltSimBuilds = () =>
+    anAgentProfile(postgres.owner, { orgId, updatedBy: userId, builder: ['alt-sim'] });
+  return { orgId, projectId, ticketId, alice, bob, aJob, onlyAltSimBuilds };
 }
 
 function inOrg<T>(orgId: OrgId, work: (deps: ReturnType<typeof depsIn>) => Promise<T>) {
@@ -132,8 +147,10 @@ const succeeded: StageJobResult = {
   test: { status: 'passed', durationMs: 340, outputTail: '# pass 3\n# fail 0\n' },
 };
 
-const claim = (orgId: OrgId, runnerId: RunnerId) =>
-  inOrg(orgId, (deps) => claimNextJob(deps, { runnerId, traceId }));
+const claim = (orgId: OrgId, runnerId: RunnerId, engines = defaultRunnerEngines) =>
+  inOrg(orgId, (deps) => claimNextJob(deps, { runnerId, engines, traceId }));
+
+const bothEngines = parsed(parseRunnerEngines(['sim', 'alt-sim']));
 
 async function storedJob(id: StageJobId) {
   const found = await postgres.owner.query<Record<string, unknown>>(
@@ -173,7 +190,13 @@ describe('claiming', () => {
     expect(event).toMatchObject({
       type: 'stage_job.claimed',
       actor: { kind: 'runner', runner_id: org.alice },
-      payload: { job_id: oldest, runner_id: org.alice, fencing_token: 7, stage: 'build' },
+      payload: {
+        job_id: oldest,
+        runner_id: org.alice,
+        fencing_token: 7,
+        stage: 'build',
+        engine: 'sim',
+      },
     });
   });
 
@@ -223,7 +246,7 @@ describe('claiming', () => {
     const job = await org.aJob();
 
     const answers = await inOrg(org.orgId, async (first) => {
-      const locked = await first.store.lockNextDue(clock.nowEpochMs());
+      const locked = await first.store.lockNextDue(clock.nowEpochMs(), agentRoles);
       const second = await claim(org.orgId, org.bob);
       return { locked: locked?.id, second };
     });
@@ -265,6 +288,78 @@ describe('claiming', () => {
       },
       { type: 'stage_job.claimed', payload: { job_id: next } },
     ]);
+  });
+});
+
+describe('claiming by role and engine', () => {
+  const enginesOf = async (runnerId: RunnerId) =>
+    (
+      await postgres.owner.query<{ engines: string[] }>(
+        'SELECT engines FROM runners WHERE id = $1',
+        [runnerId],
+      )
+    ).rows[0]?.engines;
+
+  it('gives a job to the one of two runners that has its role’s engine', async () => {
+    const org = await anOrganizationWithRunners();
+    await org.onlyAltSimBuilds();
+    const build = await org.aJob(0, 5_000);
+    const check = await org.aJob(0, 1_000, 'qa');
+
+    // The simulated runner passes over the older job, which it cannot run.
+    expect(await claim(org.orgId, org.alice)).toMatchObject({ engine: 'sim', job: { id: check } });
+    expect(await claim(org.orgId, org.alice)).toEqual({ kind: 'none' });
+    expect(await claim(org.orgId, org.bob, bothEngines)).toMatchObject({
+      engine: 'alt-sim',
+      job: { id: build, role: 'builder', engine: 'alt-sim' },
+    });
+    expect((await eventsOf(org.orgId)).at(-1)).toMatchObject({
+      type: 'stage_job.claimed',
+      payload: { job_id: build, engine: 'alt-sim' },
+    });
+  });
+
+  it('never gives it twice to runners claiming at once with either set', async () => {
+    const org = await anOrganizationWithRunners();
+    await org.onlyAltSimBuilds();
+    await org.aJob();
+    const claims = await Promise.all(
+      Array.from({ length: 10 }, (_, n) =>
+        n % 2 === 0 ? claim(org.orgId, org.alice) : claim(org.orgId, org.bob, bothEngines),
+      ),
+    );
+    expect(claims.filter((answer) => answer.kind === 'claimed')).toHaveLength(1);
+  });
+
+  it('abandons an overdue job for a runner without its engine', async () => {
+    const org = await anOrganizationWithRunners();
+    await org.onlyAltSimBuilds();
+    const job = await org.aJob();
+    await claim(org.orgId, org.bob, bothEngines);
+    clock.advanceMs(30_000);
+
+    expect(await claim(org.orgId, org.alice)).toEqual({ kind: 'none' });
+
+    expect(await storedJob(job)).toMatchObject({ status: 'abandoned', fencing_token: 1 });
+  });
+
+  it('keeps what the runner said last: a claim naming no engines is the simulated agent', async () => {
+    const org = await anOrganizationWithRunners();
+    expect(await enginesOf(org.bob)).toEqual(['sim']);
+    await claim(org.orgId, org.bob, bothEngines);
+    expect(await enginesOf(org.bob)).toEqual(['alt-sim', 'sim']);
+    await claim(org.orgId, org.bob);
+    expect(await enginesOf(org.bob)).toEqual(['sim']);
+    await claim(org.orgId, org.bob, []);
+    expect(await enginesOf(org.bob)).toEqual([]);
+  });
+
+  it('reads the role of a job stored without one from its stage', async () => {
+    const org = await anOrganizationWithRunners();
+    const jobs = [await org.aJob(0, 2_000), await org.aJob(0, 1_000, 'qa')];
+    await postgres.owner.query('UPDATE stage_jobs SET role = NULL WHERE id = ANY($1)', [jobs]);
+    expect(await claim(org.orgId, org.alice)).toMatchObject({ job: { role: 'builder' } });
+    expect(await claim(org.orgId, org.alice)).toMatchObject({ job: { role: 'qa' } });
   });
 });
 
@@ -449,36 +544,43 @@ describe('createStageJobReader', () => {
 });
 
 describe('the claim query', () => {
-  it('prints its plan, as crewboard_app, with many jobs in two organizations', async () => {
-    const busy = await anOrganizationWithRunners();
-    const other = await anOrganizationWithRunners();
-    for (let n = 0; n < 200; n += 1) {
-      await busy.aJob(0, n);
-      await other.aJob(0, n);
-    }
+  /** Runs the claim's query under EXPLAIN as crewboard_app, prints its plan and answers it. */
+  async function printPlan(orgId: OrgId, what: string): Promise<string> {
     await postgres.owner.query('ANALYZE stage_jobs');
-
     const plan = await withOrgTransaction(
       postgres.app,
-      busy.orgId,
+      orgId,
       async (transaction) => {
         const rows = await queryRunnerOf(transaction).query(
           `EXPLAIN (ANALYZE, BUFFERS) ${nextDueSql}`,
-          [busy.orgId, new Date(clock.nowEpochMs())],
+          [orgId, new Date(clock.nowEpochMs()), ['planner', 'qa']],
         );
-        return rows.rows
-          .map((row) =>
-            typeof row === 'object' && row !== null && 'QUERY PLAN' in row
-              ? String(row['QUERY PLAN'])
-              : '',
-          )
-          .join('\n');
+        return rows.rows.map((row) => stringField(row, 'QUERY PLAN')).join('\n');
       },
       options(),
     );
     process.stdout.write(
-      `\n--- EXPLAIN (ANALYZE, BUFFERS) of the stage-job claim, as crewboard_app ---\n${plan}\n---\n`,
+      `\n--- EXPLAIN (ANALYZE, BUFFERS) of the stage-job claim, ${what} ---\n${plan}\n---\n`,
     );
-    expect(plan).toContain('Execution Time');
+    return plan;
+  }
+
+  it('prints its plan with jobs of every kind in two organizations', async () => {
+    const busy = await anOrganizationWithRunners();
+    const other = await anOrganizationWithRunners();
+    for (let n = 0; n < 200; n += 1) {
+      await busy.aJob(0, n, n % 2 === 0 ? 'build' : 'qa');
+      await other.aJob(0, n);
+    }
+    expect(await printPlan(busy.orgId, 'half of the queue for its roles')).toContain(
+      'Execution Time',
+    );
+  });
+
+  it('prints its plan with 5,000 waiting jobs the runner has no engine for', async () => {
+    const org = await anOrganizationWithRunners();
+    const { orgId, projectId, ticketId } = org;
+    await manyQueuedStageJobs(postgres.owner, ids, { orgId, projectId, ticketId, count: 5_000 });
+    expect(await printPlan(orgId, 'none of 5,000 for its roles')).toContain('Execution Time');
   });
 });

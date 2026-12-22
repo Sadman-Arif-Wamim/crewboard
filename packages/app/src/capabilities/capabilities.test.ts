@@ -1,4 +1,5 @@
 import {
+  defaultRunnerEngines,
   ticketTools,
   parseCapabilityLifetime,
   parseCommitId,
@@ -74,6 +75,7 @@ async function aClaimedJob() {
     subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
     runId: RunId.generate(ids),
     stage: 'build',
+    role: 'builder',
     attempt: 1,
     baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
     baseRunId: null,
@@ -98,7 +100,7 @@ async function aClaimedJob() {
         store: jobs.storeFor(orgId),
         leaseDurationMs: parsed(parseLeaseDuration(30_000)),
       },
-      { runnerId, traceId: '4bf92f3577b34da6a3ce929d0e0e4736' },
+      { runnerId, engines: defaultRunnerEngines, traceId: '4bf92f3577b34da6a3ce929d0e0e4736' },
     );
   await claim(alice);
   const mint = (holder = alice, token = 1, jobId = job.id) =>

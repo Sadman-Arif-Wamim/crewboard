@@ -36,6 +36,7 @@ import {
 } from '@crewboard/db';
 import { aPairedRunner, aReadyProject, exampleBaseCommit } from '@crewboard/db/testing';
 import {
+  defaultRunnerEngines,
   eventCatalogue,
   parseCapabilityLifetime,
   parseCommitId,
@@ -225,7 +226,7 @@ async function aClaimedPlannerJob(
           store: stageJobStoreIn(transaction, eventStore),
           leaseDurationMs: parsed(parseLeaseDuration(60_000)),
         },
-        { runnerId, traceId },
+        { runnerId, engines: defaultRunnerEngines, traceId },
       ),
     { signal },
   );

@@ -9,6 +9,7 @@ import {
   type IdGenerator,
   type Result,
 } from '@crewboard/kernel';
+import { simulatedEngine } from '../engine/engine.ts';
 import { parseFencingToken, parseLeaseDuration } from '../lease/lease.ts';
 import { parseCommitId } from '../project/repository.ts';
 import { claimStageJob, type LeasedStageJob } from './stage-job.ts';
@@ -37,6 +38,7 @@ export function aLeasedJob<C extends Clock>({
         subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
         runId: RunId.generate(ids),
         stage: 'build',
+        role: 'builder',
         attempt: 1,
         baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
         baseRunId: null,
@@ -45,7 +47,11 @@ export function aLeasedJob<C extends Clock>({
         lease: { status: 'available', fencingToken: parsed(parseFencingToken(4)) },
       },
       { clock, ids },
-      { runner: RunnerId.generate(ids), durationMs: parsed(parseLeaseDuration(60_000)) },
+      {
+        runner: RunnerId.generate(ids),
+        engine: simulatedEngine,
+        durationMs: parsed(parseLeaseDuration(60_000)),
+      },
     ),
   ).job;
   const runIds = {

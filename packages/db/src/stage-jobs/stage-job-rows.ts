@@ -1,8 +1,12 @@
 import {
+  agentRoles,
   parseCommitId,
+  parseEngineName,
   parseFencingToken,
   stageJobAbandonReasons,
   stageJobOutcomes,
+  type AgentRole,
+  type EngineName,
   type StageAttemptPayload,
   type StageJob,
   type StageJobAbandonReason,
@@ -33,7 +37,7 @@ import {
 } from '../rows.ts';
 
 export const stageJobColumns =
-  'id, org_id, project_id, ticket_id, brief_id, run_id, stage, attempt, base_commit, base_run_id, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at, result, abandoned_at, abandon_reason';
+  'id, org_id, project_id, ticket_id, brief_id, run_id, stage, role, attempt, base_commit, base_run_id, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at, result, abandoned_at, abandon_reason, engine';
 
 function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly ok: false }): T {
   if (!result.ok) {
@@ -86,16 +90,48 @@ export function subjectJson(subject: StageJobSubject): { [key: string]: JsonValu
     : { brief_id: subject.briefId };
 }
 
+/**
+ * The role a job needs, in SQL. A job queued by the release before roles were recorded has none
+ * stored, so it follows from the job's brief or its stage's name (pipeline-spec), as it does there.
+ */
+export const roleSql =
+  "coalesce(role, CASE WHEN brief_id IS NOT NULL THEN 'planner' WHEN stage = 'qa' THEN 'qa' ELSE 'builder' END)";
+
+function isRole(value: string): value is AgentRole {
+  return (agentRoles as readonly string[]).includes(value);
+}
+
+/** The same rule as `roleSql`, for a row read. */
+function roleFrom(row: unknown, subject: StageJobSubject, stage: string): AgentRole {
+  const stored = nullableStringField(row, 'role');
+  if (stored === null) {
+    return subject.kind === 'brief' ? 'planner' : stage === 'qa' ? 'qa' : 'builder';
+  }
+  if (!isRole(stored)) {
+    throw new Error('A stored stage job has an unknown role.');
+  }
+  return stored;
+}
+
+/** The engine of the job's last claim; null before one, or before engines were recorded. */
+function engineFrom(row: unknown): EngineName | null {
+  const stored = nullableStringField(row, 'engine');
+  return stored === null ? null : parsed(parseEngineName(stored));
+}
+
 /** A job's state follows from its status; the table's checks keep the other columns whole. */
 export function stageJobFrom(row: unknown): StageJob {
   const baseRunId = nullableStringField(row, 'base_run_id');
+  const subject = subjectFrom(row);
+  const stage = stringField(row, 'stage');
   const work: StageJobWork = {
     id: parsed(StageJobId.parse(stringField(row, 'id'))),
     orgId: parsed(OrgId.parse(stringField(row, 'org_id'))),
     projectId: parsed(ProjectId.parse(stringField(row, 'project_id'))),
-    subject: subjectFrom(row),
+    subject,
     runId: parsed(RunId.parse(stringField(row, 'run_id'))),
-    stage: stringField(row, 'stage'),
+    stage,
+    role: roleFrom(row, subject, stage),
     attempt: integerField(row, 'attempt'),
     baseCommit: parsed(parseCommitId(stringField(row, 'base_commit'))),
     baseRunId: baseRunId === null ? null : parsed(RunId.parse(baseRunId)),
@@ -117,6 +153,7 @@ export function stageJobFrom(row: unknown): StageJob {
           fencingToken,
           expiresAtEpochMs: present(nullableDateField(row, 'lease_expires_at')).getTime(),
         },
+        engine: engineFrom(row),
       };
     case 'completed': {
       const outcome = present(nullableStringField(row, 'outcome'));
@@ -127,6 +164,7 @@ export function stageJobFrom(row: unknown): StageJob {
         ...work,
         status,
         lease: { status: 'available', fencingToken },
+        engine: engineFrom(row),
         outcome,
         result: storedResultOf(row),
         completedBy: parsed(RunnerId.parse(present(nullableStringField(row, 'completed_by')))),
@@ -142,6 +180,7 @@ export function stageJobFrom(row: unknown): StageJob {
         ...work,
         status,
         lease: { status: 'available', fencingToken },
+        engine: engineFrom(row),
         reason,
         abandonedAtEpochMs: present(nullableDateField(row, 'abandoned_at')).getTime(),
       };

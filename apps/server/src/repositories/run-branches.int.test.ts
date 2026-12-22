@@ -166,6 +166,8 @@ beforeEach(async () => {
     subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
     runId: RunId.generate(ids),
     stage: 'build',
+    role: 'builder',
+    engine: null,
     attempt: 1,
     baseCommit: base,
     baseRunId: null,

@@ -12,6 +12,7 @@ import {
   exampleJobTicket,
 } from '@crewboard/app/testing';
 import {
+  defaultRunnerEngines,
   parseCapabilityLifetime,
   parseCommitId,
   parseFencingToken,
@@ -78,13 +79,14 @@ async function aClaimedJob(baseRunId: RunId | null, notes: string | null) {
       ...{ id: RunnerId.generate(ids), orgId, name: parsed(parseRunnerName('runner-1')) },
       ...{ approvedBy: UserId.generate(ids), pairedAtEpochMs: clock.nowEpochMs() },
       lastSeenAtEpochMs: clock.nowEpochMs(),
+      engines: defaultRunnerEngines,
     },
     credential,
   );
   const job: QueuedStageJob = {
     ...{ id: StageJobId.generate(ids), orgId, projectId: ProjectId.generate(ids) },
     ...{ subject: { kind: 'ticket', ticketId: TicketId.generate(ids) } as const },
-    ...{ runId: RunId.generate(ids), stage: 'build' },
+    ...{ runId: RunId.generate(ids), stage: 'build', role: 'builder' as const },
     ...{ attempt: 1, baseCommit, baseRunId, queuedAtEpochMs: clock.nowEpochMs() },
     status: 'queued',
     lease: { status: 'available', fencingToken: parsed(parseFencingToken(0)) },

@@ -12,6 +12,8 @@ import {
   StageJobId,
   type TicketId,
 } from '@crewboard/kernel';
+import type { AgentRole } from '../agent-profile/agent-profile.ts';
+import type { EngineName } from '../engine/engine.ts';
 import type { LeaseExpired, StaleLease } from '../lease/errors.ts';
 import {
   checkRunnerWrite,
@@ -64,6 +66,8 @@ export interface StageJobWork {
   readonly runId: RunId;
   /** The stage's name in the pipeline file (pipeline-spec), such as `build`. */
   readonly stage: string;
+  /** What it needs an agent for: the organization's profile says which engines may (ADR 0043). */
+  readonly role: AgentRole;
   /** 1 for the first attempt; each retry is a new job with the next number. */
   readonly attempt: number;
   /**
@@ -95,12 +99,16 @@ export interface QueuedStageJob extends StageJobWork {
 export interface LeasedStageJob extends StageJobWork {
   readonly status: 'leased';
   readonly lease: HeldLease;
+  /** The engine the claim chose; null only for a claim made before engines were recorded. */
+  readonly engine: EngineName | null;
 }
 
 /** A runner finished the job. Its lease keeps the last token, so no older write gets through. */
 export interface CompletedStageJob extends StageJobWork {
   readonly status: 'completed';
   readonly lease: AvailableLease;
+  /** The engine that ran it; null only for a job claimed before engines were recorded. */
+  readonly engine: EngineName | null;
   /** Always the result's outcome, kept apart for jobs completed before results were recorded. */
   readonly outcome: StageJobOutcome;
   /** What the run produced; null only for a job completed before runners reported results. */
@@ -113,6 +121,8 @@ export interface CompletedStageJob extends StageJobWork {
 export interface AbandonedStageJob extends StageJobWork {
   readonly status: 'abandoned';
   readonly lease: AvailableLease;
+  /** The engine its last claim chose; null if no runner held it. */
+  readonly engine: EngineName | null;
   readonly reason: StageJobAbandonReason;
   readonly abandonedAtEpochMs: number;
 }
@@ -161,9 +171,9 @@ export interface StageJobAbandoned {
 /** Recorded when a runner claims a stage job, once per lease granted. */
 export interface StageJobClaimed {
   readonly type: 'StageJobClaimed';
-  readonly version: 2;
+  readonly version: 3;
   readonly occurredAtEpochMs: number;
-  readonly payload: StageJobEventPayload;
+  readonly payload: StageJobEventPayload & { readonly engine: EngineName };
 }
 
 /** Recorded when a runner gives a stage job back unfinished. */
@@ -186,6 +196,22 @@ export interface StageJobCompleted {
 export interface StageJobDecision<Job extends StageJob, Event> {
   readonly job: Job;
   readonly event: Event;
+}
+
+function workOf(job: StageJobWork): StageJobWork {
+  return {
+    id: job.id,
+    orgId: job.orgId,
+    projectId: job.projectId,
+    subject: job.subject,
+    runId: job.runId,
+    stage: job.stage,
+    role: job.role,
+    attempt: job.attempt,
+    baseCommit: job.baseCommit,
+    baseRunId: job.baseRunId,
+    queuedAtEpochMs: job.queuedAtEpochMs,
+  };
 }
 
 function attemptPayload(job: StageJobWork): StageAttemptPayload {
@@ -260,12 +286,14 @@ export function abandonStageJob(
   reason: StageJobAbandonReason,
 ): StageJobDecision<AbandonedStageJob, StageJobAbandoned> {
   const { lease, ...work } = job;
+  const engine = job.status === 'leased' ? job.engine : null;
   const nowEpochMs = clock.nowEpochMs();
   return {
     job: {
       ...work,
       status: 'abandoned',
       lease: { status: 'available', fencingToken: lease.fencingToken },
+      engine,
       reason,
       abandonedAtEpochMs: nowEpochMs,
     },
@@ -278,11 +306,15 @@ export function abandonStageJob(
   };
 }
 
-/** Grants a queued job to `runner` with its next fencing token, for `durationMs`. */
+/** Grants a queued job to `runner`, to run with `engine`, with its next token, for `durationMs`. */
 export function claimStageJob(
   job: StageJob,
   deps: { readonly clock: Clock; readonly ids: IdGenerator },
-  input: { readonly runner: RunnerId; readonly durationMs: LeaseDurationMs },
+  input: {
+    readonly runner: RunnerId;
+    readonly engine: EngineName;
+    readonly durationMs: LeaseDurationMs;
+  },
 ): Result<StageJobDecision<LeasedStageJob, StageJobClaimed>, StageJobNotClaimable> {
   if (job.status !== 'queued') {
     return err({
@@ -295,12 +327,12 @@ export function claimStageJob(
     throw new Error('A queued stage job has a lease that someone holds.');
   }
   return ok({
-    job: { ...job, status: 'leased', lease: lease.value },
+    job: { ...job, status: 'leased', lease: lease.value, engine: input.engine },
     event: {
       type: 'StageJobClaimed',
-      version: 2,
+      version: 3,
       occurredAtEpochMs: deps.clock.nowEpochMs(),
-      payload: eventPayload(job, lease.value),
+      payload: { ...eventPayload(job, lease.value), engine: input.engine },
     },
   });
 }
@@ -363,7 +395,9 @@ export function releaseStageJob(
   if (!leased.ok) {
     return leased;
   }
-  const { lease, ...work } = leased.value;
+  const { lease } = leased.value;
+  // Without the engine: whoever claims it next chooses its own.
+  const work: StageJobWork = workOf(leased.value);
   return ok({
     job: {
       ...work,

@@ -1,6 +1,7 @@
 // What agents' tool calls store, in memory, for tests of this package and of the server.
 import {
   capabilityFor,
+  defaultRunnerEngines,
   parseCapabilityLifetime,
   parseCommitId,
   parseFencingToken,
@@ -164,6 +165,7 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
     subject: { kind: 'ticket', ticketId: ticket.id },
     runId: RunId.generate(ids),
     stage: 'build',
+    role: 'builder',
     attempt: 1,
     baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
     baseRunId: null,
@@ -177,9 +179,9 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
     if (held === undefined) {
       throw new Error('Expected the job.');
     }
-    const { id, projectId, subject, runId, stage, attempt, baseCommit, baseRunId } = held;
+    const { id, projectId, subject, runId, stage, role, attempt, baseCommit, baseRunId } = held;
     jobs.add({
-      ...{ id, orgId, projectId, subject, runId, stage, attempt, baseCommit, baseRunId },
+      ...{ id, orgId, projectId, subject, runId, stage, role, attempt, baseCommit, baseRunId },
       queuedAtEpochMs: held.queuedAtEpochMs,
       status: 'queued',
       lease: { status: 'available', fencingToken: held.lease.fencingToken },
@@ -194,7 +196,7 @@ export async function anAgentRun(deps: { readonly clock: Clock; readonly ids: Id
         store: jobs.storeFor(orgId),
         leaseDurationMs: parsed(parseLeaseDuration(30_000)),
       },
-      { runnerId: RunnerId.generate(ids), traceId },
+      { runnerId: RunnerId.generate(ids), engines: defaultRunnerEngines, traceId },
     );
   /** Another runner's claim finds the job's lease run out and abandons the job. */
   const abandon = async (): Promise<void> => {

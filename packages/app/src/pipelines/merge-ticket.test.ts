@@ -1,4 +1,5 @@
 import {
+  simulatedEngine,
   claimStageJob,
   completeStageJob,
   createTicket,
@@ -108,7 +109,9 @@ async function anApprovedTicket(last: 'build' | 'qa' | 'human' = 'human') {
     }
     const holder = RunnerId.generate(ids);
     const durationMs = parsed(parseLeaseDuration(30_000));
-    const { job } = parsed(claimStageJob(queued, deps, { runner: holder, durationMs }));
+    const { job } = parsed(
+      claimStageJob(queued, deps, { runner: holder, engine: simulatedEngine, durationMs }),
+    );
     const { fencingToken } = job.lease;
     const change = { commit, diff: { filesChanged: 1, insertions: 1, deletions: 0 } };
     const result = { outcome: 'succeeded', change, test: { status: 'not_configured' } } as const;

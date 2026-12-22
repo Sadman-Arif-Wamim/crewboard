@@ -2,11 +2,14 @@ import {
   abandonStageJob,
   admitProgress,
   checkStageJobWrite,
+  claimableRoles,
   claimStageJob,
   completeStageJob,
+  engineFor,
   isOverdue,
   releaseStageJob,
   renewStageJobLease,
+  type EngineName,
   type LeaseClaim,
   type LeaseDurationMs,
   type LeaseExpired,
@@ -119,30 +122,50 @@ export function readJobTicket(
 
 /** What a claim got: a job and its lease, or nothing to do. */
 export type ClaimedJob =
-  | { readonly kind: 'claimed'; readonly job: LeasedStageJob; readonly eventSeq: number }
+  | {
+      readonly kind: 'claimed';
+      readonly job: LeasedStageJob;
+      /** The engine the runner must run it with: the role's first one it has. */
+      readonly engine: EngineName;
+      readonly eventSeq: number;
+    }
   | { readonly kind: 'none' };
 
 /**
- * Grants the organization's oldest queued job to the runner, for the configured duration. On the
- * way it abandons every job it meets whose lease ran out: its pipeline hears of it from the event
- * and queues a new attempt, above the old one's fencing token (ADR 0032).
+ * Grants the runner the organization's oldest queued job of a role it has an engine for, for the
+ * configured duration (ADR 0043). On the way it abandons every job it meets whose lease ran out,
+ * whatever engine that needs: its pipeline hears of it from the event and queues a new attempt,
+ * above the old one's fencing token (ADR 0032).
  */
 export function claimNextJob(
   deps: StageJobDeps & { readonly ids: IdGenerator; readonly leaseDurationMs: LeaseDurationMs },
-  input: { readonly runnerId: RunnerId; readonly traceId: string },
+  input: {
+    readonly runnerId: RunnerId;
+    /** The engines the runner says it can start now. */
+    readonly engines: readonly EngineName[];
+    readonly traceId: string;
+  },
 ): Promise<ClaimedJob> {
   return inUseCaseSpan(deps.tracer, 'claimNextJob', async () => {
-    let job = await deps.store.lockNextDue(deps.clock.nowEpochMs());
+    await deps.store.recordEngines(input.runnerId, input.engines);
+    const profile = await deps.store.agentProfile();
+    const roles = claimableRoles(profile, input.engines);
+    let job = await deps.store.lockNextDue(deps.clock.nowEpochMs(), roles);
     while (job !== undefined && isOverdue(job, deps.clock)) {
       const abandoned = abandonStageJob(job, deps.clock, 'lease_expired');
       await deps.store.saveAbandoned(abandoned.job, abandoned.event, input.traceId);
-      job = await deps.store.lockNextDue(deps.clock.nowEpochMs());
+      job = await deps.store.lockNextDue(deps.clock.nowEpochMs(), roles);
     }
     if (job === undefined) {
       return { kind: 'none' };
     }
+    const engine = engineFor(profile, job.role, input.engines);
+    if (engine === undefined) {
+      throw new Error('The store offered a stage job of a role the runner cannot fill.');
+    }
     const claim = claimStageJob(job, deps, {
       runner: input.runnerId,
+      engine,
       durationMs: deps.leaseDurationMs,
     });
     if (!claim.ok) {
@@ -154,7 +177,7 @@ export function claimNextJob(
       claim.value.event,
       input.traceId,
     );
-    return { kind: 'claimed', job: claim.value.job, eventSeq };
+    return { kind: 'claimed', job: claim.value.job, engine, eventSeq };
   });
 }
 

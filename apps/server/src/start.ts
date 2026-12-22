@@ -4,8 +4,10 @@ import { rm } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
   agentArtifactStoreIn,
+  agentProfileStoreIn,
   agentReviewStoreIn,
   checkDatabaseRole,
+  createAgentProfileReader,
   createDependencyReader,
   createEventStore,
   createIdempotentWrites,
@@ -174,6 +176,10 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         runReader: createRunReader({ pool: lazyPool, eventStore }),
         traceUrlTemplate: config.traceUrlTemplate,
         progressHub,
+        agentProfiles: {
+          reader: createAgentProfileReader({ pool: lazyPool }),
+          storeIn: (transaction) => agentProfileStoreIn(transaction, eventStore),
+        },
       },
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),

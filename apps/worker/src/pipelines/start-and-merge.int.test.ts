@@ -23,6 +23,7 @@ import {
   type TestPostgres,
 } from '@crewboard/db/testing';
 import {
+  defaultRunnerEngines,
   eventCatalogue,
   parseLeaseDuration,
   ticketIdOf,
@@ -200,7 +201,7 @@ async function aProject() {
   const claim = (): Promise<LeasedStageJob> =>
     eventually(async () => {
       const claimed = await inOrg((transaction) =>
-        claimNextJob(jobStore(transaction), { runnerId, traceId }),
+        claimNextJob(jobStore(transaction), { runnerId, engines: defaultRunnerEngines, traceId }),
       );
       if (claimed.kind === 'none') {
         throw new Error('No job is queued yet.');

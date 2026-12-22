@@ -5,6 +5,7 @@ import {
   createSeededRandom,
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
+import { simulatedEngine } from '../engine/engine.ts';
 import { parseCommitId } from '../project/repository.ts';
 import { parseFencingToken, parseLeaseDuration, type FencingToken } from '../lease/lease.ts';
 import type { StageJobResult } from './run-result.ts';
@@ -68,6 +69,7 @@ function aQueuedJob(
     subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
     runId: RunId.generate(ids),
     stage: 'build',
+    role: 'builder',
     attempt: 1,
     baseCommit,
     baseRunId: null,
@@ -78,16 +80,21 @@ function aQueuedJob(
 }
 
 function claimed(setup: ReturnType<typeof aSetup>, job = aQueuedJob(setup.ids)): LeasedStageJob {
-  return parsed(claimStageJob(job, setup.deps, { runner: setup.alice, durationMs })).job;
+  return parsed(
+    claimStageJob(job, setup.deps, { runner: setup.alice, engine: simulatedEngine, durationMs }),
+  ).job;
 }
 
 describe('claimStageJob', () => {
   it('grants the next token above the one the job started from, and records the claim', () => {
     const setup = aSetup();
     const job = aQueuedJob(setup.ids, token(7));
-    const claim = parsed(claimStageJob(job, setup.deps, { runner: setup.alice, durationMs }));
+    const claim = parsed(
+      claimStageJob(job, setup.deps, { runner: setup.alice, engine: simulatedEngine, durationMs }),
+    );
     expect(claim.job).toMatchObject({
       status: 'leased',
+      engine: 'sim',
       lease: {
         status: 'held',
         holder: setup.alice,
@@ -97,7 +104,7 @@ describe('claimStageJob', () => {
     });
     expect(claim.event).toEqual({
       type: 'StageJobClaimed',
-      version: 2,
+      version: 3,
       occurredAtEpochMs: startEpochMs,
       payload: {
         orgId: job.orgId,
@@ -109,6 +116,7 @@ describe('claimStageJob', () => {
         attempt: 1,
         runnerId: setup.alice,
         fencingToken: 8,
+        engine: 'sim',
       },
     });
   });
@@ -126,23 +134,24 @@ describe('claimStageJob', () => {
     const { job: abandoned } = abandonStageJob(leased, setup.clock, 'superseded');
     setup.clock.advanceMs(30_000);
     for (const job of [leased, done, abandoned]) {
-      expect(claimStageJob(job, setup.deps, { runner: setup.bob, durationMs }), job.status).toEqual(
-        {
-          ok: false,
-          error: {
-            code: 'StageJobNotClaimable',
-            message: 'The stage job is not waiting for a runner.',
-          },
+      expect(
+        claimStageJob(job, setup.deps, { runner: setup.bob, engine: simulatedEngine, durationMs }),
+        job.status,
+      ).toEqual({
+        ok: false,
+        error: {
+          code: 'StageJobNotClaimable',
+          message: 'The stage job is not waiting for a runner.',
         },
-      );
+      });
     }
   });
 });
 
 describe('queueStageJob', () => {
   function someWork(setup: ReturnType<typeof aSetup>) {
-    const { orgId, projectId, subject, runId, stage, baseRunId } = aQueuedJob(setup.ids);
-    return { orgId, projectId, subject, runId, stage, baseCommit, baseRunId };
+    const { orgId, projectId, subject, runId, stage, role, baseRunId } = aQueuedJob(setup.ids);
+    return { orgId, projectId, subject, runId, stage, role, baseCommit, baseRunId };
   }
 
   it('queues a stage’s first attempt, never leased, and records it', () => {
@@ -183,7 +192,9 @@ describe('queueStageJob', () => {
     const { job: retry } = queueStageJob(setup.deps, someWork(setup), ended);
     expect(retry.id).not.toBe(ended.id);
     expect(retry.attempt).toBe(2);
-    const claim = parsed(claimStageJob(retry, setup.deps, { runner: setup.bob, durationMs }));
+    const claim = parsed(
+      claimStageJob(retry, setup.deps, { runner: setup.bob, engine: simulatedEngine, durationMs }),
+    );
     expect([ended.lease.fencingToken, claim.job.lease.fencingToken]).toEqual([7, 8]);
   });
 });
@@ -240,6 +251,20 @@ describe('abandonStageJob', () => {
   });
 });
 
+describe('the engine of a job', () => {
+  it('stays with a job that ends, and is null for one no runner claimed', () => {
+    const setup = aSetup();
+    const leased = claimed(setup);
+    const claim = { holder: setup.alice, fencingToken: token(1) };
+    expect(
+      parsed(completeStageJob(leased, setup.clock, { ...claim, result: failedRun })).job.engine,
+    ).toBe('sim');
+    expect(abandonStageJob(leased, setup.clock, 'lease_expired').job.engine).toBe('sim');
+    const queued = aQueuedJob(setup.ids);
+    expect(abandonStageJob(queued, setup.clock, 'superseded').job.engine).toBeNull();
+  });
+});
+
 describe('the fenced writes', () => {
   it('refuses an unknown job', () => {
     const setup = aSetup();
@@ -262,7 +287,11 @@ describe('the fenced writes', () => {
     const stale = { holder: setup.alice, fencingToken: token(1) };
     const released = releaseStageJob(claimed(setup), setup.clock, { ...stale, reason: 'shutdown' });
     const second = parsed(
-      claimStageJob(parsed(released).job, setup.deps, { runner: setup.alice, durationMs }),
+      claimStageJob(parsed(released).job, setup.deps, {
+        runner: setup.alice,
+        engine: simulatedEngine,
+        durationMs,
+      }),
     );
     for (const result of [
       renewStageJobLease(second.job, setup.clock, { ...stale, durationMs }),
@@ -321,6 +350,7 @@ describe('the fenced writes', () => {
       lease: { status: 'available', fencingToken: 1 },
     });
     expect(released.job).not.toHaveProperty('completedBy');
+    expect(released.job).not.toHaveProperty('engine');
     expect(released.event).toMatchObject({
       type: 'StageJobReleased',
       version: 2,
@@ -329,8 +359,13 @@ describe('the fenced writes', () => {
     });
     // The next claim takes a higher token, so the released holder's token is stale for good.
     expect(
-      parsed(claimStageJob(released.job, setup.deps, { runner: setup.bob, durationMs })).job.lease
-        .fencingToken,
+      parsed(
+        claimStageJob(released.job, setup.deps, {
+          runner: setup.bob,
+          engine: simulatedEngine,
+          durationMs,
+        }),
+      ).job.lease.fencingToken,
     ).toBe(2);
   });
 

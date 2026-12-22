@@ -13,6 +13,7 @@ import {
   createSeededRandom,
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
+import { simulatedEngine } from '../engine/engine.ts';
 import { parseFencingToken, parseLeaseDuration } from '../lease/lease.ts';
 import { parseCommitId } from '../project/repository.ts';
 import { claimStageJob, type StageJobSubject } from '../stage-job/stage-job.ts';
@@ -45,6 +46,7 @@ function aLeasedJob(
     subject: subjectOf(ids),
     runId: RunId.generate(ids),
     stage: 'build',
+    role: 'builder' as const,
     attempt: 1,
     baseCommit: parsed(parseCommitId('c0ffee'.padEnd(40, '0'))),
     baseRunId: null,
@@ -58,7 +60,11 @@ function aLeasedJob(
         lease: { status: 'available', fencingToken: parsed(parseFencingToken(4)) },
       },
       { clock, ids },
-      { runner: RunnerId.generate(ids), durationMs: parsed(parseLeaseDuration(30_000)) },
+      {
+        runner: RunnerId.generate(ids),
+        engine: simulatedEngine,
+        durationMs: parsed(parseLeaseDuration(30_000)),
+      },
     ),
   );
   return { clock, work, job };

@@ -28,7 +28,9 @@ export const runFailureReasons = [
   'tests_failed',
   /** The stage's test command ran past its timeout and was stopped. */
   'tests_timed_out',
-  /** The agent could not be started, broke the protocol, or exited during the run. */
+  /** The runner could not start the engine it claimed the job with (ADR 0043). */
+  'engine_unavailable',
+  /** The agent broke the protocol, or exited during the run. */
   'agent_failed',
   /** The agent ran past a timeout and was stopped. */
   'agent_timed_out',

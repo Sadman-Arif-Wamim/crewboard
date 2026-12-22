@@ -6,12 +6,14 @@ import type {
   StageJobQueued,
 } from '@crewboard/domain';
 import type { StageJobId } from '@crewboard/kernel';
+import { readAgentProfileRow } from '../agent-profiles/agent-profile-rows.ts';
 import type { EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
 import { nullableStringField } from '../rows.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
 import { stageJobResultJson } from './stage-job-results.ts';
 import {
+  roleSql,
   stageAttemptPayloadJson,
   stageJobColumns,
   stageJobFrom,
@@ -19,8 +21,10 @@ import {
   subjectColumns,
 } from './stage-job-rows.ts';
 
-/** The version every event of a job is written at: 2, when a job may be a brief's (ADR 0037). */
+/** The version a job's events are written at: 2, when a job may be a brief's (ADR 0037). */
 const jobEventVersion = 2;
+/** A claim's says which engine runs the job too (ADR 0043). */
+const claimEventVersion = 3;
 
 /**
  * Inserts a queued job, a ticket's or a brief's, with what its workflow attaches, and records it.
@@ -40,15 +44,17 @@ export async function insertQueuedJob(
   await queryRunnerOf(transaction).query(
     `INSERT INTO stage_jobs (
        id, org_id, project_id, ticket_id, brief_id, run_id, stage, attempt, base_commit,
-       base_run_id, queued_at, status, fencing_token, notes, task_token, trace_id, traceparent
+       base_run_id, queued_at, status, fencing_token, notes, task_token, trace_id, traceparent,
+       role
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'queued', $12, $13, $14, $15, $16)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'queued', $12, $13, $14, $15, $16, $17)`,
     [
       ...[job.id, transaction.orgId, job.projectId, ...subjectColumns(job.subject)],
       ...[job.runId, job.stage, job.attempt, job.baseCommit, job.baseRunId],
       ...[new Date(job.queuedAtEpochMs), job.lease.fencingToken],
       ...[attachments.notes, Buffer.from(attachments.taskToken), traceId],
       eventStore.traceparentFor(traceId),
+      job.role,
     ],
   );
   const appended = await eventStore.append(transaction, {
@@ -64,14 +70,17 @@ export async function insertQueuedJob(
 }
 
 /**
- * The one statement a claim looks for a job with: the organization's oldest job that is queued or
- * whose lease ran out by `$2`, the app's clock. `SKIP LOCKED` passes over a job another claim has
- * locked, so two runners claiming at once never get the same one and neither waits. The status
- * list is stage_jobs_open_idx's, so the planner can use it.
+ * The one statement a claim looks for a job with: the organization's oldest job that is queued for
+ * a role in `$3`, those the runner has an engine for (ADR 0043), or whose lease ran out by `$2`, the
+ * app's clock. An overdue job is anyone's to abandon, or one whose only suitable runner died would
+ * stay leased. `SKIP LOCKED` passes over a job another claim has locked, so two runners claiming at
+ * once never get the same one and neither waits. The status list is stage_jobs_open_idx's, so the
+ * planner can use it.
  */
 export const nextDueSql = `SELECT ${stageJobColumns} FROM stage_jobs
 WHERE org_id = $1 AND status IN ('queued', 'leased')
-  AND (status = 'queued' OR lease_expires_at <= $2)
+  AND ((status = 'queued' AND ${roleSql} = ANY($3::text[]))
+    OR (status = 'leased' AND lease_expires_at <= $2))
 ORDER BY queued_at, id
 LIMIT 1
 FOR UPDATE SKIP LOCKED`;
@@ -122,10 +131,11 @@ export function stageJobStoreIn(
     payload: StageJobEventPayload,
     extra: { [key: string]: JsonValue },
     traceId: string,
+    version = jobEventVersion,
   ) => {
     const appended = await eventStore.append(transaction, {
       type,
-      version: jobEventVersion,
+      version,
       actor: { kind: 'runner', runnerId: payload.runnerId },
       traceId,
       payload: { ...stageJobPayloadJson(payload), ...extra },
@@ -137,8 +147,18 @@ export function stageJobStoreIn(
   };
 
   return {
-    lockNextDue: async (nowEpochMs) => {
-      const found = await runner.query(nextDueSql, [orgId, new Date(nowEpochMs)]);
+    recordEngines: async (runnerId, engines) => {
+      await runner.query(
+        `UPDATE runners SET engines = $3
+         WHERE org_id = $1 AND id = $2 AND engines IS DISTINCT FROM $3::text[]`,
+        [orgId, runnerId, engines],
+      );
+    },
+
+    agentProfile: () => readAgentProfileRow(runner, orgId),
+
+    lockNextDue: async (nowEpochMs, roles) => {
+      const found = await runner.query(nextDueSql, [orgId, new Date(nowEpochMs), roles]);
       const [row] = found.rows;
       return row === undefined ? undefined : stageJobFrom(row);
     },
@@ -163,7 +183,7 @@ export function stageJobStoreIn(
     saveClaim: async (job, previousToken, event, traceId) => {
       await update(
         `UPDATE stage_jobs SET status = 'leased', fencing_token = $4, lease_id = $5,
-           holder_runner_id = $6, lease_expires_at = $7, leased_at = $8
+           holder_runner_id = $6, lease_expires_at = $7, leased_at = $8, engine = $9
          WHERE org_id = $1 AND id = $2 AND fencing_token = $3 AND status = 'queued'`,
         [
           orgId,
@@ -174,9 +194,16 @@ export function stageJobStoreIn(
           job.lease.holder,
           new Date(job.lease.expiresAtEpochMs),
           new Date(event.occurredAtEpochMs),
+          event.payload.engine,
         ],
       );
-      return append('stage_job.claimed', event.payload, {}, traceId);
+      return append(
+        'stage_job.claimed',
+        event.payload,
+        { engine: event.payload.engine },
+        traceId,
+        claimEventVersion,
+      );
     },
 
     saveAbandoned: async (job, event, traceId) => {

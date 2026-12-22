@@ -49,6 +49,8 @@ const permanentFailures: ReadonlySet<StageFailureReason> = new Set([
   'repository_too_large',
   'branch_too_large',
 ]);
+// Not `engine_unavailable`: another runner may have an engine that works, and the one that failed
+// stops offering it (ADR 0043).
 
 function failed(reason: StageFailureReason): StageVerdict {
   return { kind: 'failed', reason, retryable: !permanentFailures.has(reason) };
@@ -155,6 +157,7 @@ export async function startAttempt(
       subject: { kind: 'ticket', ticketId },
       runId,
       stage,
+      role: role === 'qa' ? 'qa' : 'builder',
       baseCommit: input.base.commit,
       baseRunId: input.base.runId,
     },

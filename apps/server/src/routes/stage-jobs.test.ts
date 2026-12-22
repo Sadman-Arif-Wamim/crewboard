@@ -15,6 +15,8 @@ import {
 } from '@crewboard/app/testing';
 import type { RecordedResponse } from '@crewboard/db';
 import {
+  defaultRunnerEngines,
+  parseRoleEngines,
   parseCapabilityLifetime,
   parseCommitId,
   parseFencingToken,
@@ -261,6 +263,7 @@ async function aStageJobServer(): Promise<StageJobServer> {
           approvedBy: UserId.generate(ids),
           pairedAtEpochMs: clock.nowEpochMs(),
           lastSeenAtEpochMs: clock.nowEpochMs(),
+          engines: defaultRunnerEngines,
         },
         credential,
       );
@@ -274,6 +277,7 @@ async function aStageJobServer(): Promise<StageJobServer> {
         subject: { kind: 'ticket', ticketId: TicketId.generate(ids) },
         runId: RunId.generate(ids),
         stage: 'build',
+        role: 'builder',
         attempt: 1,
         baseCommit,
         baseRunId: null,
@@ -366,6 +370,7 @@ describe('POST /v1/orgs/{org_id}/stage-jobs/claim', () => {
         run_id: job.runId,
         stage: 'build',
         attempt: 1,
+        engine: 'sim',
         base_commit: baseCommit,
       },
       lease: {
@@ -374,6 +379,24 @@ describe('POST /v1/orgs/{org_id}/stage-jobs/claim', () => {
         lease_duration_ms: 30_000,
       },
     });
+  });
+
+  it('claims for the engines the runner names, and keeps what it said', async () => {
+    const roles = { planner: ['sim'], builder: ['alt-sim'], qa: ['sim'] };
+    setup.jobs.setProfile(setup.orgId, { revision: 1, engines: parsed(parseRoleEngines(roles)) });
+    const job = aJob();
+    // No body is what a runner of an earlier release sends: the simulated agent alone.
+    expect((await runnerWrite(alice, 'claim')).statusCode).toBe(204);
+    expect((await runnerWrite(alice, 'claim', { engines: [] })).statusCode).toBe(204);
+    const claimed = await runnerWrite(bob, 'claim', { engines: ['sim', 'alt-sim'] });
+    expect(claimed.json()).toMatchObject({ job: { id: job.id, engine: 'alt-sim' } });
+  });
+
+  it('refuses an engine name that is not one, claiming nothing', async () => {
+    aJob();
+    const refused = await runnerWrite(alice, 'claim', { engines: ['/usr/bin/agent --key=1'] });
+    expect(refused.json()).toMatchObject({ status: 422, code: 'InvalidEngineName' });
+    expect(setup.jobs.events).toEqual([]);
   });
 
   it('answers the trace the job was queued in, for the runner to continue', async () => {
