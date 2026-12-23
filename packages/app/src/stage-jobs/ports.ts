@@ -28,7 +28,7 @@ export interface JobTicket {
   readonly title: TicketTitle;
   readonly description: TicketDescription;
   readonly lane: Lane;
-  /** What the last check of the ticket's work found, when it sent the work back. */
+  /** What was said when the work was sent back, and why the last attempt at this build failed. */
   readonly notes: string | null;
 }
 

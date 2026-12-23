@@ -10,6 +10,7 @@ import {
   TicketStatus,
   type CommitId,
   type StageJob,
+  type RunFailureReason,
   type StageJobResult,
 } from '@crewboard/domain';
 import {
@@ -37,7 +38,13 @@ import {
   type PipelineRole,
   type TicketPosition,
 } from './move-ticket.ts';
-import { stageNotes, stageVerdict, startStageAttempt } from './stage-attempts.ts';
+import {
+  buildNotes,
+  maxStageNotesLength,
+  stageNotes,
+  stageVerdict,
+  startStageAttempt,
+} from './stage-attempts.ts';
 import { createInMemoryPipelines } from './test-support.ts';
 
 const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
@@ -383,6 +390,40 @@ describe('startStageAttempt', () => {
     expect(setup.attachments.get(parsed(unknown).jobId)?.notes).toBeNull();
   });
 
+  it('tells a retried build why the last attempt failed, beside what sent the work back', async () => {
+    const setup = aSetup();
+    const lastFailure =
+      'The last attempt at this build failed, and its changes were discarded:\n\nThe test command exited with code 1.\n\nnot ok 1 - greets';
+    const runId = runOf(parsed(await setup.enter(setup.ready, 'build')));
+    const first = parsed(await setup.start(runId));
+    expect(setup.attachments.get(first.jobId)?.notes).toBeNull();
+    setup.finish(first.jobId, testsFailed);
+    const second = parsed(await setup.start(runId));
+    expect(setup.attachments.get(second.jobId)?.notes).toBe(lastFailure);
+
+    // Any finished job may be what sent the work back; here it is the first attempt's.
+    setup.finish(second.jobId, testsFailed);
+    const returnedBy = { kind: 'job', jobId: first.jobId } as const;
+    const third = parsed(await setup.start(runId, 'build', { returnedBy }));
+    expect(setup.attachments.get(third.jobId)?.notes).toBe(
+      `The test command exited with code 1.\n\nnot ok 1 - greets\n\n${lastFailure}`,
+    );
+  });
+
+  it('tells a retried QA stage nothing of its own last attempt', async () => {
+    const setup = aSetup();
+    const build = parsed(await setup.enter(setup.ready, 'build'));
+    const runId = runOf(parsed(await setup.enter(build, 'qa')));
+    const first = parsed(await setup.start(runId, 'qa'));
+    setup.finish(first.jobId, {
+      ...{ outcome: 'failed', reason: 'agent_failed', message: 'Example.' },
+      ...{ change: null, test: null },
+    });
+    const second = parsed(await setup.start(runId, 'qa'));
+    expect(second.jobId).not.toBe(first.jobId);
+    expect(setup.attachments.get(second.jobId)?.notes).toBeNull();
+  });
+
   it('refuses a ticket that is missing, or that no longer works on the run', async () => {
     const setup = aSetup();
     const runId = runOf(parsed(await setup.enter(setup.ready, 'build')));
@@ -403,7 +444,7 @@ describe('what a job means for its ticket', () => {
     const runId = runOf(parsed(await setup.enter(setup.ready, 'build')));
     return setup.finish(parsed(await setup.start(runId)).jobId, result);
   }
-  const failedFor = (reason: 'agent_failed' | 'invalid_job'): StageJobResult => ({
+  const failedFor = (reason: RunFailureReason): StageJobResult => ({
     ...{ outcome: 'failed', reason, message: 'Example.', change: null, test: null },
   });
   const timedOut: StageJobResult = {
@@ -456,5 +497,60 @@ describe('what a job means for its ticket', () => {
   it('notes only the message of a check that printed nothing, or never ran', async () => {
     expect(stageNotes(await aFinishedJob(timedOut))).toBe('Too long.');
     expect(stageNotes(await aFinishedJob(failedFor('agent_failed')))).toBe('Example.');
+  });
+
+  describe('in a build’s notes', () => {
+    const heading = 'The last attempt at this build failed, and its changes were discarded:\n\n';
+    const failedWith = (outputTail: string) =>
+      aFinishedJob({
+        ...{ outcome: 'failed', reason: 'tests_failed', message: 'Example.', change: null },
+        test: { status: 'failed', exitCode: 1, durationMs: 5, outputTail },
+      });
+
+    it('counts only for a failure the next attempt can learn from', async () => {
+      for (const reason of ['empty_change', 'secret_in_change', 'agent_failed'] as const) {
+        const job = await aFinishedJob(failedFor(reason));
+        expect(buildNotes(null, job), reason).toBe(`${heading}Example.`);
+      }
+      expect(buildNotes(null, await aFinishedJob(timedOut))).toBe(`${heading}Too long.`);
+      for (const reason of ['engine_unavailable', 'agent_crashed', 'agent_silent'] as const) {
+        expect(buildNotes(null, await aFinishedJob(failedFor(reason))), reason).toBeNull();
+      }
+      expect(buildNotes('Greet in French.', await aFinishedJob(built))).toBe('Greet in French.');
+      expect(buildNotes('Greet in French.', undefined)).toBe('Greet in French.');
+      expect(buildNotes(null, undefined)).toBeNull();
+    });
+
+    it('is cut in the middle when it is too long, and never when it just fits', async () => {
+      const fits = 'x'.repeat(maxStageNotesLength);
+      expect(buildNotes(fits, undefined)).toBe(fits);
+      const cut = buildNotes(`start${fits}end`, undefined);
+      expect(cut).toHaveLength(maxStageNotesLength);
+      expect(cut).toMatch(/^startx+\n\[cut\]\nx+end$/);
+      // More of the end is kept, where a test run says what failed.
+      expect(cut?.indexOf('\n[cut]\n')).toBe(6_664);
+      const alone = buildNotes(null, await failedWith(`${fits}end`));
+      expect(alone).toHaveLength(maxStageNotesLength);
+      expect(alone?.startsWith(`${heading}Example.`)).toBe(true);
+      expect(alone?.endsWith('xend')).toBe(true);
+    });
+
+    it('leaves each side at least half of the room, and more when the other is short', async () => {
+      const long = 'x'.repeat(maxStageNotesLength);
+      const both = buildNotes(`start${long}`, await failedWith(`${long}end`)) ?? '';
+      expect(both).toHaveLength(maxStageNotesLength);
+      expect(both.startsWith('startx')).toBe(true);
+      expect(both.indexOf(`\n\n${heading}`)).toBe(9_999);
+      expect(both.endsWith('xend')).toBe(true);
+
+      const short = `${heading}Example.\n\nend`;
+      const longComment = buildNotes(`start${long}`, await failedWith('end')) ?? '';
+      expect(longComment).toHaveLength(maxStageNotesLength);
+      expect(longComment.endsWith(`x\n\n${short}`)).toBe(true);
+
+      const longOutput = buildNotes('Greet in French.', await failedWith(`${long}end`)) ?? '';
+      expect(longOutput).toHaveLength(maxStageNotesLength);
+      expect(longOutput.startsWith(`Greet in French.\n\n${heading}Example.`)).toBe(true);
+    });
   });
 });
