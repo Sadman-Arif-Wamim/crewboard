@@ -132,6 +132,11 @@ const wholeKeys: readonly RegExp[] = [
   ),
 ];
 
+/** Whether a part of `text` is shaped like a well-known kind of key. */
+export function holdsKeyShape(text: string): boolean {
+  return wholeKeys.some((pattern) => text.search(pattern) !== -1);
+}
+
 /** Endings that more text could make a key, or a longer one. */
 const unfinishedKeys: readonly RegExp[] = [
   new RegExp(
