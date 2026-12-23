@@ -73,6 +73,30 @@ export default defineConfig(
       ],
     },
   },
+  // The reference agent runs no programs and reaches files only over ACP, where the runner decides
+  // (ADR 0047). One file looks at the disk itself, for names alone: ACP cannot list a folder. It
+  // stays under the rule above.
+  {
+    files: ['apps/agent/src/**/*.ts'],
+    ignores: ['**/*.test.ts', 'apps/agent/src/listing.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              regex: '^(node:)?(child_process|cluster|worker_threads|vm)$',
+              message: 'The reference agent runs no programs.',
+            },
+            {
+              regex: '^(node:)?fs(/promises)?$',
+              message: 'Read and write files over ACP; only listing.ts lists their names.',
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Workflow code is replayed from history and must be deterministic (ADR 0004): no I/O, clock,
   // randomness or host APIs. Temporal's sandbox catches some of this at run time; these imports
   // are refused before then. Activities are referenced by type only, through proxyActivities.

@@ -1,0 +1,20 @@
+{
+  "name": "@crewboard/agent",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "typecheck": "node ../../node_modules/typescript7/bin/tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.15.0",
+    "@crewboard/kernel": "workspace:*",
+    "@modelcontextprotocol/client": "2.5.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@crewboard/role-contracts": "workspace:*"
+  }
+}

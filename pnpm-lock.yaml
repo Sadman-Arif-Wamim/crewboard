@@ -51,6 +51,25 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(terser@5.51.4)(yaml@2.9.1))
 
+  apps/agent:
+    dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: 2.15.0
+        version: 2.15.0(@modelcontextprotocol/server@2.5.0)(zod@4.6.7)
+      '@crewboard/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@modelcontextprotocol/client':
+        specifier: 2.5.0
+        version: 2.5.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@crewboard/role-contracts':
+        specifier: workspace:*
+        version: link:../../packages/role-contracts
+
   apps/runner:
     dependencies:
       '@agentclientprotocol/sdk':
