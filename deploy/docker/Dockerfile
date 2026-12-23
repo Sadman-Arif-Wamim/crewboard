@@ -43,6 +43,9 @@ RUN node apps/worker/src/bundle-workflows.ts /app/workflow-bundle.js
 FROM build-base AS runner-deps
 RUN pnpm install --frozen-lockfile --prod --filter "@crewboard/runner..."
 
+FROM build-base AS agent-deps
+RUN pnpm install --frozen-lockfile --prod --filter "@crewboard/agent..."
+
 # Shared by every final image: production mode, run as the image's unprivileged node user. Files
 # are copied as root, so the processes can read their code but not change it.
 FROM base AS runtime
@@ -136,9 +139,16 @@ COPY --from=runner-deps /app/apps/runner /app/apps/runner
 
 # The sandbox a runner's agents and tests run in (ADR 0045). Its launcher is root in the container,
 # with only the capabilities to start programs as node and to end them, and it refuses to run in a
-# container set up any other way than compose.yaml does. To run real agents, build an image from this
-# one that has their programs.
+# container set up any other way than compose.yaml does. It has the reference agent (ADR 0047) in a
+# folder of its own, with only the packages that agent needs; the runner's image does not. To run
+# other agents, build an image from this one that has their programs.
 FROM runner-files AS sandbox
+COPY --from=agent-deps /app/package.json /opt/crewboard-agent/package.json
+COPY --from=agent-deps /app/node_modules /opt/crewboard-agent/node_modules
+COPY --from=agent-deps /app/packages/kernel /opt/crewboard-agent/packages/kernel
+COPY --from=agent-deps /app/apps/agent/package.json /opt/crewboard-agent/apps/agent/package.json
+COPY --from=agent-deps /app/apps/agent/node_modules /opt/crewboard-agent/apps/agent/node_modules
+COPY --from=agent-deps /app/apps/agent/src /opt/crewboard-agent/apps/agent/src
 EXPOSE 7070
 CMD ["node", "apps/runner/src/sandbox/launcher-main.ts"]
 

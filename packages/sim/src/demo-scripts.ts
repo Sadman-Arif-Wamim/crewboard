@@ -279,24 +279,33 @@ const ticketScripts = tickets.map((ticket) => ({
   end: 'end_turn',
 }));
 
+const planOf = (planned: readonly DemoTicket[]) =>
+  call('propose_plan', {
+    tickets: planned.map((ticket) => ({
+      key: ticket.key,
+      title: ticket.title,
+      lane: ticket.lane,
+      // The line picks the ticket's script, as the simulated agent reads its prompt.
+      description: `${ticket.does}\n\nscript: ${scriptId(ticket)}`,
+      blocked_by: ticket.blockedBy,
+    })),
+  });
+
 /** The demo's scripts, as data the catalogue parses like any other. */
 export const demoScripts: readonly unknown[] = [
   {
     id: 'demo-plan',
     steps: [
       { kind: 'thought', text: 'I will split the brief into small tickets, in order.' },
-      call('propose_plan', {
-        tickets: tickets.map((ticket) => ({
-          key: ticket.key,
-          title: ticket.title,
-          lane: ticket.lane,
-          // The line picks the ticket's script, as the simulated agent reads its prompt.
-          description: `${ticket.does}\n\nscript: ${scriptId(ticket)}`,
-          blocked_by: ticket.blockedBy,
-        })),
-      }),
+      planOf(tickets),
       say(`Proposed a plan of ${String(tickets.length)} tickets.`),
     ],
+    end: 'end_turn',
+  },
+  // The first ticket alone, for a test in which another agent builds it.
+  {
+    id: 'demo-farewell-plan',
+    steps: [planOf([farewell]), say('Proposed a plan of one ticket.')],
     end: 'end_turn',
   },
   ...ticketScripts,

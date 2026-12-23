@@ -1,0 +1,41 @@
+# Only for the test that the reference agent builds a ticket in the real stack
+# (apps/web/e2e/real/reference-agent.e2e.ts): adds a fake model that plays one recording and refuses
+# any other request, and gives the runner the file that lists the agent. Used on top of
+# ../compose.yaml. The images never hold the fake.
+services:
+  fake-model:
+    profiles: [runner]
+    # The sandbox's image for Node.js and the agent's packages, but none of the sandbox's rights.
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: sandbox
+    init: true
+    user: node
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    # Not on the sandbox's network: only the runner's gateway leads here.
+    networks: [default]
+    working_dir: /opt/crewboard-agent/apps/agent/test-support
+    command: [node, fake-model/main.ts, recordings/farewell.json, --host, 0.0.0.0, --port, '11434']
+    volumes:
+      - ../../apps/agent/test-support:/opt/crewboard-agent/apps/agent/test-support:ro
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:11434/report').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  runner:
+    depends_on:
+      fake-model:
+        condition: service_healthy
+    environment:
+      CREWBOARD_RUNNER_CONFIG_FILE: /app/deploy/compose/fake-model/engines.json
+    volumes:
+      - ./fake-model:/app/deploy/compose/fake-model:ro
