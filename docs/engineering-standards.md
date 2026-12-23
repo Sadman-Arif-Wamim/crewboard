@@ -15,6 +15,7 @@ apps/                       composition roots: wire adapters to ports, nothing e
   server/                   HTTP and SSE adapter, MCP board tools
   worker/                   Temporal adapter, scheduler loop
   runner/                   ACP adapter, workspaces
+  agent/                    the reference agent, an engine a runner can start
   web/                      the board (React)
   cli/
 packages/

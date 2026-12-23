@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-22
 - Amends: [ADR 0043](0043-engines-and-agent-profiles.md), [ADR 0045](0045-agent-sandbox.md)
+- Amended by: [ADR 0047](0047-reference-agent-and-plain-settings.md), which gives plain settings a place of their own, `set_env`, where they are not redacted
 
 ## Context
 
