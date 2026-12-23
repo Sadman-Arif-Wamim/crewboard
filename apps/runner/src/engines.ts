@@ -13,6 +13,7 @@ import {
 import { err, ok, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
 import { allowlistedEnvironment } from './programs.ts';
+import { holdsKeyShape } from './redact.ts';
 import type { EngineSecrets } from './secrets-file.ts';
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -28,6 +29,12 @@ export interface ConfiguredEngine {
    * file, or else from its environment.
    */
   readonly passEnv: readonly string[];
+  /**
+   * Variables it gets with the values written in the file, such as its model's name. They are plain
+   * settings and no secrets (ADR 0047): the runner neither sends nor logs them, and does not look
+   * for them in what the engine says or changes.
+   */
+  readonly setEnv: Readonly<Record<string, string>>;
   /** The addresses it may reach from the sandbox, each `host:port` in lower case (ADR 0045). */
   readonly allowHosts: readonly string[];
 }
@@ -66,6 +73,7 @@ const fileSchema = z.strictObject({
         name: z.string(),
         command: z.array(z.string().min(1)).min(1),
         pass_env: z.array(z.string()).default([]),
+        set_env: z.record(z.string(), z.string()).default({}),
         allow_hosts: z.array(z.string()).max(64).default([]),
       }),
     )
@@ -81,7 +89,48 @@ export interface InvalidEngineFile {
 
 const invalid = (message: string) => err({ code: 'InvalidEngineFile' as const, message });
 
-/** Parses the runner's file: `{"engines":[{"name","command","pass_env","allow_hosts"}]}`. */
+/** A name or password written before the host of an address. */
+const addressWithLogin = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i;
+
+/** What is wrong with a variable the runner would give an engine by this name; undefined if fine. */
+function nameFault(name: string): string | undefined {
+  if (!variableName.test(name)) {
+    return 'is not a variable name.';
+  }
+  return name.toUpperCase().startsWith('CREWBOARD_')
+    ? 'is the runner’s own variable; an engine never gets those.'
+    : undefined;
+}
+
+/** What is wrong with an engine's plain settings; undefined if nothing is. Never says a value. */
+function settingsFault(
+  setEnv: Readonly<Record<string, string>>,
+  passEnv: readonly string[],
+): string | undefined {
+  for (const [at, [name, value]] of Object.entries(setEnv).entries()) {
+    // By position: someone may have swapped the name and the value.
+    const entry = `entry ${String(at + 1)}`;
+    const fault = nameFault(name);
+    if (fault !== undefined) {
+      return `${entry}: its name ${fault}`;
+    }
+    if (passEnv.includes(name)) {
+      return `${entry} is also in pass_env. Name it in one place, so it is clear which value is used.`;
+    }
+    if (value.includes('\0')) {
+      return `${entry}: its value holds a character that no variable can.`;
+    }
+    if (holdsKeyShape(value) || addressWithLogin.test(value)) {
+      return `${entry}: its value looks like a key or a password, and plain settings are not kept secret. Put it in the secrets file and name it in pass_env.`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Parses the runner's file:
+ * `{"engines":[{"name","command","pass_env","set_env","allow_hosts"}]}`.
+ */
 export function parseEngineFile(
   text: string,
 ): Result<readonly ConfiguredEngine[], InvalidEngineFile> {
@@ -95,13 +144,16 @@ export function parseEngineFile(
   const parsed = fileSchema.safeParse(json);
   if (!parsed.success) {
     const places = parsed.error.issues.map((issue) => {
-      const where = issue.path.map(String).join('.') || 'the file';
+      // Not past set_env: what follows it is a name the operator wrote, or a value in its place.
+      const settings = issue.path.indexOf('set_env');
+      const path = settings === -1 ? issue.path : issue.path.slice(0, settings + 1);
+      const where = path.map(String).join('.') || 'the file';
       return issue.code === 'unrecognized_keys'
         ? `${where} has a field that is not known`
         : `${where} is missing, empty, too long or of the wrong type`;
     });
     return invalid(
-      `${[...new Set(places)].join('; ')}. Each engine has a name, a command (a list of the program and its arguments) and, if it needs any, pass_env (a list of variable names) and allow_hosts (a list of host:port).`,
+      `${[...new Set(places)].join('; ')}. Each engine has a name, a command (a list of the program and its arguments) and, if it needs any, pass_env (a list of variable names), set_env (an object of variable names to plain values) and allow_hosts (a list of host:port).`,
     );
   }
   const engines: ConfiguredEngine[] = [];
@@ -128,14 +180,14 @@ export function parseEngineFile(
       );
     }
     for (const [at, variable] of entry.pass_env.entries()) {
-      if (!variableName.test(variable)) {
-        return invalid(`${where}.pass_env.${String(at)} is not a variable name.`);
+      const fault = nameFault(variable);
+      if (fault !== undefined) {
+        return invalid(`${where}.pass_env.${String(at)} ${fault}`);
       }
-      if (variable.toUpperCase().startsWith('CREWBOARD_')) {
-        return invalid(
-          `${where}.pass_env.${String(at)} is the runner’s own variable; an engine never gets those.`,
-        );
-      }
+    }
+    const fault = settingsFault(entry.set_env, entry.pass_env);
+    if (fault !== undefined) {
+      return invalid(`${where}.set_env, ${fault}`);
     }
     const allowHosts = entry.allow_hosts.map((address) => address.toLowerCase());
     for (const [at, address] of allowHosts.entries()) {
@@ -147,6 +199,7 @@ export function parseEngineFile(
     }
     engines.push({
       ...{ name: name.value, command: [program, ...args], passEnv: entry.pass_env, allowHosts },
+      setEnv: entry.set_env,
     });
   }
   return ok(engines);
@@ -211,6 +264,7 @@ export async function checkEngine(
     command: [path, ...args],
     env: {
       ...allowlistedEnvironment(host, [], place.baseEnvironment),
+      ...allowlistedEnvironment(engine.setEnv, Object.keys(engine.setEnv), []),
       ...allowlistedEnvironment(given, engine.passEnv, []),
     },
     builtIn: false,

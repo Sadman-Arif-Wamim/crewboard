@@ -39,8 +39,14 @@ describe('parseEngineFile', () => {
     ).toEqual({
       ok: true,
       value: [
-        { name: 'alt-sim', command: [process.execPath, '--acp'], passEnv: [], allowHosts: [] },
-        { name: 'other', command: ['agent'], passEnv: ['A_KEY'], allowHosts: [] },
+        {
+          ...{ name: 'alt-sim', command: [process.execPath, '--acp'] },
+          ...{ passEnv: [], setEnv: {}, allowHosts: [] },
+        },
+        {
+          ...{ name: 'other', command: ['agent'] },
+          ...{ passEnv: ['A_KEY'], setEnv: {}, allowHosts: [] },
+        },
       ],
     });
   });
@@ -71,6 +77,31 @@ describe('parseEngineFile', () => {
     const place = { ...on(host), baseEnvironment: [] };
     const checked = await checkEngine(engine, host, { warn: () => undefined }, place);
     expect(checked?.env).toEqual({ EXAMPLE_KEY: 'example-value' });
+  });
+
+  it('reads an engine’s plain settings', () => {
+    const set_env = { MODEL_NAME: 'example-model:7b', MODEL_URL: 'http://ollama:11434', EMPTY: '' };
+    expect(engineOf({ ...altSim, set_env }).setEnv).toEqual(set_env);
+  });
+
+  it.each([
+    ['a name that is not one', { [`KEY=${misplaced}`]: 'x' }, 'not a variable name'],
+    ['the runner’s own variable', { Crewboard_Runner_X: misplaced }, 'never gets those'],
+    ['a name that is in pass_env too', { EXAMPLE_KEY: misplaced }, 'also in pass_env'],
+    ['a NUL', { MODEL_NAME: `${misplaced}\0` }, 'no variable can'],
+    ['a value shaped like a key', { KEY: `sk-${misplaced}-0123456789` }, 'secrets file'],
+    ['an address with a password', { URL: `https://me:${misplaced}@example.com` }, 'secrets file'],
+    ['a value that is not text', { [misplaced]: 5 }, 'of the wrong type'],
+  ])('refuses %s in plain settings, saying where and never what', (_what, wrong, why) => {
+    const set_env = { FINE: 'yes', ...wrong };
+    const parsed = parseEngineFile(fileOf({ ...altSim, pass_env: ['EXAMPLE_KEY'], set_env }));
+    const message = parsed.ok ? '' : parsed.error.message;
+    expect(message).toContain('engines.0.set_env');
+    expect(message).toContain(why);
+    if (!message.includes('wrong type')) {
+      expect(message).toContain('entry 2');
+    }
+    expect(message).not.toContain(misplaced);
   });
 
   it('accepts a file that lists none', () => {
@@ -157,6 +188,21 @@ describe('with files on disk', () => {
       keys: [{ variable: 'EXAMPLE_KEY', value: 'example-value' }],
       allowHosts: [],
     });
+    expect(logged).toEqual([]);
+  });
+
+  it('gives an engine its plain settings, and counts none of them as a secret or a key', async () => {
+    const set_env = { MODEL_NAME: 'example-plain-value' };
+    const engine = engineOf({ ...altSim, pass_env: ['EXAMPLE_KEY'], set_env });
+    const host = { EXAMPLE_KEY: 'example-value', MODEL_NAME: 'the host’s own' };
+    const checked = await checkEngine(engine, host, log, { ...on(host), baseEnvironment: [] });
+    expect(checked?.env).toEqual({
+      EXAMPLE_KEY: 'example-value',
+      MODEL_NAME: 'example-plain-value',
+    });
+    expect(checked?.keys.map(({ variable }) => variable)).toEqual(['EXAMPLE_KEY']);
+    expect(checked?.secrets).toContain('example-value');
+    expect(checked?.secrets).not.toContain('example-plain-value');
     expect(logged).toEqual([]);
   });
 
