@@ -84,7 +84,7 @@ On first start it asks to pair and logs a pairing code: approve it on the Agents
 
 Agents, and the tests of the projects they change, run in the `sandbox` container, never in the runner's ([ADR 0045](../../docs/adr/0045-agent-sandbox.md)). It starts with the runner. It holds no credential, its system is read-only, and a program in it can use at most 2 GiB of memory, 2 processors and 512 processes. Its network has only the runner on it. This needs **Docker Engine 28 or later** (`docker version` shows the server's): an older one does not know the network's isolated mode.
 
-To run a real agent, put its program in an image built from the sandbox's, and name that image for the `sandbox` service in a Compose file of your own:
+The image holds one real agent, the [reference agent](#the-reference-agent). To run another, put its program in an image built from the sandbox's, and name that image for the `sandbox` service in a Compose file of your own:
 
 ```dockerfile
 FROM crewboard-sandbox:local
@@ -126,7 +126,38 @@ docker compose -f deploy/compose/compose.yaml --profile runner run --rm --no-dep
 
 PowerShell has no `<`: there, start the line with `Get-Content -Raw engine-keys.json |` instead. Then delete your copy, and set `CREWBOARD_RUNNER_SECRETS_FILE` to `/var/lib/crewboard-runner/engine-keys.json` on the `runner` service. Deleting the `runner-data` volume deletes the keys too.
 
-A value must have at least 8 characters, and a name may not also be set in the runner's environment. The runner takes the values out of all it sends to the server, and fails a run with `secret_in_change`, pushing nothing, when its change holds one. That goes for every variable in `pass_env`, so put plain settings, such as an address the project may also mention, in your sandbox image with `ENV` instead.
+A value must have at least 8 characters, and a name may not also be set in the runner's environment. The runner takes the values out of all it sends to the server, and fails a run with `secret_in_change`, pushing nothing, when its change holds one. That goes for every variable in `pass_env`, so put plain settings, such as an address the project may also mention, in the engine's `set_env` instead: an object of names and values, which are not redacted. The runner refuses one that looks like a key.
+
+#### The reference agent
+
+crewboard's own agent builds tickets with a model you run yourself, or one behind an OpenAI-compatible API ([ADR 0047](../../docs/adr/0047-reference-agent-and-plain-settings.md)). It only builds so far, so choose it for the builder's role alone on the Agents page. **It has not been tried with a real model yet:** its tests use a fake one, whose replies were written by hand.
+
+```json
+{
+  "engines": [
+    {
+      "name": "reference",
+      "command": ["node", "/opt/crewboard-agent/apps/agent/src/main.ts"],
+      "set_env": {
+        "MODEL_PROVIDER": "ollama",
+        "MODEL_URL": "http://ollama:11434",
+        "MODEL_NAME": "qwen2.5-coder:7b"
+      },
+      "allow_hosts": ["ollama:11434"]
+    }
+  ]
+}
+```
+
+| Variable               | What it is                                                                                                                             |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `MODEL_PROVIDER`       | `ollama`, or `openai` for a server with an OpenAI-compatible API                                                                       |
+| `MODEL_URL`            | Where the API starts: `http://ollama:11434`, or `https://api.example.com/v1`. `allow_hosts` must list its host and port                |
+| `MODEL_NAME`           | The model, by the name its server knows                                                                                                |
+| `MODEL_CONTEXT_TOKENS` | How much one question and its reply may take, 16384 unless set. No more than the model has, nor, with `openai`, than its server allows |
+| `MODEL_API_KEY`        | Its key, if it needs one. Put it in the secrets file and name it in `pass_env`, never in `set_env`                                     |
+
+The stack has no Ollama of its own yet: `ollama` stands for a service in a Compose file of yours, on the runner's default network.
 
 A project's tests have no network at all, except to servers they start themselves on `localhost`, so they cannot install dependencies.
 
@@ -142,4 +173,4 @@ The server and the worker send OpenTelemetry traces to this stack's Jaeger with 
 
 `CREWBOARD_SANDBOX_TEST=true pnpm exec vitest run --project integration deploy/compose/sandbox.int.test.ts` runs a hostile agent in the sandbox, and beside the runner to show its attacks are real. It needs the stack running and the `runner` and `sandbox` images built, and CI runs it too.
 
-With the stack running, `pnpm test:integration` checks that every service answers on its port. The worker's integration tests that run an outbox dispatcher start a Postgres of their own with Testcontainers, so they also need Docker, and use the stack's Temporal: the stack's worker delivers every event in the stack's database, and would take theirs. `pnpm --filter @crewboard/web run test:e2e:real` starts the stack itself, then checks in Chromium that the worker and server are healthy and that a person can sign up and sign in with a virtual passkey and see the empty board. It also has an engine print a made-up key everywhere it can, and searches the databases, logs, traces and API for it; that test and the phase 1 gate replace the stack's runner. CI runs the stack and both test suites on amd64 and arm64 for every pull request.
+With the stack running, `pnpm test:integration` checks that every service answers on its port. The worker's integration tests that run an outbox dispatcher start a Postgres of their own with Testcontainers, so they also need Docker, and use the stack's Temporal: the stack's worker delivers every event in the stack's database, and would take theirs. `pnpm --filter @crewboard/web run test:e2e:real` starts the stack itself, then checks in Chromium that the worker and server are healthy and that a person can sign up and sign in with a virtual passkey and see the empty board. It also has an engine print a made-up key everywhere it can, and searches the databases, logs, traces and API for it, and has the reference agent build a ticket with a fake model whose replies were written by hand. Those two tests and the phase 1 gate replace the stack's runner. CI runs the stack and both test suites on amd64 and arm64 for every pull request.
