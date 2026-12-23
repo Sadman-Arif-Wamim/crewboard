@@ -1,0 +1,14 @@
+{
+  "engines": [
+    {
+      "name": "reference",
+      "command": ["node", "/opt/crewboard-agent/apps/agent/src/main.ts"],
+      "set_env": {
+        "MODEL_PROVIDER": "ollama",
+        "MODEL_URL": "http://fake-model:11434",
+        "MODEL_NAME": "example-model:7b"
+      },
+      "allow_hosts": ["fake-model:11434"]
+    }
+  ]
+}
