@@ -10,5 +10,8 @@ docs/.vitepress/cache/
 packages/sdk/openapi.json
 packages/sdk/src/generated/
 
+# Written by the fake model with --update, one line of a prompt per line.
+apps/agent/test-support/recordings/*.json
+
 # Copied verbatim from the Contributor Covenant; keep its upstream formatting.
 CODE_OF_CONDUCT.md
