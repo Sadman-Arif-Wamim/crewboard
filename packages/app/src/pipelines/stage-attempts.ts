@@ -98,6 +98,60 @@ export function stageNotes(job: StageJob): string | null {
   return output === '' ? message : `${message}\n\n${output}`;
 }
 
+/** The most characters a job's notes may hold: what their column takes. */
+export const maxStageNotesLength = 20_000;
+const lastAttemptHeading = 'The last attempt at this build failed, and its changes were discarded:';
+const cutMark = '\n[cut]\n';
+
+/**
+ * Failures the next attempt can learn from. The rest say how the agent or its runner broke down,
+ * which is nothing to do with the work.
+ */
+const tellingFailures: ReadonlySet<StageFailureReason> = new Set([
+  'tests_failed',
+  'tests_timed_out',
+  'empty_change',
+  'secret_in_change',
+  'agent_failed',
+]);
+
+/** `text` in at most `max` characters: its start, which says what it is, and more of its end. */
+function shortened(text: string, max: number): string {
+  if (text.length <= max) {
+    return text;
+  }
+  const kept = max - cutMark.length;
+  const start = Math.floor(kept / 3);
+  return `${text.slice(0, start)}${cutMark}${text.slice(start - kept)}`;
+}
+
+/**
+ * What a build's agent is told: why the work came back to it, if it did, and why the last attempt
+ * at this build failed, if one did. The second is added and never replaces the first. When both
+ * are too long together, each keeps at least half of the room. All of it is untrusted text.
+ */
+export function buildNotes(sentBack: string | null, previous: StageJob | undefined): string | null {
+  const reason =
+    previous?.status === 'completed' && previous.result?.outcome === 'failed'
+      ? previous.result.reason
+      : undefined;
+  const failure =
+    previous === undefined || reason === undefined || !tellingFailures.has(reason)
+      ? null
+      : stageNotes(previous);
+  if (failure === null) {
+    return sentBack === null ? null : shortened(sentBack, maxStageNotesLength);
+  }
+  const last = `${lastAttemptHeading}\n\n${failure}`;
+  if (sentBack === null) {
+    return shortened(last, maxStageNotesLength);
+  }
+  const room = maxStageNotesLength - 2;
+  const half = room / 2;
+  const first = shortened(sentBack, Math.max(half, room - last.length));
+  return `${first}\n\n${shortened(last, room - first.length)}`;
+}
+
 /** An attempt waits for a new job, or the stage was already decided by one. */
 export type StartedAttempt =
   | { readonly kind: 'queued'; readonly jobId: StageJobId }
@@ -123,7 +177,7 @@ export interface AttemptInput extends PipelineTicket {
  * An earlier attempt's job that is still open is abandoned first: whoever waited for it has given
  * up. If an earlier attempt already decided the stage, such as one whose result was committed
  * just as its wait timed out, its verdict stands and no job is queued. `notesOf` reads what the
- * job's agent is told of why the work came back.
+ * job's agent is told of why the work came back; a build is also told why its last attempt failed.
  */
 export async function startAttempt(
   deps: PipelineDeps,
@@ -163,12 +217,9 @@ export async function startAttempt(
     },
     previous,
   );
-  await deps.store.queueJob(
-    job,
-    event,
-    { notes: await notesOf(), taskToken: input.taskToken },
-    traceId,
-  );
+  const sentBack = await notesOf();
+  const notes = role === 'build' ? buildNotes(sentBack, previous) : sentBack;
+  await deps.store.queueJob(job, event, { notes, taskToken: input.taskToken }, traceId);
   return ok({ kind: 'queued', jobId: job.id });
 }
 

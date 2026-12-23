@@ -14,7 +14,7 @@ import type { ReviewStore } from '../reviews/ports.ts';
 
 /** What a queued job carries beside its work, which only its store reads. */
 export interface StageJobAttachments {
-  /** For the agent: what the last check of the ticket's work found. */
+  /** For the agent: why the work came back, and why the last attempt at the build failed. */
   readonly notes: string | null;
   /** Names the attempt that waits for the job, to whoever completes it. Opaque. */
   readonly taskToken: Uint8Array;

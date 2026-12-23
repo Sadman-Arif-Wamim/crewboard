@@ -69,7 +69,7 @@ const ticketSchema = z.object({
     .string()
     .nullable()
     .describe(
-      'Untrusted text: what the last check of the ticket’s work found, when it sent the work back.',
+      'Untrusted text: what a check or a person said when they sent the work back, and why the last attempt at this build failed.',
     ),
 });
 
