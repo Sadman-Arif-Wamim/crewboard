@@ -98,7 +98,7 @@ describe('runAgent', () => {
     );
   }, 30_000);
 
-  it('tells the agent the job’s stage and attempt in session/new', async () => {
+  it('tells the agent the job’s stage, attempt and changed files in session/new', async () => {
     // Answers initialize, keeps session/new's _meta in a file, and exits.
     const agent = `
       const { createInterface } = require('node:readline');
@@ -116,12 +116,13 @@ describe('runAgent', () => {
     await runAgent(
       options({
         engine: anEngine([process.execPath, '-e', agent]),
-        job: { stage: 'qa', attempt: 2 },
+        job: { stage: 'qa', attempt: 2, changedFiles: { names: ['a.js'], total: 3 } },
       }),
     );
     expect(JSON.parse(await readFile(join(workspace, 'meta.json'), 'utf8'))).toMatchObject({
       'crewboard/stage': 'qa',
       'crewboard/attempt': 2,
+      'crewboard/changed_files': { names: ['a.js'], total: 3 },
     });
   }, 30_000);
 
