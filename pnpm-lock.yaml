@@ -56,6 +56,9 @@ importers:
       '@agentclientprotocol/sdk':
         specifier: 2.15.0
         version: 2.15.0(@modelcontextprotocol/server@2.5.0)(zod@4.6.7)
+      '@crewboard/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@crewboard/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
