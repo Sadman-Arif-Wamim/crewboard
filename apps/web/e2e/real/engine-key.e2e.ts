@@ -137,12 +137,19 @@ test('an engine’s key is nowhere in the database, the logs, the traces or the 
   await expect(page.getByRole('link', { name: 'See the tickets on the board' })).toBeVisible();
 
   progress.step = 'waiting for the change to reach review';
+  // A blocked ticket stays blocked, so the wait ends there too.
   await expect
-    .poll(async () => (await ticketsOf(page, progress)).map(({ status }) => status), {
-      ...{ timeout: pipelineTimeoutMs, intervals: [2_000] },
-    })
-    .toEqual(['in_review']);
-  const [ticket] = await ticketsOf(page, progress);
+    .poll(
+      async () => {
+        const [first] = await ticketsOf(page, progress);
+        return first?.status === 'in_review' || first?.status === 'blocked';
+      },
+      { timeout: pipelineTimeoutMs, intervals: [2_000] },
+    )
+    .toBe(true);
+  const tickets = await ticketsOf(page, progress);
+  expect(tickets.map(({ status }) => status)).toEqual(['in_review']);
+  const [ticket] = tickets;
   const ticketId = ticket?.id ?? '';
   const jobs = await jobsOfTicket(page, progress, ticketId);
   // The first build fails, so its error output is reported; the second one's tests print the key.

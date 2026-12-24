@@ -307,9 +307,34 @@ export async function approveUntilDone(
 const jobLine = (who: string, job: GateJob) =>
   `  ${who}: stage ${job.stage}, attempt ${String(job.attempt)}, ${job.status} ${job.outcome ?? ''}`;
 
+/** Asked for with psql, since the API does not show why a run failed or what its tests printed. */
+const failuresQuery = `
+SELECT concat(
+  'stage ', stage, ', attempt ', attempt, ': ', result->>'reason', ': ', result->>'message', E'\\n',
+  result->'test'->>'output_tail'
+)
+FROM stage_jobs
+WHERE project_id = :'project' AND result->>'outcome' = 'failed'
+ORDER BY queued_at;
+`;
+
+/** Why each failed run of the project failed, with the end of what its tests printed. */
+function failuresOf(projectId: string): Promise<string> {
+  return dockerCompose(
+    [
+      ...['exec', '-T', 'postgres', 'sh', '-ec'],
+      'psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-psqlrc --quiet --tuples-only --no-align --set=ON_ERROR_STOP=1 --set=project="$1"',
+      ...['sh', projectId],
+    ],
+    {},
+    { input: failuresQuery },
+  );
+}
+
 /**
- * Says where the gate stopped: its step, the board, every job, and the end of the worker's and
- * the runner's logs. Each part is reported even when another cannot be read.
+ * Says where the gate stopped: its step, the board, every job, why jobs failed, and the end of the
+ * worker's, the runner's and the sandbox's logs. Each part is reported even when another cannot be
+ * read.
  */
 export async function report(page: Page, progress: Progress): Promise<void> {
   const lines = [`The gate stopped at: ${progress.step}`];
@@ -336,8 +361,12 @@ export async function report(page: Page, progress: Progress): Promise<void> {
         lines.push(...jobs.map((job) => jobLine(ticket.title, job)));
       }
     });
+    const { projectId } = progress;
+    await part('Why jobs failed', async () => {
+      lines.push('Why jobs failed:', await failuresOf(projectId));
+    });
   }
-  for (const service of ['worker', 'runner']) {
+  for (const service of ['worker', 'runner', 'sandbox']) {
     await part(`The ${service}’s log`, async () => {
       const log = await dockerCompose(['logs', '--no-color', '--tail=60', service]);
       lines.push(`Last lines of the ${service}:`, log);
