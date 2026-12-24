@@ -1,78 +1,25 @@
 import { releasedContracts } from '@crewboard/role-contracts';
 import { err, ok } from '@crewboard/kernel';
 import { describe, expect, it } from 'vitest';
-import { createAsker } from '../ask.ts';
-import { defaultLimits, type RunLimits } from '../limits.ts';
+import { aRun, aWorkspace, block, prompt, type RunOptions } from '../../test-support/role-run.ts';
 import type { Workspace } from '../workspace.ts';
-import { applyEdits, builderTools, runBuilder, type PlanEntry } from './builder.ts';
-
-const markerId = 'example-id';
-const prompt = 'You are working on one ticket.\n\n<ticket-0>\nTitle: Say goodbye\n</ticket-0>';
-
-/** A workspace in memory. A name in `refused` may not be written. */
-function aWorkspace(files: Record<string, string>, refused: readonly string[] = []) {
-  const texts = new Map(Object.entries(files));
-  const names = [...texts.keys()];
-  const workspace: Workspace = {
-    names,
-    cut: false,
-    read: (name) => Promise.resolve(texts.get(name)),
-    refusalOf: (name) => Promise.resolve(refused.includes(name) ? 'it is refused.' : undefined),
-    write: (name, text) => {
-      texts.set(name, text);
-      return Promise.resolve(ok(undefined));
-    },
-  };
-  return { workspace, texts };
-}
+import { runBuilder } from './builder.ts';
+import { ticketTools } from './role.ts';
 
 /** Runs the builder with a model that gives these replies in turn. */
 async function build(
   replies: readonly unknown[],
-  { workspace, texts }: ReturnType<typeof aWorkspace>,
-  options: { limits?: Partial<RunLimits>; contextTokens?: number } = {},
+  files: ReturnType<typeof aWorkspace>,
+  options: RunOptions = {},
 ) {
-  const questions: { name: string; text: string }[] = [];
-  const said: string[] = [];
-  const plans: (readonly PlanEntry[])[] = [];
-  const calls: unknown[][] = [];
-  const limits = { ...defaultLimits, ...options.limits };
-  const asker = createAsker({
-    model: {
-      ask: ({ name, messages }) => {
-        const reply = replies[questions.length];
-        questions.push({ name, text: messages[1]?.content ?? '' });
-        return Promise.resolve(ok({ kind: 'whole', text: JSON.stringify(reply ?? null) }));
-      },
-    },
-    limits,
-    contextTokens: options.contextTokens ?? 16_384,
-    begin: () => Promise.resolve({ beat: () => undefined, end: () => Promise.resolve() }),
-    signal: new AbortController().signal,
-  });
-  const run = await runBuilder({
-    ...{ prompt, markerId, asker, workspace, limits },
-    say: (text) => {
-      said.push(text);
-      return Promise.resolve();
-    },
-    showPlan: (entries) => {
-      plans.push(entries);
-      return Promise.resolve();
-    },
-    callTool: (tool, args) => {
-      calls.push([tool, args]);
-      return Promise.resolve();
-    },
-  });
-  return { run, questions, said, plans, calls, texts };
+  const { deps, ...seen } = aRun(replies, files, options);
+  return { run: await runBuilder(deps), ...seen, texts: files.texts };
 }
 
 const planOf = (...paths: string[]) => ({
   summary: 'Adds a farewell.',
   steps: paths.map((path) => ({ path, change: `Change ${path}.` })),
 });
-const block = (tag: string, text: string) => `<${tag}-${markerId}>\n${text}\n</${tag}-${markerId}>`;
 
 describe('the builder', () => {
   it('chooses files, plans, writes a file a question, and tells the board', async () => {
@@ -120,7 +67,7 @@ describe('the builder', () => {
 
   it('calls only tools that every released builder contract gives', () => {
     for (const { tools } of releasedContracts.builder) {
-      expect(tools).toEqual(expect.arrayContaining([...builderTools]));
+      expect(tools).toEqual(expect.arrayContaining([...ticketTools]));
     }
   });
 
@@ -198,25 +145,5 @@ describe('the builder', () => {
     });
     expect(run).toEqual(err(error));
     expect(calls).toEqual([]);
-  });
-});
-
-describe('applyEdits', () => {
-  it('makes edits one after the other, taking the replacement as it is written', () => {
-    const edits = [
-      { find: 'one', replace: '$& two' },
-      { find: 'two', replace: 'three' },
-    ];
-    expect(applyEdits('one\n', edits)).toEqual({ text: '$& three\n' });
-  });
-
-  it.each([
-    ['is missing', 'b', 'b', 'is not in the file'],
-    ['is empty', '', 'b', 'is not in the file'],
-    ['is there twice, overlapping', 'aa', 'b', 'more than once'],
-    ['is replaced by itself', 'aaa', 'aaa', 'change nothing'],
-  ])('refuses a passage that %s', (_what, find, replace, why) => {
-    const result = applyEdits('aaa', [{ find, replace }]);
-    expect('problem' in result ? result.problem : '').toContain(why);
   });
 });
