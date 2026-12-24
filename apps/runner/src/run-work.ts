@@ -154,6 +154,39 @@ export async function commitWork(
   return { kind: 'committed', commit: commit.value, diff: diffStatsOf(numstat) };
 }
 
+/** The most files a QA agent is told of, and the most characters their names may take together. */
+const maxToldFiles = 200;
+const maxToldCharacters = 8 * 1024;
+
+/** What the work a QA agent checks added or changed: the first names, and how many there are. */
+export interface ChangedFiles {
+  /** Relative to the project, with forward slashes. Whoever did the work chose them: untrusted. */
+  readonly names: readonly string[];
+  readonly total: number;
+}
+
+/** The files that differ between where the ticket's branch left `main` and the job's base commit. */
+export async function changedFiles(
+  git: Git,
+  checkout: RunCheckout,
+  signal: AbortSignal,
+): Promise<ChangedFiles> {
+  const printed = await git.run(
+    [
+      ...['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d'],
+      ...[checkout.pipelineCommit, checkout.baseCommit],
+    ],
+    { signal, env: inCheckout(checkout), maxOutputBytes: maxRawDiffBytes },
+  );
+  const all = printed.split('\0').filter((name) => name !== '');
+  let characters = 0;
+  const names = all.slice(0, maxToldFiles).filter((name) => {
+    characters += name.length;
+    return characters <= maxToldCharacters;
+  });
+  return { names, total: all.length };
+}
+
 /** Writes a bundle of the run's branch, needing only the base commit, to `path`. */
 export async function bundleBranch(
   git: Git,

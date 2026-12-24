@@ -12,6 +12,7 @@ import { removeNestedGit } from './nested-git.ts';
 import { allowlistedEnvironment } from './programs.ts';
 import {
   bundleBranch,
+  changedFiles,
   commitWork,
   diffStatsOf,
   runTests,
@@ -172,6 +173,37 @@ describe('commitWork with submodules', () => {
       kind: 'submodules',
       paths: ['added'],
     });
+  }, 60_000);
+});
+
+describe('changedFiles', () => {
+  /** The checkout after a run that wrote and removed these files, as the next stage starts from it. */
+  async function after(written: readonly string[], removed: readonly string[] = []) {
+    for (const name of written) {
+      await mkdir(join(checkout.path, name, '..'), { recursive: true });
+      await writeFile(join(checkout.path, name), 'new\n');
+    }
+    for (const name of removed) {
+      await rm(join(checkout.path, name));
+    }
+    const work = await commitWork(git, checkout, 'Example run', signal);
+    return { ...checkout, baseCommit: work.kind === 'committed' ? work.commit : baseOf(checkout) };
+  }
+  const baseOf = ({ baseCommit }: RunCheckout) => baseCommit;
+
+  it('names what the work before this job added or changed, exactly as git has it', async () => {
+    const next = await after(['src/größe.js', 'README.md'], ['bin/data']);
+    expect(await changedFiles(git, next, signal)).toEqual({
+      ...{ names: ['README.md', 'src/größe.js'], total: 2 },
+    });
+    expect(await changedFiles(git, checkout, signal)).toEqual({ names: [], total: 0 });
+  });
+
+  it('stops at the most names and says how many there are', async () => {
+    const next = await after(Array.from({ length: 201 }, (_, at) => `few/${String(at)}`));
+    const changed = await changedFiles(git, next, signal);
+    expect(changed.names).toHaveLength(200);
+    expect(changed.total).toBe(201);
   }, 60_000);
 });
 

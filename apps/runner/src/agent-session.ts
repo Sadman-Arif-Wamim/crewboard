@@ -26,6 +26,7 @@ import {
 import type { StartableEngine } from './engines.ts';
 import type { ProgressRecorder } from './progress.ts';
 import { createRedactor, redactUpdates } from './redact.ts';
+import type { ChangedFiles } from './run-work.ts';
 import { SandboxUnavailable } from './sandbox/client.ts';
 import { openWorkspaceFiles } from './workspace-files.ts';
 
@@ -67,8 +68,15 @@ export interface AgentRunOptions {
   readonly prompt: string;
   /** What the role's contract lets the agent do when it asks. */
   readonly permissions: RolePermissions;
-  /** The job's stage role and attempt, which session/new tells the agent (ADR 0040). */
-  readonly job: { readonly stage: 'build' | 'qa' | 'plan'; readonly attempt: number };
+  /**
+   * The job's stage role and attempt, which session/new tells the agent (ADR 0040), and for a QA
+   * stage which files the work it checks changed (ADR 0048).
+   */
+  readonly job: {
+    readonly stage: 'build' | 'qa' | 'plan';
+    readonly attempt: number;
+    readonly changedFiles?: ChangedFiles;
+  };
   readonly tools: AgentTools;
   /** How long initialize and session/new may each take. */
   readonly startTimeoutMs: number;
@@ -285,6 +293,9 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
             ...currentTraceCarrier(),
             'crewboard/stage': options.job.stage,
             'crewboard/attempt': options.job.attempt,
+            ...(options.job.changedFiles === undefined
+              ? {}
+              : { 'crewboard/changed_files': options.job.changedFiles }),
           },
         })
         .start();

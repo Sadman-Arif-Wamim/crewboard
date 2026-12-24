@@ -27,6 +27,7 @@ import { createProgressRecorder, type ProgressAnswer } from './progress.ts';
 import type { ProgressEntry } from '@crewboard/domain';
 import {
   bundleBranch,
+  changedFiles,
   commitWork,
   failedRun,
   runTests,
@@ -281,7 +282,10 @@ export async function runAgentJob(
       workspace: workspace.path,
       prompt: promptFor(job.contract.instructions, ticket.ticket),
       permissions: job.contract.permissions,
-      job: { stage: role, attempt: job.attempt },
+      job: {
+        ...{ stage: role, attempt: job.attempt },
+        ...(role === 'qa' ? { changedFiles: await changedFiles(deps.git, checkout, signal) } : {}),
+      },
       tools: { url: deps.toolsUrl, token: capability.token },
       turnTimeoutMs: found.stage.timeoutMinutes * 60_000,
       progress,
