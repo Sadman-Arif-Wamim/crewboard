@@ -27,6 +27,7 @@ Coding agents can do real work, but running several at once falls apart: there i
 
 - [Quickstart](quickstart): run crewboard on your machine and sign in.
 - [Demo script](demo): from a brief to merged commits.
+- [Use a local model](local-models): plan, build and check with a model on your own machine. Not tried with a real one yet.
 - [Architecture overview](architecture): how the pieces fit together.
 - [Engineering standards](engineering-standards): the rules every change follows.
 - [Decision records](adr/): every significant design decision and the reasons behind it.

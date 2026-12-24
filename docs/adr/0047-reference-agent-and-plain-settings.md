@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-23
 - Amends: [ADR 0043](0043-engines-and-agent-profiles.md), [ADR 0046](0046-runner-secrets-and-redaction.md)
+- Amended by: [ADR 0048](0048-planner-and-qa-with-small-models.md), the agent plans and checks too, and the stack has an Ollama of its own
 
 ## Context
 
