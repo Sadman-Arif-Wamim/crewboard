@@ -520,7 +520,7 @@ describe('checkedPipeline', () => {
 });
 
 describe('defaultPipeline', () => {
-  it('builds with the test command, checks, waits for review, then merges', () => {
+  it('builds, checks, waits for review, then merges, with tests after both agents', () => {
     expect(
       defaultPipeline.stages.map((stage) => [stage.name, stage.kind, stage.timeoutMinutes]),
     ).toEqual([
@@ -529,9 +529,9 @@ describe('defaultPipeline', () => {
       ['review', 'human', 10_080],
       ['merge', 'merge', 30],
     ]);
-    expect(defaultPipeline.stages[0]).toEqual(
-      expect.objectContaining({ testCommand: ['npm', 'test'] }),
-    );
-    expect(defaultPipeline.stages[1]).toEqual(expect.objectContaining({ testCommand: undefined }));
+    // The second too: that agent may correct what it finds, and nothing else would test it.
+    for (const stage of defaultPipeline.stages.slice(0, 2)) {
+      expect(stage).toEqual(expect.objectContaining({ testCommand: ['npm', 'test'] }));
+    }
   });
 });

@@ -390,6 +390,22 @@ describe('startStageAttempt', () => {
     expect(setup.attachments.get(parsed(unknown).jobId)?.notes).toBeNull();
   });
 
+  it('says when QA’s tests failed on its own corrections, which the next build does not have', async () => {
+    const setup = aSetup();
+    const build = parsed(await setup.enter(setup.ready, 'build'));
+    const qa = parsed(await setup.enter(build, 'qa'));
+    const base = { commit, runId: runOf(build) };
+    const corrected = parsed(await setup.start(runOf(qa), 'qa', { base }));
+    const change = { commit, diff: { filesChanged: 1, insertions: 1, deletions: 0 } };
+    setup.finish(corrected.jobId, { ...testsFailed, change });
+    const rebuild = parsed(await setup.enter(qa, 'build', true));
+    const returnedBy = { kind: 'job', jobId: corrected.jobId } as const;
+    const next = parsed(await setup.start(runOf(rebuild), 'build', { base, returnedBy }));
+    expect(setup.attachments.get(next.jobId)?.notes).toBe(
+      'A check of this work corrected it, and then the tests failed. Its corrections were discarded:\n\nThe test command exited with code 1.\n\nnot ok 1 - greets',
+    );
+  });
+
   it('tells a retried build why the last attempt failed, beside what sent the work back', async () => {
     const setup = aSetup();
     const lastFailure =

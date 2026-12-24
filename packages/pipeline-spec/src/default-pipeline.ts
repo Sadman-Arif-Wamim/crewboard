@@ -16,9 +16,10 @@ export function checkedPipeline(file: unknown): PipelineSpec {
 
 /**
  * The pipeline a repository gets without a `.crewboard/pipeline.json`: an agent builds and runs
- * the tests, another checks the result, a person reviews it, and then it is merged. It is kept
- * as the file a repository would write, `default-pipeline.json`, which the docs' pipeline
- * reference shows as it is, and checked by the same rules as any file.
+ * the tests, another checks the result and the tests run again, since it may have corrected
+ * something, a person reviews it, and then it is merged. It is kept as the file a repository would
+ * write, `default-pipeline.json`, which the docs' pipeline reference shows as it is, and checked by
+ * the same rules as any file.
  */
 export const defaultPipeline: PipelineSpec = checkedPipeline(defaultPipelineFile);
 

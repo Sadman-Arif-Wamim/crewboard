@@ -22,7 +22,8 @@
         "initial_interval_seconds": 10,
         "backoff_coefficient": 2,
         "max_interval_seconds": 300
-      }
+      },
+      "test_command": ["npm", "test"]
     },
     { "name": "review", "kind": "human", "timeout_minutes": 10080 },
     {

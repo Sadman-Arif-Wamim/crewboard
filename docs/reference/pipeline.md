@@ -83,7 +83,9 @@ The program to run and its arguments, as a list: `["npm", "test"]`, not `"npm te
 An agent stage named `qa` checks what the stages before it built. It differs from other agent stages in two ways:
 
 - It may pass without changing anything. Any other agent stage that changes nothing has failed.
-- When its `test_command` fails or takes too long, the ticket goes back to the nearest agent stage before `qa` that builds, and that stage's agent is told what failed. This is not a retry. After three such returns in a row, the ticket is blocked.
+- When its `test_command` fails or takes too long, the ticket goes back to the nearest agent stage before `qa` that builds, and that stage's agent is told what failed. The corrections are not kept: the build starts from the work that `qa` was given. This is not a retry. After three such returns in a row, the ticket is blocked.
+
+Give it a `test_command`. Its agent may correct what it finds, and without one nothing tests those corrections before a person reviews the work.
 
 When a person asks for changes at a `human` stage, the ticket goes back the same way. If no stage before it builds, the ticket is blocked.
 
@@ -120,6 +122,6 @@ When the file breaks any rule, crewboard reports every problem, not only the fir
 
 ## The default pipeline
 
-An agent builds the change and runs the tests, another agent checks the result, a person reviews it for up to a week, and then it is merged:
+An agent builds the change and the tests run. Another agent checks the result, and the tests run again, since it may have corrected something. A person reviews it for up to a week, and then it is merged:
 
 <<< ../../packages/pipeline-spec/src/default-pipeline.json

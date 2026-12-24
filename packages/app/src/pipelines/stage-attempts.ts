@@ -228,6 +228,20 @@ export type SentBack =
   | { readonly kind: 'job'; readonly jobId: StageJobId }
   | { readonly kind: 'review'; readonly reviewId: ReviewId };
 
+const correctionsHeading =
+  'A check of this work corrected it, and then the tests failed. Its corrections were discarded:';
+
+/**
+ * What a check that failed says to the build it goes back to. That build starts from the work as it
+ * was before the check, so it is told when the tests failed on the check's own corrections.
+ */
+export function checkNotes(job: StageJob): string | null {
+  const notes = stageNotes(job);
+  const corrected =
+    job.status === 'completed' && job.result?.outcome === 'failed' && job.result.change !== null;
+  return notes !== null && corrected ? `${correctionsHeading}\n\n${notes}` : notes;
+}
+
 /** What the agent is told of why the work came back. */
 async function notesOf(deps: PipelineDeps, sentBack: SentBack | null): Promise<string | null> {
   if (sentBack === null) {
@@ -236,7 +250,7 @@ async function notesOf(deps: PipelineDeps, sentBack: SentBack | null): Promise<s
   switch (sentBack.kind) {
     case 'job': {
       const job = await deps.store.findJob(sentBack.jobId);
-      return job === undefined ? null : stageNotes(job);
+      return job === undefined ? null : checkNotes(job);
     }
     case 'review': {
       const review = await deps.store.lockReview(sentBack.reviewId);
