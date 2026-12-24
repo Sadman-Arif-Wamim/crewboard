@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '../support/test.ts';
 import {
+  approveUntilDone,
   copyRepositoryToRunner,
   createProject,
   demoBrief,
@@ -59,32 +60,11 @@ test('a brief becomes merged commits, built by simulated agents and approved by 
   await expect(page.getByRole('link', { name: 'See the tickets on the board' })).toBeVisible();
 
   progress.step = 'approving each change as it reaches review';
-  const approved = new Set<string>();
-  const deadline = Date.now() + pipelinesTimeoutMs;
-  for (;;) {
-    const tickets = await ticketsOf(page, progress);
-    expect(tickets.filter((ticket) => ticket.status === 'blocked')).toEqual([]);
-    if (tickets.length === 5 && tickets.every((ticket) => ticket.status === 'done')) {
-      break;
-    }
-    expect(Date.now(), 'every ticket is Done in time').toBeLessThan(deadline);
-    const waiting = tickets.find(
-      (ticket) => ticket.status === 'in_review' && !approved.has(ticket.id),
-    );
-    if (waiting === undefined) {
-      await page.waitForTimeout(1_000);
-      continue;
-    }
-    await page.goto(`/projects/${projectId}/tickets/${waiting.id}`);
-    const review = page.getByRole('dialog').getByRole('region', { name: 'Review' });
-    await review.getByRole('button', { name: 'Approve' }).click({ timeout: 60_000 });
-    await expect(review.getByRole('status').filter({ hasText: 'Approved' })).toBeVisible();
-    approved.add(waiting.id);
-  }
-  expect(approved.size).toBe(5);
+  expect(await approveUntilDone(page, progress, pipelinesTimeoutMs)).toBe(5);
 
   progress.step = 'checking the retry and the traces';
   const tickets = await ticketsOf(page, progress);
+  expect(tickets).toHaveLength(5);
   const jobs: (GateJob & { readonly title: string })[] = [];
   for (const ticket of tickets) {
     const ofTicket = await jobsOfTicket(page, progress, ticket.id);

@@ -1,19 +1,23 @@
-// The reference agent (ADR 0047) builds a ticket through the real stack: from its image, in the
-// sandbox, with its model reached through the runner's gateway alone. The simulated agent plans and
-// checks. The model is a fake that answers only what is recorded, with replies written by hand, so
+// The reference agent (ADRs 0047 and 0048) takes a brief from its plan to a merged change through the
+// real stack, in all three roles: from its image, in the sandbox, with its model reached through the
+// runner's gateway alone. A person approves the plan and the change. The model is a fake that answers only what is recorded, with replies written by hand, so
 // this shows that the parts fit together and nothing about a model. The engine's plain settings must
 // not reach the server, and that search has to find what the agent said, or it would prove nothing.
-import type { Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { expect, test } from '../support/test.ts';
 import {
+  approveUntilDone,
+  copyRepositoryToRunner,
   createProject,
   dockerCompose,
+  inRunner,
   jobsOfTicket,
   pairRunner,
   report,
   signUp,
   submitBrief,
   ticketsOf,
+  useEngineForAllRoles,
   type Progress,
 } from './gate-support.ts';
 
@@ -22,7 +26,7 @@ const pipelineTimeoutMs = 6 * 60_000;
 const files = ['deploy/compose/compose.yaml', 'deploy/compose/fake-model/compose.yaml'];
 /** As deploy/compose/fake-model/engines.json sets them. */
 const settings = ['fake-model:11434', 'example-model:7b'];
-/** From the recording's plan, apps/agent/test-support/recordings/farewell.json. */
+/** From the recording's build, apps/agent/test-support/recordings/brief.json. */
 const said = 'Adds farewell(), which says goodbye to a person by name';
 
 const progress: Progress = { step: 'starting' };
@@ -38,46 +42,46 @@ test.afterEach(async ({ page }, testInfo) => {
   await dockerCompose(['rm', '--stop', '--force', ...services], {}, { files });
 });
 
-async function buildWithReferenceAgent(page: Page): Promise<void> {
-  const section = page.getByRole('region', { name: 'Engines for each role' });
-  await section.getByRole('button', { name: 'Edit engines' }).click();
-  await section.getByLabel('Builder').fill('reference');
-  await section.getByRole('button', { name: 'Save engines' }).click();
-  await expect(section.getByRole('status')).toHaveText('Engines saved.');
-}
-
-test('the reference agent builds a ticket in the sandbox', async ({ page }) => {
+test('the reference agent takes a brief from plan to merged', async ({ page }) => {
   test.setTimeout(testTimeoutMs);
   progress.step = 'signing up';
   await signUp(page);
   progress.step = 'pairing the runner';
-  await pairRunner(page, progress, files);
-  await buildWithReferenceAgent(page);
+  const orgId = await pairRunner(page, progress, files);
+  await useEngineForAllRoles(page, 'reference');
 
   progress.step = 'creating the project';
-  await createProject(page, progress, 'Example farewell');
+  const projectId = await createProject(page, progress, 'Example farewell');
   progress.step = 'submitting the brief';
   await submitBrief(page, progress, {
     title: 'Say goodbye',
-    text: 'Say goodbye to a person by name.\n\nscript: demo-farewell-plan',
+    // As recorded, or the fake model refuses the planner's first question.
+    text: 'Add a way to say goodbye to a person by name. Like the greeting, it refuses an empty name.',
   });
   progress.step = 'approving the plan';
   await page.getByRole('button', { name: 'Approve plan' }).click({ timeout: 90_000 });
   await expect(page.getByRole('link', { name: 'See the tickets on the board' })).toBeVisible();
 
-  progress.step = 'waiting for the change to reach review';
-  await expect
-    .poll(async () => (await ticketsOf(page, progress)).map(({ status }) => status), {
-      ...{ timeout: pipelineTimeoutMs, intervals: [2_000] },
-    })
-    .toEqual(['in_review']);
+  progress.step = 'approving the change when it reaches review';
+  expect(await approveUntilDone(page, progress, pipelineTimeoutMs)).toBe(1);
   const [ticket] = await ticketsOf(page, progress);
+  expect(ticket?.title).toBe('Add a farewell function');
   const jobs = await jobsOfTicket(page, progress, ticket?.id ?? '');
-  // At the first attempt: its tests passed, and the check found nothing to correct.
+  // At the first attempt: the tests passed on the build, and on what the check corrected.
   expect(jobs.map(({ stage, outcome }) => [stage, outcome]).sort()).toEqual([
     ['build', 'succeeded'],
     ['qa', 'succeeded'],
   ]);
+
+  progress.step = 'checking main in the runner’s container';
+  const folder = `/tmp/reference-${randomUUID()}`;
+  await copyRepositoryToRunner(orgId, projectId, folder);
+  const merged = await inRunner(
+    'git --git-dir="$1" show main:src/farewell.js',
+    `${folder}/${projectId}.git`,
+  );
+  // Only the check's correction refuses an empty name.
+  expect(merged).toContain('A name is needed to say goodbye.');
 
   progress.step = 'asking the fake model for its report';
   const script =

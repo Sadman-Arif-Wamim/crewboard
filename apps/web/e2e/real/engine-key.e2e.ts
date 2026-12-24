@@ -17,6 +17,7 @@ import {
   signUp,
   submitBrief,
   ticketsOf,
+  useEngineForAllRoles,
   type Progress,
 } from './gate-support.ts';
 import { readTrace } from './jaeger.ts';
@@ -50,17 +51,6 @@ test.afterEach(async ({ page }, testInfo) => {
   // The gate starts its own; until then none is left with this test's engine.
   await dockerCompose(['rm', '--stop', '--force', 'runner', 'sandbox']);
 });
-
-/** The engine for every role, set as an admin does on the Agents page. */
-async function useLeakyEngine(page: Page): Promise<void> {
-  const section = page.getByRole('region', { name: 'Engines for each role' });
-  await section.getByRole('button', { name: 'Edit engines' }).click();
-  for (const role of ['Planner', 'Builder', 'QA']) {
-    await section.getByLabel(role).fill('leaky');
-  }
-  await section.getByRole('button', { name: 'Save engines' }).click();
-  await expect(section.getByRole('status')).toHaveText('Engines saved.');
-}
 
 /** Every answer the API gives a member about the project, its runs and the organization. */
 async function apiAnswers(page: Page, ticketId: string): Promise<string> {
@@ -133,7 +123,7 @@ test('an engine’s key is nowhere in the database, the logs, the traces or the 
 
   progress.step = 'pairing the runner';
   const orgId = await pairRunner(page, progress, composeFiles);
-  await useLeakyEngine(page);
+  await useEngineForAllRoles(page, 'leaky');
 
   progress.step = 'creating the project';
   await createProject(page, progress, 'Example leak');

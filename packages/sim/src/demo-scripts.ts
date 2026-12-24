@@ -302,11 +302,5 @@ export const demoScripts: readonly unknown[] = [
     ],
     end: 'end_turn',
   },
-  // The first ticket alone, for a test in which another agent builds it.
-  {
-    id: 'demo-farewell-plan',
-    steps: [planOf([farewell]), say('Proposed a plan of one ticket.')],
-    end: 'end_turn',
-  },
   ...ticketScripts,
 ];
