@@ -1,0 +1,48 @@
+# Records a run with a real model, for the fake model to play (docs/local-models.md). Used on top of
+# ../compose.yaml and compose.yaml: the runner's agent then asks the recorder, which passes every
+# question on to Ollama and writes both sides to apps/agent/test-support/recordings/recorded.json. It
+# refuses to start while that file is there.
+services:
+  model-recorder:
+    profiles: [runner]
+    # The sandbox's image for Node.js and the agent's packages, but none of the sandbox's rights.
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: sandbox
+    init: true
+    user: node
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    # Not on the sandbox's network: only the runner's gateway leads here.
+    networks: [default]
+    working_dir: /opt/crewboard-agent/apps/agent/test-support
+    command:
+      - node
+      - fake-model/record.ts
+      - recordings/recorded.json
+      - --upstream
+      - http://${CREWBOARD_OLLAMA_HOST:-ollama}:11434
+      - --host
+      - 0.0.0.0
+      - --port
+      - '11434'
+    volumes:
+      - ../../apps/agent/test-support:/opt/crewboard-agent/apps/agent/test-support
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:11434/report').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  runner:
+    depends_on:
+      model-recorder:
+        condition: service_healthy
+    environment:
+      CREWBOARD_RUNNER_CONFIG_FILE: /app/deploy/compose/ollama/engines.recorder.json
