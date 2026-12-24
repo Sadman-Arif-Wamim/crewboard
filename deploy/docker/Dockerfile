@@ -146,6 +146,8 @@ FROM runner-files AS sandbox
 COPY --from=agent-deps /app/package.json /opt/crewboard-agent/package.json
 COPY --from=agent-deps /app/node_modules /opt/crewboard-agent/node_modules
 COPY --from=agent-deps /app/packages/kernel /opt/crewboard-agent/packages/kernel
+COPY --from=agent-deps /app/packages/role-contracts /opt/crewboard-agent/packages/role-contracts
+COPY --from=agent-deps /app/packages/domain /opt/crewboard-agent/packages/domain
 COPY --from=agent-deps /app/apps/agent/package.json /opt/crewboard-agent/apps/agent/package.json
 COPY --from=agent-deps /app/apps/agent/node_modules /opt/crewboard-agent/apps/agent/node_modules
 COPY --from=agent-deps /app/apps/agent/src /opt/crewboard-agent/apps/agent/src

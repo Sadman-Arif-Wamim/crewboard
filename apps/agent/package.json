@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.15.0",
+    "@crewboard/domain": "workspace:*",
     "@crewboard/kernel": "workspace:*",
     "@modelcontextprotocol/client": "2.5.0",
     "zod": "4.6.7"
