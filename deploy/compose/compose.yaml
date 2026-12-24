@@ -381,6 +381,29 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  # A local model for the reference agent (docs/local-models.md), only with its own profile:
+  #   docker compose --profile ollama up -d ollama
+  # It publishes no port: the runner reaches it on this network, and the sandbox only through the
+  # runner's gateway. Models are pulled with `docker compose exec ollama ollama pull <model>`.
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
+    environment:
+      # Ollama can also run models on its own servers, which would send them the project's code. This
+      # turns that off, whatever model is named.
+      OLLAMA_NO_CLOUD: '1'
+    security_opt: ['no-new-privileges:true']
+    networks: [default]
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ['CMD', 'ollama', 'list']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
 networks:
   # No way out: Docker gives an internal network no route, and with the isolated gateway mode (Docker
   # Engine 28 or later) not even this machine has an address on it.
@@ -397,3 +420,4 @@ volumes:
   repositories:
   runner-data:
   runner-workspace:
+  ollama-models:

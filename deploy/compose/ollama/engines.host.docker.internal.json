@@ -1,0 +1,14 @@
+{
+  "engines": [
+    {
+      "name": "reference",
+      "command": ["node", "/opt/crewboard-agent/apps/agent/src/main.ts"],
+      "set_env": {
+        "MODEL_PROVIDER": "ollama",
+        "MODEL_URL": "http://host.docker.internal:11434",
+        "MODEL_NAME": "qwen2.5-coder:7b"
+      },
+      "allow_hosts": ["host.docker.internal:11434"]
+    }
+  ]
+}

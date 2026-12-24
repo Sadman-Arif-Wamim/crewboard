@@ -152,6 +152,25 @@ jobs:
           key: temporal-test-server-${{ runner.os }}-${{ matrix.arch }}-${{ steps.temporal-sdk.outputs.version }}
       - name: Validate the compose file
         run: docker compose config --quiet
+      # The local model is opt-in (ADR 0048): without its profile nothing of it is started or
+      # downloaded. With it, it has no port on the host and runs no model in Ollama's cloud. The
+      # model itself is never started here.
+      - name: Check Ollama stays behind its profile, and has no way in or out
+        run: |
+          for profile in none runner; do
+            docker compose --profile "$profile" config --services > "$RUNNER_TEMP/services"
+            docker compose --profile "$profile" config --images >> "$RUNNER_TEMP/services"
+            if grep -i ollama "$RUNNER_TEMP/services"; then exit 1; fi
+          done
+          docker compose --profile ollama config --format json > "$RUNNER_TEMP/ollama.json"
+          node -e '
+            const { ollama } = JSON.parse(require("node:fs").readFileSync(process.argv[1])).services;
+            require("node:assert").deepStrictEqual(
+              [ollama.ports ?? [], ollama.environment.OLLAMA_NO_CLOUD, Object.keys(ollama.networks)],
+              [[], "1", ["default"]],
+            );' "$RUNNER_TEMP/ollama.json"
+          docker compose --file deploy/compose/compose.yaml --file deploy/compose/ollama/compose.yaml \
+            --file deploy/compose/ollama/record.yaml --profile runner --profile ollama config --quiet
       # Starts from a clean checkout with no .env, exactly as a fresh clone would: builds the
       # server and worker images, applies the migrations, then starts the server and the worker.
       - name: Start the stack

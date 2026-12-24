@@ -1,0 +1,9 @@
+# Gives the stack's runner the reference agent with a local model (docs/local-models.md). Used on top
+# of ../compose.yaml. The model is Ollama's: the one in this stack, with its own profile, or with
+# CREWBOARD_OLLAMA_HOST=host.docker.internal the one installed on this Windows machine.
+services:
+  runner:
+    environment:
+      CREWBOARD_RUNNER_CONFIG_FILE: /app/deploy/compose/ollama/engines.${CREWBOARD_OLLAMA_HOST:-ollama}.json
+    volumes:
+      - ./ollama:/app/deploy/compose/ollama:ro
