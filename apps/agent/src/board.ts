@@ -8,13 +8,19 @@ type HttpMcpServer = Extract<McpServer, { type: 'http' }>;
 /** How long connecting, and each call, may take. */
 const callTimeoutMs = 30_000;
 
+export type ToolAnswer =
+  | { readonly kind: 'done' }
+  /** The board's own words, which start with a code, such as `InvalidPlan: …`. */
+  | { readonly kind: 'refused'; readonly text: string }
+  /** The board does not list the tool for this run. */
+  | { readonly kind: 'missing' };
+
 export interface Board {
-  /** Calls a tool; false when the run does not have it, or the board refused. */
   call(
     tool: string,
     args: Readonly<Record<string, unknown>>,
     signal: AbortSignal,
-  ): Promise<boolean>;
+  ): Promise<ToolAnswer>;
   close(): Promise<void>;
 }
 
@@ -65,13 +71,19 @@ export function createBoard(
       connected ??= connect(signal);
       const { client, tools } = await connected;
       if (!tools.has(tool)) {
-        return false;
+        return { kind: 'missing' };
       }
       const result = await client.callTool(
         { name: tool, arguments: { ...args }, _meta: { ...meta } },
         { signal, timeout: callTimeoutMs },
       );
-      return result.isError !== true;
+      if (result.isError !== true) {
+        return { kind: 'done' };
+      }
+      const text = result.content
+        .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+        .join('\n');
+      return { kind: 'refused', text };
     },
     close: async () => {
       const open = await connected?.catch(() => undefined);

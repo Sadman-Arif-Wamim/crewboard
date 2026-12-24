@@ -1,4 +1,4 @@
-// The reference agent as an ACP agent (ADR 0047). It takes its role from the session's
+// The reference agent as an ACP agent (ADRs 0047 and 0048). It takes its role from the session's
 // `crewboard/stage`, works through its steps, and shows them as session updates. A run that fails
 // answers its prompt with an error, whose message the runner reports to the server: so no message
 // here names the model, its address or the workspace's path.
@@ -14,21 +14,54 @@ import {
   type SessionUpdate,
   type ToolKind,
 } from '@agentclientprotocol/sdk';
-import type { Result } from '@crewboard/kernel';
-import { createAsker, type Activity } from './ask.ts';
-import { createBoard, httpServerOf, traceMetaOf, type Board } from './board.ts';
-import type { RunFailure, RunLimits } from './limits.ts';
+import { assertNever, type Result } from '@crewboard/kernel';
+import { z } from 'zod';
+import { briefRules, createAsker, ticketRules, type Activity } from './ask.ts';
+import { createBoard, httpServerOf, traceMetaOf, type Board, type ToolAnswer } from './board.ts';
+import { plannerRunMs, type RunFailure, type RunLimits } from './limits.ts';
 import { newMarkerId } from './marked.ts';
 import type { ModelProvider } from './model/provider.ts';
 import { runBuilder } from './roles/builder.ts';
+import { runPlanner, type Proposed } from './roles/planner.ts';
+import { runQa } from './roles/qa.ts';
+import type { TicketDeps } from './roles/role.ts';
 import { openWorkspace, type AcpFiles } from './workspace.ts';
 
-export const agentInfo = { name: 'crewboard-agent', version: '0.1.0' } as const;
+export const agentInfo = { name: 'crewboard-agent', version: '0.2.0' } as const;
 
 /** How often a reply that is still arriving is shown, so that the runner sees a live agent. */
 const beatMs = 30_000;
 /** JSON-RPC's code for an error of the application's own. */
 const runFailed = -32_000;
+
+/** What a runner may start the agent for, as `crewboard/stage` names it (ADR 0040). */
+const stageSchema = z.enum(['plan', 'build', 'qa']);
+type Stage = z.infer<typeof stageSchema>;
+/** Which files the work changed that a QA run checks (ADR 0048). */
+const changedSchema = z.object({ names: z.array(z.string()), total: z.number() });
+
+/** What the board made of a plan. Only its words about the plan itself go back to the model. */
+export function proposedOf(answer: ToolAnswer | undefined): Proposed {
+  switch (answer?.kind) {
+    case 'done':
+      return { kind: 'accepted' };
+    case 'refused': {
+      const [first = '', ...problems] = answer.text.split('\n');
+      const code = /^[A-Za-z]{1,40}(?=:)/.exec(first)?.[0];
+      return code === 'InvalidPlan'
+        ? { kind: 'refused', problems: problems.length === 0 ? [first] : problems }
+        : {
+            kind: 'failed',
+            message: `The board did not take the plan${code === undefined ? '' : ` (${code})`}.`,
+          };
+    }
+    case 'missing':
+    case undefined:
+      return { kind: 'failed', message: 'The board does not let this run propose a plan.' };
+    default:
+      return assertNever(answer);
+  }
+}
 
 export interface ReferenceAgentOptions {
   readonly model: ModelProvider;
@@ -75,13 +108,19 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
   const sessions = new Map<string, Session>();
   let capabilities: ClientCapabilities = {};
 
-  async function build(
+  async function work(
     client: AgentContext,
     sessionId: string,
     session: Session,
+    stage: Stage,
     prompt: string,
     signal: AbortSignal,
   ): Promise<Result<void, RunFailure>> {
+    const { runMs } = options.limits;
+    const limits =
+      stage === 'plan'
+        ? { ...options.limits, runMs: Math.min(runMs, plannerRunMs) }
+        : options.limits;
     const update = (sessionUpdate: SessionUpdate) =>
       client.notify('session/update', { sessionId, update: sessionUpdate });
     const begin = createActivities(update);
@@ -120,17 +159,39 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
     const server = httpServerOf(session.mcpServers);
     const board: Board | undefined =
       server === undefined ? undefined : createBoard(server, agentInfo, traceMetaOf(session.meta));
+    const callBoard = (tool: string, args: Readonly<Record<string, unknown>>) =>
+      shown(
+        [`Call ${tool}`, 'other'],
+        async () => board?.call(tool, args, signal),
+        (answer) => answer?.kind === 'done',
+      );
     try {
-      return await runBuilder({
-        ...{ prompt, markerId: newMarkerId(), limits: options.limits },
+      const shared = {
+        ...{ prompt, markerId: newMarkerId(), limits },
         asker: createAsker({
-          ...{ model: options.model, contextTokens: options.contextTokens },
-          ...{ limits: options.limits, signal },
+          ...{ model: options.model, contextTokens: options.contextTokens, limits, signal },
+          rules: stage === 'plan' ? briefRules : ticketRules,
           begin: (title) => begin(title, 'think'),
         }),
-        workspace: await openWorkspace(session.cwd, files, options.limits),
-        say: (text) =>
+        workspace: await openWorkspace(session.cwd, files, limits),
+        say: (text: string) =>
           update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }),
+      };
+      if (stage === 'plan') {
+        return await runPlanner({
+          ...shared,
+          propose: async (plan) => {
+            try {
+              return proposedOf(await callBoard('propose_plan', plan));
+            } catch {
+              signal.throwIfAborted();
+              return { kind: 'failed', message: 'The board could not be reached with the plan.' };
+            }
+          },
+        });
+      }
+      const deps: TicketDeps = {
+        ...shared,
         showPlan: (entries) =>
           update({
             sessionUpdate: 'plan',
@@ -138,17 +199,18 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
           }),
         callTool: async (tool, args) => {
           try {
-            await shown(
-              [`Call ${tool}`, 'other'],
-              async () => (await board?.call(tool, args, signal)) ?? false,
-              (answered) => answered,
-            );
+            await callBoard(tool, args);
           } catch {
             // These tools only tell people about the work, so the work goes on without them.
             signal.throwIfAborted();
           }
         },
-      });
+      };
+      if (stage === 'build') {
+        return await runBuilder(deps);
+      }
+      const changed = changedSchema.safeParse(session.meta['crewboard/changed_files']);
+      return await runQa({ ...deps, changed: changed.data });
     } finally {
       await board?.close().catch(() => undefined);
     }
@@ -185,10 +247,13 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
       if (session.turn !== undefined) {
         throw RequestError.invalidRequest(undefined, 'the session is already answering a prompt.');
       }
-      if (session.meta['crewboard/stage'] !== 'build') {
-        throw new RequestError(runFailed, 'This version of the reference agent only builds.');
+      const stage = stageSchema.safeParse(session.meta['crewboard/stage']);
+      if (!stage.success) {
+        throw new RequestError(runFailed, 'The reference agent was not told a stage it knows.');
       }
-      if (capabilities.fs?.readTextFile !== true || capabilities.fs.writeTextFile !== true) {
+      // A planner may not change files, so its client does not offer to write them.
+      const canWrite = stage.data === 'plan' || capabilities.fs?.writeTextFile === true;
+      if (capabilities.fs?.readTextFile !== true || !canWrite) {
         throw new RequestError(runFailed, 'The reference agent needs a client that offers files.');
       }
       const prompt = params.prompt
@@ -198,7 +263,9 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
       session.turn = turn;
       const cancelled = AbortSignal.any([turn.signal, signal]);
       try {
-        const run = await build(client, params.sessionId, session, prompt, cancelled);
+        const run = await work(
+          ...([client, params.sessionId, session, stage.data, prompt, cancelled] as const),
+        );
         if (cancelled.aborted) {
           return { stopReason: 'cancelled' };
         }

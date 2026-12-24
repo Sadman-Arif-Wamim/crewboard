@@ -45,8 +45,8 @@ const messageSchema = z.object({
   params: z.record(z.string(), z.unknown()).optional(),
 });
 
-/** A board that lists `tools` and answers every call well. */
-async function aBoard(tools: readonly string[]) {
+/** A board that lists `tools`, and answers every call well unless it is given a refusal. */
+async function aBoard(tools: readonly string[], refusal?: string) {
   const calls: unknown[] = [];
   const server = createServer((request, response) => {
     let body = '';
@@ -65,7 +65,10 @@ async function aBoard(tools: readonly string[]) {
         'tools/list': {
           tools: tools.map((name) => ({ name, inputSchema: { type: 'object' } })),
         },
-        'tools/call': { content: [{ type: 'text', text: 'Done.' }] },
+        'tools/call': {
+          content: [{ type: 'text', text: refusal ?? 'Done.' }],
+          isError: refusal !== undefined,
+        },
       };
       if (method === 'tools/call') {
         calls.push({ ...params, authorization: request.headers.authorization });
@@ -112,6 +115,7 @@ interface SessionOptions {
   readonly model?: ModelProvider;
   readonly mcpServers?: McpServer[];
   readonly stage?: string;
+  readonly changedFiles?: unknown;
   readonly offersWrites?: boolean;
   readonly cancelWhen?: Promise<void>;
 }
@@ -145,7 +149,10 @@ async function runSession(options: SessionOptions = {}) {
     });
     const { sessionId } = await context.request('session/new', {
       ...{ cwd: root, mcpServers: options.mcpServers ?? [] },
-      _meta: { traceparent, 'crewboard/stage': options.stage ?? 'build', 'crewboard/attempt': 1 },
+      _meta: {
+        ...{ traceparent, 'crewboard/stage': options.stage ?? 'build', 'crewboard/attempt': 1 },
+        'crewboard/changed_files': options.changedFiles,
+      },
     });
     const turn = context
       .request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'Do it.' }] })
@@ -220,10 +227,73 @@ describe('a session of the reference agent', () => {
     expect(toolCalls(updates)).toContainEqual(['Call request_review', 'failed']);
   });
 
-  it.each(['plan', 'qa'])('refuses a %s job, which it cannot do yet', async (stage) => {
-    const { ended, updates } = await runSession({ stage });
-    expect(ended).toBe('This version of the reference agent only builds.');
+  it('refuses a stage it does not know', async () => {
+    const { ended, updates } = await runSession({ stage: 'deploy' });
+    expect(ended).toBe('The reference agent was not told a stage it knows.');
     expect(updates).toEqual([]);
+  });
+
+  const tickets = [
+    { key: 'one', title: 'Do it', description: 'In a.js.', lane: 'backend', blocked_by: [] },
+  ];
+  const planning = { stage: 'plan', offersWrites: false } as const;
+
+  it('plans with a client that takes no written files, and proposes the plan', async () => {
+    const { board, calls } = await aBoard(['propose_plan']);
+    const { ended, updates, requested } = await runSession({
+      ...{ ...planning, mcpServers: [board] },
+      model: modelThatReplies([{ files: ['a.js'] }, { tickets }]),
+    });
+    expect(ended).toBe('end_turn');
+    expect(calls).toMatchObject([{ name: 'propose_plan', arguments: { tickets } }]);
+    expect(requested).toEqual([`read ${join(root, 'a.js')}`]);
+    expect(toolCalls(updates)).toEqual([
+      ['Choose the files to read', 'completed'],
+      ['Read a.js', 'completed'],
+      ['Split the brief into tickets', 'completed'],
+      ['Call propose_plan', 'completed'],
+    ]);
+  });
+
+  it.each([
+    [
+      'refuses it for another reason',
+      'BriefDecided: It is decided.',
+      'take the plan (BriefDecided)',
+    ],
+    [
+      'finds problems each time',
+      'InvalidPlan: 1 problem.\ntickets: Example.',
+      'problems. tickets: ',
+    ],
+  ])('fails a planner whose board %s', async (_what, refusal, why) => {
+    const { board } = await aBoard(['propose_plan'], refusal);
+    const { ended } = await runSession({
+      ...{ ...planning, mcpServers: [board] },
+      model: modelThatReplies([{ files: [] }, { tickets }, { tickets }, { tickets }]),
+    });
+    expect(ended).toContain(why);
+  });
+
+  it('fails a planner without a board to propose to', async () => {
+    const model = modelThatReplies([{ files: [] }, { tickets }]);
+    const { ended } = await runSession({ ...planning, model });
+    expect(ended).toBe('The board does not let this run propose a plan.');
+  });
+
+  it('checks the files the runner names, and corrects them', async () => {
+    const { ended, requested } = await runSession({
+      ...{ stage: 'qa', changedFiles: { names: ['a.js'], total: 1 } },
+      model: modelThatReplies([
+        {
+          ...{ verdict: 'corrections', summary: 'It is wrong.' },
+          corrections: [{ path: 'a.js', change: 'Fix it.' }],
+        },
+        { content: 'export const a = 2;\n' },
+      ]),
+    });
+    expect(ended).toBe('end_turn');
+    expect(requested).toEqual([`read ${join(root, 'a.js')}`, `write ${join(root, 'a.js')}`]);
   });
 
   it('refuses a client that does not take written files', async () => {
