@@ -22,6 +22,7 @@ sh deploy/compose/wait-healthy.sh    # with COMPOSE_FILE=deploy/compose/compose.
 | `worker`             | The Temporal worker                                  | <http://127.0.0.1:8081/healthz> (health check)                 |
 | `runner`             | A runner, only with `--profile runner`               |                                                                |
 | `sandbox`            | Where the runner's agents and tests run, with it     |                                                                |
+| `ollama`             | A local model's server, only with `--profile ollama` | Nothing: it publishes no port                                  |
 
 Every long-running service has a health check, and each service starts only after the services it needs are ready. The `server` and `worker` images are built from this checkout by [`deploy/docker/Dockerfile`](../docker/Dockerfile); `docker compose up --build` rebuilds them after a change. They run as an unprivileged user, with production dependencies only. Temporal keeps its data in its own `temporal` and `temporal_visibility` databases, owned by its own role, on the same Postgres (ADR 0004).
 
@@ -130,7 +131,7 @@ A value must have at least 8 characters, and a name may not also be set in the r
 
 #### The reference agent
 
-crewboard's own agent builds tickets with a model you run yourself, or one behind an OpenAI-compatible API ([ADR 0047](../../docs/adr/0047-reference-agent-and-plain-settings.md)). It only builds so far, so choose it for the builder's role alone on the Agents page. **It has not been tried with a real model yet:** its tests use a fake one, whose replies were written by hand.
+crewboard's own agent plans, builds and checks tickets with a model you run yourself, or one behind an OpenAI-compatible API ([ADR 0047](../../docs/adr/0047-reference-agent-and-plain-settings.md), [ADR 0048](../../docs/adr/0048-planner-and-qa-with-small-models.md)). Choose it for any role on the Agents page. **It has not been tried with a real model yet:** its tests use a fake one, whose replies were written by hand.
 
 ```json
 {
@@ -157,7 +158,7 @@ crewboard's own agent builds tickets with a model you run yourself, or one behin
 | `MODEL_CONTEXT_TOKENS` | How much one question and its reply may take, 16384 unless set. No more than the model has, nor, with `openai`, than its server allows |
 | `MODEL_API_KEY`        | Its key, if it needs one. Put it in the secrets file and name it in `pass_env`, never in `set_env`                                     |
 
-The stack has no Ollama of its own yet: `ollama` stands for a service in a Compose file of yours, on the runner's default network.
+The stack has an Ollama of its own, which starts only with `--profile ollama`, publishes no port and has Ollama's cloud models turned off. [`ollama/compose.yaml`](ollama/compose.yaml) gives the runner the file above, and [Use a local model](../../docs/local-models.md) has the steps for it and for an Ollama installed on Windows. **Never name a cloud model**, one that ends in `:cloud` or `-cloud`: it runs on Ollama's servers, not on your machine.
 
 A project's tests have no network at all, except to servers they start themselves on `localhost`, so they cannot install dependencies.
 
@@ -173,4 +174,4 @@ The server and the worker send OpenTelemetry traces to this stack's Jaeger with 
 
 `CREWBOARD_SANDBOX_TEST=true pnpm exec vitest run --project integration deploy/compose/sandbox.int.test.ts` runs a hostile agent in the sandbox, and beside the runner to show its attacks are real. It needs the stack running and the `runner` and `sandbox` images built, and CI runs it too.
 
-With the stack running, `pnpm test:integration` checks that every service answers on its port. The worker's integration tests that run an outbox dispatcher start a Postgres of their own with Testcontainers, so they also need Docker, and use the stack's Temporal: the stack's worker delivers every event in the stack's database, and would take theirs. `pnpm --filter @crewboard/web run test:e2e:real` starts the stack itself, then checks in Chromium that the worker and server are healthy and that a person can sign up and sign in with a virtual passkey and see the empty board. It also has an engine print a made-up key everywhere it can, and searches the databases, logs, traces and API for it, and has the reference agent build a ticket with a fake model whose replies were written by hand. Those two tests and the phase 1 gate replace the stack's runner. CI runs the stack and both test suites on amd64 and arm64 for every pull request.
+With the stack running, `pnpm test:integration` checks that every service answers on its port. The worker's integration tests that run an outbox dispatcher start a Postgres of their own with Testcontainers, so they also need Docker, and use the stack's Temporal: the stack's worker delivers every event in the stack's database, and would take theirs. `pnpm --filter @crewboard/web run test:e2e:real` starts the stack itself, then checks in Chromium that the worker and server are healthy and that a person can sign up and sign in with a virtual passkey and see the empty board. It also has an engine print a made-up key everywhere it can, and searches the databases, logs, traces and API for it, and has the reference agent take a brief from its plan to a merged change with a fake model whose replies were written by hand. A smoke test with a real model is skipped unless `CREWBOARD_MODEL_SMOKE=true`. Those two tests and the phase 1 gate replace the stack's runner. CI runs the stack and both test suites on amd64 and arm64 for every pull request.

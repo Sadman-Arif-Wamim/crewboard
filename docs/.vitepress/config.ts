@@ -31,6 +31,7 @@ export default defineConfig({
           { text: 'Introduction', link: '/' },
           { text: 'Quickstart', link: '/quickstart' },
           { text: 'Demo script', link: '/demo' },
+          { text: 'Use a local model', link: '/local-models' },
         ],
       },
       {
