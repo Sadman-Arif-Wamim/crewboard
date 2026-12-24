@@ -1,4 +1,4 @@
-# Only for the test that the reference agent builds a ticket in the real stack
+# Only for the test that the reference agent takes a brief through the real stack
 # (apps/web/e2e/real/reference-agent.e2e.ts): adds a fake model that plays one recording and refuses
 # any other request, and gives the runner the file that lists the agent. Used on top of
 # ../compose.yaml. The images never hold the fake.
@@ -17,7 +17,7 @@ services:
     # Not on the sandbox's network: only the runner's gateway leads here.
     networks: [default]
     working_dir: /opt/crewboard-agent/apps/agent/test-support
-    command: [node, fake-model/main.ts, recordings/farewell.json, --host, 0.0.0.0, --port, '11434']
+    command: [node, fake-model/main.ts, recordings/brief.json, --host, 0.0.0.0, --port, '11434']
     volumes:
       - ../../apps/agent/test-support:/opt/crewboard-agent/apps/agent/test-support:ro
     healthcheck:

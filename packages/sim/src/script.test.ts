@@ -91,7 +91,6 @@ describe('builtInScripts', () => {
       'plan-brief',
       'refuse',
       'demo-plan',
-      'demo-farewell-plan',
       'demo-farewell',
       'demo-names',
       'demo-conversation',

@@ -167,6 +167,17 @@ export async function pairRunner(
   return orgId;
 }
 
+/** Has one engine fill all three roles, set as an admin does on the Agents page. */
+export async function useEngineForAllRoles(page: Page, engine: string): Promise<void> {
+  const section = page.getByRole('region', { name: 'Engines for each role' });
+  await section.getByRole('button', { name: 'Edit engines' }).click();
+  for (const role of ['Planner', 'Builder', 'QA']) {
+    await section.getByLabel(role).fill(engine);
+  }
+  await section.getByRole('button', { name: 'Save engines' }).click();
+  await expect(section.getByRole('status')).toHaveText('Engines saved.');
+}
+
 /** Creates the person's first project, from the Node.js starter. */
 export async function createProject(page: Page, progress: Progress, name: string): Promise<string> {
   await page.goto('/board');
@@ -258,6 +269,39 @@ export async function jobsOfPlanner(page: Page, progress: Progress): Promise<rea
     return [];
   }
   return (await read<{ jobs: GateJob[] }>(page, `${orgPath}/runs/${brief.planner_run_id}`)).jobs;
+}
+
+/**
+ * Approves each change as it reaches review, until every ticket is Done, which is merged. Fails when
+ * a ticket is blocked or the time is up. Answers how many it approved.
+ */
+export async function approveUntilDone(
+  page: Page,
+  progress: Progress,
+  timeoutMs: number,
+): Promise<number> {
+  const approved = new Set<string>();
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const tickets = await ticketsOf(page, progress);
+    expect(tickets.filter((ticket) => ticket.status === 'blocked')).toEqual([]);
+    if (tickets.length > 0 && tickets.every((ticket) => ticket.status === 'done')) {
+      return approved.size;
+    }
+    expect(Date.now(), 'every ticket is Done in time').toBeLessThan(deadline);
+    const waiting = tickets.find(
+      (ticket) => ticket.status === 'in_review' && !approved.has(ticket.id),
+    );
+    if (waiting === undefined) {
+      await page.waitForTimeout(1_000);
+      continue;
+    }
+    await page.goto(`/projects/${progress.projectId ?? ''}/tickets/${waiting.id}`);
+    const review = page.getByRole('dialog').getByRole('region', { name: 'Review' });
+    await review.getByRole('button', { name: 'Approve' }).click({ timeout: 60_000 });
+    await expect(review.getByRole('status').filter({ hasText: 'Approved' })).toBeVisible();
+    approved.add(waiting.id);
+  }
 }
 
 const jobLine = (who: string, job: GateJob) =>
