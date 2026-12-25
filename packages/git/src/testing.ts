@@ -1,4 +1,5 @@
-// A certificate made for one test and thrown away: no key is ever committed, not even a fake one.
+// For tests only: a certificate for a server on this machine, made for one test and thrown away. No
+// key is ever committed, not even a fake one.
 // Node can sign but not write certificates, so this puts the few fields of one together itself
 // (RFC 5280, in DER).
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
@@ -22,17 +23,29 @@ function time(epochMs: number): Buffer {
   return der(0x17, Buffer.from(`${digits}Z`));
 }
 
-/** A self-signed certificate for 127.0.0.1, good for an hour, with its key. Both in PEM. */
-export function loopbackCertificate(): { readonly cert: string; readonly key: string } {
+/**
+ * A self-signed certificate for 127.0.0.1 and `hostNames`, good for an hour, with its key. Both in
+ * PEM.
+ */
+export function loopbackCertificate(...hostNames: readonly string[]): {
+  readonly cert: string;
+  readonly key: string;
+} {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   // 2.5.4.3, the common name.
   const name = sequence(
     der(0x31, sequence(der(0x06, hex('550403')), der(0x0c, Buffer.from('example')))),
   );
-  // 2.5.29.17, the names it is good for: one IP address.
+  // 2.5.29.17, the names it is good for: one IP address, and any host names.
   const names = sequence(
     der(0x06, hex('551d11')),
-    der(0x04, sequence(der(0x87, Buffer.from([127, 0, 0, 1])))),
+    der(
+      0x04,
+      sequence(
+        der(0x87, Buffer.from([127, 0, 0, 1])),
+        ...hostNames.map((hostName) => der(0x82, Buffer.from(hostName))),
+      ),
+    ),
   );
   const now = Date.now();
   const body = sequence(
