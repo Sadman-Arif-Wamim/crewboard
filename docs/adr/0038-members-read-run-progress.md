@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-19
 - Amends: [ADR 0023](0023-live-event-feed.md)
+- Amended by: [ADR 0049](0049-run-limits-and-usage.md), the run page shows what a run used, why it failed and what its tests printed
 
 ## Context
 

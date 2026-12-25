@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-23
 - Amends: [ADR 0033](0033-ticket-pipeline-workflow.md), [ADR 0040](0040-telling-agents-their-stage-and-attempt.md), [ADR 0047](0047-reference-agent-and-plain-settings.md)
+- Amended by: [ADR 0050](0050-waiting-clocks-and-a-second-test-run.md), tests that fail after a check that changed nothing run once more
 
 ## Context
 

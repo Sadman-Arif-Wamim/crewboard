@@ -53,11 +53,11 @@ Every stage has these fields:
 | ----------------- | -------- | ---------------------------------------------------------------------------------------------- |
 | `name`            | yes      | 1 to 32 lowercase letters, digits and hyphens, starting with a letter. Unique in the pipeline. |
 | `kind`            | yes      | `agent`, `human` or `merge`.                                                                   |
-| `timeout_minutes` | yes      | How long the stage may take: a whole number from 1 to 43200 (30 days).                         |
+| `timeout_minutes` | yes      | How long the stage may take, as its kind says below: a whole number from 1 to 43200 (30 days). |
 
 Each kind adds its own:
 
-- **`agent`**: an agent works on the ticket. It needs a `retry` policy, and may have a `test_command`. When it has one, the stage passes only if the command succeeds. Its timeout covers one attempt, including the wait for a runner. An agent stage named `qa` [checks the work](#the-qa-stage) instead of building it.
+- **`agent`**: an agent works on the ticket. It needs a `retry` policy, and may have a `test_command`. When it has one, the stage passes only if the command succeeds. Its timeout covers the agent's turn in one attempt, and nothing else: the wait for a runner, the setup and the tests have [ends of their own](#how-long-an-agent-stage-takes). An agent stage named `qa` [checks the work](#the-qa-stage) instead of building it.
 - **`human`**: a person decides. It has no `retry`: a person's decision is not tried again, and its timeout is the deadline for it. When the deadline passes, the ticket is blocked.
 - **`merge`**: the ticket's work is merged. It needs a `retry` policy. Its timeout covers one attempt, including the wait for other merges into the same repository. See [the merge stage](#the-merge-stage).
 
@@ -78,12 +78,20 @@ How a failed attempt is tried again. Each wait is `backoff_coefficient` times th
 
 The program to run and its arguments, as a list: `["npm", "test"]`, not `"npm test"`. It runs without a shell, so quotes, pipes and `&&` mean nothing special. To run several commands, put them in a script in the repository and run that.
 
+### How long an agent stage takes
+
+- **The agent** gets `timeout_minutes`, or its role's time limit if that is shorter. The role's limit is 60 minutes unless an admin changes it on the Agents page, so a longer timeout here needs a higher limit there too. An agent is also stopped at its role's limits for steps and output ([ADR 0049](../adr/0049-run-limits-and-usage)).
+- **The tests** get the runner's own timeout for them, on top.
+- **The wait for a runner** does not count. A stage may wait seven days in all, over all its attempts. Then the ticket is blocked ([ADR 0050](../adr/0050-waiting-clocks-and-a-second-test-run)).
+
 ### The `qa` stage
 
 An agent stage named `qa` checks what the stages before it built. It differs from other agent stages in two ways:
 
 - It may pass without changing anything. Any other agent stage that changes nothing has failed.
 - When its `test_command` fails or takes too long, the ticket goes back to the nearest agent stage before `qa` that builds, and that stage's agent is told what failed. The corrections are not kept: the build starts from the work that `qa` was given. This is not a retry. After three such returns in a row, the ticket is blocked.
+
+When the agent of `qa` changed nothing, and an earlier stage's tests passed on the same commit, failed tests run once more from clean files before the ticket goes back. If they then pass, the stage passes, and the run's page shows both runs.
 
 Give it a `test_command`. Its agent may correct what it finds, and without one nothing tests those corrections before a person reviews the work.
 

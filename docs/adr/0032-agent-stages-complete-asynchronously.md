@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-17
+- Amended by: [ADR 0050](0050-waiting-clocks-and-a-second-test-run.md), the wait for a runner has an end of its own, and the stage’s timeout covers only the agent’s turn
 
 ## Context
 

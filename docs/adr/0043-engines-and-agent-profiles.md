@@ -4,6 +4,7 @@
 - Date: 2026-12-21
 - Amends: [ADR 0026](0026-runner-pairing.md), [ADR 0027](0027-stage-jobs-and-the-runner-claim-protocol.md), [ADR 0029](0029-runs-push-their-branch-as-a-bundle.md)
 - Amended by: [ADR 0044](0044-role-contracts-and-agent-conformance.md), which records a crashed engine's exit status in the result, [ADR 0045](0045-agent-sandbox.md), which runs engines in a sandbox and adds `allow_hosts`, [ADR 0046](0046-runner-secrets-and-redaction.md), which adds a secrets file and quotes a sandboxed engine's error output in the result, and [ADR 0047](0047-reference-agent-and-plain-settings.md), which adds plain settings, `set_env`
+- Amended by: [ADR 0049](0049-run-limits-and-usage.md), the profile also holds each role’s limits, and [ADR 0050](0050-waiting-clocks-and-a-second-test-run.md), waiting no longer uses up the stage’s time
 
 ## Context
 

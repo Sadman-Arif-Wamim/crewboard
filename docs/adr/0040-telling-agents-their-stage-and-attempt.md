@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-19
 - Amended by: [ADR 0048](0048-planner-and-qa-with-small-models.md), a QA job is also told which files the work changed
+- Amended by: [ADR 0049](0049-run-limits-and-usage.md), the agent is also told its limits
 
 ## Context
 

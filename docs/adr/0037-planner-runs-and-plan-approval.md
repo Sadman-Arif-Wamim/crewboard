@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
+- Amended by: [ADR 0049](0049-run-limits-and-usage.md) and [ADR 0050](0050-waiting-clocks-and-a-second-test-run.md), a planner’s time is its role’s limit, and its wait has an end of its own
 
 ## Context
 
