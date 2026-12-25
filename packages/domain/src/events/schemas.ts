@@ -1,6 +1,7 @@
 import {
   ArtifactId,
   BriefId,
+  ImportId,
   OrgId,
   PlanProposalId,
   ProjectId,
@@ -20,6 +21,7 @@ import { toolCallDecisions, toolCallRefusalReasons } from '../capability/decisio
 import { parseEngineName, type EngineName } from '../engine/engine.ts';
 import { maxPlanTickets } from '../plan/plan-draft.ts';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
+import { importFailureReasons, importSources } from '../project/repository-import.ts';
 import { reviewDecisionKinds } from '../review/review.ts';
 import {
   stageJobAbandonReasons,
@@ -50,6 +52,13 @@ const runLimits = z.strictObject({
   steps: limit(runLimitRanges.steps),
   output_mib: limit(runLimitRanges.outputMib),
 });
+
+/** Which attempt to import which project's repository. */
+const importFields = {
+  org_id: id(OrgId),
+  project_id: id(ProjectId),
+  import_id: id(ImportId),
+};
 
 /** Which edge a blocker event is about: `ticket_id` waits for `blocker_id`. */
 const blockerChange = z.strictObject({
@@ -183,6 +192,18 @@ export const eventCatalogue = {
       project_id: id(ProjectId),
       initial_commit: commitId,
     }),
+  ),
+  // A person's attempt to import a repository (ADR 0051). One that succeeds records
+  // `repository.ready`, whose commit is then the tip of the imported branch.
+  'repository.import_requested': eventType(
+    z.strictObject({
+      ...importFields,
+      source: z.enum(importSources),
+      requested_by: id(UserId),
+    }),
+  ),
+  'repository.import_failed': eventType(
+    z.strictObject({ ...importFields, reason: z.enum(importFailureReasons) }),
   ),
   'ticket.created': eventType(
     z.strictObject({

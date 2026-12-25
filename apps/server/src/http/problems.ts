@@ -199,6 +199,11 @@ const statusByCode = {
   AgentProfileChanged: 412,
   // What members read about runs (ADR 0038).
   RunNotFound: 404,
+  // Importing a repository (ADR 0051).
+  ImportRefused: 422,
+  ImportInProgress: 409,
+  RepositoryAlreadyReady: 409,
+  ProjectNotImported: 409,
 } as const satisfies Record<LiteralCodes<KnownDomainError['code']>, number>;
 
 function pathOf(request: FastifyRequest): string {
@@ -273,6 +278,15 @@ const serverStatusByCode = {
   ReviewDiffUnavailable: 409,
   ReviewDiffBusy: 503,
   ReviewDiffTimedOut: 503,
+  // Any file sent as a request's body, whose sender went quiet.
+  UploadStalled: 408,
+  // An uploaded repository (ADR 0051): capped in size, and in how many arrive at once.
+  ImportTooLarge: 413,
+  ImportUploadsBusy: 503,
+  // Downloading a project or a run's work (ADR 0052): runners' git work goes first.
+  RunHasNoWork: 404,
+  ExportBusy: 503,
+  ExportTimedOut: 503,
 } as const;
 
 export type ServerProblemCode = keyof typeof serverStatusByCode;

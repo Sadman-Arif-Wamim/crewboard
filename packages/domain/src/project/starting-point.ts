@@ -27,9 +27,14 @@ const seedTexts = {
 /** Every seed, in the order of `seedNames`. */
 export const seeds: readonly Seed[] = seedNames.map((name) => ({ name, ...seedTexts[name] }));
 
-/** What a new project's repository holds in its first commit. */
+/** What crewboard puts in the first commit of a repository it makes. */
 export type StartingPoint =
   { readonly kind: 'empty' } | { readonly kind: 'seed'; readonly seed: SeedName };
+
+/** Where a project's repository comes from: made by crewboard, or imported by a person (ADR 0051). */
+export type RepositoryOrigin = StartingPoint | { readonly kind: 'import' };
+
+export const importedOrigin: RepositoryOrigin = { kind: 'import' };
 
 /** The request names a seed that crewboard does not ship. */
 export type UnknownSeed = DomainError<'UnknownSeed'>;
@@ -57,7 +62,7 @@ export function parseStartingPoint(seed: string | undefined): Result<StartingPoi
   return ok({ kind: 'seed', seed });
 }
 
-/** The seed a starting point names, or `undefined` when it starts empty, as storage keeps it. */
-export function seedOf(startingPoint: StartingPoint): SeedName | undefined {
-  return startingPoint.kind === 'seed' ? startingPoint.seed : undefined;
+/** The seed an origin names, or `undefined` when it has none, as storage keeps it. */
+export function seedOf(origin: RepositoryOrigin): SeedName | undefined {
+  return origin.kind === 'seed' ? origin.seed : undefined;
 }

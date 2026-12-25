@@ -65,6 +65,10 @@ export const UserId: IdKind<UserId> = defineId('UserId');
 export type ProjectId = Brand<string, 'ProjectId'>;
 export const ProjectId: IdKind<ProjectId> = defineId('ProjectId');
 
+/** Identifies one attempt to import a repository into a project. */
+export type ImportId = Brand<string, 'ImportId'>;
+export const ImportId: IdKind<ImportId> = defineId('ImportId');
+
 /** Identifies a ticket. */
 export type TicketId = Brand<string, 'TicketId'>;
 export const TicketId: IdKind<TicketId> = defineId('TicketId');
