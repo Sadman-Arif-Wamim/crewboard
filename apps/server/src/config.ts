@@ -2,6 +2,7 @@ import { createPrivateKey, type KeyObject } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import {
   parseCapabilityLifetime,
+  parseImportHosts,
   parseLeaseDuration,
   type CapabilityLifetimeMs,
   type LeaseDurationMs,
@@ -101,6 +102,8 @@ export interface RepositoriesConfig {
   readonly maxBranchBytes: number;
   /** The largest bundle a person may upload to import a repository (ADR 0051). */
   readonly maxImportBytes: number;
+  /** The hosts repositories may be cloned from, by exact name; none means that is off (ADR 0053). */
+  readonly importHosts: readonly string[];
   readonly diffs: DiffLimits;
 }
 
@@ -293,6 +296,19 @@ const environmentSchema = z.object({
     .min(1024 * 1024)
     .max(768 * 1024 * 1024)
     .default(512 * 1024 * 1024),
+  // The hosts repositories may be cloned from, by exact name (ADR 0053). Empty turns that off. The
+  // worker checks them too, so give both the same value.
+  CREWBOARD_IMPORT_ALLOWED_HOSTS: z
+    .string()
+    .default('')
+    .transform((list, context) => {
+      const hosts = parseImportHosts(list);
+      if (!hosts.ok) {
+        context.addIssue({ code: 'custom', message: hosts.error.message });
+        return z.NEVER;
+      }
+      return hosts.value;
+    }),
   // A review's diff is untrusted text the server computes with git (ADR 0036): one larger than
   // this is answered with its file statistics only, and git is stopped after the timeout. Each
   // diff takes one of the bundle builds' slots.
@@ -423,6 +439,7 @@ export function parseConfig(
       },
       maxBranchBytes: values.CREWBOARD_RUN_BRANCH_MAX_BYTES,
       maxImportBytes: values.CREWBOARD_IMPORT_MAX_BYTES,
+      importHosts: values.CREWBOARD_IMPORT_ALLOWED_HOSTS,
       diffs: {
         maxBytes: values.CREWBOARD_DIFF_MAX_BYTES,
         timeoutMs: values.CREWBOARD_DIFF_TIMEOUT_MS,
