@@ -7,13 +7,20 @@ import { rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import {
   parseCommitId,
+  turnLimitMinutes,
   type CommitId,
   type RunChange,
   type StageJobResult,
 } from '@crewboard/domain';
 import type { Git } from '@crewboard/git';
 import { stageRole } from '@crewboard/pipeline-spec';
-import { runAgent, type AgentLog, type AgentRun, type AgentRunOptions } from './agent-session.ts';
+import {
+  runAgent,
+  type AgentCounts,
+  type AgentLog,
+  type AgentRun,
+  type AgentRunOptions,
+} from './agent-session.ts';
 import type { ClaimedJob } from './api.ts';
 import type { EngineSet, StartableEngine } from './engines.ts';
 import { findKeyInChange } from './key-in-change.ts';
@@ -24,12 +31,14 @@ import { promptFor, type PromptTicket } from './prompt.ts';
 import type { CapabilityApi } from './run-api.ts';
 import type { ProgramPlace } from './sandbox/place.ts';
 import { createProgressRecorder, type ProgressAnswer } from './progress.ts';
+import { turnLimitsOf } from './run-limits.ts';
 import type { ProgressEntry } from '@crewboard/domain';
 import {
   bundleBranch,
   changedFiles,
   commitWork,
   failedRun,
+  restoreFiles,
   runTests,
   stageAtBase,
   type RunCheckout,
@@ -158,6 +167,11 @@ export async function runEngine(
   return run;
 }
 
+/** What the runner counted of the agent's run, for the job's result. */
+export function countsOf({ permissions, usage }: AgentCounts): AgentCounts {
+  return { permissions, ...(usage === undefined ? {} : { usage }) };
+}
+
 function isAborted(signal: AbortSignal): boolean {
   return signal.aborted;
 }
@@ -192,6 +206,25 @@ async function refusedForKey(
         `The change holds a key that the engine was given, in ${path}. Nothing was pushed.`,
       );
     }
+  }
+}
+
+/**
+ * Puts the workspace's files back to the job's commit, for a second run of its tests. If that cannot
+ * be done, such as for a file that will not go away, the first run's answer stands.
+ */
+async function restored(
+  deps: Pick<AgentJobDeps, 'git' | 'log'>,
+  checkout: RunCheckout,
+  signal: AbortSignal,
+): Promise<boolean> {
+  try {
+    await removeNestedGit(checkout.path);
+    await restoreFiles(deps.git, checkout, signal);
+    return true;
+  } catch (error) {
+    deps.log.warn({ err: error }, 'could not clean the workspace, so the tests are not run again');
+    return false;
   }
 }
 
@@ -287,7 +320,7 @@ export async function runAgentJob(
         ...(role === 'qa' ? { changedFiles: await changedFiles(deps.git, checkout, signal) } : {}),
       },
       tools: { url: deps.toolsUrl, token: capability.token },
-      turnTimeoutMs: found.stage.timeoutMinutes * 60_000,
+      limits: turnLimitsOf(job.limits, turnLimitMinutes(job.limits, found.stage.timeoutMinutes)),
       progress,
       signal,
     });
@@ -297,9 +330,9 @@ export async function runAgentJob(
   if (agent.kind === 'stopped' || signal.aborted) {
     return stopped;
   }
-  const { permissions } = agent;
-  /** The run's end, with how many of the agent's requests were allowed and refused. */
-  const ended = (result: StageJobResult) => finished({ ...result, permissions });
+  const counts = countsOf(agent);
+  /** The run's end, with what the runner counted of the agent's part in it. */
+  const ended = (result: StageJobResult) => finished({ ...result, ...counts });
   if (agent.kind === 'failed') {
     return ended(failedRun(agent.reason, agent.message));
   }
@@ -332,10 +365,25 @@ export async function runAgentJob(
     change = { commit: work.commit, diff: work.diff };
   }
 
-  const test = await runTests(found.stage, {
-    ...{ cwd: workspace.path, ...deps.tests, signal },
-    ...{ start: deps.place.start, redact: redactor.redact },
-  });
+  const runStageTests = () =>
+    runTests(found.stage, {
+      ...{ cwd: workspace.path, ...deps.tests, signal },
+      ...{ start: deps.place.start, redact: redactor.redact },
+    });
+  let test = await runStageTests();
+  let retried: Pick<StageJobResult, 'firstTest'> = {};
+  // The same commit passed these tests when it was built, so one failure may be the tests' own.
+  const mayBeFlaky = role === 'qa' && change === null && job.baseTestsPassed;
+  if (
+    mayBeFlaky &&
+    (test.status === 'failed' || test.status === 'timed_out') &&
+    !isAborted(signal) &&
+    (await restored(deps, checkout, signal))
+  ) {
+    deps.log.info({ job_id: job.id }, 'the tests failed on work they had passed on; once more');
+    retried = { firstTest: test };
+    test = await runStageTests();
+  }
   // Read again: the narrowing from the check above does not hold across awaits.
   if (isAborted(signal)) {
     return stopped;
@@ -343,7 +391,7 @@ export async function runAgentJob(
   switch (test.status) {
     case 'passed':
     case 'not_configured':
-      return ended({ outcome: 'succeeded', change, test });
+      return ended({ outcome: 'succeeded', change, test, ...retried });
     case 'failed':
       return ended({
         outcome: 'failed',
@@ -354,6 +402,7 @@ export async function runAgentJob(
             : `The test command exited with code ${String(test.exitCode)}.`,
         change,
         test,
+        ...retried,
       });
     case 'timed_out':
       return ended({
@@ -362,6 +411,7 @@ export async function runAgentJob(
         message: `The test command ran longer than ${String(deps.tests.timeoutMs)} ms.`,
         change,
         test,
+        ...retried,
       });
   }
 }

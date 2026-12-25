@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { parseCommitId, parseEngineName } from '@crewboard/domain';
+import { defaultRoleLimits, parseCommitId, parseEngineName } from '@crewboard/domain';
 import { createGit } from '@crewboard/git';
 import type { AgentRole } from '@crewboard/role-contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -272,6 +272,7 @@ async function runJob(workspace: AgentWorkspace, options: JobOptions) {
     ...{ contract: claimedContract(role), baseRunId: null },
     baseCommit: (await run('rev-parse', 'HEAD')).trim(),
     ...{ fencingToken: 1, leaseDurationMs: 60_000, traceparent: null },
+    ...{ limits: defaultRoleLimits.builder, baseTestsPassed: false },
   };
   const runJobOf = role === 'planner' ? runPlannerJob : runAgentJob;
   const ended = await runJobOf(deps, job, workspace, signal);

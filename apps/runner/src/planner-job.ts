@@ -5,6 +5,7 @@
 // a planner's success without one, and the claim loop then fails the job.
 import type { ProgressEntry } from '@crewboard/domain';
 import {
+  countsOf,
   noSuchEngine,
   runEngine,
   type AgentJobDeps,
@@ -15,10 +16,8 @@ import type { ClaimedJob } from './api.ts';
 import { createProgressRecorder } from './progress.ts';
 import { plannerPromptFor } from './prompt.ts';
 import type { BriefApi } from './run-api.ts';
+import { turnLimitsOf } from './run-limits.ts';
 import { failedRun } from './run-work.ts';
-
-/** How long a planner's turn may take: a pipeline file names no stage for it to read. */
-export const plannerTurnTimeoutMs = 30 * 60_000;
 
 export interface PlannerJobDeps extends Omit<AgentJobDeps, 'api'> {
   readonly api: AgentJobDeps['api'] & BriefApi;
@@ -56,7 +55,8 @@ export async function runPlannerJob(
       permissions: job.contract.permissions,
       job: { stage: 'plan', attempt: job.attempt },
       tools: { url: deps.toolsUrl, token: capability.token },
-      turnTimeoutMs: plannerTurnTimeoutMs,
+      // A pipeline file names no stage for a planner, so its role's limit is the only one.
+      limits: turnLimitsOf(job.limits, job.limits.timeMinutes),
       progress,
       signal,
     });
@@ -69,7 +69,7 @@ export async function runPlannerJob(
   if (agent.kind === 'failed') {
     return {
       kind: 'finished',
-      result: { ...failedRun(agent.reason, agent.message), permissions: agent.permissions },
+      result: { ...failedRun(agent.reason, agent.message), ...countsOf(agent) },
     };
   }
   return {
@@ -78,7 +78,7 @@ export async function runPlannerJob(
       outcome: 'succeeded',
       change: null,
       test: { status: 'not_configured' },
-      permissions: agent.permissions,
+      ...countsOf(agent),
     },
   };
 }

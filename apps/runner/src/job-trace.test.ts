@@ -1,4 +1,4 @@
-import { defaultRunnerEngines } from '@crewboard/domain';
+import { defaultRoleLimits, defaultRunnerEngines } from '@crewboard/domain';
 import { createRequire } from 'node:module';
 import { createSeededRandom, createManualClock } from '@crewboard/kernel/testing';
 import {
@@ -50,6 +50,8 @@ const job: ClaimedJob = {
   baseRunId: null,
   fencingToken: 1,
   leaseDurationMs: 30_000,
+  limits: defaultRoleLimits.builder,
+  baseTestsPassed: false,
   traceparent: `00-${stageTraceId}-00f067aa0ba902b7-01`,
 };
 

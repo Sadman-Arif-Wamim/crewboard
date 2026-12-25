@@ -1,6 +1,6 @@
 // An ACP agent that plays any script, well behaved or not, for the conformance suite: it writes raw
 // JSON-RPC, so it can send what the official library would refuse to. Run it as
-// `node <this file> '<steps as JSON>'`. In its steps, `$CWD` stands for the session's folder. What
+// `node <this file> '<steps as JSON>' '<_meta of its answer to the prompt, as JSON>'`. In its steps, `$CWD` stands for the session's folder. What
 // the client answers to each request goes back as an agent message, for the test to read.
 import { createInterface } from 'node:readline';
 
@@ -37,13 +37,14 @@ function say(text: string): void {
   update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
 }
 
+const meta: unknown = JSON.parse(process.argv[3] ?? '{}');
 const waiting = new Map<string, (answer: Message) => void>();
 let deaf = false;
 let cancelled: () => void = () => undefined;
 
 async function play(steps: readonly AgentStep[], promptId: unknown): Promise<void> {
   cancelled = () => {
-    send({ id: promptId, result: { stopReason: 'cancelled' } });
+    send({ id: promptId, result: { stopReason: 'cancelled', _meta: meta } });
   };
   for (const [index, step] of steps.entries()) {
     switch (step.do) {
@@ -81,7 +82,7 @@ async function play(steps: readonly AgentStep[], promptId: unknown): Promise<voi
         send({ id: promptId, error: { code: -32000, message: step.message } });
         return;
       case 'end':
-        send({ id: promptId, result: { stopReason: step.stopReason } });
+        send({ id: promptId, result: { stopReason: step.stopReason, _meta: meta } });
         return;
     }
   }

@@ -4,7 +4,12 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseCommitId, simulatedEngine, type ProgressEntry } from '@crewboard/domain';
+import {
+  defaultRoleLimits,
+  parseCommitId,
+  simulatedEngine,
+  type ProgressEntry,
+} from '@crewboard/domain';
 import { createGit, type Git } from '@crewboard/git';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -98,6 +103,8 @@ function aJob(): ClaimedJob {
     baseRunId: null,
     fencingToken: 1,
     leaseDurationMs: 30_000,
+    limits: defaultRoleLimits.builder,
+    baseTestsPassed: false,
     traceparent: null,
   };
 }
@@ -262,6 +269,51 @@ describe('runAgentJob with the simulated agent', () => {
     });
     expect(pushedBundles).toEqual([]);
   }, 60_000);
+
+  describe('a check whose tests fail on work that it did not change', () => {
+    /** Fails until it has run `failures` times, and whenever it finds what an earlier run left. */
+    const testFailing = (failures: number) =>
+      [
+        'const fs = require("node:fs");',
+        'if (fs.existsSync("left-over")) { console.log("not clean"); process.exit(9); }',
+        'fs.writeFileSync("left-over", ""); fs.appendFileSync("src/greeting.js", "// changed");',
+        'fs.appendFileSync("../runs", "x"); const run = fs.readFileSync("../runs", "utf8").length;',
+        `console.log("run " + run); process.exit(run <= ${String(failures)} ? 3 : 0);`,
+      ].join(' ');
+    const check = async (failures: number, baseTestsPassed: boolean) => {
+      workspace = await aWorkspace({
+        '.crewboard/pipeline.json': pipelineTesting(testFailing(failures), 'qa'),
+        '.gitignore': 'left-over\n',
+        'src/greeting.js': 'export function greeting(name) {\n  return `Hello, ${name}!`;\n}\n',
+      });
+      const job = { ...aJob(), stage: 'qa', baseTestsPassed };
+      return runAgentJob(deps(), job, workspace, signal);
+    };
+    const failure = (n: number) => ({
+      ...{ status: 'failed', exitCode: 3, outputTail: `run ${String(n)}\n` },
+    });
+
+    it('passes when a second run from clean files does, and keeps both outputs', async () => {
+      expect(await check(1, true)).toMatchObject({
+        result: {
+          ...{ outcome: 'succeeded', change: null, firstTest: failure(1) },
+          test: { status: 'passed', outputTail: 'run 2\n' },
+        },
+      });
+    }, 60_000);
+
+    it('fails when the second run does too', async () => {
+      expect(await check(2, true)).toMatchObject({
+        result: { reason: 'tests_failed', firstTest: failure(1), test: failure(2) },
+      });
+    }, 60_000);
+
+    it('fails at once when the tests had not passed on that commit', async () => {
+      const run = await check(1, false);
+      expect(run).toMatchObject({ result: { reason: 'tests_failed', test: failure(1) } });
+      expect(run).not.toHaveProperty('result.firstTest');
+    }, 60_000);
+  });
 
   it('fails as agent_stopped when the agent refuses, pushing nothing', async () => {
     workspace = await aWorkspace({

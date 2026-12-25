@@ -142,6 +142,8 @@ async function runOneJob(command: readonly string[]) {
             instructions: 'Example instructions.',
             permissions: { change_files: true, run_commands: false, use_network: false },
           },
+          limits: { time_minutes: 60, steps: 300, output_mib: 64 },
+          base_tests_passed: false,
           ...{ base_commit: baseCommit, base_run_id: null, traceparent: null },
         },
         lease: {
@@ -191,7 +193,7 @@ async function runOneJob(command: readonly string[]) {
   const quiet = () => undefined;
   const loop = startClaimLoop(
     {
-      api: stageJobApi(client, orgId, 'example-credential'),
+      api: stageJobApi(client, orgId, 'example-credential', 60_000),
       handler: { run: (job, stopping) => runAgentJob(run, job, workspace, stopping) },
       engines: () => engines.names(),
       ...{ clock: systemClock, random: systemRandom },
@@ -244,7 +246,10 @@ it('completes a job with the engine, telling the server its name alone', async (
     ...[process.execPath, simulatedAgent, '--seed', '5'],
   ]);
   expect(completion).toMatchObject({ outcome: 'succeeded' });
-  expect(claims).toEqual([{ engines: ['alt-sim'] }, { engines: ['alt-sim'] }]);
+  expect(claims).toEqual([
+    { engines: ['alt-sim'], beside_turn_ms: 60_000 },
+    { engines: ['alt-sim'], beside_turn_ms: 60_000 },
+  ]);
   expect(sent.map(({ path }) => path.split('/').at(-1))).toEqual(
     expect.arrayContaining(['claim', 'progress', 'branch', 'complete']),
   );
@@ -258,7 +263,7 @@ it('reports an engine that repeats all it was started with, without what it repe
   expect(completion).toMatchObject({ outcome: 'failed', reason: 'agent_failed' });
   expect(sent.find(({ path }) => path.endsWith('/progress'))?.body).toContain('[redacted]');
   // It started, so it is still offered.
-  expect(claims.at(-1)).toEqual({ engines: ['alt-sim'] });
+  expect(claims.at(-1)).toEqual({ engines: ['alt-sim'], beside_turn_ms: 60_000 });
   expectNothingLeft(sent, marker);
 }, 60_000);
 
@@ -270,7 +275,10 @@ it('fails the job and stops offering the engine when it does not start', async (
     ...{ outcome: 'failed', reason: 'engine_unavailable' },
     message: 'The engine alt-sim could not start; the runner’s log says why.',
   });
-  expect(claims).toEqual([{ engines: ['alt-sim'] }, { engines: [] }]);
+  expect(claims).toEqual([
+    { engines: ['alt-sim'], beside_turn_ms: 60_000 },
+    { engines: [], beside_turn_ms: 60_000 },
+  ]);
   // It never got to say anything, so only its name is there to find.
   expectNothingLeft(sent, 'could not start');
 }, 60_000);

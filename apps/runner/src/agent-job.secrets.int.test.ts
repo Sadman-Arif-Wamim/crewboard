@@ -7,7 +7,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseCommitId, parseEngineName } from '@crewboard/domain';
+import { defaultRoleLimits, parseCommitId, parseEngineName } from '@crewboard/domain';
 import { createGit } from '@crewboard/git';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runAgentJob, type AgentJobDeps, type AgentWorkspace } from './agent-job.ts';
@@ -182,6 +182,7 @@ async function runLeakyJob(end: 'succeed' | 'fail' | 'change', isContained: bool
       ...{ briefId: null, runId: 'example-run', stage: 'build', attempt: 1, engine: 'leaky' },
       ...{ contract: claimedContract('builder'), baseCommit: base.value, baseRunId: null },
       ...{ fencingToken: 1, leaseDurationMs: 60_000, traceparent: null },
+      ...{ limits: defaultRoleLimits.builder, baseTestsPassed: false },
     },
     workspace,
     signal,

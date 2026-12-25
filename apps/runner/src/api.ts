@@ -2,7 +2,12 @@
 // request; the SDK retries what is worth retrying and sends an Idempotency-Key with every write.
 // An answer the runner has no plan for throws, and the caller backs off and tries again later.
 import { randomUUID } from 'node:crypto';
-import type { EngineName, StageJobReleaseReason, StageJobResult } from '@crewboard/domain';
+import type {
+  EngineName,
+  RunLimits,
+  StageJobReleaseReason,
+  StageJobResult,
+} from '@crewboard/domain';
 import type { OrgId } from '@crewboard/kernel';
 import type { RolePermissions } from '@crewboard/role-contracts';
 import type { CrewboardClient } from '@crewboard/sdk';
@@ -49,6 +54,10 @@ export interface ClaimedJob {
     readonly instructions: string;
     readonly permissions: RolePermissions;
   };
+  /** What its agent may use (ADR 0049). */
+  readonly limits: RunLimits;
+  /** For a job that checks work: its tests passed on `baseCommit` when it was built (ADR 0050). */
+  readonly baseTestsPassed: boolean;
   /** The commit on the project's main the job starts from. */
   readonly baseCommit: string;
   /** The ticket's earlier run whose branch holds the base commit; null when main does. */
@@ -201,6 +210,8 @@ export function stageJobApi(
   client: CrewboardClient,
   orgId: OrgId,
   credential: string,
+  /** The most time the runner's settings allow a run beside its agent's turn (ADR 0050). */
+  mostBesideTurnMs: number,
   newKey: () => string = randomUUID,
 ): StageJobApi {
   const headers = bearer(credential);
@@ -230,7 +241,7 @@ export function stageJobApi(
     claim: async (engines, signal) => {
       const { data, error, response } = await client.POST('/v1/orgs/{org_id}/stage-jobs/claim', {
         params: { path: { org_id: orgId }, header: { 'idempotency-key': newKey() } },
-        body: { engines: [...engines] },
+        body: { engines: [...engines], beside_turn_ms: mostBesideTurnMs },
         headers,
         signal,
       });
@@ -258,6 +269,12 @@ export function stageJobApi(
                 useNetwork: data.job.contract.permissions.use_network,
               },
             },
+            limits: {
+              timeMinutes: data.job.limits.time_minutes,
+              steps: data.job.limits.steps,
+              outputMib: data.job.limits.output_mib,
+            },
+            baseTestsPassed: data.job.base_tests_passed,
             baseCommit: data.job.base_commit,
             baseRunId: data.job.base_run_id,
             fencingToken: data.lease.fencing_token,

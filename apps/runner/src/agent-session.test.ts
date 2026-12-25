@@ -78,7 +78,7 @@ function options(overrides: Partial<AgentRunOptions> = {}): AgentRunOptions {
     tools: { url: 'http://127.0.0.1:9/v1/orgs/example/mcp', token },
     log: { info: () => undefined, warn: () => undefined },
     startTimeoutMs: 20_000,
-    turnTimeoutMs: 20_000,
+    limits: { timeMs: 20_000, steps: 1_000, outputBytes: 32 * 1024 * 1024 },
     silenceTimeoutMs: 20_000,
     progress: { record: (update) => updates.push(update), decided: () => undefined },
     signal: new AbortController().signal,
@@ -88,9 +88,10 @@ function options(overrides: Partial<AgentRunOptions> = {}): AgentRunOptions {
 
 describe('runAgent', () => {
   it('runs the simulated agent’s script in the workspace, forwarding its updates', async () => {
-    expect(await runAgent(options())).toEqual({
+    expect(await runAgent(options())).toMatchObject({
       kind: 'finished',
       permissions: { allowed: 1, refused: 0 },
+      usage: { tokens: null },
     });
     expect(await readFile(join(workspace, 'src', 'greeting.js'), 'utf8')).toContain('greeting');
     expect(updates.map((update) => update.sessionUpdate)).toEqual(
@@ -123,6 +124,7 @@ describe('runAgent', () => {
       'crewboard/stage': 'qa',
       'crewboard/attempt': 2,
       'crewboard/changed_files': { names: ['a.js'], total: 3 },
+      'crewboard/limits': { time_ms: 20_000, steps: 1_000, output_bytes: 32 * 1024 * 1024 },
     });
   }, 30_000);
 
@@ -134,7 +136,7 @@ describe('runAgent', () => {
         }),
       }),
     );
-    expect(run).toEqual({
+    expect(run).toMatchObject({
       kind: 'failed',
       reason: 'agent_stopped',
       message: 'The agent refused to do the job.',
