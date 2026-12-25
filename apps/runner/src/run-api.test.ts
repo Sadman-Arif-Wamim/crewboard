@@ -1,3 +1,4 @@
+import { defaultRoleLimits } from '@crewboard/domain';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,6 +31,8 @@ const job: ClaimedJob = {
   baseRunId: null,
   fencingToken: 3,
   leaseDurationMs: 30_000,
+  limits: defaultRoleLimits.builder,
+  baseTestsPassed: false,
   traceparent: null,
 };
 

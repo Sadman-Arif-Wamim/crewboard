@@ -1,4 +1,4 @@
-import { defaultRunnerEngines } from '@crewboard/domain';
+import { defaultRoleLimits, defaultRunnerEngines } from '@crewboard/domain';
 import { OrgId } from '@crewboard/kernel';
 import { createCrewboardClient } from '@crewboard/sdk';
 import { describe, expect, it } from 'vitest';
@@ -71,6 +71,8 @@ const job: ClaimedJob = {
   baseRunId: null,
   fencingToken: 3,
   leaseDurationMs: 30_000,
+  limits: defaultRoleLimits.builder,
+  baseTestsPassed: false,
   traceparent: null,
 };
 
@@ -96,6 +98,8 @@ describe('stageJobApi', () => {
             instructions: job.contract.instructions,
             permissions: { change_files: true, run_commands: false, use_network: false },
           },
+          limits: { time_minutes: 60, steps: 300, output_mib: 64 },
+          base_tests_passed: false,
           base_commit: job.baseCommit,
           base_run_id: null,
           traceparent: null,
@@ -108,7 +112,10 @@ describe('stageJobApi', () => {
       }),
     );
     expect(
-      await stageJobApi(client, orgId, credential, newKey).claim(defaultRunnerEngines, signal),
+      await stageJobApi(client, orgId, credential, 60_000, newKey).claim(
+        defaultRunnerEngines,
+        signal,
+      ),
     ).toEqual({
       kind: 'claimed',
       job,
@@ -119,14 +126,14 @@ describe('stageJobApi', () => {
         path: `/v1/orgs/${orgId}/stage-jobs/claim`,
         authorization: `Bearer ${credential}`,
         idempotencyKey: expect.stringMatching(/^key-\d+$/) as unknown,
-        body: { engines: ['sim'] },
+        body: { engines: ['sim'], beside_turn_ms: 60_000 },
       },
     ]);
   });
 
   it('answers nothing to claim, a revoked credential, and throws on anything else', async () => {
     const claimWith = (response: Response) =>
-      stageJobApi(aClient(() => response).client, orgId, credential, newKey).claim(
+      stageJobApi(aClient(() => response).client, orgId, credential, 60_000, newKey).claim(
         defaultRunnerEngines,
         signal,
       );
@@ -137,7 +144,7 @@ describe('stageJobApi', () => {
 
   it('sends how many requests were allowed and refused with either outcome', async () => {
     const { client, sent } = aClient(() => new Response(null, { status: 204 }));
-    const api = stageJobApi(client, orgId, credential, newKey);
+    const api = stageJobApi(client, orgId, credential, 60_000, newKey);
     const permissions = { allowed: 4, refused: 2 };
     await api.complete(job, { ...failedRun('agent_silent', 'Example.'), permissions }, signal);
     await api.complete(
@@ -153,7 +160,7 @@ describe('stageJobApi', () => {
 
   it('sends the fencing token with each write on the job, and a new key each time', async () => {
     const { client, sent } = aClient(() => new Response(null, { status: 204 }));
-    const api = stageJobApi(client, orgId, credential, newKey);
+    const api = stageJobApi(client, orgId, credential, 60_000, newKey);
     expect(
       await api.complete(job, failedRun('agent_failed', 'The agent stopped.'), signal),
     ).toEqual({ kind: 'done' });
@@ -188,6 +195,7 @@ describe('stageJobApi', () => {
         aClient(() => problem(status, code)).client,
         orgId,
         credential,
+        60_000,
         newKey,
       );
       expect(await api.renew(job, signal)).toEqual({ kind: 'lost', code });

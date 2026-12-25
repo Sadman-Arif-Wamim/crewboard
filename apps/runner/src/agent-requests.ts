@@ -31,6 +31,8 @@ export interface AgentRequestDeps {
   readonly update: (update: SessionUpdate) => void;
   readonly decided: (entry: PermissionEntry) => void;
   readonly log: { info(details: Record<string, unknown>, message: string): void };
+  /** Called with the agent's steps so far, each time there is one more (ADR 0049). */
+  readonly onSteps: (total: number) => void;
   /** Whether the run is ending: ACP asks that a cancelled turn's requests are answered so. */
   readonly isEnding: () => boolean;
 }
@@ -53,9 +55,30 @@ export function agentRequests(deps: AgentRequestDeps) {
   let allowed = 0;
   let refused = 0;
   const calls = new Map<string, KnownCall>();
+  /** Every tool call the agent named. No longer than the step limit, which ends the run. */
+  const callIds = new Set<string>();
+  let requested = 0;
+
+  /** An agent that reports no tool calls still takes a step with each thing it asks for. */
+  function countSteps(change: () => void): void {
+    const before = Math.max(callIds.size, requested);
+    change();
+    const after = Math.max(callIds.size, requested);
+    if (after > before) {
+      deps.onSteps(after);
+    }
+  }
+  const countRequest = () => {
+    countSteps(() => {
+      requested += 1;
+    });
+  };
 
   /** Adds to what the agent has said of the call, so it cannot take back that it is a command. */
   function said(call: SaidOfCall): KnownCall {
+    if (!deps.isEnding()) {
+      countSteps(() => callIds.add(call.toolCallId));
+    }
     const known = calls.get(call.toolCallId);
     const now: KnownCall = {
       kinds: [...new Set([...(known?.kinds ?? []), ...(call.kind ? [call.kind] : [])])],
@@ -107,6 +130,7 @@ export function agentRequests(deps: AgentRequestDeps) {
     what: { readonly title: string; readonly tool: 'read' | 'edit'; readonly path: string },
     operation: () => Promise<T>,
   ): Promise<T> {
+    countRequest();
     try {
       const answer = await operation();
       allowed += 1;
@@ -129,6 +153,7 @@ export function agentRequests(deps: AgentRequestDeps) {
     if (deps.isEnding()) {
       return { outcome: 'cancelled' };
     }
+    countRequest();
     const { toolCall, options } = params;
     const { kinds, paths } = said(toolCall);
     const { refusal, outcome } = await decidePermission(
@@ -163,6 +188,7 @@ export function agentRequests(deps: AgentRequestDeps) {
     // Never offered in initialize, since the runner runs the tests itself. An agent that asks
     // anyway is told so, and that it asked is recorded.
     .onRequest('terminal/create', () => {
+      countRequest();
       refuse('Open a terminal', 'execute', 'commands_not_allowed');
       throw RequestError.methodNotFound('terminal/create');
     })

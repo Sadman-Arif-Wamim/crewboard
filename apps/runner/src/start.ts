@@ -32,6 +32,7 @@ import {
 import { createLogger, type Logger } from './logger.ts';
 import { pairRunner } from './pairing.ts';
 import { runApi } from './run-api.ts';
+import { besideTurnMs } from './run-limits.ts';
 import { readSecretsFile, type EngineSecrets } from './secrets-file.ts';
 import { createSandbox } from './sandbox/client.ts';
 import { environmentIn, machinePlace, sandboxPlace, type ProgramPlace } from './sandbox/place.ts';
@@ -302,7 +303,16 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
   const tracer = createUseCaseTracer('@crewboard/runner');
   const loop = startClaimLoop(
     {
-      api: stageJobApi(client, config.orgId, stored.credential),
+      api: stageJobApi(
+        client,
+        config.orgId,
+        stored.credential,
+        besideTurnMs({
+          startTimeoutMs: config.agentStartTimeoutMs,
+          testTimeoutMs: config.testTimeoutMs,
+          repositoryTimeoutMs,
+        }),
+      ),
       handler: inWorkspaces(
         {
           orgId: config.orgId,

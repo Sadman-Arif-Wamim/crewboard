@@ -1,4 +1,5 @@
 import {
+  defaultRoleLimits,
   defaultRunnerEngines,
   parseCommitId,
   type EngineName,
@@ -44,6 +45,8 @@ const aJob: ClaimedJob = {
   baseRunId: null,
   fencingToken: 3,
   leaseDurationMs: 30_000,
+  limits: defaultRoleLimits.builder,
+  baseTestsPassed: false,
   traceparent: null,
 };
 

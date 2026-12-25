@@ -11,7 +11,11 @@ import {
   type AnyMessage,
   type StopReason,
 } from '@agentclientprotocol/sdk';
-import { maxRunFailureMessageLength, type PermissionTotals } from '@crewboard/domain';
+import {
+  maxRunFailureMessageLength,
+  type PermissionTotals,
+  type RunUsage,
+} from '@crewboard/domain';
 import type { RolePermissions } from '@crewboard/role-contracts';
 import { currentTraceCarrier } from '@crewboard/telemetry';
 import { agentRequests } from './agent-requests.ts';
@@ -26,6 +30,13 @@ import {
 import type { StartableEngine } from './engines.ts';
 import type { ProgressRecorder } from './progress.ts';
 import { createRedactor, redactUpdates } from './redact.ts';
+import {
+  createTurnMeter,
+  limitWords,
+  reportedTokens,
+  type LimitReason,
+  type TurnLimits,
+} from './run-limits.ts';
 import type { ChangedFiles } from './run-work.ts';
 import { SandboxUnavailable } from './sandbox/client.ts';
 import { openWorkspaceFiles } from './workspace-files.ts';
@@ -80,8 +91,8 @@ export interface AgentRunOptions {
   readonly tools: AgentTools;
   /** How long initialize and session/new may each take. */
   readonly startTimeoutMs: number;
-  /** How long the prompt turn may take: the stage's timeout. */
-  readonly turnTimeoutMs: number;
+  /** What the agent may use in its prompt turn; it is stopped as soon as it goes past any of it. */
+  readonly limits: TurnLimits;
   /**
    * How long the agent may send nothing at all during its turn. Any ACP message counts; a call of
    * the board's tools does not, since it goes to the server and not through the runner.
@@ -103,23 +114,30 @@ export type AgentFailure =
   | 'agent_silent'
   | 'agent_message_too_large'
   | 'agent_timed_out'
+  | LimitReason
   | 'engine_unavailable';
 
+/** What the runner counted of a run, however it ended. */
+export interface AgentCounts {
+  readonly permissions: PermissionTotals;
+  /** Left out when the agent's turn never began. */
+  readonly usage?: RunUsage;
+}
+
 export type AgentRun =
-  | { readonly kind: 'finished'; readonly permissions: PermissionTotals }
-  | {
+  | ({ readonly kind: 'finished' } & AgentCounts)
+  | ({
       readonly kind: 'failed';
       readonly reason: AgentFailure;
       readonly message: string;
-      readonly permissions: PermissionTotals;
-    }
+    } & AgentCounts)
   | { readonly kind: 'stopped' };
 
 /** Why the runner ended the run before the agent did. */
 type Ending =
   | {
-      readonly kind: 'timed-out';
-      readonly reason: 'agent_timed_out' | 'agent_silent';
+      readonly kind: 'cut-short';
+      readonly reason: 'agent_timed_out' | 'agent_silent' | LimitReason;
       readonly message: string;
     }
   | { readonly kind: 'stopped' }
@@ -155,8 +173,18 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
       options.progress.decided(entry);
     },
     log: options.log,
+    onSteps: (total) => {
+      meter.steps(total);
+    },
     isEnding: () => ending !== undefined,
   });
+  const meter = createTurnMeter(options.limits, (reason) => {
+    cutShort(reason, limitWords(reason, options.limits));
+  });
+  const counts = (): AgentCounts => {
+    const usage = meter.usage();
+    return { permissions: requests.totals(), ...(usage === undefined ? {} : { usage }) };
+  };
   const failed = (reason: AgentFailure, message: string): AgentRun => ({
     kind: 'failed',
     reason,
@@ -165,7 +193,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
         .redact(cleanOutput(message))
         .replace(/\n/g, ' ')
         .slice(0, maxRunFailureMessageLength) || reason,
-    permissions: requests.totals(),
+    ...counts(),
   });
   const program = (options.start ?? startProgram)({
     command: options.engine.command,
@@ -196,6 +224,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
   let notifyCancel: (() => Promise<void>) | undefined;
   const end = (next: Ending) => {
     ending ??= next;
+    meter.end();
   };
 
   /** Asks the agent to cancel its turn, and stops it if it has not after a while. */
@@ -203,28 +232,40 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
     void notifyCancel?.().catch(() => undefined);
     setTimeout(() => void program.stop(), options.cancelGraceMs ?? stopGraceMs).unref();
   };
-  /** Starts the timer for a step; when it runs out, the agent is asked to cancel, then stopped. */
-  const deadline = (ms: number, step: string) => {
+  /**
+   * Ends the run for a reason of the runner's own. The agent is asked to cancel first: its answer to
+   * that may still say what it used.
+   */
+  const cutShort = (reason: Extract<Ending, { kind: 'cut-short' }>['reason'], message: string) => {
+    if (ending === undefined) {
+      end({ kind: 'cut-short', reason, message });
+      cancel();
+    }
+  };
+  /** Starts the timer for a step of the agent's start, in place of the last one's. */
+  const startDeadline = (step: string) => {
+    clearTimeout(timer);
+    const ms = options.startTimeoutMs;
+    timer = setTimeout(() => {
+      cutShort('agent_timed_out', `The agent did not finish ${step} within ${String(ms)} ms.`);
+    }, ms);
+  };
+  /** Starts the agent's turn, which its limits hold for. */
+  const beginTurn = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
-      end({
-        kind: 'timed-out',
-        reason: 'agent_timed_out',
-        message: `The agent did not finish ${step} within ${String(ms)} ms.`,
-      });
-      cancel();
-    }, ms);
+      cutShort('time_limit_reached', limitWords('time_limit_reached', options.limits));
+    }, options.limits.timeMs);
+    meter.begin();
   };
   /** Starts the wait for the agent's next message, or restarts it when one arrives. */
   const awaitMessage = () => {
     clearTimeout(silence);
     silence = setTimeout(() => {
-      end({
-        kind: 'timed-out',
-        reason: 'agent_silent',
-        message: `The agent sent nothing for ${String(options.silenceTimeoutMs)} ms.`,
-      });
-      cancel();
+      cutShort(
+        'agent_silent',
+        `The agent sent nothing for ${String(options.silenceTimeoutMs)} ms.`,
+      );
     }, options.silenceTimeoutMs);
   };
   const onAbort = () => {
@@ -236,10 +277,17 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
     onAbort();
   }
 
+  // Counted before it is read as messages, so that nothing the agent sends is left out.
+  const measured = new TransformStream<Uint8Array, Uint8Array>({
+    transform: (chunk, controller) => {
+      meter.output(chunk.byteLength);
+      controller.enqueue(chunk);
+    },
+  });
   const stream = ndJsonStream(
     Writable.toWeb(program.stdin),
     // A pipe without an encoding yields bytes; Node types its web stream as any chunk.
-    Readable.toWeb(program.stdout) as ReadableStream<Uint8Array>,
+    (Readable.toWeb(program.stdout) as ReadableStream<Uint8Array>).pipeThrough(measured),
     { maxMessageBytes: maxAgentMessageBytes },
   );
   const heard = new TransformStream<AnyMessage, AnyMessage>({
@@ -254,7 +302,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
   const turn = requests.app.connectWith(
     { writable: stream.writable, readable: stream.readable.pipeThrough(heard) },
     async (context): Promise<StopReason> => {
-      deadline(options.startTimeoutMs, 'initialize');
+      startDeadline('initialize');
       const initialized = await context.request('initialize', {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {
@@ -269,7 +317,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
         );
       }
       start.answered = true;
-      deadline(options.startTimeoutMs, 'session/new');
+      startDeadline('session/new');
       const offersTools = initialized.agentCapabilities?.mcpCapabilities?.http === true;
       if (!offersTools) {
         options.log.warn({}, 'the agent cannot use MCP servers over HTTP; it runs without tools');
@@ -293,6 +341,12 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
             ...currentTraceCarrier(),
             'crewboard/stage': options.job.stage,
             'crewboard/attempt': options.job.attempt,
+            // So that an agent that knows them can stop by itself, and say more (ADR 0049).
+            'crewboard/limits': {
+              time_ms: options.limits.timeMs,
+              steps: options.limits.steps,
+              output_bytes: options.limits.outputBytes,
+            },
             ...(options.job.changedFiles === undefined
               ? {}
               : { 'crewboard/changed_files': options.job.changedFiles }),
@@ -303,10 +357,12 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
       if (ending !== undefined) {
         await notifyCancel();
       }
-      deadline(options.turnTimeoutMs, 'its turn');
+      beginTurn();
       awaitMessage();
-      const { stopReason } = await session.prompt(options.prompt);
-      return stopReason;
+      const answer = await session.prompt(options.prompt);
+      meter.end();
+      meter.tokens(reportedTokens(answer._meta));
+      return answer.stopReason;
     },
   );
   // Settled below by the race; these keep a late rejection of the loser from going unhandled.
@@ -337,7 +393,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
       }),
     ]);
     const why: Ending | undefined = ending;
-    if (why?.kind === 'timed-out') {
+    if (why?.kind === 'cut-short') {
       return failed(why.reason, why.message);
     }
     if (why?.kind === 'stopped') {
@@ -345,7 +401,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
     }
     switch (stopReason) {
       case 'end_turn':
-        return { kind: 'finished', permissions: requests.totals() };
+        return { kind: 'finished', ...counts() };
       case 'refusal':
         return failed('agent_stopped', 'The agent refused to do the job.');
       case 'max_tokens':
@@ -375,9 +431,9 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRun> {
     }
     const detail = error instanceof Error ? error.message : 'The agent failed.';
     if (!start.answered) {
-      return unavailable(why?.kind === 'timed-out' ? why.message : detail);
+      return unavailable(why?.kind === 'cut-short' ? why.message : detail);
     }
-    if (why?.kind === 'timed-out') {
+    if (why?.kind === 'cut-short') {
       return failed(why.reason, why.message);
     }
     const reason = error instanceof AgentExited ? 'agent_crashed' : 'agent_failed';

@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
-import { parseCommitId, simulatedEngine, type StageJobResult } from '@crewboard/domain';
+import {
+  defaultRoleLimits,
+  parseCommitId,
+  simulatedEngine,
+  type StageJobResult,
+} from '@crewboard/domain';
 import { createGit } from '@crewboard/git';
 import { systemClock, systemRandom } from '@crewboard/kernel/system';
 import type { AgentRole } from '@crewboard/role-contracts';
@@ -17,6 +22,7 @@ import { createEngineSet, type StartableEngine } from '../engines.ts';
 import { runPlannerJob, type PlannerJobDeps } from '../planner-job.ts';
 import { allowlistedEnvironment } from '../programs.ts';
 import type { PermissionEntry } from '../progress.ts';
+import type { TurnLimits } from '../run-limits.ts';
 import { machinePlace } from '../sandbox/place.ts';
 import { claimedContract } from '../test-support/contract.ts';
 import type { AgentStep } from '../test-support/scripted-agent.ts';
@@ -55,16 +61,24 @@ afterEach(async () => {
 
 const end: AgentStep = { do: 'end', stopReason: 'end_turn' };
 
-function anEngine(steps: readonly AgentStep[], builtIn = true): StartableEngine {
+/** `meta` goes with the agent's answer to its prompt, also when it is cancelled. */
+function anEngine(
+  steps: readonly AgentStep[],
+  builtIn = true,
+  meta: Readonly<Record<string, unknown>> = {},
+): StartableEngine {
   return {
     name: simulatedEngine,
-    command: [process.execPath, scriptedAgent, JSON.stringify(steps)],
+    command: [process.execPath, scriptedAgent, JSON.stringify(steps), JSON.stringify(meta)],
     env: allowlistedEnvironment(process.env),
     builtIn,
     ...{ secrets: [], keys: [] },
     allowHosts: [],
   };
 }
+
+/** More than any script here uses. */
+const roomy: TurnLimits = { timeMs: 20_000, steps: 1_000, outputBytes: 32 * 1024 * 1024 };
 
 const log = {
   info: (details: Record<string, unknown>) => logged.push(details),
@@ -82,7 +96,7 @@ function play(
     permissions: claimedContract(role).permissions,
     job: { stage: 'build', attempt: 1 },
     tools: { url: 'http://127.0.0.1:9/mcp', token },
-    ...{ startTimeoutMs: 20_000, turnTimeoutMs: 20_000, silenceTimeoutMs: 20_000 },
+    ...{ startTimeoutMs: 20_000, silenceTimeoutMs: 20_000, limits: roomy },
     cancelGraceMs: 300,
     progress: {
       record: (update) => updates.push(update),
@@ -136,7 +150,7 @@ describe('files', () => {
     'refuses %s, and lets the job go on',
     async (_what, path, reason) => {
       const run = await play([read(path), write(path), write('$CWD/src/b.js'), end]);
-      expect(run).toEqual({ kind: 'finished', permissions: { allowed: 1, refused: 2 } });
+      expect(run).toMatchObject({ kind: 'finished', permissions: { allowed: 1, refused: 2 } });
       expect(said()).not.toContain('example secret');
       expect(decisions).toEqual([
         { kind: 'permission', title: 'Read a file', tool: 'read', decision: 'refused', reason },
@@ -154,7 +168,7 @@ describe('files', () => {
       const run = await play([read('$CWD/src/a.js'), write('$CWD/src/b.js'), end], {
         role: 'planner',
       });
-      expect(run).toEqual({ kind: 'finished', permissions: { allowed: 1, refused: 1 } });
+      expect(run).toMatchObject({ kind: 'finished', permissions: { allowed: 1, refused: 1 } });
       expect(decisions).toMatchObject([{ tool: 'edit', reason: 'file_changes_not_allowed' }]);
       expect(await readdir(join(workspace, 'src'))).toEqual(['a.js']);
     },
@@ -174,7 +188,7 @@ describe('permission requests', () => {
         ask({ toolCallId: 'e', locations: insideFile }),
         end,
       ]);
-      expect(run).toEqual({ kind: 'finished', permissions: { allowed: 1, refused: 4 } });
+      expect(run).toMatchObject({ kind: 'finished', permissions: { allowed: 1, refused: 4 } });
       expect(said().match(/yes|no/g)).toEqual(['yes', 'no', 'no', 'no', 'no']);
       const expected = [
         { tool: 'edit', decision: 'allowed', reason: null },
@@ -212,7 +226,7 @@ describe('permission requests', () => {
         ask({ toolCallId: kind, kind, locations: insideFile }),
       );
       const run = await play([...steps, end], { role: 'planner' });
-      expect(run).toEqual({ kind: 'finished', permissions: { allowed: 0, refused: 3 } });
+      expect(run).toMatchObject({ kind: 'finished', permissions: { allowed: 0, refused: 3 } });
       expect(new Set(decisions.map((entry) => entry.reason))).toEqual(
         new Set(['file_changes_not_allowed']),
       );
@@ -227,7 +241,7 @@ describe('permission requests', () => {
         { do: 'request', method: 'terminal/create', params: { command: 'npm', args: ['test'] } },
         end,
       ]);
-      expect(run).toEqual({ kind: 'finished', permissions: { allowed: 0, refused: 1 } });
+      expect(run).toMatchObject({ kind: 'finished', permissions: { allowed: 0, refused: 1 } });
       expect(said()).toContain('-32601');
       expect(decisions).toMatchObject([{ tool: 'execute', reason: 'commands_not_allowed' }]);
     },
@@ -254,18 +268,6 @@ describe('an agent that does not finish', () => {
       const talk: AgentStep = { do: 'talk', count: 12, everyMs: 150 };
       expect(await play([talk, end], { silenceTimeoutMs: 1_200 })).toMatchObject({
         kind: 'finished',
-      });
-    },
-    testTimeoutMs,
-  );
-
-  it(
-    'is stopped at the stage’s timeout, however much it talks',
-    async () => {
-      const talk: AgentStep = { do: 'talk', count: 1_000, everyMs: 50 };
-      expect(await play([talk], { turnTimeoutMs: 700, silenceTimeoutMs: 5_000 })).toMatchObject({
-        ...{ kind: 'failed', reason: 'agent_timed_out' },
-        message: 'The agent did not finish its turn within 700 ms.',
       });
     },
     testTimeoutMs,
@@ -340,6 +342,99 @@ describe('an agent that does not finish', () => {
   );
 });
 
+describe('the limits of a run', () => {
+  const talk: AgentStep = { do: 'talk', count: 1_000, everyMs: 20 };
+  const calls = (count: number): AgentStep[] =>
+    Array.from({ length: count }, (_, index) => ({
+      do: 'update',
+      update: { sessionUpdate: 'tool_call', toolCallId: `call-${String(index)}`, title: 'Example' },
+    }));
+  const reads = (count: number) => Array.from({ length: count }, () => read('$CWD/src/a.js'));
+  const tokens = {
+    quota: { token_count: { totalTokens: 12, inputTokens: 10, outputTokens: 2 } },
+  };
+  const counted = { total: 12, input: 10, cachedInput: null, cachedWrite: null, output: 2 };
+
+  it.each([
+    {
+      limit: 'time, however much it talks',
+      ...{ steps: [talk], limits: { ...roomy, timeMs: 700 } },
+      ...{ reason: 'time_limit_reached', message: 'Limit reached: time (700 ms).' },
+    },
+    {
+      limit: 'steps, by the tool calls it reports',
+      ...{ steps: [...calls(5), talk], limits: { ...roomy, steps: 4 } },
+      ...{ reason: 'step_limit_reached', message: 'Limit reached: steps (4).' },
+    },
+    {
+      limit: 'steps, by what it asks for, if it reports no tool calls',
+      ...{ steps: [...reads(5), talk], limits: { ...roomy, steps: 4 } },
+      ...{ reason: 'step_limit_reached', message: 'Limit reached: steps (4).' },
+    },
+    {
+      limit: 'output',
+      ...{ steps: [{ do: 'oversized', bytes: 1_100_000 } as const, talk] },
+      limits: { ...roomy, outputBytes: 1024 * 1024 },
+      ...{ reason: 'output_limit_reached', message: 'Limit reached: output (1 MiB).' },
+    },
+  ])(
+    'stop an agent that goes past its limit of $limit, and keep what it did',
+    async ({ steps, limits, reason, message }) => {
+      const run = await play(steps, { limits, engine: anEngine(steps, true, tokens) });
+
+      // Its answer to being cancelled still says what it spent.
+      expect(run).toMatchObject({ kind: 'failed', reason, message, usage: { tokens: counted } });
+      expect(updates.length).toBeGreaterThan(0);
+    },
+    testTimeoutMs,
+  );
+
+  it(
+    'stop an agent that is deaf to cancelling, whose tokens nobody then reports',
+    async () => {
+      const steps = [...calls(2), { do: 'hang', deaf: true } as const];
+      const run = await play(steps, { limits: { ...roomy, steps: 1 } });
+      expect(run).toMatchObject({
+        reason: 'step_limit_reached',
+        usage: { steps: 2, tokens: null },
+      });
+    },
+    testTimeoutMs,
+  );
+
+  it(
+    'let an agent finish that uses exactly as many steps as it may',
+    async () => {
+      const steps = [...calls(3), ...calls(3), end];
+      const run = await play(steps, { limits: { ...roomy, steps: 3 } });
+      expect(run).toMatchObject({ kind: 'finished', usage: { steps: 3 } });
+    },
+    testTimeoutMs,
+  );
+
+  it.each([
+    ['Claude’s adapter', tokens, counted],
+    [
+      'Gemini',
+      { quota: { token_count: { input_tokens: 7, output_tokens: 3 } } },
+      { total: null, input: 7, cachedInput: null, cachedWrite: null, output: 3 },
+    ],
+    [
+      'an agent that makes some of it up',
+      { quota: { token_count: { totalTokens: 1e12, inputTokens: '5', outputTokens: 2.5 } } },
+      null,
+    ],
+    ['an agent that reports none', { quota: null }, null],
+  ])(
+    'count tokens as %s reports them',
+    async (_who, meta, expected) => {
+      const run = await play([], { engine: anEngine([end], true, meta) });
+      expect(run).toMatchObject({ kind: 'finished', usage: { tokens: expected } });
+    },
+    testTimeoutMs,
+  );
+});
+
 describe('the job of an agent that misbehaves', () => {
   /** Runs the claim loop on one planner's job until it claims again; answers how the job ended. */
   async function jobEnd(steps: readonly AgentStep[]): Promise<readonly unknown[]> {
@@ -353,6 +448,7 @@ describe('the job of an agent that misbehaves', () => {
       contract: claimedContract('planner'),
       ...{ baseCommit: commit.value, baseRunId: null, traceparent: null },
       ...{ fencingToken: 1, leaseDurationMs: 60_000 },
+      ...{ limits: defaultRoleLimits.planner, baseTestsPassed: false },
     };
     const unused = () => Promise.reject(new Error('Not a call of a planner’s job.'));
     const deps: PlannerJobDeps = {

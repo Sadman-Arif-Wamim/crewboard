@@ -1,7 +1,12 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseCommitId, type RunFailureReason, type StageJobResult } from '@crewboard/domain';
+import {
+  defaultRoleLimits,
+  parseCommitId,
+  type RunFailureReason,
+  type StageJobResult,
+} from '@crewboard/domain';
 import { OrgId } from '@crewboard/kernel';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ClaimedJob, RepositoryAnswer } from './api.ts';
@@ -65,6 +70,8 @@ const job: ClaimedJob = {
   baseRunId: null,
   fencingToken: 3,
   leaseDurationMs: 30_000,
+  limits: defaultRoleLimits.builder,
+  baseTestsPassed: false,
   traceparent: null,
 };
 
