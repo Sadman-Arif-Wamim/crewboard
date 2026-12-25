@@ -46,13 +46,13 @@ export default defineConfig(
       ],
     },
   },
-  // Only the git module (ADR 0025) and the runner's programs module (ADR 0029) start programs,
+  // Only the git package's process module (ADR 0025) and the runner's programs module (ADR 0029) start programs,
   // from an argument array without a shell and with an allowlisted environment. Tests may spawn
   // processes, as they start the apps themselves. Before
   // the workflow block, whose stricter no-restricted-imports replaces this one for workflows.
   {
     files: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.ts', 'packages/git/src/git.ts', 'apps/runner/src/programs.ts'],
+    ignores: ['**/*.test.ts', 'packages/git/src/process-group.ts', 'apps/runner/src/programs.ts'],
     rules: {
       'no-restricted-imports': [
         'error',

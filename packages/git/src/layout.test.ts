@@ -6,7 +6,7 @@ import {
   createSeededRandom,
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
-import { pathInside, repositoryPath } from './layout.ts';
+import { importUploadPath, pathInside, repositoryPath } from './layout.ts';
 
 const ids = createSeededIdGenerator(
   createManualClock({ startEpochMs: 1_800_000_000_000 }),
@@ -19,6 +19,16 @@ describe('repositoryPath', () => {
     const orgId = OrgId.generate(ids);
     const projectId = ProjectId.generate(ids);
     expect(repositoryPath(root, orgId, projectId)).toBe(join(root, orgId, `${projectId}.git`));
+  });
+});
+
+describe('importUploadPath', () => {
+  it('puts an upload under its organization, away from the repositories', () => {
+    const orgId = OrgId.generate(ids);
+    expect(importUploadPath(root, orgId, 'example-import')).toBe(
+      join(root, '.uploads', orgId, 'example-import.bundle'),
+    );
+    expect(() => importUploadPath(root, orgId, '../example-import')).toThrow('leave its folder');
   });
 });
 
