@@ -1,6 +1,12 @@
 // What the runner reports when it completes a job (P1-26): the domain's result of the run, as
 // the API's snake-case body.
-import type { RunChange, StageJobResult, TestRun } from '@crewboard/domain';
+import type {
+  FailedTest,
+  RunChange,
+  StageJobResult,
+  TestRun,
+  TimedOutTest,
+} from '@crewboard/domain';
 import type { paths } from '@crewboard/sdk';
 
 /** The request body of POST …/complete without its fencing token, as the SDK types it. */
@@ -24,26 +30,51 @@ function changeJson(change: RunChange | null) {
       };
 }
 
+function ranTestJson(test: FailedTest | TimedOutTest) {
+  const ran = { duration_ms: test.durationMs, output_tail: test.outputTail };
+  return test.status === 'failed'
+    ? { status: test.status, exit_code: test.exitCode, ...ran }
+    : { status: test.status, ...ran };
+}
+
 function testJson(test: TestRun) {
   switch (test.status) {
     case 'not_configured':
       return { status: test.status };
     case 'failed':
-      return {
-        status: test.status,
-        exit_code: test.exitCode,
-        duration_ms: test.durationMs,
-        output_tail: test.outputTail,
-      };
-    case 'passed':
     case 'timed_out':
+      return ranTestJson(test);
+    case 'passed':
       return { status: test.status, duration_ms: test.durationMs, output_tail: test.outputTail };
   }
 }
 
+function countsJson({ permissions, usage, firstTest }: StageJobResult) {
+  return {
+    ...(permissions === undefined ? {} : { permissions }),
+    ...(usage === undefined
+      ? {}
+      : {
+          usage: {
+            ...{ turn_ms: usage.turnMs, steps: usage.steps, output_bytes: usage.outputBytes },
+            tokens:
+              usage.tokens === null
+                ? null
+                : {
+                    ...{ total: usage.tokens.total, input: usage.tokens.input },
+                    cached_input: usage.tokens.cachedInput,
+                    cached_write: usage.tokens.cachedWrite,
+                    output: usage.tokens.output,
+                  },
+          },
+        }),
+    ...(firstTest === undefined ? {} : { first_test: ranTestJson(firstTest) }),
+  };
+}
+
 /** The completion body for a run's result, without the fencing token. */
 export function completionBodyOf(result: StageJobResult): CompletionBody {
-  const requests = result.permissions === undefined ? {} : { permissions: result.permissions };
+  const counted = countsJson(result);
   if (result.outcome === 'succeeded') {
     return {
       outcome: 'succeeded',
@@ -56,7 +87,7 @@ export function completionBodyOf(result: StageJobResult): CompletionBody {
               output_tail: result.test.outputTail,
             }
           : { status: 'not_configured' },
-      ...requests,
+      ...counted,
     };
   }
   return {
@@ -65,6 +96,6 @@ export function completionBodyOf(result: StageJobResult): CompletionBody {
     message: result.message,
     change: changeJson(result.change),
     test: result.test === null ? null : testJson(result.test),
-    ...requests,
+    ...counted,
   };
 }

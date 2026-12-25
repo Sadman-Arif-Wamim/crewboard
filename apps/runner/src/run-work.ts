@@ -154,6 +154,21 @@ export async function commitWork(
   return { kind: 'committed', commit: commit.value, diff: diffStatsOf(numstat) };
 }
 
+/**
+ * Makes the workspace what it was when the job began: the base commit's files and no others, also
+ * none that .gitignore leaves out. Nested repositories must be gone from it first, as for
+ * `commitWork`.
+ */
+export async function restoreFiles(
+  git: Git,
+  checkout: RunCheckout,
+  signal: AbortSignal,
+): Promise<void> {
+  const options = { signal, env: inCheckout(checkout), cwd: checkout.path };
+  await git.run(['reset', '--quiet', '--hard', checkout.baseCommit], options);
+  await git.run(['clean', '--quiet', '-ffdx'], options);
+}
+
 /** The most files a QA agent is told of, and the most characters their names may take together. */
 const maxToldFiles = 200;
 const maxToldCharacters = 8 * 1024;
