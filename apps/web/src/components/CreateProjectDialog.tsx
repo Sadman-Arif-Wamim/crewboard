@@ -16,8 +16,9 @@ import {
 import './CreateProjectDialog.css';
 import { Spinner } from './Spinner.tsx';
 
-/** The starting point's radio value for an empty repository; any other value names a seed. */
+// The starting point's radio values that name no seed. A seed's name is letters, digits and dashes.
 const emptyRepository = '';
+const importedRepository = ':import';
 
 /**
  * The key a submission is sent under. The same project, sent again after a failure, keeps its
@@ -124,7 +125,8 @@ export function CreateProjectDialog({
     create.mutate({
       name: name.trim(),
       key: normalizeProjectKey(key),
-      seed: seed === emptyRepository ? undefined : seed,
+      seed: seed === emptyRepository || seed === importedRepository ? undefined : seed,
+      isImported: seed === importedRepository,
     });
   }
 
@@ -206,6 +208,13 @@ export function CreateProjectDialog({
             title="Empty repository"
             description="A repository with a single empty commit."
             checked={seed === emptyRepository}
+            onSelect={setSeed}
+          />
+          <StartingPoint
+            value={importedRepository}
+            title="Import a repository"
+            description="One you already have. You upload it as a git bundle next."
+            checked={seed === importedRepository}
             onSelect={setSeed}
           />
           {seeds.data?.map((option) => (

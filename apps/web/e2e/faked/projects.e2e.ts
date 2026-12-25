@@ -22,7 +22,7 @@ test.describe('projects', () => {
     await expect(dialog.getByLabel('Key')).toHaveValue('CS');
     // Empty first, then the seeds the API lists, with their titles and descriptions.
     const startingPoints = dialog.getByRole('radio');
-    await expect(startingPoints).toHaveCount(2);
+    await expect(startingPoints).toHaveCount(3);
     await expect(dialog.getByRole('radio', { name: /^Empty repository/ })).toBeChecked();
     await dialog.getByRole('radio', { name: /^Node\.js starter/ }).check();
     await expect(dialog).toContainText('A small Node.js project with tests and no dependencies.');
@@ -47,6 +47,58 @@ test.describe('projects', () => {
       timeout: 10_000,
     });
     await expect(link).not.toContainText('Setting up');
+  });
+
+  test('imports a repository, says why it failed, and tries again', async ({ page }) => {
+    const api = await aFakeApi(page, { signedIn: true });
+    await page.goto('/board');
+    await page.getByRole('button', { name: 'Create project' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create project' });
+    await dialog.getByLabel('Name').fill('Checkout service');
+    await dialog.getByRole('radio', { name: /^Import a repository/ }).check();
+    await dialog.getByRole('button', { name: 'Create project' }).click();
+    await expect(dialog).toBeHidden();
+    expect(api.projectCreations[0]?.body).toEqual({
+      ...{ name: 'Checkout service', key: 'CS', import: true },
+    });
+
+    const link = page.getByRole('link', { name: /^Checkout service/ });
+    await expect(link).toContainText('Not imported');
+    const panel = page.getByRole('region', { name: 'Import a repository' });
+    await expect(panel).toContainText('git bundle create project.bundle HEAD main');
+    await expect(panel).toContainText('dependencies are not installed');
+    await panel.getByRole('button', { name: 'Import' }).click();
+    await expect(panel.getByRole('alert')).toHaveText('Choose the bundle file.');
+    await expect(panel.getByLabel('Bundle file')).toBeFocused();
+    const file = { name: 'project.bundle', mimeType: '', buffer: Buffer.from('example') };
+    await panel.getByLabel('Bundle file').setInputFiles(file);
+    await panel.getByRole('button', { name: 'Import' }).click();
+    await expect(page.getByRole('heading', { name: 'Importing the repository' })).toBeVisible();
+
+    const project = api.state.projects[0];
+    const attempt = project?.import?.attempt;
+    if (project === undefined || attempt === undefined || attempt === null) {
+      throw new Error('Expected an import to have started.');
+    }
+    Object.assign(attempt, {
+      ...{ status: 'failed', phase: null, reason: 'no_commits', ended_at: attempt.requested_at },
+      message: 'Example: the bundle has no commits.',
+    });
+    await expect(panel).toContainText('Example: the bundle has no commits.', { timeout: 10_000 });
+    await expect(link).toContainText('Import failed');
+
+    await panel.getByLabel('Bundle file').setInputFiles(file);
+    await panel.getByRole('button', { name: 'Import' }).click();
+    await expect(page.getByRole('heading', { name: 'Importing the repository' })).toBeVisible();
+    expect(new Set(api.uploads).size).toBe(2);
+    project.repository_status = 'ready';
+    await expect(page.getByRole('heading', { name: 'No tickets yet' })).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByRole('link', { name: /^Download main/ })).toHaveAttribute(
+      'href',
+      new RegExp(`/projects/${project.id}/bundle$`),
+    );
   });
 
   test('sends an empty repository without a seed', async ({ page }) => {
