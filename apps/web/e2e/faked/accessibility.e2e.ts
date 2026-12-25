@@ -154,8 +154,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
         name: 'Checkout service',
         import: {
           max_bytes: 1024 * 1024,
+          allowed_hosts: ['git.example.com'],
           attempt: {
-            ...{ id: 'import-1', status: 'failed', phase: null, bytes: 1, reason: 'no_commits' },
+            ...{ id: 'import-1', status: 'failed', phase: null, bytes: 1, reason: 'redirected' },
+            url: 'https://git.example.com/team/project.git',
             ...{ message: 'Example.', requested_at: requested, ended_at: requested },
           },
         },
@@ -164,8 +166,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.goto(`/projects/${project.id}`);
       await expect(page.getByRole('heading', { name: 'Import a repository' })).toBeVisible();
       await expectNoAxeViolations(page);
-      await page.getByRole('button', { name: 'Import' }).click();
-      await expect(page.getByRole('alert')).toBeVisible();
+      await page.getByRole('button', { name: 'Import from address' }).click();
+      await page.getByRole('button', { name: 'Import', exact: true }).click();
+      await expect(page.getByRole('alert')).toHaveCount(2);
       await expectNoAxeViolations(page);
     });
 

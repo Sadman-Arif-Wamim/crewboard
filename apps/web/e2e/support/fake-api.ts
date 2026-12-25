@@ -24,14 +24,19 @@ export interface FakeProject {
   readonly seed: string | null;
   readonly created_at: string;
   repository_status: 'setting_up' | 'ready';
-  import: { max_bytes: number; attempt: FakeImportAttempt | null } | null;
+  import: {
+    max_bytes: number;
+    allowed_hosts: string[];
+    attempt: FakeImportAttempt | null;
+  } | null;
 }
 
 export interface FakeImportAttempt {
   readonly id: string;
   status: 'running' | 'succeeded' | 'failed';
-  phase: 'queued' | 'unpacking' | 'checking' | 'finishing' | null;
-  readonly bytes: number;
+  phase: 'queued' | 'fetching' | 'unpacking' | 'checking' | 'finishing' | null;
+  readonly url: string | null;
+  bytes: number;
   reason: string | null;
   message: string | null;
   readonly requested_at: string;
@@ -185,6 +190,8 @@ export interface FakeApi {
   readonly projectCreations: { readonly body: unknown; readonly idempotencyKey: string }[];
   /** The Idempotency-Key of each uploaded repository. */
   readonly uploads: string[];
+  /** Each address a repository was to be imported from, with its Idempotency-Key. */
+  readonly clones: { readonly body: unknown; readonly idempotencyKey: string }[];
   /** Each decision as the board sent it: the review, its body and its Idempotency-Key. */
   readonly decisions: {
     readonly reviewId: string;
@@ -498,7 +505,7 @@ function answerRunners(
 }
 
 const projectsPath = /^\/v1\/orgs\/([^/]+)\/projects$/;
-const uploadPath = /^\/v1\/orgs\/[^/]+\/projects\/([^/]+)\/imports\/bundle$/;
+const importPath = /^\/v1\/orgs\/[^/]+\/projects\/([^/]+)\/imports\/(bundle|url)$/;
 const ticketsPath = /^\/v1\/orgs\/([^/]+)\/projects\/([^/]+)\/tickets(?:\/([^/]+)(\/events)?)?$/;
 
 /** A ticket, its history a page at a time, or the project's tickets, as the path asks. */
@@ -610,21 +617,36 @@ function createProject(api: FakeApi, request: Request): FakeAnswer {
   }
   const project = aFakeProject({
     ...{ name, key, seed: typeof seed === 'string' ? seed : null },
-    import: body['import'] === true ? { max_bytes: 512 * 1024 * 1024, attempt: null } : null,
+    import:
+      body['import'] === true
+        ? { max_bytes: 512 * 1024 * 1024, allowed_hosts: [], attempt: null }
+        : null,
   });
   api.state.projects.push(project);
   return json(201, project);
 }
 
 /** Starts an import, which then waits for the test to move it on. */
-function startImport(api: FakeApi, request: Request, projectId: string): FakeAnswer {
+function startImport(
+  api: FakeApi,
+  request: Request,
+  [, projectId, way]: RegExpExecArray,
+): FakeAnswer {
   const project = api.state.projects.find(({ id }) => id === projectId);
   if (project?.import === undefined || project.import === null) {
     return problem(409, 'ProjectNotImported', 'This project was not created to import one.');
   }
-  api.uploads.push(request.headers()['idempotency-key'] ?? '');
+  const idempotencyKey = request.headers()['idempotency-key'] ?? '';
+  const body = way === 'url' ? bodyOf(request) : undefined;
+  if (body === undefined) {
+    api.uploads.push(idempotencyKey);
+  } else {
+    api.clones.push({ body, idempotencyKey });
+  }
+  const count = api.uploads.length + api.clones.length;
   const attempt: FakeImportAttempt = {
-    ...{ id: `import-${String(api.uploads.length)}`, status: 'running', phase: 'queued' },
+    ...{ id: `import-${String(count)}`, status: 'running', phase: 'queued' },
+    url: typeof body?.['url'] === 'string' ? body['url'] : null,
     ...{ bytes: 1, reason: null, message: null, requested_at: fakeTime, ended_at: null },
   };
   project.import.attempt = attempt;
@@ -652,10 +674,10 @@ function answer(api: FakeApi, request: Request): FakeAnswer {
     api.answered.set(idempotencyKey, decided);
     return decided;
   }
-  const upload = request.method() === 'POST' ? uploadPath.exec(path)?.[1] : undefined;
-  if (upload !== undefined) {
+  const started = request.method() === 'POST' ? importPath.exec(path) : null;
+  if (started !== null) {
     return state.signedIn
-      ? startImport(api, request, upload)
+      ? startImport(api, request, started)
       : problem(401, 'Unauthenticated', 'Nobody is signed in.');
   }
   const tickets = request.method() === 'GET' ? ticketsPath.exec(path) : null;
@@ -853,6 +875,7 @@ export async function aFakeApi(
     lastSignUp: undefined,
     projectCreations: [],
     uploads: [],
+    clones: [],
     decisions: [],
     answered: new Map(),
     plans: noFakePlans(),

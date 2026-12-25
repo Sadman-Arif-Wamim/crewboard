@@ -10,8 +10,10 @@ import {
   percentSent,
   phaseWords,
   refusalOfUpload,
+  refusalOfUrl,
   sizeWords,
 } from '../repository-import.ts';
+import { checkRepositoryUrl, hostList } from '../repository-url.ts';
 import { uploadBundle } from '../upload-bundle.ts';
 import './controls.css';
 import './ImportPanel.css';
@@ -23,10 +25,11 @@ interface ImportPanelProps {
   readonly imported: ProjectImport;
 }
 
-/** Where a person uploads the repository of a project, follows its import, and tries again. */
+/** Where a person brings the repository of a project, follows its import, and tries again. */
 export function ImportPanel({ imported, projectName, ...place }: ImportPanelProps) {
   const { attempt } = imported;
   const isRunning = attempt?.status === 'running';
+  const hosts = imported.allowed_hosts;
   return (
     <section className="import-panel" aria-labelledby="import-title">
       <h2 id="import-title" className="import-title">
@@ -43,9 +46,109 @@ export function ImportPanel({ imported, projectName, ...place }: ImportPanelProp
           <p className="import-problem">The import failed. {attempt.message}</p>
         ) : null}
       </div>
-      {isRunning ? null : <UploadForm maxBytes={imported.max_bytes} {...place} />}
+      {attempt === null || attempt.url === null ? null : (
+        <p className="import-address">Address: {attempt.url}</p>
+      )}
+      {/* Outside the live region: a number that changes all the time would be read out each time. */}
+      {isRunning && attempt.phase === 'fetching' && attempt.bytes > 0 ? (
+        <p>{sizeWords(attempt.bytes)} received so far.</p>
+      ) : null}
+      {isRunning ? null : hosts.length === 0 ? (
+        <UploadForm maxBytes={imported.max_bytes} {...place} />
+      ) : (
+        <>
+          <h3 className="import-way">From an address</h3>
+          <UrlForm allowedHosts={hosts} maxBytes={imported.max_bytes} {...place} />
+          <h3 className="import-way">From a file</h3>
+          <UploadForm maxBytes={imported.max_bytes} {...place} />
+        </>
+      )}
       <p>{importNotice}</p>
     </section>
+  );
+}
+
+/** Shown only when the operator listed hosts to import from. */
+function UrlForm({
+  organizationId,
+  projectId,
+  allowedHosts,
+  maxBytes,
+}: {
+  readonly organizationId: string;
+  readonly projectId: string;
+  readonly allowedHosts: readonly string[];
+  readonly maxBytes: number;
+}) {
+  const { api, queryClient } = useRouteContext({ from: '__root__' });
+  const id = useId();
+  const [address, setAddress] = useState('');
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  // Kept while the outcome of sending this address is unknown; any answer ends it.
+  const idempotencyKey = useRef<string | undefined>(undefined);
+
+  const start = useMutation({
+    mutationFn: (url: string) => {
+      idempotencyKey.current ??= globalThis.crypto.randomUUID();
+      return api.importFromUrl(organizationId, projectId, url, idempotencyKey.current);
+    },
+    onSuccess: async (answer) => {
+      idempotencyKey.current = undefined;
+      if (answer.kind === 'refused') {
+        setProblem(refusalOfUrl(answer));
+      }
+      await queryClient.invalidateQueries({ queryKey: projectsQueryKey(organizationId) });
+    },
+    onError: () => {
+      setProblem('The address couldn’t be sent. Check your connection and try again.');
+    },
+  });
+
+  function submit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const refused = checkRepositoryUrl(address, allowedHosts);
+    setProblem(refused);
+    if (refused !== undefined) {
+      document.getElementById(`${id}-address`)?.focus();
+      return;
+    }
+    start.mutate(address.trim());
+  }
+
+  return (
+    <form className="import-form" noValidate onSubmit={submit}>
+      <label htmlFor={`${id}-address`}>Repository address</label>
+      <input
+        id={`${id}-address`}
+        className="import-address-input"
+        type="text"
+        inputMode="url"
+        // Off, so the browser does not keep an address that was typed with a password in it.
+        autoComplete="off"
+        spellCheck={false}
+        value={address}
+        disabled={start.isPending}
+        aria-invalid={problem === undefined ? undefined : true}
+        aria-describedby={`${id}-hint${problem === undefined ? '' : ` ${id}-problem`}`}
+        onChange={(event) => {
+          setAddress(event.target.value);
+          setProblem(undefined);
+          idempotencyKey.current = undefined;
+        }}
+      />
+      <span id={`${id}-hint`}>
+        A public repository on {hostList(allowedHosts)}, at most {sizeWords(maxBytes)}. Only its
+        default branch is imported.
+      </span>
+      {problem === undefined ? null : (
+        <p id={`${id}-problem`} className="import-problem" role="alert">
+          {problem}
+        </p>
+      )}
+      <button type="submit" className="control-primary" disabled={start.isPending}>
+        {start.isPending ? 'Sending…' : 'Import from address'}
+      </button>
+    </form>
   );
 }
 

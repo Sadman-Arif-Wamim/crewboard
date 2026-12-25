@@ -17,6 +17,12 @@
   font-weight: 600;
 }
 
+.import-way {
+  margin: var(--space-8) 0 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
 .import-panel p {
   margin: 0;
   color: var(--fg2);
@@ -43,6 +49,26 @@
 
 .import-form input {
   max-width: 100%;
+}
+
+.import-address {
+  overflow-wrap: anywhere;
+}
+
+.import-form .import-address-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 0 var(--space-10);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+.import-form .import-address-input[aria-invalid='true'] {
+  border-color: var(--bad);
 }
 
 .import-panel .import-problem {

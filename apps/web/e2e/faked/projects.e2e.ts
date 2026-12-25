@@ -66,6 +66,8 @@ test.describe('projects', () => {
     await expect(link).toContainText('Not imported');
     const panel = page.getByRole('region', { name: 'Import a repository' });
     await expect(panel).toContainText('git bundle create project.bundle HEAD main');
+    // The operator allows no host, so there is no address to give.
+    await expect(panel.getByRole('textbox')).toHaveCount(0);
     await expect(panel).toContainText('dependencies are not installed');
     await panel.getByRole('button', { name: 'Import' }).click();
     await expect(panel.getByRole('alert')).toHaveText('Choose the bundle file.');
@@ -99,6 +101,48 @@ test.describe('projects', () => {
       'href',
       new RegExp(`/projects/${project.id}/bundle$`),
     );
+  });
+
+  test('imports from an address on a host the operator allowed', async ({ page }) => {
+    const project = aFakeProject({
+      name: 'Checkout service',
+      import: { max_bytes: 1024 * 1024, allowed_hosts: ['git.example.com'], attempt: null },
+    });
+    const api = await aFakeApi(page, { signedIn: true, projects: [project] });
+    await page.goto(`/projects/${project.id}`);
+    const panel = page.getByRole('region', { name: 'Import a repository' });
+    const address = panel.getByRole('textbox', { name: 'Repository address' });
+    const send = panel.getByRole('button', { name: 'Import from address' });
+    await expect(address).toHaveAccessibleDescription(/git\.example\.com/);
+
+    // An address with a password in it never leaves the page.
+    await address.fill('https://me:example-secret@git.example.com/team/project.git');
+    await send.click();
+    await expect(panel.getByRole('alert')).toContainText('Leave the username and password out');
+    await expect(address).toBeFocused();
+    expect(api.clones).toEqual([]);
+
+    const url = 'https://git.example.com/team/project.git';
+    await address.fill(url);
+    await send.click();
+    const importing = page.getByRole('region', { name: 'Importing the repository' });
+    await expect(importing).toContainText(url);
+    expect(api.clones).toMatchObject([{ body: { url } }]);
+    expect(api.clones[0]?.idempotencyKey).not.toBe('');
+
+    const attempt = api.state.projects[0]?.import?.attempt;
+    if (attempt === undefined || attempt === null) {
+      throw new Error('Expected an import to have started.');
+    }
+    Object.assign(attempt, { phase: 'fetching', bytes: 3 * 1024 * 1024 });
+    await expect(importing).toContainText('3 MiB received so far', { timeout: 10_000 });
+    Object.assign(attempt, {
+      ...{ status: 'failed', phase: null, reason: 'redirected', message: 'Example: it moved.' },
+      ended_at: attempt.requested_at,
+    });
+    await expect(panel).toContainText('Example: it moved.', { timeout: 10_000 });
+    await expect(panel).toContainText(url);
+    await expect(address).toBeVisible();
   });
 
   test('sends an empty repository without a seed', async ({ page }) => {
