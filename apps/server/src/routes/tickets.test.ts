@@ -26,6 +26,7 @@ import { sessionCookieName } from '../auth/cookies.ts';
 import {
   unavailableAuthDeps,
   unavailableFeedDeps,
+  unavailableProjectDeps,
   unavailableBriefDeps,
   unavailableReviewDeps,
   unavailableRunnerDeps,
@@ -68,6 +69,7 @@ beforeEach(async () => {
       },
       feed: unavailableFeedDeps(),
       projects: {
+        ...unavailableProjectDeps(),
         projectStoreIn: () => projects,
         projectReader: createInMemoryProjectReader(projects),
       },

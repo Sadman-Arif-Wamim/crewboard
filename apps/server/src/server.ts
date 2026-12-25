@@ -24,7 +24,9 @@ import { problemJsonSchema } from './http/problems.ts';
 import { registerMcpRoute } from './mcp/route.ts';
 import { registerAgentProfileRoutes } from './routes/agent-profile.ts';
 import { registerBriefRoutes } from './routes/briefs.ts';
+import { registerExportRoutes } from './routes/exports.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
+import { registerImportRoutes } from './routes/imports.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
 import { registerReviewRoutes } from './routes/reviews.ts';
 import { registerRunnerRoutes, type RunnerDeps } from './routes/runners.ts';
@@ -145,6 +147,12 @@ export async function buildServer(
     traceId: deps.auth.traceId,
   };
   registerProjectRoutes(app, { ...deps.projects, ...routeDeps });
+  await registerImportRoutes(app, { ...deps.projects, ...routeDeps });
+  registerExportRoutes(app, {
+    ...deps.projects,
+    ...routeDeps,
+    runReader: deps.stageJobs.runReader,
+  });
   registerTicketRoutes(app, { ...deps.tickets, ...routeDeps });
   registerTicketBlockerRoutes(app, { ...deps.tickets, ...routeDeps });
   registerTicketHistoryRoutes(app, { ...deps.tickets, ...routeDeps });

@@ -20,6 +20,7 @@ import { sessionCookieName } from '../auth/cookies.ts';
 import {
   unavailableAuthDeps,
   unavailableFeedDeps,
+  unavailableProjectDeps,
   unavailableRunnerDeps,
   unavailableTicketDeps,
   unavailableStageJobDeps,
@@ -57,6 +58,7 @@ beforeEach(async () => {
       },
       feed: unavailableFeedDeps(),
       projects: {
+        ...unavailableProjectDeps(),
         projectStoreIn: () => projects,
         projectReader: createInMemoryProjectReader(projects),
       },
@@ -125,6 +127,7 @@ describe('POST /v1/orgs/{org_id}/projects', () => {
       seed: null,
       created_at: '2027-01-15T08:00:00.000Z',
       repository_status: 'setting_up',
+      import: null,
     });
     expect(response.headers['location']).toBe(
       `/v1/orgs/${member.orgId}/projects/${String(project?.id)}`,
@@ -287,6 +290,7 @@ describe('GET /v1/orgs/{org_id}/projects', () => {
       seed: null,
       created_at: '2027-01-15T08:00:00.000Z',
       repository_status: 'setting_up',
+      import: null,
     });
     expect(typeof page.next_cursor).toBe('string');
     expect(response.headers['crewboard-event-seq']).toBe('3');

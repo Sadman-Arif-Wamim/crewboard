@@ -20,6 +20,7 @@ import { sessionCookieName } from '../auth/cookies.ts';
 import {
   unavailableAuthDeps,
   unavailableFeedDeps,
+  unavailableProjectDeps,
   unavailableBriefDeps,
   unavailableReviewDeps,
   unavailableRunnerDeps,
@@ -72,6 +73,7 @@ beforeAll(async () => {
       },
       feed: unavailableFeedDeps(),
       projects: {
+        ...unavailableProjectDeps(),
         projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore),
         projectReader: createProjectReader({ pool: app, eventStore }),
       },

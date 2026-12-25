@@ -33,6 +33,8 @@ import {
   reviewStoreIn,
   briefStoreIn,
   projectStoreIn,
+  createRepositoryReader,
+  importStoreIn,
   ticketStoreIn,
   blockerStoreIn,
   signedInStoreIn,
@@ -63,7 +65,9 @@ import {
   createBundleTempDir,
   createRepositoryBundler,
 } from './repositories/bundles.ts';
+import { createRepositoryExporter } from './repositories/exports.ts';
 import { createGitSlots } from './repositories/git-slots.ts';
+import { createImportUploads } from './repositories/import-uploads.ts';
 import { createRunDiffer } from './repositories/run-diffs.ts';
 import { createRunBranches, maxRunBranchCommits } from './repositories/run-branches.ts';
 import { buildServer } from './server.ts';
@@ -82,11 +86,12 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
   });
   const feedHub = createFeedHub();
   const progressHub = createFeedHub();
-  const { reposDir, bundles, maxBranchBytes, diffs } = config.repositories;
+  const { reposDir, bundles, maxBranchBytes, maxImportBytes, diffs } = config.repositories;
   // git never runs longer than a whole bundle build may.
   const git = createGit({ timeoutMs: bundles.buildTimeoutMs, host: process.env });
   const bundleTempDir = await createBundleTempDir();
-  // Building bundles and importing runs' branches share one cap on the git work the server runs.
+  // Building bundles, importing runs' branches and downloads share one cap on the git work the
+  // server runs.
   const gitSlots = createGitSlots(bundles.maxConcurrentBuilds);
   const gitLog = {
     warn: (fields: object, message: string) => {
@@ -128,6 +133,14 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
       projects: {
         projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore),
         projectReader: createProjectReader({ pool: lazyPool, eventStore }),
+        importStoreIn: (transaction) => importStoreIn(transaction, eventStore),
+        importUploads: createImportUploads({ reposDir }),
+        maxImportBytes,
+        repositoryReader: createRepositoryReader({ pool: lazyPool }),
+        exporter: createRepositoryExporter({
+          ...{ git, reposDir, tempDir: bundleTempDir, slots: gitSlots, log: gitLog },
+          limits: { buildTimeoutMs: bundles.buildTimeoutMs },
+        }),
       },
       runners: {
         registry: createRunnerRegistry({ pool: lazyPool, eventStore }),

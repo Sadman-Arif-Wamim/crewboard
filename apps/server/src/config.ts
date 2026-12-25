@@ -99,6 +99,8 @@ export interface RepositoriesConfig {
   readonly bundles: BundleLimits;
   /** The largest bundle a runner may push for its run's branch. */
   readonly maxBranchBytes: number;
+  /** The largest bundle a person may upload to import a repository (ADR 0051). */
+  readonly maxImportBytes: number;
   readonly diffs: DiffLimits;
 }
 
@@ -283,6 +285,14 @@ const environmentSchema = z.object({
     .min(1024 * 1024)
     .max(1024 * 1024 * 1024)
     .default(64 * 1024 * 1024),
+  // A repository a person uploads (ADR 0051). The worker checks what it unpacks to by the same
+  // setting, so give both the same value. Below the 1 GiB a runner fetches by default.
+  CREWBOARD_IMPORT_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024 * 1024)
+    .max(768 * 1024 * 1024)
+    .default(512 * 1024 * 1024),
   // A review's diff is untrusted text the server computes with git (ADR 0036): one larger than
   // this is answered with its file statistics only, and git is stopped after the timeout. Each
   // diff takes one of the bundle builds' slots.
@@ -412,6 +422,7 @@ export function parseConfig(
         buildTimeoutMs: values.CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS,
       },
       maxBranchBytes: values.CREWBOARD_RUN_BRANCH_MAX_BYTES,
+      maxImportBytes: values.CREWBOARD_IMPORT_MAX_BYTES,
       diffs: {
         maxBytes: values.CREWBOARD_DIFF_MAX_BYTES,
         timeoutMs: values.CREWBOARD_DIFF_TIMEOUT_MS,

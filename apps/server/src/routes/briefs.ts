@@ -100,7 +100,7 @@ export function registerBriefRoutes(app: FastifyInstance, deps: BriefRouteDeps):
     response: { 201: briefSchema },
     problems: {
       404: 'The organization has no project with that ID',
-      409: 'RepositoryNotReady: the project’s repository is still being set up',
+      409: 'RepositoryNotReady: the project’s repository is still being set up, or its import failed',
       422: 'The title or the text is invalid, or the Idempotency-Key was already used for a different request',
     },
     handler: async ({ request, params, body, context, transaction }) => {
