@@ -60,6 +60,7 @@ function activities(steps: Partial<PipelineSteps>) {
       ...{ enterStage: unused, startStageAttempt: unused },
       ...{ finishTicket: unused, blockTicket: unused },
       ...{ mergeTicket: unused, giveUpMerge: unused, openReview: unused },
+      readWait: unused,
       ...steps,
     },
   });

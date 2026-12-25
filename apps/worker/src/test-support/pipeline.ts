@@ -7,6 +7,7 @@ import {
   blockTicket,
   decideTicketReview,
   openTicketReview,
+  readStageWait,
   enterStage,
   finishTicket,
   giveUpMerge,
@@ -249,6 +250,7 @@ export function aPipelineTicket(options: {
       enterStage: (request) => enterStage(deps, request),
       finishTicket: (request) => finishTicket(deps, request),
       blockTicket: (request) => blockTicket(deps, request),
+      readWait: (request) => readStageWait(deps, request),
       mergeTicket: (request, signal) => mergeTicket(deps, request, signal),
       giveUpMerge: (request, signal) => giveUpMerge(deps, request, signal),
       openReview: async (request) => {
@@ -299,5 +301,13 @@ export function aPipelineTicket(options: {
         reason: 'Stopped by hand.',
       }),
     reportJob,
+    /** Ends the first job, one the test scripted as `silent`. */
+    endFirstJob: async (result: StageJobResult) => {
+      const [jobId] = pipelines.jobs.keys();
+      if (jobId === undefined) {
+        throw new Error('No job is queued yet.');
+      }
+      await endJob(jobId, result);
+    },
   };
 }

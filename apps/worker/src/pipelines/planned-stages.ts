@@ -1,7 +1,7 @@
 // What the ticket pipeline's workflow knows of its stages and their outcomes. Temporal keeps all of
 // it in the workflow's history, so it is small, plain JSON, and holds no text an agent wrote.
 import type { StageVerdict } from '@crewboard/app';
-import type { CommitId } from '@crewboard/domain';
+import { stageWaitMs, type CommitId } from '@crewboard/domain';
 import { assertNever, type StageJobId } from '@crewboard/kernel';
 import {
   stageRole,
@@ -13,8 +13,16 @@ import {
 export interface PlannedAgentStage {
   readonly name: string;
   readonly role: 'build' | 'qa';
-  /** One attempt's, the wait for a runner included. */
+  /**
+   * One attempt's. The runner holds the agent's turn to it; only a workflow from before `waitMs`
+   * counts the wait for a runner in it.
+   */
   readonly timeoutMs: number;
+  /**
+   * How long the stage may wait for runners, over all its attempts (ADR 0050). Absent from the
+   * pipelines of workflows started before it.
+   */
+  readonly waitMs?: number;
   readonly retry: RetryPolicy;
 }
 
@@ -45,7 +53,10 @@ function planned(stage: Stage): PlannedStage {
   const timeoutMs = stage.timeoutMinutes * 60_000;
   switch (stage.kind) {
     case 'agent':
-      return { name, role: agentStageRole(name), timeoutMs, retry: stage.retry };
+      return {
+        ...{ name, role: agentStageRole(name), timeoutMs, retry: stage.retry },
+        waitMs: stageWaitMs,
+      };
     case 'human':
       return { name, role: 'human', timeoutMs };
     case 'merge':

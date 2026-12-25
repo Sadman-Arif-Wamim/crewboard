@@ -8,6 +8,7 @@ import { hostname, userInfo } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { MergeOutcome } from '@crewboard/app';
 import { createInMemoryPipelines, createRecordingTracer } from '@crewboard/app/testing';
+import { stageWaitMs } from '@crewboard/domain';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -48,13 +49,14 @@ const changedWorkflowsPath = fileURLToPath(
 const historyPath = (name: string) =>
   fileURLToPath(new URL(`./histories/${name}`, import.meta.url));
 /**
- * The histories that must always replay: v1 is from before the merge stage, v2 has a conflict, and
- * v3 has review records (ADR 0036).
+ * The histories that must always replay: v1 is from before the merge stage, v2 has a conflict, v3 has
+ * review records (ADR 0036), and in v4 the wait for runners has an end of its own (ADR 0050).
  */
 const committedHistories = [
   'ticket-pipeline-v1.json',
   'ticket-pipeline-v2.json',
   'ticket-pipeline-v3.json',
+  'ticket-pipeline-v4.json',
 ] as const;
 const recordTo = process.env['CREWBOARD_RECORD_HISTORY'];
 
@@ -90,7 +92,11 @@ async function recordHistory(): Promise<History> {
         ids: createSeededIdGenerator(clock, createSeededRandom(32)),
         tracer: createRecordingTracer(),
       },
-      stages: [buildStage, qaStage, reviewStage, mergeStage],
+      stages: [
+        { ...buildStage, waitMs: stageWaitMs },
+        { ...qaStage, waitMs: stageWaitMs },
+        ...[reviewStage, mergeStage],
+      ],
       main: {
         merge: () => {
           const outcome = outcomes.shift();

@@ -1,8 +1,9 @@
 // Plans one brief (ADR 0037): a planner run, a stage job like any other, reads the project's main
 // and proposes a plan through the board's tools. Up to three attempts, each with its own job and
-// an hour to finish, the wait for a runner included; when all end without a plan, the brief's
-// planning has failed. Deterministic, like every workflow (ADR 0004): Postgres, git and the runners
+// the limits of its role, and seven days in all to wait for runners (ADR 0050); when all end without
+// a plan, or no runner comes, the brief's planning has failed. Deterministic, like every workflow (ADR 0004): Postgres, git and the runners
 // are reached only through activities.
+import { attemptTimeoutMs } from '@crewboard/domain';
 import {
   BriefId,
   createIdGenerator,
@@ -15,11 +16,17 @@ import {
 import {
   ActivityFailure,
   ApplicationFailure,
+  patched,
   proxyActivities,
   uuid4,
   workflowInfo,
 } from '@temporalio/workflow';
-import type { BriefRef, PlannerActivities } from '../activities/planner-activities.ts';
+import type {
+  BriefRef,
+  PlannerActivities,
+  PlannerAttemptRequest,
+} from '../activities/planner-activities.ts';
+import { separateWaitPatch, withinWait } from './stage-wait.ts';
 
 /** What starts a brief's planning: plain JSON, parsed here. */
 export interface PlanBriefInput {
@@ -28,6 +35,11 @@ export interface PlanBriefInput {
   readonly briefId: string;
   /** Recorded on every event the planning causes. */
   readonly traceId: string;
+  /**
+   * How long the planner may wait for runners, over all its attempts (ADR 0050). Absent from
+   * workflows started before it, whose attempts have an hour each, the wait included.
+   */
+  readonly waitMs?: number;
 }
 
 export type PlanBriefResult =
@@ -51,20 +63,39 @@ const { readMainCommit } = proxyActivities<PlannerActivities>({
   startToCloseTimeout: '2 minutes',
   retry: boardRetry,
 });
-const { failPlanning } = proxyActivities<PlannerActivities>({
+const { failPlanning, readPlannerWait } = proxyActivities<PlannerActivities>({
   startToCloseTimeout: '30 seconds',
   retry: boardRetry,
 });
 // Each attempt queues a job of its own; a refusal, or a run that failed for good, is not retried.
-const { runPlannerAttempt } = proxyActivities<PlannerActivities>({
-  startToCloseTimeout: '60 minutes',
-  retry: {
-    maximumAttempts: plannerAttempts,
-    initialInterval: '10 seconds',
-    backoffCoefficient: 2,
-    maximumInterval: '5 minutes',
-  },
-});
+const attemptRetry = {
+  maximumAttempts: plannerAttempts,
+  initialInterval: '10 seconds',
+  backoffCoefficient: 2,
+  maximumInterval: '5 minutes',
+} as const;
+
+/** Runs the planner's attempts until one plans; false if no runner took them in time. */
+async function runPlanner(
+  request: PlannerAttemptRequest,
+  waitMs: number | undefined,
+): Promise<boolean> {
+  const { runPlannerAttempt } = proxyActivities<PlannerActivities>({
+    startToCloseTimeout: waitMs === undefined ? '60 minutes' : attemptTimeoutMs(waitMs),
+    retry: attemptRetry,
+  });
+  if (waitMs === undefined) {
+    await runPlannerAttempt(request);
+    return true;
+  }
+  const { orgId, runId } = request;
+  const ended = await withinWait(
+    waitMs,
+    () => readPlannerWait({ orgId, runId, stage: 'plan' }),
+    () => runPlannerAttempt(request),
+  );
+  return ended.kind === 'ended';
+}
 
 function parsed<T>(result: Result<T, { readonly code: string; readonly message: string }>): T {
   if (!result.ok) {
@@ -100,8 +131,12 @@ export async function planBrief(input: PlanBriefInput): Promise<PlanBriefResult>
   const runId = RunId.generate(workflowIds());
   try {
     const baseCommit = await readMainCommit({ orgId: brief.orgId, projectId: brief.projectId });
-    await runPlannerAttempt({ ...brief, runId, baseCommit });
-    return { kind: 'planned' };
+    const waitMs =
+      input.waitMs !== undefined && patched(separateWaitPatch) ? input.waitMs : undefined;
+    if (await runPlanner({ ...brief, runId, baseCommit }, waitMs)) {
+      return { kind: 'planned' };
+    }
+    return { kind: 'failed', status: await failPlanning({ ...brief, runId }) };
   } catch (error) {
     if (!(error instanceof ActivityFailure)) {
       throw error;
@@ -111,6 +146,6 @@ export async function planBrief(input: PlanBriefInput): Promise<PlanBriefResult>
       return { kind: 'stopped', code: refusal };
     }
     // Every attempt failed or ran out of time, or the repository could not be read.
-    return { kind: 'failed', status: await failPlanning(brief) };
+    return { kind: 'failed', status: await failPlanning({ ...brief, runId }) };
   }
 }

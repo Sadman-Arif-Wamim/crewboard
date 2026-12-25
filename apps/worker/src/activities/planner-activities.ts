@@ -2,8 +2,10 @@
 // that already did its work changes nothing.
 import {
   failBriefPlanning,
+  readStageWait,
   startPlannerAttempt,
   type PlannerDeps,
+  type StageWait,
   type StartedPlannerAttempt,
   type Tracer,
 } from '@crewboard/app';
@@ -26,6 +28,7 @@ import type {
 } from '@crewboard/kernel';
 import { ApplicationFailure, CompleteAsyncError, Context } from '@temporalio/activity';
 import type { PipelineRequest } from '../pipelines/read-pipeline.ts';
+import type { StageWaitRequest } from './pipeline-activities.ts';
 
 /** The brief a planning workflow runs for; every step's request names it. */
 export interface BriefRef {
@@ -42,6 +45,11 @@ export interface PlannerAttemptRequest extends BriefRef {
   readonly baseCommit: CommitId;
 }
 
+export interface FailPlanningRequest extends BriefRef {
+  /** The planner's run, whose open job is abandoned; older workflows did not send it. */
+  readonly runId?: RunId;
+}
+
 type Step<Request, Value> = (
   request: Request,
   signal: AbortSignal,
@@ -53,7 +61,8 @@ export interface PlannerSteps {
     PlannerAttemptRequest & { readonly taskToken: Uint8Array },
     StartedPlannerAttempt
   >;
-  readonly failPlanning: Step<BriefRef, { readonly status: BriefStatus }>;
+  readonly failPlanning: Step<FailPlanningRequest, { readonly status: BriefStatus }>;
+  readonly readWait: (request: StageWaitRequest, signal: AbortSignal) => Promise<StageWait>;
 }
 
 /** The steps through Postgres, as the worker takes them. */
@@ -79,7 +88,15 @@ export function plannerStepsInPostgres(deps: {
       );
   return {
     startAttempt: step(startPlannerAttempt),
-    failPlanning: step<BriefRef, { readonly status: BriefStatus }>(failBriefPlanning),
+    failPlanning: step<FailPlanningRequest, { readonly status: BriefStatus }>(failBriefPlanning),
+    readWait: (request, signal) =>
+      withOrgTransaction(
+        pool,
+        request.orgId,
+        (transaction) =>
+          readStageWait({ clock, tracer, store: plannerStoreIn(transaction, eventStore) }, request),
+        { signal },
+      ),
   };
 }
 
@@ -132,8 +149,12 @@ export function createPlannerActivities(deps: {
       return { kind: 'planned' };
     },
 
+    /** How long the planner's jobs have waited for runners, and what the last one waits for. */
+    readPlannerWait: (request: StageWaitRequest): Promise<StageWait> =>
+      deps.steps.readWait(request, signal()),
+
     /** Records that planning failed, unless the brief got a plan after all. */
-    failPlanning: async (request: BriefRef): Promise<BriefStatus> =>
+    failPlanning: async (request: FailPlanningRequest): Promise<BriefStatus> =>
       accepted(await deps.steps.failPlanning(request, signal())).status,
   };
 }
