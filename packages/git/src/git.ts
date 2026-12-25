@@ -1,11 +1,8 @@
-// The one place crewboard runs a program: git, always through execFile with an argument array,
-// never a shell, so no project, seed or path value is ever parsed by one (ADR 0025). The worker,
-// the server and the runner all use it. ESLint refuses node:child_process anywhere else in the
-// apps' and packages' source.
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
-const execFileAsync = promisify(execFile);
+// The one place crewboard runs a program: git, always started with an argument array, never a
+// shell, so no project, seed or path value is ever parsed by one (ADR 0025). The worker, the server
+// and the runner all use it. ESLint refuses node:child_process anywhere else in the apps' and
+// packages' source.
+import { startInGroup, type ProcessGroup } from './process-group.ts';
 
 /** The identity on every commit crewboard makes. `.invalid` can never be a real mail domain. */
 export const gitIdentity = { name: 'crewboard', email: 'crewboard@crewboard.invalid' } as const;
@@ -21,6 +18,9 @@ export const gitNullPath = '/dev/null';
  * a conflict lists its files.
  */
 const defaultMaxOutputBytes = 1024 * 1024;
+
+/** How much of a command's error output is kept: its end, which says why it failed. */
+const keptErrorBytes = 64 * 1024;
 
 /**
  * A git command printed more than its caller allows, and was stopped. Nothing it printed is kept:
@@ -70,6 +70,11 @@ export interface GitRunOptions {
    * stopped, and `run` throws `GitOutputTooLarge`.
    */
   readonly maxOutputBytes?: number;
+  /**
+   * Reads what the command prints as it prints it, for output too large to hold. `run` then keeps
+   * none of it and answers an empty string. Returning false stops the command, which is no failure.
+   */
+  readonly onOutput?: (chunk: Buffer) => boolean;
   readonly signal: AbortSignal;
 }
 
@@ -145,30 +150,26 @@ export const gitCommandLineSettings: readonly string[] = [
   'gc.autoDetach=false',
 ];
 
-function isOutputOverflow(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'
-  );
+/** The end of a stream of output, at most about `keptErrorBytes` of it. */
+function outputTail(): { push(chunk: Buffer): void; text(): string } {
+  let kept = Buffer.alloc(0);
+  return {
+    push: (chunk) => {
+      const joined = Buffer.concat([kept, chunk]);
+      kept = joined.subarray(Math.max(0, joined.length - keptErrorBytes));
+    },
+    text: () => kept.toString('utf8'),
+  };
 }
 
-function hasExitCode(error: unknown): error is { code: unknown; stderr: unknown; stdout: unknown } {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    'stderr' in error &&
-    'stdout' in error
-  );
-}
+/** Why a command was stopped before it ended by itself. */
+type Stopped = 'aborted' | 'overflowed' | 'enough';
 
 /**
  * Creates a git runner. Each command stops when its caller's signal aborts or after
- * `timeoutMs`, whichever comes first. Hooks, signing, file system monitors and automatic
- * maintenance never run, so nothing is left running when it returns: see
- * `gitCommandLineSettings`.
+ * `timeoutMs`, whichever comes first, and so does every helper it started: `run` returns only
+ * once they have ended, so nothing still writes to a folder its caller then removes. Hooks,
+ * signing, file system monitors and automatic maintenance never run: see `gitCommandLineSettings`.
  */
 export function createGit(options: {
   readonly timeoutMs: number;
@@ -176,29 +177,73 @@ export function createGit(options: {
   readonly host: Readonly<Record<string, string | undefined>>;
 }): Git {
   return {
-    run: async (args, { cwd, env, signal, maxOutputBytes = defaultMaxOutputBytes }) => {
+    run: async (args, { cwd, env, signal, onOutput, maxOutputBytes = defaultMaxOutputBytes }) => {
       const command = args.find((arg) => !arg.startsWith('-')) ?? args[0] ?? '';
-      const stopped = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
+      const stopSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
+      stopSignal.throwIfAborted();
+      const group: ProcessGroup = startInGroup('git', [...gitCommandLineSettings, ...args], {
+        ...(cwd === undefined ? {} : { cwd }),
+        env: gitEnvironment(options.host, env),
+      });
+      // An object, not a `let`: listeners change it, which narrowing cannot see.
+      const state: { stopped?: Stopped } = {};
+      const stop = (why: Stopped) => {
+        state.stopped ??= why;
+        void group.stop();
+      };
+      const onAbort = () => {
+        stop('aborted');
+      };
+      stopSignal.addEventListener('abort', onAbort, { once: true });
+      const printed: Buffer[] = [];
+      let printedBytes = 0;
+      const errors = outputTail();
+      group.stdout.on('data', (chunk: Buffer) => {
+        if (state.stopped !== undefined) {
+          return;
+        }
+        if (onOutput !== undefined) {
+          if (!onOutput(chunk)) {
+            stop('enough');
+          }
+          return;
+        }
+        printedBytes += chunk.length;
+        if (printedBytes > maxOutputBytes) {
+          stop('overflowed');
+          return;
+        }
+        printed.push(chunk);
+      });
+      group.stderr.on('data', (chunk: Buffer) => {
+        errors.push(chunk);
+      });
       try {
-        const { stdout } = await execFileAsync('git', [...gitCommandLineSettings, ...args], {
-          ...(cwd === undefined ? {} : { cwd }),
-          env: gitEnvironment(options.host, env),
-          signal: stopped,
-          maxBuffer: maxOutputBytes,
-          windowsHide: true,
-          encoding: 'utf8',
-        });
+        const exitCode = await group.ended;
+        if (state.stopped !== undefined) {
+          await group.stop();
+        }
+        switch (state.stopped) {
+          case 'aborted':
+            // By the caller or the timeout: say which, rather than how the process died.
+            stopSignal.throwIfAborted();
+            break;
+          case 'overflowed':
+            throw new GitOutputTooLarge(command, maxOutputBytes);
+          case 'enough':
+            return '';
+          case undefined:
+            break;
+        }
+        const stdout = Buffer.concat(printed).toString('utf8');
+        if (exitCode !== 0) {
+          throw exitCode === null
+            ? new Error(`git ${command} was ended by a signal.`)
+            : new GitFailed(command, exitCode, errors.text(), stdout);
+        }
         return stdout;
-      } catch (error) {
-        // Stopped by the caller or the timeout: say which, rather than how the process died.
-        stopped.throwIfAborted();
-        if (isOutputOverflow(error)) {
-          throw new GitOutputTooLarge(command, maxOutputBytes);
-        }
-        if (hasExitCode(error) && typeof error.code === 'number') {
-          throw new GitFailed(command, error.code, String(error.stderr), String(error.stdout));
-        }
-        throw error;
+      } finally {
+        stopSignal.removeEventListener('abort', onAbort);
       }
     },
   };
