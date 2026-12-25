@@ -17,7 +17,14 @@ let count = 0;
 /** A ticket in the given state with that state's fields. IDs are numbered in creation order. */
 function aTicket(
   status: Ticket['status'],
-  overrides: { id?: string; title?: string; blocker_ids?: string[]; run_id?: string } = {},
+  overrides: {
+    id?: string;
+    title?: string;
+    blocker_ids?: string[];
+    run_id?: string;
+    waiting?: { engines: string[] | null };
+    reason?: string;
+  } = {},
 ): Ticket {
   count += 1;
   const base = {
@@ -30,21 +37,22 @@ function aTicket(
     blocker_ids: overrides.blocker_ids ?? [],
   };
   const runId = overrides.run_id ?? '0193a000-0000-7000-8000-00000000abcd';
+  const { waiting = null, reason = 'Waiting for a decision' } = overrides;
   switch (status) {
     case 'draft':
       return { status, ...base };
     case 'ready':
       return { status, ...base, ready_at: createdAt };
     case 'in_progress':
-      return { status, ...base, run_id: runId, started_at: createdAt };
+      return { status, ...base, run_id: runId, started_at: createdAt, waiting };
     case 'in_qa':
-      return { status, ...base, run_id: runId, qa_started_at: createdAt };
+      return { status, ...base, run_id: runId, qa_started_at: createdAt, waiting };
     case 'in_review':
       return { status, ...base, review_requested_at: createdAt };
     case 'done':
       return { status, ...base, approved_by: 'user-1', done_at: createdAt };
     case 'blocked':
-      return { status, ...base, reason: 'Waiting for a decision', blocked_at: createdAt };
+      return { status, ...base, reason, blocked_at: createdAt };
   }
 }
 
@@ -60,6 +68,8 @@ function columnsOf(...counts: number[]): readonly BoardColumn[] {
       lane: 'backend',
       openBlockers: 0,
       run: undefined,
+      waiting: undefined,
+      blockedBecause: undefined,
       needsYou: false,
     })),
   }));
@@ -72,6 +82,25 @@ describe('ticketsQueryKey', () => {
 });
 
 describe('boardColumns', () => {
+  it('says on a card what its run waits for, and why it is blocked', () => {
+    const cards = boardColumns([
+      aTicket('in_progress'),
+      aTicket('in_progress', { waiting: { engines: null } }),
+      aTicket('in_qa', { waiting: { engines: ['alt-sim'] } }),
+      aTicket('blocked', { reason: `The build stage failed.\n${'Example. '.repeat(40)}` }),
+    ]).flatMap((column) => column.cards);
+    expect(cards.map((card) => card.waiting)).toEqual([
+      undefined,
+      'Waiting for a runner',
+      'Waiting for a runner with: alt-sim',
+      undefined,
+    ]);
+    const reason = cards.at(-1)?.blockedBecause ?? '';
+    expect(reason).toMatch(/^The build stage failed\. Example\. .*…$/);
+    expect(reason.length).toBeLessThanOrEqual(120);
+    expect(cards[0]?.blockedBecause).toBeUndefined();
+  });
+
   it('has one column per state, in the domain’s order, even with no tickets', () => {
     expect(
       boardColumns([]).map(({ status, name, tone, cards }) => [status, name, tone, cards]),

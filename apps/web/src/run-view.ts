@@ -92,7 +92,10 @@ export function jobWords(job: RunJob, nowEpochMs: number): JobWords {
     case 'abandoned':
       return {
         state: 'Abandoned',
-        holder: abandonedWords[job.reason],
+        holder:
+          job.reason === 'superseded' && job.leased_at === null
+            ? 'No runner started it'
+            : abandonedWords[job.reason],
         elapsed: since(job.leased_at, Date.parse(job.abandoned_at)),
       };
   }

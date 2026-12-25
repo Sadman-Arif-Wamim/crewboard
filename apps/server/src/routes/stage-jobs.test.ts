@@ -15,6 +15,7 @@ import {
 } from '@crewboard/app/testing';
 import type { RecordedResponse } from '@crewboard/db';
 import {
+  defaultRoleLimits,
   defaultRunnerEngines,
   parseRoleEngines,
   parseCapabilityLifetime,
@@ -377,6 +378,8 @@ describe('POST /v1/orgs/{org_id}/stage-jobs/claim', () => {
           instructions: currentContract('builder').instructions,
           permissions: { change_files: true, run_commands: false, use_network: false },
         },
+        limits: { time_minutes: 60, steps: 300, output_mib: 64 },
+        base_tests_passed: false,
         base_commit: baseCommit,
       },
       lease: {
@@ -389,13 +392,34 @@ describe('POST /v1/orgs/{org_id}/stage-jobs/claim', () => {
 
   it('claims for the engines the runner names, and keeps what it said', async () => {
     const roles = { planner: ['sim'], builder: ['alt-sim'], qa: ['sim'] };
-    setup.jobs.setProfile(setup.orgId, { revision: 1, engines: parsed(parseRoleEngines(roles)) });
+    setup.jobs.setProfile(setup.orgId, {
+      revision: 1,
+      engines: parsed(parseRoleEngines(roles)),
+      limits: defaultRoleLimits,
+    });
     const job = aJob();
     // No body is what a runner of an earlier release sends: the simulated agent alone.
     expect((await runnerWrite(alice, 'claim')).statusCode).toBe(204);
     expect((await runnerWrite(alice, 'claim', { engines: [] })).statusCode).toBe(204);
     const claimed = await runnerWrite(bob, 'claim', { engines: ['sim', 'alt-sim'] });
     expect(claimed.json()).toMatchObject({ job: { id: job.id, engine: 'alt-sim' } });
+  });
+
+  it('answers the role’s limits as they are at the claim, and when it takes the job back', async () => {
+    const builder = { timeMinutes: 20, steps: 50, outputMib: 8 };
+    setup.jobs.setProfile(setup.orgId, {
+      revision: 1,
+      engines: parsed(parseRoleEngines({ planner: ['sim'], builder: ['sim'], qa: ['sim'] })),
+      limits: { ...defaultRoleLimits, builder },
+    });
+    const job = aJob();
+    const claimed = await runnerWrite(alice, 'claim', { engines: ['sim'], beside_turn_ms: 60_000 });
+    expect(claimed.json()).toMatchObject({
+      job: { limits: { time_minutes: 20, steps: 50, output_mib: 8 } },
+    });
+    expect(setup.jobs.job(job.id)).toMatchObject({
+      takeBackAtEpochMs: clock.nowEpochMs() + 21 * 60_000,
+    });
   });
 
   it('refuses an engine name that is not one, claiming nothing', async () => {
@@ -488,6 +512,43 @@ describe('the writes on a claimed job', () => {
       status: 'completed',
       outcome: 'failed',
       result: { outcome: 'failed', reason: 'agent_failed', change: null, test: null },
+    });
+  });
+
+  it('keep what the run used, and the first run of tests that then passed', async () => {
+    const job = await aClaimedJob();
+    const usage = {
+      ...{ turn_ms: 1_500, steps: 7, output_bytes: 2_048 },
+      tokens: { total: 12, input: 10, cached_input: null, cached_write: null, output: 2 },
+    };
+    const response = await runnerWrite(alice, `${job.id}/complete`, {
+      ...{ fencing_token: 1, outcome: 'succeeded', change: null, usage },
+      test: { status: 'passed', duration_ms: 90, output_tail: 'ok 1' },
+      first_test: { status: 'failed', exit_code: 1, duration_ms: 80, output_tail: 'not ok 1' },
+    });
+    expect(response.statusCode).toBe(204);
+    expect(setup.jobs.job(job.id)).toMatchObject({
+      result: {
+        usage: { turnMs: 1_500, steps: 7, outputBytes: 2_048, tokens: { total: 12, input: 10 } },
+        firstTest: { status: 'failed', exitCode: 1, outputTail: 'not ok 1' },
+      },
+    });
+  });
+
+  it.each([
+    ['a part of a token', { input: 0.5 }],
+    ['fewer than none', { input: -1 }],
+    ['more than any run takes', { input: 1e15 }],
+  ])('leave out an engine’s count of %s, and keep the rest', async (_what, wrong) => {
+    const job = await aClaimedJob();
+    const tokens = { total: 1, input: 1, cached_input: null, cached_write: null, output: 1 };
+    const response = await runnerWrite(alice, `${job.id}/complete`, {
+      ...failedCompletion,
+      usage: { turn_ms: 1, steps: 1, output_bytes: 1, tokens: { ...tokens, ...wrong } },
+    });
+    expect(response.statusCode).toBe(204);
+    expect(setup.jobs.job(job.id)).toMatchObject({
+      result: { usage: { tokens: { total: 1, input: null, output: 1 } } },
     });
   });
 

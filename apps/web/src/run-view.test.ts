@@ -21,6 +21,7 @@ const base = {
 };
 const leasedAt = '2026-12-19T10:00:05.000Z';
 const leasedAtMs = Date.parse(leasedAt);
+const noCounts = { limits: null, failure: null, usage: null, test: null, first_test: null };
 const completedJob = {
   status: 'completed',
   ...base,
@@ -28,6 +29,7 @@ const completedJob = {
   contract_version: 1,
   outcome: 'succeeded',
   permissions: null,
+  ...noCounts,
   leased_at: leasedAt,
   completed_at: '2026-12-19T10:00:35.000Z',
   progress_pruned_at: null,
@@ -68,6 +70,7 @@ describe('jobWords', () => {
       ...base,
       contract_version: null,
       reason: 'superseded',
+      limits: null,
       leased_at: null,
       abandoned_at: leasedAt,
       progress_pruned_at: null,
@@ -99,6 +102,7 @@ describe('jobWords', () => {
       ...base,
       engine: 'sim',
       contract_version: 1,
+      limits: null,
       runner: { id: 'runner-1', name: '<b>example-runner</b>' },
       leased_at: leasedAt,
       lease_expires_at: '2026-12-19T10:05:05.000Z',
@@ -118,6 +122,7 @@ describe('jobWords', () => {
       contract_version: 1,
       outcome: 'failed',
       permissions: null,
+      ...noCounts,
       leased_at: leasedAt,
       completed_at: '2026-12-19T10:00:35.000Z',
       progress_pruned_at: null,
@@ -135,6 +140,7 @@ describe('jobWords', () => {
       engine: 'sim',
       contract_version: 1,
       reason: 'lease_expired',
+      limits: null,
       leased_at: null,
       abandoned_at: '2026-12-19T10:10:00.000Z',
       progress_pruned_at: null,
@@ -155,6 +161,7 @@ describe('prunedProgressNotice', () => {
     contract_version: 1,
     outcome: 'succeeded',
     permissions: null,
+    ...noCounts,
     leased_at: leasedAt,
     completed_at: '2026-12-19T10:00:35.000Z',
     progress_pruned_at: null,
@@ -182,6 +189,7 @@ describe('prunedProgressNotice', () => {
       engine: 'sim',
       contract_version: 1,
       reason: 'superseded',
+      limits: null,
       leased_at: null,
       abandoned_at: '2026-12-19T10:10:00.000Z',
       progress_pruned_at: '2026-12-20T03:00:00.000Z',

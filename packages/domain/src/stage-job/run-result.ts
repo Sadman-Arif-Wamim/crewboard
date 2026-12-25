@@ -11,6 +11,7 @@ import {
   type TicketId,
 } from '@crewboard/kernel';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
+import { tokenTotalsOf, type RunUsage } from './run-usage.ts';
 
 /**
  * The branch a run's work is pushed to, `crewboard/<ticket>/<run>` (ADR 0028), built only from
@@ -40,6 +41,10 @@ export const runFailureReasons = [
   'agent_message_too_large',
   /** The agent ran past a timeout and was stopped. */
   'agent_timed_out',
+  /** The agent's turn reached one of its role's limits, and was stopped (ADR 0049). */
+  'time_limit_reached',
+  'step_limit_reached',
+  'output_limit_reached',
   /** The agent ended its turn without finishing, such as by refusing. */
   'agent_stopped',
   /** The pipeline has no agent stage of the job's name. */
@@ -111,13 +116,20 @@ export interface PermissionTotals {
   readonly refused: number;
 }
 
-interface RunRequests {
+interface RunCounts {
   /** Left out when no agent ran, or by a runner from before requests were counted. */
   readonly permissions?: PermissionTotals;
+  /** What the run used (ADR 0049). Left out when no turn began, or by an older runner. */
+  readonly usage?: RunUsage;
+  /**
+   * The first run of the tests, when they failed on work that they had passed on before and were run
+   * once more (ADR 0050); `test` is then the second run.
+   */
+  readonly firstTest?: FailedTest | TimedOutTest;
 }
 
 /** A run that passed: its test passed, or the stage has none. */
-export interface SucceededRun extends RunRequests {
+export interface SucceededRun extends RunCounts {
   readonly outcome: 'succeeded';
   /** Null when the run checked the work and found nothing to change. */
   readonly change: RunChange | null;
@@ -125,7 +137,7 @@ export interface SucceededRun extends RunRequests {
 }
 
 /** A run that failed, with what it got done before it did. */
-export interface FailedRun extends RunRequests {
+export interface FailedRun extends RunCounts {
   readonly outcome: 'failed';
   readonly reason: RunFailureReason;
   /** Says what went wrong, for people; never parsed. */
@@ -139,7 +151,7 @@ export interface FailedRun extends RunRequests {
 export type StageJobResult = SucceededRun | FailedRun;
 
 /** A run result as it arrives, before its commit ID and texts are checked. */
-export type RawStageJobResult = RunRequests &
+export type RawStageJobResult = RunCounts &
   (
     | {
         readonly outcome: 'succeeded';
@@ -227,17 +239,43 @@ const requiredTest: Partial<Record<RunFailureReason, TestRun['status']>> = {
   tests_timed_out: 'timed_out',
 };
 
+/** The run's counts as they are stored: what an engine says of its tokens is checked, not refused. */
+function checkCounts(raw: RawStageJobResult): Result<RunCounts, InvalidRunResult> {
+  const { permissions, usage, firstTest } = raw;
+  if (permissions !== undefined && ![permissions.allowed, permissions.refused].every(isCount)) {
+    return invalid('permissions counts must be whole numbers, 0 or more.');
+  }
+  if (usage !== undefined && ![usage.turnMs, usage.steps, usage.outputBytes].every(isCount)) {
+    return invalid('usage counts must be whole numbers, 0 or more.');
+  }
+  if (firstTest !== undefined) {
+    const checked = checkTest(firstTest);
+    if (!checked.ok) {
+      return invalid(checked.error.message.replace('test.', 'first_test.'));
+    }
+    if (raw.change !== null || raw.test === null || raw.test.status === 'not_configured') {
+      return invalid('first_test needs a second run of the tests, on work the run did not change.');
+    }
+  }
+  return ok({
+    ...(permissions === undefined ? {} : { permissions }),
+    ...(usage === undefined
+      ? {}
+      : {
+          usage: { ...usage, tokens: usage.tokens === null ? null : tokenTotalsOf(usage.tokens) },
+        }),
+    ...(firstTest === undefined ? {} : { firstTest }),
+  });
+}
+
 /** Checks a run's result against the rules a result must keep. */
 export function parseStageJobResult(
   raw: RawStageJobResult,
 ): Result<StageJobResult, InvalidRunResult> {
-  if (raw.permissions !== undefined) {
-    const { allowed, refused } = raw.permissions;
-    if (![allowed, refused].every(isCount)) {
-      return invalid('permissions counts must be whole numbers, 0 or more.');
-    }
+  const counts = checkCounts(raw);
+  if (!counts.ok) {
+    return counts;
   }
-  const requests = raw.permissions === undefined ? {} : { permissions: raw.permissions };
   if (raw.outcome === 'succeeded') {
     const change = checkChange(raw.change);
     if (!change.ok) {
@@ -247,7 +285,7 @@ export function parseStageJobResult(
     if (!test.ok) {
       return test;
     }
-    return ok({ outcome: 'succeeded', change: change.value, test: raw.test, ...requests });
+    return ok({ outcome: 'succeeded', change: change.value, test: raw.test, ...counts.value });
   }
   if (raw.message.length === 0 || raw.message.length > maxRunFailureMessageLength) {
     return invalid(`message must be 1 to ${String(maxRunFailureMessageLength)} characters.`);
@@ -276,6 +314,6 @@ export function parseStageJobResult(
     message: raw.message,
     change: change.value,
     test: test.value,
-    ...requests,
+    ...counts.value,
   });
 }

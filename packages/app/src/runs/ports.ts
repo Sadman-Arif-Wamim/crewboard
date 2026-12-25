@@ -1,6 +1,7 @@
 import type {
   EngineName,
   ProgressEntry,
+  RunLimits,
   StageJob,
   StageJobNotFound,
   StageJobSubject,
@@ -50,6 +51,11 @@ export interface RunJob {
    * when one does, and for a job that is not queued.
    */
   readonly waitingFor: readonly EngineName[] | null;
+  /**
+   * What its run may use, or might have (ADR 0049); null for a job no runner claimed, or claimed
+   * before limits were recorded.
+   */
+  readonly limits: RunLimits | null;
 }
 
 /** A run: the jobs of one ticket's stage run or of one brief's planner, read in one snapshot. */

@@ -94,6 +94,12 @@ function signedIn(role: 'admin' | 'member', memberOf: OrgId = orgId): string {
 
 const read = (cookie: string) => server.inject({ url, headers: { cookie } });
 
+const usual = { time_minutes: 60, steps: 300, output_mib: 64 };
+const defaultLimits = {
+  planner: { time_minutes: 30, steps: 200, output_mib: 64 },
+  builder: usual,
+  qa: usual,
+};
 const edited = { planner: ['sim'], builder: ['alt-sim', 'sim'], qa: ['sim'] };
 
 function edit(cookie: string, ifMatch: string | undefined, payload: object = edited) {
@@ -121,6 +127,7 @@ describe('GET /v1/orgs/{org_id}/agent-profile', () => {
       planner: ['sim'],
       builder: ['sim'],
       qa: ['sim'],
+      limits: defaultLimits,
     });
   });
 
@@ -136,10 +143,17 @@ describe('PUT /v1/orgs/{org_id}/agent-profile', () => {
     const response = await edit(admin, '"0"');
     expect(response.statusCode).toBe(200);
     expect(response.headers['crewboard-event-seq']).toBe('1');
-    expect(response.json()).toEqual({ revision: 1, ...edited });
+    expect(response.json()).toEqual({ revision: 1, ...edited, limits: defaultLimits });
     const now = await read(admin);
     expect(now.headers['etag']).toBe('"1"');
-    expect(now.json()).toEqual({ revision: 1, ...edited });
+    expect(now.json()).toEqual({ revision: 1, ...edited, limits: defaultLimits });
+  });
+
+  it('sets a run’s limits, which an edit without them keeps', async () => {
+    const admin = signedIn('admin');
+    const limits = { ...defaultLimits, builder: { time_minutes: 20, steps: 50, output_mib: 8 } };
+    expect((await edit(admin, '"0"', { ...edited, limits })).json()).toMatchObject({ limits });
+    expect((await edit(admin, '"1"')).json()).toMatchObject({ revision: 2, limits });
   });
 
   it('refuses a member, changing nothing', async () => {

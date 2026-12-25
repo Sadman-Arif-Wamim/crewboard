@@ -118,6 +118,44 @@ describe('parseStageJobResult', () => {
     expect(without.ok && 'permissions' in without.value).toBe(false);
   });
 
+  it('keeps what a run used, and ignores token counts it cannot believe', () => {
+    const tokens = { total: null, input: 5, cachedInput: null, cachedWrite: null, output: null };
+    const usage = { turnMs: 1_200, steps: 3, outputBytes: 4_096, tokens };
+    expect(failed({ usage: { ...usage, tokens: { ...tokens, output: -7 } } })).toMatchObject({
+      value: { usage },
+    });
+    expect(failed({ usage: { ...usage, tokens: { ...tokens, input: 0.5 } } })).toMatchObject({
+      value: { usage: { tokens: null } },
+    });
+    expect(failed({ usage: { ...usage, tokens: null, steps: -1 } })).toMatchObject({
+      error: { message: 'usage counts must be whole numbers, 0 or more.' },
+    });
+  });
+
+  it('keeps the first of two test runs, only of work the run did not change', () => {
+    const checked = { outcome: 'succeeded', change: null, test: passed } as const;
+    expect(parseStageJobResult({ ...checked, firstTest: failedTest })).toMatchObject({
+      value: { test: passed, firstTest: failedTest },
+    });
+    expect(failed({ change: null, firstTest: failedTest }).ok).toBe(true);
+    for (const refused of [
+      parseStageJobResult({ ...checked, change, firstTest: failedTest }),
+      parseStageJobResult({
+        ...checked,
+        test: { status: 'not_configured' },
+        firstTest: failedTest,
+      }),
+      failed({ reason: 'agent_failed', change: null, test: null, firstTest: failedTest }),
+    ]) {
+      expect(refused).toMatchObject({ ok: false, error: { code: 'InvalidRunResult' } });
+    }
+    expect(
+      parseStageJobResult({ ...checked, firstTest: { ...failedTest, durationMs: -1 } }),
+    ).toMatchObject({
+      error: { message: 'first_test.duration_ms must be a whole number, 0 or more.' },
+    });
+  });
+
   it('accepts a failure before any change or test', () => {
     expect(failed({ reason: 'agent_timed_out', change: null, test: null }).ok).toBe(true);
   });

@@ -111,6 +111,7 @@ export function aFakeRunJob(overrides: Readonly<Record<string, unknown>> = {}): 
     runner: { id: 'runner-example-1', name: 'example-runner' },
     engine: 'sim',
     contract_version: 1,
+    limits: { time_minutes: 60, steps: 300, output_mib: 64 },
     leased_at: '2027-01-15T08:00:05.000Z',
     lease_expires_at: '2099-01-15T08:05:05.000Z',
     ...overrides,

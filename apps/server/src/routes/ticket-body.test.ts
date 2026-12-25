@@ -3,6 +3,7 @@ import {
   block,
   createTicket,
   markReady,
+  parseEngineName,
   passQa,
   startWork,
   submitForQa,
@@ -72,8 +73,8 @@ const sharedFields = [
 const stateFields: Record<TicketStatus, readonly string[]> = {
   Draft: [],
   Ready: ['ready_at'],
-  InProgress: ['run_id', 'started_at'],
-  InQa: ['qa_started_at', 'run_id'],
+  InProgress: ['run_id', 'started_at', 'waiting'],
+  InQa: ['qa_started_at', 'run_id', 'waiting'],
   InReview: ['review_requested_at'],
   Done: ['approved_by', 'done_at'],
   Blocked: ['blocked_at', 'reason'],
@@ -125,6 +126,19 @@ describe('ticketBody', () => {
       reason: 'Waiting for the design review',
       blocked_at: '2027-01-15T08:00:06.000Z',
     });
+  });
+
+  it('says what the run of a ticket in work waits for, and nothing for any other ticket', () => {
+    const altSim = parseEngineName('alt-sim');
+    if (!altSim.ok) {
+      throw new Error(altSim.error.message);
+    }
+    expect(ticketBody(tickets.InProgress, [])).toMatchObject({ waiting: null });
+    expect(ticketBody(tickets.InProgress, [], null)).toMatchObject({ waiting: { engines: null } });
+    expect(ticketBody(tickets.InQa, [], [altSim.value])).toMatchObject({
+      waiting: { engines: ['alt-sim'] },
+    });
+    expect(ticketBody(tickets.Blocked, [], null)).not.toHaveProperty('waiting');
   });
 
   it('never sends a field of another state, because the schema drops it', () => {

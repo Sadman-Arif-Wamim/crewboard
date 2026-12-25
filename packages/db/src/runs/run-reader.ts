@@ -1,13 +1,7 @@
 import { runJobNotFound, runNotFound, type RunJob, type RunReader } from '@crewboard/app';
-import {
-  missingEngines,
-  parseProgressBatch,
-  type EngineName,
-  type ProgressEntry,
-} from '@crewboard/domain';
+import { parseProgressBatch, type ProgressEntry } from '@crewboard/domain';
 import { err, ok, RunnerId, type CancellationSignal, type OrgId } from '@crewboard/kernel';
 import { withAbortSignal } from '../abort-signal.ts';
-import { enginesField, readAgentProfileRow } from '../agent-profiles/agent-profile-rows.ts';
 import type { EventStore } from '../events/event-store.ts';
 import {
   dateField,
@@ -17,7 +11,7 @@ import {
   nullableStringField,
   stringField,
 } from '../rows.ts';
-import { stageJobColumns, stageJobFrom } from '../stage-jobs/stage-job-rows.ts';
+import { limitsFrom, stageJobColumns, stageJobFrom } from '../stage-jobs/stage-job-rows.ts';
 import {
   queryRunnerOf,
   withOrgTransaction,
@@ -25,6 +19,7 @@ import {
   type QueryRunner,
   type TransactionPool,
 } from '../transaction.ts';
+import { missingEnginesIn } from './waiting.ts';
 
 /** A run's jobs, oldest first: a range of `UNIQUE (org_id, run_id, stage, attempt)`. */
 export const runJobsSql = `SELECT ${stageJobColumns}, leased_at, progress_pruned_at, trace_id FROM stage_jobs
@@ -32,9 +27,6 @@ WHERE org_id = $1 AND run_id = $2
 ORDER BY queued_at, id`;
 
 const runnerNamesSql = 'SELECT id, name FROM runners WHERE org_id = $1 AND id = ANY($2::uuid[])';
-
-/** What each paired runner said it can start, with its last claim. */
-const pairedEnginesSql = 'SELECT engines FROM runners WHERE org_id = $1 AND revoked_at IS NULL';
 
 const jobOfRunSql = 'SELECT status FROM stage_jobs WHERE org_id = $1 AND id = $2 AND run_id = $3';
 
@@ -70,6 +62,7 @@ function runJobFrom(row: unknown): Omit<RunJob, 'waitingFor'> {
     leasedAtEpochMs: nullableDateField(row, 'leased_at')?.getTime() ?? null,
     progressPrunedAtEpochMs: nullableDateField(row, 'progress_pruned_at')?.getTime() ?? null,
     traceId: nullableStringField(row, 'trace_id'),
+    limits: limitsFrom(row),
   };
 }
 
@@ -82,14 +75,10 @@ async function withWaitingFor(
   if (!jobs.some(({ job }) => job.status === 'queued')) {
     return jobs.map((job) => ({ ...job, waitingFor: null }));
   }
-  const profile = await readAgentProfileRow(runner, orgId);
-  const paired: readonly EngineName[] = (
-    await runner.query(pairedEnginesSql, [orgId])
-  ).rows.flatMap(enginesField);
+  const missing = await missingEnginesIn(runner, orgId);
   return jobs.map((entry) => ({
     ...entry,
-    waitingFor:
-      entry.job.status === 'queued' ? missingEngines(profile, entry.job.role, paired) : null,
+    waitingFor: entry.job.status === 'queued' ? missing(entry.job.role) : null,
   }));
 }
 

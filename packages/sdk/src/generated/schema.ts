@@ -3494,6 +3494,11 @@ export interface paths {
                                 };
                                 engine: string | null;
                                 contract_version: number | null;
+                                limits: {
+                                    time_minutes: number;
+                                    steps: number;
+                                    output_mib: number;
+                                } | null;
                                 leased_at: string | null;
                                 lease_expires_at: string;
                             } | {
@@ -3508,9 +3513,45 @@ export interface paths {
                                 contract_version: number | null;
                                 /** @enum {string} */
                                 outcome: "succeeded" | "failed";
+                                failure: {
+                                    /** @enum {string} */
+                                    reason: "empty_change" | "tests_failed" | "tests_timed_out" | "engine_unavailable" | "agent_failed" | "agent_crashed" | "agent_silent" | "agent_message_too_large" | "agent_timed_out" | "time_limit_reached" | "step_limit_reached" | "output_limit_reached" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "secret_in_change" | "branch_too_large" | "invalid_job";
+                                    message: string;
+                                } | null;
                                 permissions: {
                                     allowed: number;
                                     refused: number;
+                                } | null;
+                                limits: {
+                                    time_minutes: number;
+                                    steps: number;
+                                    output_mib: number;
+                                } | null;
+                                usage: {
+                                    turn_ms: number;
+                                    steps: number;
+                                    output_bytes: number;
+                                    tokens: {
+                                        total: number | null;
+                                        input: number | null;
+                                        cached_input: number | null;
+                                        cached_write: number | null;
+                                        output: number | null;
+                                    } | null;
+                                } | null;
+                                test: {
+                                    /** @enum {string} */
+                                    status: "passed" | "failed" | "timed_out";
+                                    exit_code: number | null;
+                                    duration_ms: number;
+                                    output_tail: string;
+                                } | null;
+                                first_test: {
+                                    /** @enum {string} */
+                                    status: "passed" | "failed" | "timed_out";
+                                    exit_code: number | null;
+                                    duration_ms: number;
+                                    output_tail: string;
                                 } | null;
                                 leased_at: string | null;
                                 completed_at: string;
@@ -3527,6 +3568,11 @@ export interface paths {
                                 contract_version: number | null;
                                 /** @enum {string} */
                                 reason: "lease_expired" | "superseded";
+                                limits: {
+                                    time_minutes: number;
+                                    steps: number;
+                                    output_mib: number;
+                                } | null;
                                 leased_at: string | null;
                                 abandoned_at: string;
                                 progress_pruned_at: string | null;
@@ -4478,6 +4524,7 @@ export interface paths {
                 content: {
                     "application/json": {
                         engines?: string[];
+                        beside_turn_ms?: number;
                     };
                 };
             };
@@ -4511,6 +4558,12 @@ export interface paths {
                                 };
                                 base_commit: string;
                                 base_run_id: string | null;
+                                limits: {
+                                    time_minutes: number;
+                                    steps: number;
+                                    output_mib: number;
+                                };
+                                base_tests_passed: boolean;
                                 traceparent: string | null;
                             };
                             lease: {
@@ -4904,12 +4957,36 @@ export interface paths {
                             allowed: number;
                             refused: number;
                         };
+                        usage?: {
+                            turn_ms: number;
+                            steps: number;
+                            output_bytes: number;
+                            tokens: {
+                                total: number | null;
+                                input: number | null;
+                                cached_input: number | null;
+                                cached_write: number | null;
+                                output: number | null;
+                            } | null;
+                        };
+                        first_test?: {
+                            /** @enum {string} */
+                            status: "timed_out";
+                            duration_ms: number;
+                            output_tail: string;
+                        } | {
+                            /** @enum {string} */
+                            status: "failed";
+                            exit_code: number | null;
+                            duration_ms: number;
+                            output_tail: string;
+                        };
                     } | {
                         fencing_token: number;
                         /** @enum {string} */
                         outcome: "failed";
                         /** @enum {string} */
-                        reason: "empty_change" | "tests_failed" | "tests_timed_out" | "engine_unavailable" | "agent_failed" | "agent_crashed" | "agent_silent" | "agent_message_too_large" | "agent_timed_out" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "secret_in_change" | "branch_too_large" | "invalid_job";
+                        reason: "empty_change" | "tests_failed" | "tests_timed_out" | "engine_unavailable" | "agent_failed" | "agent_crashed" | "agent_silent" | "agent_message_too_large" | "agent_timed_out" | "time_limit_reached" | "step_limit_reached" | "output_limit_reached" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "secret_in_change" | "branch_too_large" | "invalid_job";
                         message: string;
                         change: {
                             commit: string;
@@ -4942,6 +5019,30 @@ export interface paths {
                         permissions?: {
                             allowed: number;
                             refused: number;
+                        };
+                        usage?: {
+                            turn_ms: number;
+                            steps: number;
+                            output_bytes: number;
+                            tokens: {
+                                total: number | null;
+                                input: number | null;
+                                cached_input: number | null;
+                                cached_write: number | null;
+                                output: number | null;
+                            } | null;
+                        };
+                        first_test?: {
+                            /** @enum {string} */
+                            status: "timed_out";
+                            duration_ms: number;
+                            output_tail: string;
+                        } | {
+                            /** @enum {string} */
+                            status: "failed";
+                            exit_code: number | null;
+                            duration_ms: number;
+                            output_tail: string;
                         };
                     };
                 };
@@ -5722,7 +5823,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Shows which engines may fill each role
+         * Shows which engines may fill each role, and what a run of it may use
          * @description ETag holds the revision: send it back as If-Match to edit. Engines are names; only a runner knows what each one starts.
          */
         get: {
@@ -5749,6 +5850,23 @@ export interface paths {
                             builder: string[];
                             qa: string[];
                             revision: number;
+                            limits: {
+                                planner: {
+                                    time_minutes: number;
+                                    steps: number;
+                                    output_mib: number;
+                                };
+                                builder: {
+                                    time_minutes: number;
+                                    steps: number;
+                                    output_mib: number;
+                                };
+                                qa: {
+                                    time_minutes: number;
+                                    steps: number;
+                                    output_mib: number;
+                                };
+                            };
                         };
                     };
                 };
@@ -5800,7 +5918,7 @@ export interface paths {
             };
         };
         /**
-         * Replaces which engines may fill each role
+         * Replaces which engines may fill each role, and what a run of it may use
          * @description Send the ETag the profile was read with as If-Match, and a new Idempotency-Key for each edit. Jobs already waiting follow the new profile. Crewboard-Event-Seq holds the seq of its agent_profile.updated event.
          */
         put: {
@@ -5822,6 +5940,23 @@ export interface paths {
                         planner: string[];
                         builder: string[];
                         qa: string[];
+                        limits?: {
+                            planner: {
+                                time_minutes: number;
+                                steps: number;
+                                output_mib: number;
+                            };
+                            builder: {
+                                time_minutes: number;
+                                steps: number;
+                                output_mib: number;
+                            };
+                            qa: {
+                                time_minutes: number;
+                                steps: number;
+                                output_mib: number;
+                            };
+                        };
                     };
                 };
             };
@@ -5837,6 +5972,23 @@ export interface paths {
                             builder: string[];
                             qa: string[];
                             revision: number;
+                            limits: {
+                                planner: {
+                                    time_minutes: number;
+                                    steps: number;
+                                    output_mib: number;
+                                };
+                                builder: {
+                                    time_minutes: number;
+                                    steps: number;
+                                    output_mib: number;
+                                };
+                                qa: {
+                                    time_minutes: number;
+                                    steps: number;
+                                    output_mib: number;
+                                };
+                            };
                         };
                     };
                 };
@@ -5885,7 +6037,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description A role has no engine, too many or one twice, a name is invalid, or the Idempotency-Key was used for another request */
+                /** @description A role has no engine, too many or one twice, a name is invalid, a limit is out of its range, or the Idempotency-Key was used for another request */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -6265,6 +6417,11 @@ export interface components {
             run_id: string;
             /** @description When the run started. UTC, ISO 8601. */
             started_at: string;
+            /** @description Set while its run waits for a runner to take it; null once one has. */
+            waiting: {
+                /** @description The engines that may run it, when no paired runner has any of them, else null. */
+                engines: string[] | null;
+            } | null;
         } | {
             /** @enum {string} */
             status: "in_qa";
@@ -6286,6 +6443,11 @@ export interface components {
             run_id: string;
             /** @description When QA started. UTC, ISO 8601. */
             qa_started_at: string;
+            /** @description Set while its run waits for a runner to take it; null once one has. */
+            waiting: {
+                /** @description The engines that may run it, when no paired runner has any of them, else null. */
+                engines: string[] | null;
+            } | null;
         } | {
             /** @enum {string} */
             status: "in_review";

@@ -6,6 +6,8 @@ import {
   refusalOfProfileEdit,
   typedEngines,
 } from './agent-profile.ts';
+
+const limits = { time_minutes: 60, steps: 1_300, output_mib: 64 };
 import type { Runner } from './api.ts';
 
 const runner = (engines: string[]): Runner => ({
@@ -56,7 +58,10 @@ describe('parseEngineList', () => {
 describe('editing', () => {
   it('shows each role’s engines as they are typed', () => {
     expect(
-      typedEngines({ revision: 1, planner: ['sim'], builder: ['alt-sim', 'sim'], qa: ['sim'] }),
+      typedEngines({
+        ...{ revision: 1, planner: ['sim'], builder: ['alt-sim', 'sim'], qa: ['sim'] },
+        limits: { planner: limits, builder: limits, qa: limits },
+      }),
     ).toEqual({ planner: 'sim', builder: 'alt-sim, sim', qa: 'sim' });
   });
 

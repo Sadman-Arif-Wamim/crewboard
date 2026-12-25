@@ -206,9 +206,11 @@ export function registerTicketRoutes(app: FastifyInstance, deps: TicketRouteDeps
         return sendResult(request, reply, page);
       }
       reply.header(eventSeqHeader, String(page.value.eventSeq));
-      const { tickets, blockers, nextAfterId } = page.value;
+      const { tickets, blockers, waiting, nextAfterId } = page.value;
       return {
-        items: tickets.map((ticket) => ticketBody(ticket, blockers.get(ticket.id) ?? [])),
+        items: tickets.map((ticket) =>
+          ticketBody(ticket, blockers.get(ticket.id) ?? [], waiting.get(ticket.id)),
+        ),
         next_cursor: nextAfterId === undefined ? null : idCursor(nextAfterId),
       };
     },
@@ -259,7 +261,8 @@ export function registerTicketRoutes(app: FastifyInstance, deps: TicketRouteDeps
         return sendResult(request, reply, found);
       }
       reply.header(eventSeqHeader, String(found.value.eventSeq));
-      return ticketBody(found.value.ticket, found.value.blockerIds);
+      const { ticket, blockerIds, waiting } = found.value;
+      return ticketBody(ticket, blockerIds, waiting.get(ticket.id));
     },
   );
 }
