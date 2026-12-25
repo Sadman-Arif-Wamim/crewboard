@@ -83,8 +83,10 @@ export {
 export { mergeStoreIn } from './pipelines/merge-store.ts';
 export { pipelineStoreIn, readStageAttempt } from './pipelines/pipeline-store.ts';
 export { readinessReaderIn } from './pipelines/readiness-reader.ts';
+export { importStoreIn, runningImportIds } from './projects/import-store.ts';
 export { createProjectReader } from './projects/project-reader.ts';
 export { projectStoreIn } from './projects/project-store.ts';
+export { createRepositoryReader } from './projects/repository-reader.ts';
 export { repositoryStoreIn } from './projects/repository-store.ts';
 export { createRunnerRegistry } from './runners/runner-registry.ts';
 export { runnerStoreIn } from './runners/runner-store.ts';
