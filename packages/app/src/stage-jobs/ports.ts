@@ -68,6 +68,11 @@ export interface StageJobStore {
   lockNextDue(nowEpochMs: number, roles: readonly AgentRole[]): Promise<StageJob | undefined>;
   /** The job, locked until the transaction ends; undefined if the organization has none. */
   lock(id: StageJobId): Promise<StageJob | undefined>;
+  /**
+   * Whether the run whose work the job starts from passed its tests on the job's base commit, and
+   * not only on a second run of them (ADR 0050).
+   */
+  testsPassedOnBase(job: StageJobWork): Promise<boolean>;
   /** Whether the planner's run of this job proposed a plan (ADR 0037). */
   hasProposal(id: StageJobId): Promise<boolean>;
   /**

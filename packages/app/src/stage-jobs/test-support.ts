@@ -2,6 +2,7 @@
 // rely on from Postgres: an organization sees only its own jobs, claims look at the oldest due
 // job first, and every save is a conditional update that throws when nothing matches.
 import {
+  defaultRoleLimits,
   defaultAgentProfile,
   parseLane,
   progressEntryBytes,
@@ -53,8 +54,11 @@ export interface InMemoryStageJobs {
   /** Adds a job, as the pipeline will once it creates them, with its ticket's text. */
   add(job: StageJob, ticket?: JobTicket): void;
   job(id: StageJobId): StageJob | undefined;
-  /** Sets the organization's agent profile; the default one until then. */
-  setProfile(orgId: OrgId, profile: AgentProfile): void;
+  /** Sets the organization's agent profile, with the default limits unless given. */
+  setProfile(
+    orgId: OrgId,
+    profile: Omit<AgentProfile, 'limits'> & Partial<Pick<AgentProfile, 'limits'>>,
+  ): void;
   /** The engines the runner reported with its last claim. */
   enginesOf(id: RunnerId): readonly EngineName[] | undefined;
   /** Records that the planner's run of the job proposed a plan. */
@@ -120,6 +124,17 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
               )[0],
           ),
         lock: (id) => Promise.resolve(ofOrg(id)),
+        testsPassedOnBase: (job) =>
+          Promise.resolve(
+            [...jobs.values()].some(
+              (built) =>
+                built.orgId === orgId &&
+                built.runId === job.baseRunId &&
+                built.status === 'completed' &&
+                built.result?.change?.commit === job.baseCommit &&
+                built.result.test?.status === 'passed',
+            ),
+          ),
         hasProposal: (id) => Promise.resolve(proposedBy.has(id)),
         saveClaim: (job, previousToken, event) =>
           Promise.resolve(
@@ -190,7 +205,7 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
     },
     job: (id) => jobs.get(id),
     setProfile: (orgId, profile) => {
-      profiles.set(orgId, profile);
+      profiles.set(orgId, { limits: defaultRoleLimits, ...profile });
     },
     enginesOf: (id) => engines.get(id),
     propose: (id) => {

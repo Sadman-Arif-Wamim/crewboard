@@ -6,6 +6,7 @@ import {
   type EngineName,
   type InvalidEngineName,
 } from '../engine/engine.ts';
+import { defaultRoleLimits, type RoleLimits } from './role-limits.ts';
 
 export { agentRoles, type AgentRole };
 
@@ -15,17 +16,19 @@ export const maxEnginesPerRole = 8;
 /** Each role's engines, the preferred one first; never empty. */
 export type RoleEngines = Readonly<Record<AgentRole, readonly [EngineName, ...EngineName[]]>>;
 
-/** Which engines may fill each role in an organization (ADR 0043). */
+/** Which engines may fill each role in an organization (ADR 0043), and what a run may use (ADR 0049). */
 export interface AgentProfile {
   /** 0 until an admin first edits it, then one more with each edit. */
   readonly revision: number;
   readonly engines: RoleEngines;
+  readonly limits: RoleLimits;
 }
 
 /** The profile of an organization that never edited one: the simulated agent in every role. */
 export const defaultAgentProfile: AgentProfile = {
   revision: 0,
   engines: { planner: [simulatedEngine], builder: [simulatedEngine], qa: [simulatedEngine] },
+  limits: defaultRoleLimits,
 };
 
 export type InvalidAgentProfile = DomainError<'InvalidAgentProfile'>;
@@ -113,7 +116,7 @@ export function missingEngines(
 /** Recorded when an admin edits the profile. */
 export interface AgentProfileUpdated {
   readonly type: 'AgentProfileUpdated';
-  readonly version: 1;
+  readonly version: 2;
   readonly occurredAtEpochMs: number;
   readonly payload: {
     readonly orgId: OrgId;
@@ -123,7 +126,7 @@ export interface AgentProfileUpdated {
 }
 
 /**
- * Replaces the profile's engines, if it still is the revision the admin read, so two admins
+ * Replaces the profile's engines, and its limits if others are given, if it still is the revision the admin read, so two admins
  * editing at once never overwrite each other unseen.
  */
 export function decideUpdateAgentProfile(
@@ -132,6 +135,8 @@ export function decideUpdateAgentProfile(
     readonly orgId: OrgId;
     readonly expectedRevision: number;
     readonly engines: RoleEngines;
+    /** The limits stay as they are without it. */
+    readonly limits?: RoleLimits;
     readonly updatedBy: UserId;
     readonly nowEpochMs: number;
   },
@@ -144,12 +149,16 @@ export function decideUpdateAgentProfile(
   }
   return ok({
     type: 'AgentProfileUpdated',
-    version: 1,
+    version: 2,
     occurredAtEpochMs: input.nowEpochMs,
     payload: {
       orgId: input.orgId,
       updatedBy: input.updatedBy,
-      profile: { revision: current.revision + 1, engines: input.engines },
+      profile: {
+        revision: current.revision + 1,
+        engines: input.engines,
+        limits: input.limits ?? current.limits,
+      },
     },
   });
 }

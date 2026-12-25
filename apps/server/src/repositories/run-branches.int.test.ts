@@ -169,6 +169,8 @@ beforeEach(async () => {
     role: 'builder',
     engine: null,
     contractVersion: null,
+    limits: null,
+    takeBackAtEpochMs: null,
     attempt: 1,
     baseCommit: base,
     baseRunId: null,

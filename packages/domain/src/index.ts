@@ -15,6 +15,16 @@ export {
   type RoleEngines,
 } from './agent-profile/agent-profile.ts';
 export {
+  defaultRoleLimits,
+  parseRoleLimits,
+  roleLimitsJson,
+  runLimitRanges,
+  runLimitsJson,
+  type InvalidRunLimits,
+  type RoleLimits,
+  type RunLimits,
+} from './agent-profile/role-limits.ts';
+export {
   agentTools,
   capabilityFor,
   maxCapabilityLifetimeMs,
@@ -307,6 +317,21 @@ export {
   type TestRun,
   type TimedOutTest,
 } from './stage-job/run-result.ts';
+export {
+  attemptTimeoutMs,
+  maxBesideTurnMs,
+  stageWaitMs,
+  takeBackAtEpochMs,
+  turnLimitMinutes,
+  jobWaitMs,
+  type JobTimes,
+} from './stage-job/run-clock.ts';
+export {
+  maxReportedTokens,
+  tokenTotalsOf,
+  type RunUsage,
+  type TokenTotals,
+} from './stage-job/run-usage.ts';
 export {
   abandonStageJob,
   checkStageJobWrite,

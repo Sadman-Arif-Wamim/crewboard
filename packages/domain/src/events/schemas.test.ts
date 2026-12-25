@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { defaultRoleLimits, roleLimitsJson } from '../agent-profile/role-limits.ts';
 import { checkNewEvent } from './catalogue.ts';
 import { eventCatalogue } from './schemas.ts';
 
@@ -29,6 +30,7 @@ const profile = {
   planner: ['sim'],
   builder: ['alt-sim', 'sim'],
   qa: ['sim'],
+  limits: roleLimitsJson(defaultRoleLimits),
 };
 
 const ticket = { org_id: orgId, project_id: projectId, ticket_id: ticketId };
@@ -342,7 +344,7 @@ describe('the catalogue event types', () => {
     expect([ok, value]).toEqual([true, { ...stageJob, engine: null }]);
   });
 
-  it('have version 2 only for the events of jobs, which may be a brief’s, and 3 for claims', () => {
+  it('have version 2 only for jobs, which may be a brief’s, and profiles, and 3 for claims', () => {
     const second = [
       'stage_job.queued',
       'stage_job.claimed',
@@ -350,6 +352,7 @@ describe('the catalogue event types', () => {
       'stage_job.completed',
       'stage_job.abandoned',
       'tool_call.decided',
+      'agent_profile.updated',
     ];
     for (const [type, versions] of Object.entries(eventCatalogue)) {
       const latest = type === 'stage_job.claimed' ? 3 : second.includes(type) ? 2 : 1;
