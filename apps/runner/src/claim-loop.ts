@@ -114,6 +114,7 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
           {
             ...failedRun('agent_failed', 'The planner finished without proposing a plan.'),
             ...(result.permissions === undefined ? {} : { permissions: result.permissions }),
+            ...(result.usage === undefined ? {} : { usage: result.usage }),
           },
           unstoppable,
         )
