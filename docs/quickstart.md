@@ -43,6 +43,14 @@ git bundle create project.bundle HEAD main
 
 Choose **Create project**, then **Import a repository**, and upload the file on the project's page. The branch `HEAD` is on becomes the project's `main`, with its history. Submodules and Git LFS files are not downloaded, and dependencies are not installed, so tests that need them fail for now.
 
+A public repository can also come straight from its `https` address, from hosts you allow. List them in `deploy/compose/.env`, then start the stack again:
+
+```bash
+CREWBOARD_IMPORT_ALLOWED_HOSTS=git.example.com
+```
+
+The project's page then has a field for the address. The list is empty by default, which turns this off ([ADR 0053](adr/0053-importing-from-a-url)).
+
 **Download main as a git bundle** on the project's page gives it back, and `git clone <file>` opens it. A run's page offers the run's own branch the same way.
 
 ## Stop
