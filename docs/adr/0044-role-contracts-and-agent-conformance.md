@@ -4,6 +4,7 @@
 - Date: 2026-12-22
 - Amends: [ADR 0029](0029-runs-push-their-branch-as-a-bundle.md), [ADR 0031](0031-mcp-server-for-agents.md), [ADR 0043](0043-engines-and-agent-profiles.md)
 - Amended by: [ADR 0045](0045-agent-sandbox.md), which adds the sandbox this record says is missing
+- Amended by: [ADR 0049](0049-run-limits-and-usage.md), every engine is held to its role’s limits
 
 ## Context
 
