@@ -1,9 +1,9 @@
-// Uploading a repository to import and downloading one, over in-memory projects. What the bundles
+// Bringing a repository, by upload or address, and downloading one, over in-memory projects. What the bundles
 // hold is tested with real git, in repositories/exports.int.test.ts and in the worker.
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { runNotFound, type RunSnapshot } from '@crewboard/app';
 import {
   createInMemoryIdentityStore,
@@ -71,6 +71,21 @@ let member: { readonly orgId: OrgId; readonly cookie: string };
 let run: RunSnapshot | undefined;
 let nextBuild: Exclude<ExportBuild['kind'], 'built'> | 'built';
 let builds: ExportRequest[];
+let logs: ReturnType<typeof aLogCollector>;
+/** What CREWBOARD_IMPORT_ALLOWED_HOSTS lists; empty, as by default, unless a test adds one. */
+let importHosts: string[];
+
+/** Everything the server logs, at every level. */
+function aLogCollector() {
+  const lines: string[] = [];
+  const stream = new Writable({
+    write: (chunk: Buffer, _encoding, done) => {
+      lines.push(chunk.toString());
+      done();
+    },
+  });
+  return { stream, text: () => lines.join('') };
+}
 
 /** A person signed in to a new organization they are a member of. */
 function aMember() {
@@ -100,8 +115,10 @@ beforeEach(async () => {
   run = undefined;
   nextBuild = 'built';
   builds = [];
+  importHosts = [];
+  logs = aLogCollector();
   server = await buildServer(
-    { logLevel: 'silent', requestTimeoutMs: 10_000 },
+    { logLevel: 'trace', requestTimeoutMs: 10_000, logStream: logs.stream },
     {
       checkDatabase: () => Promise.resolve(),
       auth: {
@@ -117,6 +134,7 @@ beforeEach(async () => {
         importStoreIn: ({ orgId }) => createInMemoryImportStore(projects, orgId),
         importUploads: createImportUploads({ reposDir: folder }),
         maxImportBytes: 1_000,
+        importHosts,
         repositoryReader: createInMemoryRepositoryReader(projects),
         exporter: {
           build: async (request) => {
@@ -194,13 +212,15 @@ const saved = () => readdir(join(folder, '.uploads', member.orgId)).catch(() => 
 describe('POST …/imports/bundle', () => {
   it('hands the file to the worker and starts the import, once per key', async () => {
     const projectId = await aProject();
-    expect(await importOf()).toEqual({ max_bytes: 1_000, attempt: null });
+    const limits = { max_bytes: 1_000, allowed_hosts: [] };
+    expect(await importOf()).toEqual({ ...limits, attempt: null });
 
     const response = await upload(projectId, bundle, { key: '"example-import"' });
     expect(response.statusCode).toBe(202);
     const attempt = response.json<{ id: string }>();
     expect(attempt).toMatchObject({
-      ...{ status: 'running', bytes: bundle.length, reason: null, message: null, ended_at: null },
+      ...{ status: 'running', url: null, bytes: bundle.length },
+      ...{ reason: null, message: null, ended_at: null },
     });
     expect(response.headers['crewboard-event-seq']).toBe('2');
     const importId = ImportId.parse(attempt.id);
@@ -209,7 +229,7 @@ describe('POST …/imports/bundle', () => {
     }
     const path = importUploadPath(folder, member.orgId, importId.value);
     expect(await readFile(path, 'utf8')).toBe(bundle);
-    expect(await importOf()).toEqual({ max_bytes: 1_000, attempt });
+    expect(await importOf()).toEqual({ ...limits, attempt });
 
     const again = await upload(projectId, bundle, { key: '"example-import"' });
     expect(again.headers['idempotent-replayed']).toBe('true');
@@ -301,6 +321,109 @@ describe('POST …/imports/bundle', () => {
     });
     expect(response.statusCode).toBe(400);
     expect(projects.projects).toEqual([]);
+  });
+});
+
+describe('POST …/imports/url', () => {
+  const url = 'https://git.example.com/team/project.git';
+  const importFrom = (
+    projectId: string,
+    address: unknown,
+    options: { readonly key?: string; readonly orgId?: string } = {},
+  ) =>
+    server.inject({
+      method: 'POST',
+      url: `/v1/orgs/${options.orgId ?? member.orgId}/projects/${projectId}/imports/url`,
+      headers: { ...headers(), 'idempotency-key': options.key ?? nextKey() },
+      payload: { url: address },
+    });
+
+  it('is off while the operator allows no host, and the project says so', async () => {
+    const projectId = await aProject();
+    expect(await importOf()).toMatchObject({ allowed_hosts: [] });
+    const response = await importFrom(projectId, url);
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({ code: 'ImportRefused', reason: 'url_imports_off' });
+    expect(projects.imports.size).toBe(0);
+  });
+
+  it('starts an import from an allowed host, once per key, and shows its address', async () => {
+    importHosts.push('git.example.com');
+    const projectId = await aProject();
+    expect(await importOf()).toMatchObject({ allowed_hosts: ['git.example.com'] });
+
+    const response = await importFrom(projectId, 'HTTPS://Git.example.com:443/team/project.git ', {
+      key: '"example-url-import"',
+    });
+    expect(response.statusCode).toBe(202);
+    expect(response.headers['crewboard-event-seq']).toBe('2');
+    expect(response.json()).toMatchObject({ status: 'running', phase: 'queued', url, bytes: 0 });
+    expect(await importOf()).toMatchObject({
+      attempt: response.json<Record<string, unknown>>(),
+    });
+    expect([...projects.imports.values()]).toMatchObject([
+      { source: 'url', url: { host: 'git.example.com', path: '/team/project.git' } },
+    ]);
+    const again = await importFrom(projectId, 'HTTPS://Git.example.com:443/team/project.git ', {
+      key: '"example-url-import"',
+    });
+    expect(again.headers['idempotent-replayed']).toBe('true');
+    const second = await importFrom(projectId, url);
+    expect([second.statusCode, second.json<{ code: string }>().code]).toEqual([
+      409,
+      'ImportInProgress',
+    ]);
+    expect(logs.text()).not.toMatch(/git\.example\.com/i);
+  });
+
+  it('refuses a host that is not listed by its exact name', async () => {
+    importHosts.push('git.example.com');
+    const projectId = await aProject();
+    for (const host of ['example.com', 'a.git.example.com', 'git.example.org']) {
+      const response = await importFrom(projectId, `https://${host}/project`);
+      expect(response.statusCode).toBe(422);
+      expect(response.json()).toMatchObject({ reason: 'host_not_allowed' });
+      expect(response.body).not.toContain(host);
+    }
+    expect(projects.imports.size).toBe(0);
+  });
+
+  it.each([
+    ['a username', 'https://example-secret@git.example.com/project'],
+    ['a password', 'https://me:example-secret@git.example.com/project'],
+    ['a query', 'https://git.example.com/project?token=example-secret'],
+    ['a fragment', 'https://git.example.com/project#example-secret'],
+    ['another protocol', 'http://git.example.com/example-secret'],
+    ['another port', 'https://git.example.com:8443/example-secret'],
+    ['an IP address', 'https://127.0.0.1/example-secret'],
+    ['too much text', `https://git.example.com/example-secret${'a'.repeat(2_000)}`],
+    ['no text', { secret: 'example-secret' }],
+  ])('neither accepts, stores, logs nor repeats an address with %s', async (_name, address) => {
+    importHosts.push('git.example.com', '127.0.0.1');
+    const projectId = await aProject();
+    const response = await importFrom(projectId, address, { key: '"example-refused"' });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({ errors: [{ path: '/url' }] });
+    expect(projects.imports.size).toBe(0);
+    expect(`${response.body}${logs.text()}`).not.toContain('example-secret');
+    // Not even its fingerprint is kept: the key is free for the corrected address.
+    const corrected = await importFrom(projectId, url, { key: '"example-refused"' });
+    expect(corrected.statusCode).toBe(202);
+  });
+
+  it('refuses a project that starts another way, an unknown one and another organization', async () => {
+    importHosts.push('git.example.com');
+    const plain = await importFrom(await aProject({ import: false }), url);
+    expect([plain.statusCode, plain.json<{ code: string }>().code]).toEqual([
+      409,
+      'ProjectNotImported',
+    ]);
+    expect((await importFrom(ProjectId.generate(ids), url)).statusCode).toBe(404);
+    expect((await importFrom('not-an-id', url)).statusCode).toBe(404);
+    const projectId = await aProject({ key: 'OTHER', import: true });
+    const other = await importFrom(projectId, url, { orgId: aMember().orgId });
+    expect(other.statusCode).toBe(403);
+    expect(projects.imports.size).toBe(0);
   });
 });
 

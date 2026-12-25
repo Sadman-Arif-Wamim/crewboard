@@ -72,10 +72,15 @@ const projectSchema = z.object({
     ),
   import: z
     .object({
-      max_bytes: z.number().int().describe('The largest bundle the server accepts.'),
+      max_bytes: z.number().int().describe('The largest repository the server accepts.'),
+      allowed_hosts: z
+        .array(z.string())
+        .describe(
+          'The hosts a repository can be imported from by its address. Empty when the server takes bundles only.',
+        ),
       attempt: importAttemptSchema
         .nullable()
-        .describe('The latest attempt; null before the first upload.'),
+        .describe('The latest attempt; null before the first one.'),
     })
     .nullable()
     .describe('Set when a person imports the project’s repository; null for any other project.'),
@@ -84,7 +89,8 @@ const projectSchema = z.object({
 function projectBody(
   project: Project,
   isRepositoryReady: boolean,
-  imports: { readonly maxBytes: number; readonly latest: RepositoryImport | undefined },
+  imports: Pick<ImportDeps, 'maxImportBytes' | 'importHosts'>,
+  latestImport: RepositoryImport | undefined,
 ) {
   return {
     id: project.id,
@@ -96,8 +102,9 @@ function projectBody(
     import:
       project.startingPoint.kind === 'import'
         ? {
-            max_bytes: imports.maxBytes,
-            attempt: imports.latest === undefined ? null : importAttemptBody(imports.latest),
+            max_bytes: imports.maxImportBytes,
+            allowed_hosts: [...imports.importHosts],
+            attempt: latestImport === undefined ? null : importAttemptBody(latestImport),
           }
         : null,
   };
@@ -129,7 +136,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
           .boolean()
           .optional()
           .describe(
-            'True to import a repository you already have: upload it next, to the project’s imports/bundle. Such a project has no seed.',
+            'True to import a repository you already have: next, upload it to the project’s imports/bundle, or name its address in imports/url. Such a project has no seed.',
           ),
       })
       .refine((body) => body.import !== true || body.seed === undefined, {
@@ -166,9 +173,7 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
       return resultResponse(
         request,
         // Its repository is set up after the project commits, by a workflow of its own.
-        map(created, ({ project }: CreatedProject) =>
-          projectBody(project, false, { maxBytes: deps.maxImportBytes, latest: undefined }),
-        ),
+        map(created, ({ project }: CreatedProject) => projectBody(project, false, deps, undefined)),
         {
           status: 201,
           ...(created.ok
@@ -250,10 +255,12 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
       reply.header(eventSeqHeader, String(page.eventSeq));
       return {
         items: page.projects.map((project) =>
-          projectBody(project, page.readyRepositories.has(project.id), {
-            maxBytes: deps.maxImportBytes,
-            latest: page.latestImports.get(project.id),
-          }),
+          projectBody(
+            project,
+            page.readyRepositories.has(project.id),
+            deps,
+            page.latestImports.get(project.id),
+          ),
         ),
         next_cursor: page.nextAfterId === undefined ? null : idCursor(page.nextAfterId),
       };

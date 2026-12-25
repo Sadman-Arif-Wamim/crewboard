@@ -1,4 +1,4 @@
-import { importLifetimeMs, type ImportFailureReason } from '@crewboard/domain';
+import { importLifetimeMs, type ImportedFrom, type ImportFailureReason } from '@crewboard/domain';
 import { OrgId, UserId, type ProjectId } from '@crewboard/kernel';
 import {
   createManualClock,
@@ -17,6 +17,7 @@ import { createProject } from './create-project.ts';
 import {
   failImport,
   finishImport,
+  readImportSource,
   reportImportPhase,
   requestImport,
   type EndedImport,
@@ -63,10 +64,14 @@ async function aProject(isImported = true): Promise<ProjectId> {
   return created.value.project.id;
 }
 
-const request = (projectId: ProjectId, inOrg = orgId) =>
+const url = { host: 'git.example.com', path: '/team/project.git' };
+const request = (
+  projectId: ProjectId,
+  inOrg = orgId,
+  from: ImportedFrom = { source: 'bundle', bytes: 1_024 },
+) =>
   requestImport(deps(inOrg), {
-    ...{ orgId: inOrg, projectId, source: 'bundle', bytes: 1_024 },
-    ...{ requestedBy: userId, traceId },
+    ...{ orgId: inOrg, projectId, from, requestedBy: userId, traceId },
   });
 
 async function anAttempt(projectId: ProjectId): Promise<EndedImport> {
@@ -122,6 +127,32 @@ describe('requestImport', () => {
       error: { code: 'ImportInProgress' },
     });
     expect(projects.imports.size).toBe(1);
+  });
+});
+
+describe('an import from a URL', () => {
+  it('tells the worker the address, and keeps how much has arrived, until it ends', async () => {
+    const projectId = await aProject();
+    const requested = await request(projectId, orgId, { source: 'url', url, bytes: 0 });
+    if (!requested.ok) {
+      throw new Error('Expected the import to start.');
+    }
+    const importId = requested.value.attempt.id;
+    const attempt = { orgId, projectId, importId, traceId };
+    const report = { importId, phase: 'fetching', receivedBytes: 4_096 } as const;
+    expect(await reportImportPhase(deps(), report)).toBe(true);
+    // A phase alone leaves what has arrived as it was.
+    expect(await reportImportPhase(deps(), { importId, phase: 'checking' })).toBe(true);
+    expect(await readImportSource(deps(), importId)).toMatchObject({
+      source: 'url',
+      url,
+      bytes: 4_096,
+    });
+    expect(await readImportSource(deps(OrgId.generate(ids)), importId)).toBeUndefined();
+
+    await fail(attempt, 'host_unreachable');
+    expect(await readImportSource(deps(), importId)).toBeUndefined();
+    expect(await reportImportPhase(deps(), report)).toBe(false);
   });
 });
 

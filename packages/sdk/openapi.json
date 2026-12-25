@@ -2186,6 +2186,12 @@
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
                             },
+                            "allowed_hosts": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
                             "attempt": {
                               "anyOf": [
                                 {
@@ -2208,6 +2214,7 @@
                                           "type": "string",
                                           "enum": [
                                             "queued",
+                                            "fetching",
                                             "unpacking",
                                             "checking",
                                             "finishing"
@@ -2216,6 +2223,12 @@
                                         {
                                           "type": "null"
                                         }
+                                      ]
+                                    },
+                                    "url": {
+                                      "type": [
+                                        "string",
+                                        "null"
                                       ]
                                     },
                                     "bytes": {
@@ -2237,6 +2250,14 @@
                                             "too_large",
                                             "too_many_files",
                                             "files_too_large",
+                                            "url_imports_off",
+                                            "host_not_allowed",
+                                            "host_not_found",
+                                            "address_not_allowed",
+                                            "host_unreachable",
+                                            "redirected",
+                                            "repository_unavailable",
+                                            "empty_repository",
                                             "timed_out",
                                             "replaced",
                                             "server_fault"
@@ -2267,6 +2288,7 @@
                                     "id",
                                     "status",
                                     "phase",
+                                    "url",
                                     "bytes",
                                     "reason",
                                     "message",
@@ -2283,6 +2305,7 @@
                           },
                           "required": [
                             "max_bytes",
+                            "allowed_hosts",
                             "attempt"
                           ],
                           "additionalProperties": false
@@ -2470,6 +2493,12 @@
                                     "minimum": -9007199254740991,
                                     "maximum": 9007199254740991
                                   },
+                                  "allowed_hosts": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    }
+                                  },
                                   "attempt": {
                                     "anyOf": [
                                       {
@@ -2492,6 +2521,7 @@
                                                 "type": "string",
                                                 "enum": [
                                                   "queued",
+                                                  "fetching",
                                                   "unpacking",
                                                   "checking",
                                                   "finishing"
@@ -2500,6 +2530,12 @@
                                               {
                                                 "type": "null"
                                               }
+                                            ]
+                                          },
+                                          "url": {
+                                            "type": [
+                                              "string",
+                                              "null"
                                             ]
                                           },
                                           "bytes": {
@@ -2521,6 +2557,14 @@
                                                   "too_large",
                                                   "too_many_files",
                                                   "files_too_large",
+                                                  "url_imports_off",
+                                                  "host_not_allowed",
+                                                  "host_not_found",
+                                                  "address_not_allowed",
+                                                  "host_unreachable",
+                                                  "redirected",
+                                                  "repository_unavailable",
+                                                  "empty_repository",
                                                   "timed_out",
                                                   "replaced",
                                                   "server_fault"
@@ -2551,6 +2595,7 @@
                                           "id",
                                           "status",
                                           "phase",
+                                          "url",
                                           "bytes",
                                           "reason",
                                           "message",
@@ -2567,6 +2612,7 @@
                                 },
                                 "required": [
                                   "max_bytes",
+                                  "allowed_hosts",
                                   "attempt"
                                 ],
                                 "additionalProperties": false
@@ -2735,6 +2781,7 @@
                           "type": "string",
                           "enum": [
                             "queued",
+                            "fetching",
                             "unpacking",
                             "checking",
                             "finishing"
@@ -2743,6 +2790,12 @@
                         {
                           "type": "null"
                         }
+                      ]
+                    },
+                    "url": {
+                      "type": [
+                        "string",
+                        "null"
                       ]
                     },
                     "bytes": {
@@ -2764,6 +2817,14 @@
                             "too_large",
                             "too_many_files",
                             "files_too_large",
+                            "url_imports_off",
+                            "host_not_allowed",
+                            "host_not_found",
+                            "address_not_allowed",
+                            "host_unreachable",
+                            "redirected",
+                            "repository_unavailable",
+                            "empty_repository",
                             "timed_out",
                             "replaced",
                             "server_fault"
@@ -2794,6 +2855,7 @@
                     "id",
                     "status",
                     "phase",
+                    "url",
                     "bytes",
                     "reason",
                     "message",
@@ -2887,6 +2949,260 @@
           },
           "503": {
             "description": "ImportUploadsBusy: the organization is uploading another repository, or the server is taking as many as it may. Try again after Retry-After.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orgs/{org_id}/projects/{project_id}/imports/url": {
+      "post": {
+        "summary": "Imports a public repository into the project, from its https address",
+        "tags": [
+          "projects"
+        ],
+        "description": "Only hosts the operator allowed can be named: the project’s import lists them, and with none this is off. The branch the repository’s HEAD is on becomes the project’s main with its whole history; other branches and tags are left out. A worker connects to the host after the answer: the project’s import shows how that goes, and a failed import can be followed by another.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "url"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "project_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed"
+                      ]
+                    },
+                    "phase": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "queued",
+                            "fetching",
+                            "unpacking",
+                            "checking",
+                            "finishing"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "not_a_bundle",
+                            "no_default_branch",
+                            "incomplete_history",
+                            "shallow_history",
+                            "unsupported_object_format",
+                            "damaged",
+                            "too_large",
+                            "too_many_files",
+                            "files_too_large",
+                            "url_imports_off",
+                            "host_not_allowed",
+                            "host_not_found",
+                            "address_not_allowed",
+                            "host_unreachable",
+                            "redirected",
+                            "repository_unavailable",
+                            "empty_repository",
+                            "timed_out",
+                            "replaced",
+                            "server_fault"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "message": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "requested_at": {
+                      "type": "string"
+                    },
+                    "ended_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "phase",
+                    "url",
+                    "bytes",
+                    "reason",
+                    "message",
+                    "requested_at",
+                    "ended_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The address cannot be used, and errors says why. Or the Idempotency-Key is invalid, or Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request does not say who sent it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a member of the selected organization, or the Origin is not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization has no such project",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ProjectNotImported: the project was not created to import a repository. RepositoryAlreadyReady: it has its repository. ImportInProgress: another import of it is running.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ImportRefused: this server does not import from that host, or from any; reason and detail say why. IdempotencyKeyReused: the key was already used for a different request.",
             "content": {
               "application/problem+json": {
                 "schema": {

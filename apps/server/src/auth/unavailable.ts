@@ -88,12 +88,14 @@ export function unavailableProjectDeps(): ProjectDeps {
     importStoreIn: () => ({
       lockProject: unavailable,
       create: unavailable,
+      findRunning: unavailable,
       savePhase: unavailable,
       saveFailure: unavailable,
       saveSuccess: unavailable,
     }),
     importUploads: { begin: unavailable, check: unavailable, handOver: unavailable },
     maxImportBytes: 1024 * 1024,
+    importHosts: [],
     repositoryReader: { stateOf: unavailable },
     exporter: { build: unavailable },
     projectStoreIn: () => ({

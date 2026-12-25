@@ -29,6 +29,8 @@ export function setupLabel(project: Pick<Project, 'repository_status' | 'import'
 /** What a running import is doing, in words. */
 export function phaseWords(phase: ImportAttempt['phase']): string {
   switch (phase) {
+    case 'fetching':
+      return 'Fetching it from its host.';
     case 'unpacking':
       return 'Unpacking the file.';
     case 'checking':
@@ -75,6 +77,13 @@ export function percentSent(sent: number, total: number): number {
 /** Why the server did not take an upload. Its own words already say what to do. */
 export function refusalOfUpload(refusal: Refusal): string {
   return refusal.detail ?? 'The file wasn’t accepted. Try again.';
+}
+
+/** Why the server did not take an address. A 400 only says that something is wrong with it. */
+export function refusalOfUrl(refusal: Refusal): string {
+  return refusal.status === 400 || refusal.detail === undefined
+    ? 'The address wasn’t accepted. Check it and try again.'
+    : refusal.detail;
 }
 
 /** Where a project's main branch downloads from. */

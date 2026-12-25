@@ -7,17 +7,18 @@ import {
   percentSent,
   phaseWords,
   refusalOfUpload,
+  refusalOfUrl,
   setupLabel,
   sizeWords,
 } from './repository-import.ts';
 
 const attempt = (status: ImportAttempt['status']): ImportAttempt => ({
-  ...{ id: 'example', status, phase: null, bytes: 1, reason: null, message: null },
+  ...{ id: 'example', status, phase: null, url: null, bytes: 1, reason: null, message: null },
   ...{ requested_at: '2027-01-15T08:00:00.000Z', ended_at: null },
 });
 const imported = (last: ImportAttempt | null, repositoryStatus: 'setting_up' | 'ready') => ({
   repository_status: repositoryStatus,
-  import: { max_bytes: 1024, attempt: last },
+  import: { max_bytes: 1024, allowed_hosts: [], attempt: last },
 });
 
 describe('a project without its repository', () => {
@@ -66,7 +67,12 @@ it('says sizes, shares and phases in words', () => {
   ]);
   expect([percentSent(0, 0), percentSent(1, 3), percentSent(3, 3)]).toEqual([0, 33, 100]);
   expect(phaseWords('checking')).toBe('Checking its commits and files.');
+  expect(phaseWords('fetching')).toBe('Fetching it from its host.');
   expect(phaseWords(null)).toBe('Waiting for a worker.');
+  expect(refusalOfUrl({ kind: 'refused', status: 422, detail: 'Example.' })).toBe('Example.');
+  expect(refusalOfUrl({ kind: 'refused', status: 400, detail: 'Example.' })).toBe(
+    'The address wasn’t accepted. Check it and try again.',
+  );
   expect(refusalOfUpload({ kind: 'refused', status: 422, detail: 'Example.' })).toBe('Example.');
   expect(refusalOfUpload({ kind: 'refused', status: 422 })).toBe(
     'The file wasn’t accepted. Try again.',

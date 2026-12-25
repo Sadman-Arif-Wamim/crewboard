@@ -139,6 +139,9 @@ describe('createProjectReader', () => {
     const failed = await anImport(postgres.owner, ids, { ...attempt, reason: 'damaged' });
     clock.advanceMs(1_000);
     const running = await anImport(postgres.owner, ids, attempt);
+    const url = 'https://git.example.com/project';
+    const cloned = await anImportedProject(postgres.owner, ids, orgId, 'CLONED');
+    await anImport(postgres.owner, ids, { ...attempt, projectId: cloned, url });
     expect(running > failed).toBe(true);
 
     const page = await reader.list(orgId, { afterId: undefined, limit: 10 }, signal());
@@ -146,12 +149,15 @@ describe('createProjectReader', () => {
       new Set(['import']),
     );
     expect(page.latestImports.has(untried)).toBe(false);
+    expect(page.latestImports.get(cloned)).toMatchObject({
+      ...{ source: 'url', url: { host: 'git.example.com', path: '/project' } },
+    });
     expect(page.latestImports.get(tried)).toMatchObject({
       ...attempt,
       id: running,
       status: 'running',
       phase: 'queued',
-      bytes: 1024,
+      ...{ source: 'bundle', bytes: 1024 },
     });
   });
 
