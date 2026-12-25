@@ -113,6 +113,10 @@ const tellingFailures: ReadonlySet<StageFailureReason> = new Set([
   'empty_change',
   'secret_in_change',
   'agent_failed',
+  // So the next agent knows to do less, or to do it in fewer steps.
+  'time_limit_reached',
+  'step_limit_reached',
+  'output_limit_reached',
 ]);
 
 /** `text` in at most `max` characters: its start, which says what it is, and more of its end. */

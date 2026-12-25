@@ -5,12 +5,16 @@
 import {
   parseStageJobResult,
   runFailureReasons,
+  tokenTotalsOf,
+  type FailedTest,
   type PermissionTotals,
   type RawRunChange,
   type RawStageJobResult,
   type RunFailureReason,
+  type RunUsage,
   type StageJobResult,
   type TestRun,
+  type TimedOutTest,
 } from '@crewboard/domain';
 import type { JsonValue } from '../events/json.ts';
 
@@ -47,19 +51,38 @@ function testJson(test: TestRun | null): JsonValue {
   }
 }
 
+function usageJson({ turnMs, steps, outputBytes, tokens }: RunUsage): JsonValue {
+  return {
+    ...{ turn_ms: turnMs, steps, output_bytes: outputBytes },
+    tokens:
+      tokens === null
+        ? null
+        : {
+            total: tokens.total,
+            input: tokens.input,
+            cached_input: tokens.cachedInput,
+            cached_write: tokens.cachedWrite,
+            output: tokens.output,
+          },
+  };
+}
+
 /** The JSON a result is stored as. */
 export function stageJobResultJson(result: StageJobResult): { [key: string]: JsonValue } {
-  const { permissions } = result;
-  const requests =
-    permissions === undefined
+  const { permissions, usage, firstTest } = result;
+  const counts = {
+    ...(permissions === undefined
       ? {}
-      : { permissions: { allowed: permissions.allowed, refused: permissions.refused } };
+      : { permissions: { allowed: permissions.allowed, refused: permissions.refused } }),
+    ...(usage === undefined ? {} : { usage: usageJson(usage) }),
+    ...(firstTest === undefined ? {} : { first_test: testJson(firstTest) }),
+  };
   return result.outcome === 'succeeded'
     ? {
         outcome: result.outcome,
         change: changeJson(result.change),
         test: testJson(result.test),
-        ...requests,
+        ...counts,
       }
     : {
         outcome: result.outcome,
@@ -67,7 +90,7 @@ export function stageJobResultJson(result: StageJobResult): { [key: string]: Jso
         message: result.message,
         change: changeJson(result.change),
         test: testJson(result.test),
-        ...requests,
+        ...counts,
       };
 }
 
@@ -142,12 +165,47 @@ function testFrom(value: unknown): TestRun {
   }
 }
 
-function permissionsFrom(result: Json): { readonly permissions?: PermissionTotals } {
-  if (result['permissions'] === undefined) {
-    return {};
+function permissionsFrom(value: unknown): PermissionTotals {
+  const { allowed, refused } = objectOf(value);
+  return { allowed: numberOf(allowed), refused: numberOf(refused) };
+}
+
+function usageFrom(value: unknown): RunUsage {
+  const usage = objectOf(value);
+  const tokens = usage['tokens'] === null ? null : objectOf(usage['tokens']);
+  return {
+    turnMs: numberOf(usage['turn_ms']),
+    steps: numberOf(usage['steps']),
+    outputBytes: numberOf(usage['output_bytes']),
+    tokens:
+      tokens === null
+        ? null
+        : tokenTotalsOf({
+            total: tokens['total'],
+            input: tokens['input'],
+            cachedInput: tokens['cached_input'],
+            cachedWrite: tokens['cached_write'],
+            output: tokens['output'],
+          }),
+  };
+}
+
+function firstTestFrom(value: unknown): FailedTest | TimedOutTest {
+  const test = testFrom(value);
+  if (test.status !== 'failed' && test.status !== 'timed_out') {
+    throw new NotAResult();
   }
-  const { allowed, refused } = objectOf(result['permissions']);
-  return { permissions: { allowed: numberOf(allowed), refused: numberOf(refused) } };
+  return test;
+}
+
+/** What a result counts beside its outcome; each was added later, so an older result lacks it. */
+function countsFrom(result: Json): Pick<StageJobResult, 'permissions' | 'usage' | 'firstTest'> {
+  const { permissions, usage, first_test: firstTest } = result;
+  return {
+    ...(permissions === undefined ? {} : { permissions: permissionsFrom(permissions) }),
+    ...(usage === undefined ? {} : { usage: usageFrom(usage) }),
+    ...(firstTest === undefined ? {} : { firstTest: firstTestFrom(firstTest) }),
+  };
 }
 
 function isFailureReason(value: unknown): value is RunFailureReason {
@@ -165,7 +223,7 @@ function rawResultFrom(value: unknown): RawStageJobResult {
       outcome: 'succeeded',
       change: changeFrom(result['change']),
       test,
-      ...permissionsFrom(result),
+      ...countsFrom(result),
     };
   }
   if (result['outcome'] === 'failed' && isFailureReason(result['reason'])) {
@@ -175,7 +233,7 @@ function rawResultFrom(value: unknown): RawStageJobResult {
       message: stringOf(result['message']),
       change: changeFrom(result['change']),
       test: result['test'] === null ? null : testFrom(result['test']),
-      ...permissionsFrom(result),
+      ...countsFrom(result),
     };
   }
   throw new NotAResult();

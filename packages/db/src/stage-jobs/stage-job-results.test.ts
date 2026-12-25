@@ -36,6 +36,17 @@ const results: readonly StageJobResult[] = [
     message: 'The agent changed no file.',
     change: null,
     test: null,
+    usage: { turnMs: 1_500, steps: 7, outputBytes: 2_048, tokens: null },
+  },
+  {
+    outcome: 'succeeded',
+    change: null,
+    test: { status: 'passed', durationMs: 90, outputTail: 'ok\n' },
+    firstTest: { status: 'failed', exitCode: 1, durationMs: 80, outputTail: 'not ok\n' },
+    usage: {
+      ...{ turnMs: 1_500, steps: 7, outputBytes: 2_048 },
+      tokens: { total: 12, input: 10, cachedInput: null, cachedWrite: 0, output: 2 },
+    },
   },
 ];
 
