@@ -238,6 +238,32 @@
   font-weight: 500;
 }
 
+/* Three short numbers side by side, under each other where there is no room. */
+.agents-limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-8) var(--space-12);
+  min-width: 0;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.agents-limits .agents-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.agents-limits .agents-field-error {
+  grid-column: 1 / -1;
+}
+
+.agents-subtitle {
+  margin: var(--space-8) 0 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
 .agents-input {
   height: 36px;
   padding: 0 var(--space-10);
