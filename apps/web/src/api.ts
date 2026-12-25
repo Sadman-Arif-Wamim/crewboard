@@ -23,6 +23,8 @@ export interface CeremonyOptions {
 export type Project = JsonOf<
   paths['/v1/orgs/{org_id}/projects']['get']['responses'][200]
 >['items'][number];
+export type ProjectImport = NonNullable<Project['import']>;
+export type ImportAttempt = NonNullable<ProjectImport['attempt']>;
 export type Seed = JsonOf<paths['/v1/seeds']['get']['responses'][200]>['items'][number];
 export type Ticket = JsonOf<
   paths['/v1/orgs/{org_id}/projects/{project_id}/tickets']['get']['responses'][200]
@@ -120,6 +122,8 @@ export interface NewProject {
   readonly name: string;
   readonly key: string;
   readonly seed: string | undefined;
+  /** The person uploads its repository next. */
+  readonly isImported?: boolean;
 }
 
 export type MeResult =
@@ -550,6 +554,7 @@ export function createApi(client: CrewboardClient) {
           name: project.name,
           key: project.key,
           ...(project.seed === undefined ? {} : { seed: project.seed }),
+          ...(project.isImported === true ? { import: true } : {}),
         },
       });
       return answer('Creating a project', result, [409, 422]);

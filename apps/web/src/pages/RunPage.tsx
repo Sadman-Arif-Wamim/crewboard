@@ -14,7 +14,8 @@ import {
   useLiveSubject,
   useSignInWhenSignedOut,
 } from '../components/use-live-reads.ts';
-import { latestJob, prunedProgressNotice, runQuery } from '../run-view.ts';
+import { runBundleUrl } from '../repository-import.ts';
+import { latestJob, mayHaveWork, prunedProgressNotice, runQuery } from '../run-view.ts';
 import '../components/Runs.css';
 
 const workspace = getRouteApi('/_signed-in/_workspace');
@@ -86,6 +87,13 @@ function RunDetail({
             Jobs
           </h2>
           <SubjectLink run={run} />
+          {mayHaveWork(run) ? (
+            <p>
+              <a className="run-link" href={runBundleUrl(organizationId, run.id)} download>
+                Download the run’s branch as a git bundle
+              </a>
+            </p>
+          ) : null}
           {run.jobs.length > 1 ? (
             <ul className="run-attempts" aria-label="Attempts">
               {run.jobs.map((candidate) => (

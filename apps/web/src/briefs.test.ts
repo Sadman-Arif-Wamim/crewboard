@@ -149,7 +149,7 @@ describe('refusalOfSubmit', () => {
       field: 'title',
     });
     expect(refusalOfSubmit({ kind: 'refused', status: 409, code: 'RepositoryNotReady' })).toEqual({
-      message: 'The project’s repository is still being set up. Try again shortly.',
+      message: 'The project’s repository is not ready. Submit the brief once it is.',
     });
     expect(refusalOfSubmit({ kind: 'refused', status: 422 })).toEqual({
       message: 'The brief wasn’t submitted. Try again.',

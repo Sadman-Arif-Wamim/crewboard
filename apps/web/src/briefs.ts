@@ -79,7 +79,7 @@ export function refusalOfSubmit(
     case 'InvalidBriefText':
       return { field: 'text', message: refusal.detail ?? 'The brief can’t be sent as it is.' };
     case 'RepositoryNotReady':
-      return { message: 'The project’s repository is still being set up. Try again shortly.' };
+      return { message: 'The project’s repository is not ready. Submit the brief once it is.' };
     case 'ProjectNotFound':
       return { message: 'This project no longer exists.' };
     case undefined:
