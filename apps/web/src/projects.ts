@@ -1,7 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
 import type { Api, Project, Refusal } from './api.ts';
+import { isWaitingForUpload } from './repository-import.ts';
 
-/** How often the project list is read again while a repository is still being set up. */
+/** How often the project list is read again while crewboard is setting up a repository. */
 export const settingUpRefetchMs = 3_000;
 
 export function projectsQueryKey(organizationId: string) {
@@ -9,15 +10,16 @@ export function projectsQueryKey(organizationId: string) {
 }
 
 /**
- * The organization's projects. While any repository is still being set up, the list is read
- * again every few seconds, so "Setting up" turns into the project without a reload.
+ * The organization's projects. While crewboard is setting any repository up, the list is read
+ * again every few seconds, so "Setting up" turns into the project without a reload. A project that
+ * waits for a person to upload its repository changes only when they do.
  */
 export function projectsQuery(api: Api, organizationId: string) {
   return queryOptions({
     queryKey: projectsQueryKey(organizationId),
     queryFn: () => api.projects(organizationId),
     refetchInterval: (query) =>
-      query.state.data?.some(isSettingUp) === true ? settingUpRefetchMs : false,
+      query.state.data?.some(isBeingSetUp) === true ? settingUpRefetchMs : false,
   });
 }
 
@@ -28,6 +30,11 @@ export function seedsQuery(api: Api) {
 
 export function isSettingUp(project: Pick<Project, 'repository_status'>): boolean {
   return project.repository_status === 'setting_up';
+}
+
+/** crewboard is working on the repository, so it changes without anybody doing anything. */
+export function isBeingSetUp(project: Pick<Project, 'repository_status' | 'import'>): boolean {
+  return isSettingUp(project) && !isWaitingForUpload(project);
 }
 
 // The server's rules, repeated as hints so most mistakes show before sending. The server

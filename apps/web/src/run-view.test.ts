@@ -6,6 +6,7 @@ import {
   engineWords,
   isJobOpen,
   jobWords,
+  mayHaveWork,
   permissionWords,
   progressRows,
   prunedProgressNotice,
@@ -34,6 +35,19 @@ const completedJob = {
   completed_at: '2026-12-19T10:00:35.000Z',
   progress_pruned_at: null,
 } as const satisfies RunJob;
+
+describe('mayHaveWork', () => {
+  const ofTicket = { kind: 'ticket', ticket_id: 'ticket-1' } as const;
+
+  it('is true once a job of a ticket’s run succeeded, and never for a planner', () => {
+    const failed = { ...completedJob, outcome: 'failed' } as const;
+    expect(mayHaveWork({ subject: ofTicket, jobs: [failed, completedJob] })).toBe(true);
+    expect(mayHaveWork({ subject: ofTicket, jobs: [failed] })).toBe(false);
+    expect(
+      mayHaveWork({ subject: { kind: 'brief', brief_id: 'brief-1' }, jobs: [completedJob] }),
+    ).toBe(false);
+  });
+});
 
 describe('durationWords', () => {
   it.each([

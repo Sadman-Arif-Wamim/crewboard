@@ -25,6 +25,17 @@ export function runQuery(api: Api, organizationId: string, runId: string) {
   });
 }
 
+/**
+ * The run may have work to download: a job of it succeeded, so its branch was pushed if the agent
+ * changed anything. A planner's run changes nothing.
+ */
+export function mayHaveWork(run: Pick<Run, 'subject' | 'jobs'>): boolean {
+  return (
+    run.subject.kind === 'ticket' &&
+    run.jobs.some((job) => job.status === 'completed' && job.outcome === 'succeeded')
+  );
+}
+
 /** The run's newest job: the attempt being made, or the last one made. */
 export function latestJob(run: Run): RunJob | undefined {
   return run.jobs.at(-1);

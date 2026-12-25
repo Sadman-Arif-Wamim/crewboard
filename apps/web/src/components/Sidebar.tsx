@@ -3,6 +3,7 @@ import { Link, getRouteApi, useRouteContext } from '@tanstack/react-router';
 import type { Project } from '../api.ts';
 import { initialsOf, organizationTone, roleLabel } from '../organization.ts';
 import { isSettingUp, projectsQuery } from '../projects.ts';
+import { setupLabel } from '../repository-import.ts';
 import './controls.css';
 import { useOpenCreateProject } from './create-project.tsx';
 import { AgentIcon, BoardIcon, ChevronDownIcon, PlusIcon, SignOutIcon } from './icons.tsx';
@@ -39,7 +40,8 @@ function ProjectLinks({ projects }: { readonly projects: readonly Project[] }) {
               <span className="sidebar-project-name">{project.name}</span>
               {isSettingUp(project) ? (
                 <span className="sidebar-setting-up">
-                  <span className="visually-hidden">, </span>Setting up
+                  <span className="visually-hidden">, </span>
+                  {setupLabel(project)}
                 </span>
               ) : null}
             </Link>
