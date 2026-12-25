@@ -32,6 +32,6 @@
   "devDependencies": {
     "@crewboard/sim": "workspace:*",
     "@modelcontextprotocol/client": "2.5.0",
-    "openapi-types": "12.1.3"
+    "openapi-types": "13.1.1"
   }
 }
