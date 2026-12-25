@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-25
 - Amends: [ADR 0025](0025-local-repository-hosting.md)
+- Amended by: [ADR 0053](0053-importing-from-a-url.md)
 
 ## Context
 
