@@ -16,14 +16,19 @@ import {
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore } from '../events/event-store.ts';
 import { stringField } from '../rows.ts';
-import { anOrganization, aUser } from '../test-support/seed.ts';
+import { anImport, anImportedProject, anOrganization, aUser } from '../test-support/seed.ts';
 import {
   startMigratedPostgres,
   startupTimeoutMs,
   type TestPostgres,
 } from '../test-support/postgres.ts';
 import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
-import { createProjectReader, firstPageSql, nextPageSql } from './project-reader.ts';
+import {
+  createProjectReader,
+  firstPageSql,
+  latestImportsSql,
+  nextPageSql,
+} from './project-reader.ts';
 import { projectStoreIn } from './project-store.ts';
 
 const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
@@ -93,6 +98,7 @@ describe('createProjectReader', () => {
     expect(page).toEqual({
       projects: projects.slice(0, 2),
       readyRepositories: new Set(),
+      latestImports: new Map(),
       eventSeq: 3,
     });
   });
@@ -124,6 +130,31 @@ describe('createProjectReader', () => {
     );
   });
 
+  it('reads the latest import of each imported project, and says which have had none', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const requestedBy = await aUser(postgres.owner, ids);
+    const tried = await anImportedProject(postgres.owner, ids, orgId, 'TRIED');
+    const untried = await anImportedProject(postgres.owner, ids, orgId, 'UNTRIED');
+    const attempt = { orgId, projectId: tried, requestedBy };
+    const failed = await anImport(postgres.owner, ids, { ...attempt, reason: 'damaged' });
+    clock.advanceMs(1_000);
+    const running = await anImport(postgres.owner, ids, attempt);
+    expect(running > failed).toBe(true);
+
+    const page = await reader.list(orgId, { afterId: undefined, limit: 10 }, signal());
+    expect(new Set(page.projects.map((project) => project.startingPoint.kind))).toEqual(
+      new Set(['import']),
+    );
+    expect(page.latestImports.has(untried)).toBe(false);
+    expect(page.latestImports.get(tried)).toMatchObject({
+      ...attempt,
+      id: running,
+      status: 'running',
+      phase: 'queued',
+      bytes: 1024,
+    });
+  });
+
   it('reads the page after a project', async () => {
     const { orgId, projects } = await anOrganizationWithProjects(3);
     const page = await reader.list(orgId, { afterId: projects[0]?.id, limit: 10 }, signal());
@@ -135,6 +166,7 @@ describe('createProjectReader', () => {
     await expect(reader.list(orgId, { afterId: undefined, limit: 10 }, signal())).resolves.toEqual({
       projects: [],
       readyRepositories: new Set(),
+      latestImports: new Map(),
       eventSeq: 0,
     });
   });
@@ -244,5 +276,29 @@ describe('createProjectReader', () => {
       expect(plan.join('\n')).toContain('projects_org_id_id_key');
       expect(plan.join('\n')).not.toContain('Seq Scan');
     }
+
+    // Twenty attempts at each of the organization's projects, so a wrong plan would read many.
+    const requestedBy = await aUser(postgres.owner, ids);
+    const imported = await postgres.owner.query(
+      'SELECT id FROM projects WHERE org_id = $1 ORDER BY id LIMIT 50',
+      [orgId],
+    );
+    const projectIds = imported.rows.map((row) => stringField(row, 'id'));
+    for (const id of projectIds) {
+      const projectId = ProjectId.parse(id);
+      if (!projectId.ok) {
+        throw new Error('Expected a project ID.');
+      }
+      for (let index = 0; index < 20; index += 1) {
+        const attempt = { orgId, projectId: projectId.value, requestedBy };
+        await anImport(postgres.owner, ids, { ...attempt, reason: 'damaged' });
+      }
+    }
+    await postgres.owner.query('ANALYZE project_imports');
+    const latest = await explain(latestImportsSql, [orgId, projectIds]);
+    process.stdout.write(
+      `\n--- EXPLAIN (ANALYZE, BUFFERS) of the latest import of 50 projects, as crewboard_app ---\n${latest.join('\n')}\n---\n`,
+    );
+    expect(latest.join('\n')).toContain('project_imports_org_id_project_id_id_idx');
   });
 });

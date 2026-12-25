@@ -76,6 +76,7 @@ describe('listProjects', () => {
       projects: projects.slice(0, 2),
       nextAfterId: projects[1]?.id,
       readyRepositories: new Set(),
+      latestImports: new Map(),
       eventSeq: 3,
     });
   });
@@ -98,6 +99,7 @@ describe('listProjects', () => {
     expect(page).toEqual({
       projects: projects.slice(2),
       readyRepositories: new Set(),
+      latestImports: new Map(),
       eventSeq: 4,
     });
     expect(page).not.toHaveProperty('nextAfterId');
@@ -122,6 +124,7 @@ describe('listProjects', () => {
     await expect(list()).resolves.toEqual({
       projects: [],
       readyRepositories: new Set(),
+      latestImports: new Map(),
       eventSeq: 0,
     });
   });
@@ -133,6 +136,7 @@ describe('listProjects', () => {
     await expect(list({ limit: 10 })).resolves.toEqual({
       projects: own,
       readyRepositories: new Set(),
+      latestImports: new Map(),
       eventSeq: 1,
     });
   });

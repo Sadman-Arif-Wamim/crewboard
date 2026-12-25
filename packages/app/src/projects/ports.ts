@@ -1,4 +1,4 @@
-import type { Project, ProjectDecision } from '@crewboard/domain';
+import type { Project, ProjectDecision, RepositoryImport } from '@crewboard/domain';
 import type { CancellationSignal, DomainError, OrgId, ProjectId, Result } from '@crewboard/kernel';
 
 /**
@@ -48,6 +48,8 @@ export interface ProjectSnapshot {
   readonly projects: readonly Project[];
   /** Those of the projects whose repository is ready; the others are still being set up. */
   readonly readyRepositories: ReadonlySet<ProjectId>;
+  /** The latest attempt to import a repository into each of them that has had one. */
+  readonly latestImports: ReadonlyMap<ProjectId, RepositoryImport>;
   /**
    * The `seq` of the organization's latest event in the same snapshot, or 0 before its first: a
    * live feed opened after it misses nothing the projects do not already show.

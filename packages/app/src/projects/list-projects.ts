@@ -1,4 +1,4 @@
-import type { Project } from '@crewboard/domain';
+import type { Project, RepositoryImport } from '@crewboard/domain';
 import type { CancellationSignal, OrgId, ProjectId } from '@crewboard/kernel';
 import { checkPageSize, pageOf } from '../paging.ts';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
@@ -11,6 +11,8 @@ export interface ProjectPage {
   readonly nextAfterId?: ProjectId;
   /** Those of the page's projects whose repository is ready, read with them. */
   readonly readyRepositories: ReadonlySet<ProjectId>;
+  /** The latest import of each of the page's projects that has had one, read with them. */
+  readonly latestImports: ReadonlyMap<ProjectId, RepositoryImport>;
   /** The organization's event log position the page was read at (ProjectSnapshot). */
   readonly eventSeq: number;
 }
@@ -34,9 +36,13 @@ export function listProjects(
     );
     const { items, ...next } = pageOf(snapshot.projects, input.limit);
     // Leaves out the extra row read only to learn whether a next page exists.
-    const readyRepositories = new Set(
-      items.map((project) => project.id).filter((id) => snapshot.readyRepositories.has(id)),
-    );
-    return { projects: items, ...next, readyRepositories, eventSeq: snapshot.eventSeq };
+    const listed = new Set(items.map((project) => project.id));
+    return {
+      projects: items,
+      ...next,
+      readyRepositories: new Set([...snapshot.readyRepositories].filter((id) => listed.has(id))),
+      latestImports: new Map([...snapshot.latestImports].filter(([id]) => listed.has(id))),
+      eventSeq: snapshot.eventSeq,
+    };
   });
 }

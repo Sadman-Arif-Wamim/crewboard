@@ -10,6 +10,7 @@ import type {
   ProjectRepository,
   OrganizationName,
   Passkey,
+  RepositoryImport,
   Session,
   SignUpDecision,
   StartedSession,
@@ -19,6 +20,7 @@ import {
   ok,
   type CancellationSignal,
   type ChallengeId,
+  type ImportId,
   type OrgId,
   type ProjectId,
   type SessionId,
@@ -27,8 +29,13 @@ import {
 } from '@crewboard/kernel';
 import { passkeyAlreadyRegistered } from './identity/errors.ts';
 import type { IdentityStore, Person, SignedInStore } from './identity/ports.ts';
+import type { ImportStore } from './projects/import-ports.ts';
 import { projectKeyTaken, type ProjectReader, type ProjectStore } from './projects/ports.ts';
-import { projectNotFound, type RepositoryStore } from './projects/repository-ports.ts';
+import {
+  projectNotFound,
+  type RepositoryReader,
+  type RepositoryStore,
+} from './projects/repository-ports.ts';
 import {
   ticketNotFound,
   type BlockerStore,
@@ -228,6 +235,8 @@ export interface InMemoryProjectStore extends ProjectStore {
   readonly projects: readonly Project[];
   /** The projects whose repository is ready, in any organization. */
   readonly readyRepositories: Set<ProjectId>;
+  /** Every attempt to import a repository, in the order they were made. */
+  readonly imports: Map<ImportId, RepositoryImport>;
   /** The events recorded per organization, as `type@seq` with their trace IDs. */
   readonly events: Map<
     OrgId,
@@ -242,6 +251,7 @@ export function createInMemoryProjectStore(): InMemoryProjectStore {
   return {
     projects,
     readyRepositories: new Set(),
+    imports: new Map(),
     events,
     create: (decision, traceId) => {
       const { project } = decision;
@@ -275,6 +285,10 @@ export function createInMemoryProjectReader(store: InMemoryProjectStore): Projec
           projects,
           readyRepositories: new Set(
             projects.map((project) => project.id).filter((id) => store.readyRepositories.has(id)),
+          ),
+          // A later attempt of a project replaces its earlier ones.
+          latestImports: new Map(
+            [...store.imports.values()].map((attempt) => [attempt.projectId, attempt]),
           ),
           eventSeq: store.events.get(orgId)?.length ?? 0,
         };
@@ -322,6 +336,75 @@ export function createInMemoryRepositoryStore(
       log.push({ type: decision.event.type, seq, traceId });
       projects.events.set(orgId, log);
       return Promise.resolve(ok({ kind: 'recorded', eventSeq: seq }));
+    },
+  };
+}
+
+/** Reads the repositories `projects` holds, seeing only the organization asked about. */
+export function createInMemoryRepositoryReader(projects: InMemoryProjectStore): RepositoryReader {
+  return {
+    stateOf: (orgId, projectId, signal) =>
+      unlessAborted(signal, () => {
+        const project = projects.projects.find(({ id }) => id === projectId);
+        return project?.orgId === orgId
+          ? { projectKey: project.key, isReady: projects.readyRepositories.has(projectId) }
+          : undefined;
+      }),
+  };
+}
+
+/** The import store for one organization's transaction, over what `projects` holds. */
+export function createInMemoryImportStore(
+  projects: InMemoryProjectStore,
+  orgId: OrgId,
+): ImportStore {
+  const append = (type: string, traceId: string) => {
+    const log = projects.events.get(orgId) ?? [];
+    log.push({ type, seq: log.length + 1, traceId });
+    projects.events.set(orgId, log);
+    return { eventSeq: log.length };
+  };
+  return {
+    lockProject: (projectId) => {
+      const project = projects.projects.find(({ id }) => id === projectId);
+      if (project?.orgId !== orgId) {
+        return Promise.resolve(err(projectNotFound));
+      }
+      const running = [...projects.imports.values()].find(
+        (attempt) => attempt.projectId === projectId && attempt.status === 'running',
+      );
+      return Promise.resolve(
+        ok({
+          origin: project.startingPoint,
+          isRepositoryReady: projects.readyRepositories.has(projectId),
+          running: running?.status === 'running' ? running : undefined,
+        }),
+      );
+    },
+    create: ({ attempt, event, replaced }, traceId) => {
+      if (replaced !== undefined) {
+        projects.imports.set(replaced.attempt.id, replaced.attempt);
+        append(replaced.event.type, traceId);
+      }
+      projects.imports.set(attempt.id, attempt);
+      return Promise.resolve(append(event.type, traceId));
+    },
+    savePhase: (importId, phase) => {
+      const attempt = projects.imports.get(importId);
+      if (attempt?.status !== 'running') {
+        return Promise.resolve(false);
+      }
+      projects.imports.set(importId, { ...attempt, phase });
+      return Promise.resolve(true);
+    },
+    saveFailure: ({ attempt, event }, traceId) => {
+      projects.imports.set(attempt.id, attempt);
+      append(event.type, traceId);
+      return Promise.resolve();
+    },
+    saveSuccess: (attempt) => {
+      projects.imports.set(attempt.id, attempt);
+      return Promise.resolve();
     },
   };
 }

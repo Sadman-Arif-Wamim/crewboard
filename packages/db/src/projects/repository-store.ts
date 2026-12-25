@@ -4,7 +4,7 @@ import { err, ok, OrgId, ProjectId } from '@crewboard/kernel';
 import type { EventStore } from '../events/event-store.ts';
 import { dateField, stringField } from '../rows.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
-import { startingPointFrom } from './starting-point-column.ts';
+import { originColumns, startingPointFrom } from './starting-point-column.ts';
 
 // INSERT ... SELECT from projects, so a project the organization does not have inserts nothing
 // rather than failing the foreign key, which would abort the transaction. ON CONFLICT for a
@@ -43,10 +43,10 @@ export function repositoryStoreIn(
   const runner = queryRunnerOf(transaction);
   return {
     startingPointOf: async (projectId) => {
-      const found = await runner.query('SELECT seed FROM projects WHERE org_id = $1 AND id = $2', [
-        transaction.orgId,
-        projectId,
-      ]);
+      const found = await runner.query(
+        `SELECT ${originColumns} FROM projects WHERE org_id = $1 AND id = $2`,
+        [transaction.orgId, projectId],
+      );
       const [row] = found.rows;
       return row === undefined ? err(projectNotFound) : ok(startingPointFrom(row));
     },

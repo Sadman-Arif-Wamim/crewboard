@@ -1,10 +1,15 @@
 // Builders for integration tests. They write as the schema owner, a superuser that row-level
 // security does not apply to, so a test can set up several organizations at once.
 import { createHash } from 'node:crypto';
-import { progressEntryBytes, type ProgressEntry } from '@crewboard/domain';
+import {
+  progressEntryBytes,
+  type ImportFailureReason,
+  type ProgressEntry,
+} from '@crewboard/domain';
 import {
   ArtifactId,
   BriefId,
+  ImportId,
   LeaseId,
   OrgId,
   PlanProposalId,
@@ -36,7 +41,7 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
 }
 
 /**
- * An organization with a member, a project with two tickets, one waiting for the other, an
+ * An organization with a member, a project with a failed import and two tickets, one waiting for the other, an
  * idempotency record, a paired runner holding a stage job of the first ticket, with one progress
  * entry, an artifact and a request for a review, a merge of the other ticket, a request to pair
  * another runner, a brief with a planner's job and its proposal, and an agent profile.
@@ -67,6 +72,8 @@ export async function aPopulatedOrganization(
     'INSERT INTO project_repositories (project_id, org_id, initial_commit, ready_at) VALUES ($1, $2, $3, now())',
     [projectId, orgId, '3b18e512dba79e4c8300dd08aeb37f8e728b8dad'],
   );
+  // A project crewboard filled has no attempts; one is enough to show who may read them.
+  await anImport(owner, ids, { orgId, projectId, requestedBy: userId, reason: 'damaged' });
   const [ticketId, blockerId] = [TicketId.generate(ids), TicketId.generate(ids)];
   await owner.query(
     `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at)
@@ -191,6 +198,51 @@ export async function anAgentProfile(
      VALUES ($1, 1, '{sim}', $2, '{sim}', $3, now())`,
     [profile.orgId, profile.builder, profile.updatedBy],
   );
+}
+
+/** A project whose repository a person imports, before the first attempt. */
+export async function anImportedProject(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  orgId: OrgId,
+  // Unique in the organization, so give each further project its own.
+  key = 'IMPORT',
+): Promise<ProjectId> {
+  const projectId = ProjectId.generate(ids);
+  await owner.query(
+    `INSERT INTO projects (id, org_id, key, name, is_imported)
+     VALUES ($1, $2, $3, 'Example Project', true)`,
+    [projectId, orgId, key],
+  );
+  return projectId;
+}
+
+/** One attempt to import a bundle: failed for `reason`, or still queued without one. */
+export async function anImport(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  attempt: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly requestedBy: UserId;
+    readonly reason?: ImportFailureReason;
+  },
+): Promise<ImportId> {
+  const id = ImportId.generate(ids);
+  const reason = attempt.reason ?? null;
+  await owner.query(
+    `INSERT INTO project_imports (
+       id, org_id, project_id, source, bytes, requested_by, requested_at, expires_at, status, phase,
+       reason, ended_at
+     )
+     VALUES (
+       $1, $2, $3, 'bundle', 1024, $4, now(), now() + interval '2 hours',
+       CASE WHEN $5::text IS NULL THEN 'running' ELSE 'failed' END, 'queued', $5,
+       CASE WHEN $5::text IS NULL THEN NULL ELSE now() END
+     )`,
+    [id, attempt.orgId, attempt.projectId, attempt.requestedBy, reason],
+  );
+  return id;
 }
 
 /** A project of the organization whose repository is ready, as a worker records it. */

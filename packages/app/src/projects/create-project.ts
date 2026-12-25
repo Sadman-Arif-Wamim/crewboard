@@ -1,5 +1,6 @@
 import {
   decideCreateProject,
+  importedOrigin,
   parseProjectKey,
   parseProjectName,
   parseStartingPoint,
@@ -44,6 +45,8 @@ export function createProject(
     readonly key: string;
     /** The seed its repository starts from; without one, it starts empty. */
     readonly seed: string | undefined;
+    /** A person imports its repository later (ADR 0051), so it has no seed. */
+    readonly isImported?: boolean;
     /** The W3C trace ID of the request, recorded on the event. */
     readonly traceId: string;
   },
@@ -57,7 +60,8 @@ export function createProject(
     if (!key.ok) {
       return key;
     }
-    const startingPoint = parseStartingPoint(input.seed);
+    const startingPoint =
+      input.isImported === true ? ok(importedOrigin) : parseStartingPoint(input.seed);
     if (!startingPoint.ok) {
       return startingPoint;
     }
