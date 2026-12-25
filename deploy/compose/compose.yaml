@@ -214,8 +214,10 @@ services:
       CREWBOARD_WEBAUTHN_RP_ID: localhost
       CREWBOARD_ALLOWED_ORIGINS: http://localhost:${CREWBOARD_SERVER_PORT:-8080}
       CREWBOARD_TRUSTED_PROXIES: ''
-      # The largest repository people may import (ADR 0051), the same for the worker below.
+      # The largest repository people may import (ADR 0051) and the hosts they may name (ADR 0053),
+      # the same for the worker below.
       CREWBOARD_IMPORT_MAX_BYTES: ${CREWBOARD_IMPORT_MAX_BYTES:-536870912}
+      CREWBOARD_IMPORT_ALLOWED_HOSTS: ${CREWBOARD_IMPORT_ALLOWED_HOSTS:-}
       # Empty unless set: the command below then reads the key the capability-key job made.
       CREWBOARD_CAPABILITY_PRIVATE_KEY: ${CREWBOARD_CAPABILITY_PRIVATE_KEY:-}
       CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
@@ -280,6 +282,7 @@ services:
       CREWBOARD_DATABASE_URL: postgres://crewboard_worker:${CREWBOARD_WORKER_DB_PASSWORD:-dev-only-worker-password}@postgres:5432/${CREWBOARD_POSTGRES_DB:-crewboard}
       CREWBOARD_PROGRESS_RETENTION_DAYS: ${CREWBOARD_PROGRESS_RETENTION_DAYS:-180}
       CREWBOARD_IMPORT_MAX_BYTES: ${CREWBOARD_IMPORT_MAX_BYTES:-536870912}
+      CREWBOARD_IMPORT_ALLOWED_HOSTS: ${CREWBOARD_IMPORT_ALLOWED_HOSTS:-}
       CREWBOARD_TEMPORAL_ADDRESS: temporal:7233
       CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
       CREWBOARD_ENVIRONMENT: development

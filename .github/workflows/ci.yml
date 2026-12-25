@@ -203,6 +203,12 @@ jobs:
         run: |
           docker compose exec -T server sh -c \
             'git --version && test -r /var/lib/crewboard/repos && test -w /var/lib/crewboard/repos'
+      # The worker clones repositories over https (ADR 0053): it needs the certificates to check their
+      # hosts with, and a git that can be held to one address. Nothing is cloned here.
+      - name: Check the worker can clone over https
+        run: |
+          docker compose exec -T worker sh -c \
+            'git --version && test -s /etc/ssl/certs/ca-certificates.crt'
       # The stack made its own key for signing capability tokens (ADR 0011), as there is no .env:
       # only the server's user can read it, the server cannot change it, and node, not a shell, is
       # what init passes signals on to.
