@@ -19,12 +19,13 @@ import {
 } from '@crewboard/kernel/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore } from '../events/event-store.ts';
-import { aPopulatedOrganization, exampleBaseCommit } from '../test-support/seed.ts';
+import { aPairedRunner, aPopulatedOrganization, exampleBaseCommit } from '../test-support/seed.ts';
 import {
   startMigratedPostgres,
   startupTimeoutMs,
   type TestPostgres,
 } from '../test-support/postgres.ts';
+import { createTicketReader } from '../tickets/ticket-reader.ts';
 import { withOrgTransaction, type OrgTransaction } from '../transaction.ts';
 import { pipelineStoreIn, readStageAttempt } from './pipeline-store.ts';
 
@@ -206,6 +207,41 @@ describe('a ticket’s pipeline in Postgres', () => {
     expect(
       await other.inOrg((_deps, transaction) => readStageAttempt(transaction, first.jobId)),
     ).toBeUndefined();
+  });
+
+  it('says how long a stage has waited, and shows it on the ticket', async () => {
+    const ticket = await aReadyTicket();
+    const build = parsed(await ticket.enter(ready, 'build'));
+    const runId = runOf(build);
+    parsed(await ticket.start(runId, 'build'));
+    clock.advanceMs(60_000);
+    const waited = () =>
+      ticket.inOrg((deps) => deps.store.stageWait(runId, 'build', clock.nowEpochMs()));
+    const reader = createTicketReader({ pool: postgres.app, eventStore });
+    const shown = async () =>
+      parsed(
+        await reader.get(
+          ...([
+            ticket.orgId,
+            ticket.projectId,
+            ticket.ticketId,
+            AbortSignal.timeout(10_000),
+          ] as const),
+        ),
+      ).waiting;
+
+    // No runner is paired, so it waits for one with the role's engine.
+    expect(await waited()).toEqual({ waitedMs: 60_000, waitingFor: { engines: ['sim'] } });
+    expect(await shown()).toEqual(new Map([[ticket.ticketId, ['sim']]]));
+
+    await aPairedRunner(postgres.owner, ids, { orgId: ticket.orgId, approvedBy: ticket.userId });
+    expect(await waited()).toEqual({ waitedMs: 60_000, waitingFor: { engines: null } });
+    expect(await shown()).toEqual(new Map([[ticket.ticketId, null]]));
+
+    // The next attempt's wait is added to the first's.
+    parsed(await ticket.start(runId, 'build'));
+    clock.advanceMs(30_000);
+    expect(await waited()).toMatchObject({ waitedMs: 90_000 });
   });
 
   it('starts a ticket only once its blockers are done', async () => {

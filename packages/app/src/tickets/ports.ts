@@ -3,6 +3,7 @@ import type {
   BlockerRemoved,
   DependencyEdges,
   DraftTicket,
+  EngineName,
   Ticket,
   TicketDecision,
 } from '@crewboard/domain';
@@ -58,6 +59,12 @@ export interface TicketStore {
   ): Promise<Result<RecordedTicket, ProjectNotFound>>;
 }
 
+/**
+ * The tickets whose run waits for a runner, each with the engines it waits for when no paired runner
+ * has any of them (ADR 0043), or null when one does.
+ */
+export type WaitingTickets = ReadonlyMap<TicketId, readonly EngineName[] | null>;
+
 /** Where a page of a project's tickets starts, and how long it is. */
 export interface TicketPageRequest {
   /** The page starts after this ticket; without it, at the project's first ticket. */
@@ -74,6 +81,8 @@ export interface TicketSnapshot {
   readonly tickets: readonly Ticket[];
   /** What each of those tickets waits for, read in the same snapshot. */
   readonly blockers: BlockerLists;
+  /** Those of them whose run waits for a runner, read in the same snapshot. */
+  readonly waiting: WaitingTickets;
   /** The `seq` of the organization's latest event in the same snapshot, or 0 before its first. */
   readonly eventSeq: number;
 }
@@ -83,6 +92,7 @@ export interface FoundTicket {
   readonly ticket: Ticket;
   /** The tickets it waits for, in id order. */
   readonly blockerIds: readonly TicketId[];
+  readonly waiting: WaitingTickets;
   readonly eventSeq: number;
 }
 

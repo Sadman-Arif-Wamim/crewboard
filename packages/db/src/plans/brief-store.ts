@@ -307,6 +307,7 @@ export function plannerStoreIn(transaction: OrgTransaction, eventStore: EventSto
   return {
     ...briefStoreIn(transaction, eventStore),
     lockLatestJob: (runId, stage) => pipeline.lockLatestJob(runId, stage),
+    stageWait: (runId, stage, nowEpochMs) => pipeline.stageWait(runId, stage, nowEpochMs),
     queueJob: (job, event, attachments, traceId) =>
       pipeline.queueJob(job, event, attachments, traceId),
     saveAbandoned: (job, event, traceId) => pipeline.saveAbandoned(job, event, traceId),

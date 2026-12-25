@@ -436,7 +436,10 @@ export function createInMemoryTicketReader(
             .map((ticket) => [ticket.id, blockerIdsOf(ticket.id)] as const)
             .filter(([, blockerIds]) => blockerIds.length > 0),
         );
-        return ok({ tickets: page, blockers, eventSeq: eventSeqOf(orgId) });
+        return ok({
+          ...{ tickets: page, blockers, waiting: new Map() },
+          eventSeq: eventSeqOf(orgId),
+        });
       }),
     get: (orgId, projectId, ticketId, signal) =>
       unlessAborted(signal, () => {
@@ -448,7 +451,10 @@ export function createInMemoryTicketReader(
         );
         return ticket === undefined
           ? err(ticketNotFound)
-          : ok({ ticket, blockerIds: blockerIdsOf(ticket.id), eventSeq: eventSeqOf(orgId) });
+          : ok({
+              ...{ ticket, blockerIds: blockerIdsOf(ticket.id), waiting: new Map() },
+              eventSeq: eventSeqOf(orgId),
+            });
       }),
   };
 }

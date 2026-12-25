@@ -10,6 +10,7 @@ import { assertNever, type StageJobId } from '@crewboard/kernel';
 import type { EventActor, EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
 import { reviewStoreIn } from '../reviews/review-store.ts';
+import { stageWaitOf } from '../runs/waiting.ts';
 import { bytesField } from '../rows.ts';
 import { stageJobColumns, stageJobFrom } from '../stage-jobs/stage-job-rows.ts';
 import { insertQueuedJob, stageJobStoreIn } from '../stage-jobs/stage-job-store.ts';
@@ -205,6 +206,9 @@ export function pipelineStoreIn(
       );
       return found.rows.map(openJobFrom);
     },
+
+    stageWait: (runId, stage, nowEpochMs) =>
+      stageWaitOf(runner, orgId, { runId, stage, nowEpochMs }),
 
     findJob: (id: StageJobId) => oneJob('id = $2', [id]),
 

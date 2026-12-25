@@ -2,7 +2,9 @@
 // Postgres: every save is a conditional update that throws when nothing matches, and a ticket has
 // at most one open review.
 import {
+  jobWaitMs,
   TicketStatus,
+  type JobTimes,
   type OpenReview,
   type OpenStageJob,
   type Review,
@@ -32,6 +34,17 @@ export interface InMemoryPipelines {
 
 function isOpen(job: StageJob): job is OpenStageJob {
   return job.status === 'queued' || job.status === 'leased';
+}
+
+/** A job here does not keep when it was leased, so an ended one never waited. */
+function timesOf(job: StageJob): JobTimes {
+  return {
+    isQueued: job.status === 'queued',
+    queuedAtEpochMs: job.queuedAtEpochMs,
+    leasedAtEpochMs: job.queuedAtEpochMs,
+    leaseExpiresAtEpochMs: job.status === 'leased' ? job.lease.expiresAtEpochMs : null,
+    endedAtEpochMs: null,
+  };
 }
 
 export function createInMemoryPipelines(): InMemoryPipelines {
@@ -119,6 +132,15 @@ export function createInMemoryPipelines(): InMemoryPipelines {
             .filter((job) => job.subject.kind === 'ticket' && job.subject.ticketId === ticketId)
             .filter(isOpen),
         ),
+      stageWait: (runId, stage, nowEpochMs) => {
+        const waits = all()
+          .filter((job) => job.runId === runId && job.stage === stage)
+          .map((job) => jobWaitMs(timesOf(job), nowEpochMs));
+        return Promise.resolve({
+          waitedMs: waits.reduce((sum, { waitedMs }) => sum + waitedMs, 0),
+          waitingFor: waits.at(-1)?.isWaiting === true ? { engines: null } : null,
+        });
+      },
       findJob: (id) => Promise.resolve(jobs.get(id)),
       queueJob: (job, event, attached) => {
         jobs.set(job.id, job);

@@ -3,6 +3,7 @@ import {
   ticketNotFound,
   type BlockerLists,
   type TicketReader,
+  type WaitingTickets,
 } from '@crewboard/app';
 import {
   parseLane,
@@ -26,6 +27,8 @@ import {
 import { withAbortSignal } from '../abort-signal.ts';
 import type { EventStore } from '../events/event-store.ts';
 import { dateField, nullableDateField, nullableStringField, stringField } from '../rows.ts';
+import { agentRoleField, missingEnginesIn } from '../runs/waiting.ts';
+import { roleSql } from '../stage-jobs/stage-job-rows.ts';
 import {
   queryRunnerOf,
   withOrgTransaction,
@@ -52,6 +55,14 @@ const projectSql = 'SELECT id FROM projects WHERE org_id = $1 AND id = $2';
 /** What the tickets in $2 wait for: one range of the primary key per ticket. */
 export const blockersSql = `SELECT ticket_id, blocker_id FROM ticket_blockers
 WHERE org_id = $1 AND ticket_id = ANY($2::uuid[]) ORDER BY ticket_id, blocker_id`;
+
+/** The newest job of each run in $2, if no runner has it: one range of the unique index per run. */
+export const waitingRunsSql = `SELECT run_id, role FROM (
+  SELECT DISTINCT ON (run_id) run_id, status, ${roleSql} AS role FROM stage_jobs
+  WHERE org_id = $1 AND run_id = ANY($2::uuid[])
+  ORDER BY run_id, queued_at DESC, id DESC
+) AS newest
+WHERE status = 'queued'`;
 
 /**
  * One ticket, and whether its project exists, in one statement: no row means no such project,
@@ -149,6 +160,35 @@ async function blockersOf(
   return lists;
 }
 
+/** Those of `tickets` whose run waits for a runner, and what each waits for. */
+async function waitingOf(
+  runner: QueryRunner,
+  orgId: OrgId,
+  tickets: readonly Ticket[],
+): Promise<WaitingTickets> {
+  const ticketOfRun = new Map<string, TicketId>(
+    tickets.flatMap((ticket) =>
+      ticket.status === TicketStatus.InProgress || ticket.status === TicketStatus.InQa
+        ? [[ticket.runId, ticket.id] as const]
+        : [],
+    ),
+  );
+  const rows =
+    ticketOfRun.size === 0
+      ? []
+      : (await runner.query(waitingRunsSql, [orgId, [...ticketOfRun.keys()]])).rows;
+  if (rows.length === 0) {
+    return new Map();
+  }
+  const missing = await missingEnginesIn(runner, orgId);
+  return new Map(
+    rows.flatMap((row) => {
+      const ticketId = ticketOfRun.get(stringField(row, 'run_id'));
+      return ticketId === undefined ? [] : [[ticketId, missing(agentRoleField(row))] as const];
+    }),
+  );
+}
+
 /**
  * The Postgres `TicketReader`. Each call is one read-only REPEATABLE READ transaction, so the
  * tickets, their project and the event log position come from the same snapshot (ADR 0024).
@@ -191,7 +231,12 @@ export function createTicketReader(deps: {
           orgId,
           tickets.map((ticket) => ticket.id),
         );
-        return ok({ tickets, blockers, eventSeq });
+        return ok({
+          tickets,
+          blockers,
+          waiting: await waitingOf(runner, orgId, tickets),
+          eventSeq,
+        });
       }),
     get: (orgId, projectId, ticketId, signal) =>
       inSnapshot(orgId, signal, async (transaction) => {
@@ -206,7 +251,9 @@ export function createTicketReader(deps: {
           return err(ticketNotFound);
         }
         const blockers = await blockersOf(runner, orgId, [ticketId]);
-        return ok({ ticket: ticketFrom(row), blockerIds: blockers.get(ticketId) ?? [], eventSeq });
+        const ticket = ticketFrom(row);
+        const waiting = await waitingOf(runner, orgId, [ticket]);
+        return ok({ ticket, blockerIds: blockers.get(ticketId) ?? [], waiting, eventSeq });
       }),
   };
 }
