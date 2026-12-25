@@ -15,6 +15,7 @@ import {
   type LinkedTicket,
   runsOf,
 } from '../ticket-detail.ts';
+import { visibleText } from '../review.ts';
 import {
   engineWords,
   latestJob,
@@ -200,12 +201,6 @@ function Details({ ticket }: { readonly ticket: Ticket }) {
             <dd>{actorName({ kind: 'user', user_id: ticket.approved_by }, me.user.id)}</dd>
           </div>
         ) : null}
-        {ticket.status === 'blocked' ? (
-          <div>
-            <dt>Reason</dt>
-            <dd>{ticket.reason}</dd>
-          </div>
-        ) : null}
       </dl>
     </section>
   );
@@ -253,6 +248,11 @@ function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
           </span>
         </div>
         <PanelHeading key={ticket.id}>{ticket.title}</PanelHeading>
+        {ticket.status === 'blocked' ? (
+          <p className="panel-blocked">
+            <strong>Blocked:</strong> {visibleText(ticket.reason)}
+          </p>
+        ) : null}
         {ticket.description === '' ? (
           <p className="panel-none">No description.</p>
         ) : (

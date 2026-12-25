@@ -250,7 +250,11 @@ function Card({
 }) {
   const id = useId();
   const { projectId } = projectRoute.useParams();
-  const described = [`${id}-facts`, ...(card.run === undefined ? [] : [`${id}-run`])];
+  const described = [
+    `${id}-facts`,
+    ...(card.blockedBecause === undefined ? [] : [`${id}-blocked`]),
+    ...(card.run === undefined ? [] : [`${id}-run`]),
+  ];
   return (
     <article
       className={card.needsYou ? 'board-card board-card-needs-you' : 'board-card'}
@@ -280,10 +284,23 @@ function Card({
           <span className="board-waits">Waits for {card.openBlockers}</span>
         )}
       </p>
+      {card.blockedBecause === undefined ? null : (
+        <p id={`${id}-blocked`} className="board-blocked">
+          {card.blockedBecause}
+        </p>
+      )}
       {card.run === undefined ? null : (
         <p id={`${id}-run`} className="board-run">
-          <span className="board-run-dot" aria-hidden="true" />
-          {card.run}
+          <span
+            className={card.waiting === undefined ? 'board-run-dot' : 'board-run-dot-waiting'}
+            aria-hidden="true"
+          />
+          <span>
+            {card.run}
+            {card.waiting === undefined ? null : (
+              <span className="board-run-waiting"> {card.waiting}</span>
+            )}
+          </span>
         </p>
       )}
     </article>

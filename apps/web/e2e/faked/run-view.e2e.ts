@@ -77,6 +77,36 @@ test.describe('the run view', () => {
     await expect(page.getByRole('dialog')).toContainText('Waiting for a runner with: alt-sim.');
   });
 
+  test('shows what a run used of its limits, why it failed, and both runs of its tests', async ({
+    page,
+  }) => {
+    const api = await aRunPage(page, 2, { ended: true });
+    const test = { status: 'failed', exit_code: 1, duration_ms: 2_000, output_tail: attack };
+    api.plans.runs[0] = {
+      ...aRun(),
+      jobs: [
+        {
+          ...job,
+          ...{ status: 'completed', outcome: 'failed', permissions: { allowed: 3, refused: 0 } },
+          failure: { reason: 'tests_failed', message: 'The tests failed with exit code 1.' },
+          usage: { turn_ms: 723_000, steps: 124, output_bytes: 1_258_291, tokens: null },
+          ...{ first_test: test, test: { ...test, output_tail: 'not ok 2' } },
+          ...{ completed_at: '2027-01-15T08:20:00.000Z', progress_pruned_at: null },
+        },
+      ],
+    };
+    await page.goto(`/runs/${runId}`);
+
+    const facts = page.locator('.run-facts');
+    await expect(facts).toContainText('The tests failed with exit code 1.');
+    await expect(facts).toContainText('12 min 3 s of 60 min');
+    await expect(facts).toContainText('124 of 300 steps');
+    await expect(facts).toContainText('1.2 of 64 MiB');
+    await expect(facts).toContainText('Not reported');
+    await expect(page.getByRole('region', { name: 'First run' })).toHaveText(attack);
+    await expect(page.getByRole('region', { name: 'Second run' })).toHaveText('not ok 2');
+  });
+
   test('draws a 2,000-entry session in fewer than 100 rows, following its end', async ({
     page,
   }) => {

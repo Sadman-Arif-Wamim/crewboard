@@ -85,6 +85,32 @@ test.describe('the board', () => {
     await expect(ready).not.toContainText('run ·');
   });
 
+  test('says on the card what a ticket waits for, and why it is blocked', async ({ page }) => {
+    const reason = 'The build stage failed 3 times, the last time because its tests failed.';
+    const blocked = aFakeTicket(project, 'blocked', { title: 'Log each request', reason });
+    await aFakeApi(page, {
+      signedIn: true,
+      projects: [project],
+      tickets: [
+        blocked,
+        aFakeTicket(project, 'in_progress', {
+          title: 'Add a health endpoint',
+          waiting: { engines: ['alt-sim'] },
+        }),
+      ],
+    });
+    await page.goto(`/projects/${project.id}`);
+    await expect(card(page, 'Add a health endpoint')).toContainText(
+      'Waiting for a runner with: alt-sim',
+    );
+    await expect(card(page, 'Log each request')).toContainText(reason);
+
+    await page.goto(`/projects/${project.id}/tickets/${blocked.id}`);
+    await expect(page.getByRole('dialog').locator('.panel-blocked')).toHaveText(
+      `Blocked: ${reason}`,
+    );
+  });
+
   test('says when a project has no tickets yet', async ({ page }) => {
     await aFakeApi(page, { signedIn: true, projects: [project] });
     await page.goto(`/projects/${project.id}`);

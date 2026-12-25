@@ -201,6 +201,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
       });
       const runId = '0193c000-0000-7000-8000-00000000a001';
       const job = aFakeRunJob({ stage: 'plan' });
+      const tests = { exit_code: 1, duration_ms: 2_000, output_tail: 'not ok 1' };
+      const ended = aFakeRunJob({
+        ...{ id: '0193c000-0000-7000-8000-000000000002', stage: 'qa', status: 'completed' },
+        ...{ outcome: 'succeeded', permissions: null, failure: null, progress_pruned_at: null },
+        usage: { turn_ms: 723_000, steps: 124, output_bytes: 1_258_291, tokens: null },
+        first_test: { ...tests, status: 'failed' },
+        test: { ...tests, status: 'passed', exit_code: null },
+        completed_at: '2027-01-15T08:20:00.000Z',
+      });
       api.plans.briefs.push(brief);
       api.plans.plannerRuns.set(brief.id, runId);
       api.plans.runs.push({
@@ -208,6 +217,11 @@ for (const colorScheme of ['light', 'dark'] as const) {
         project_id: project.id,
         subject: { kind: 'brief', brief_id: brief.id },
         jobs: [job],
+      });
+      const checkRunId = '0193c000-0000-7000-8000-00000000a002';
+      api.plans.runs.push({
+        ...{ id: checkRunId, project_id: project.id, jobs: [ended] },
+        subject: { kind: 'ticket', ticket_id: 'ticket-example-1' },
       });
       api.plans.progress.set(job.id, fakeMessages(30));
       api.plans.endedJobs.add(job.id);
@@ -239,6 +253,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await page.getByRole('link', { name: 'Open the planner run' }).click();
       await expect(page.getByRole('log', { name: 'Agent session' })).toContainText('Step 30');
+      await expectNoAxeViolations(page);
+
+      await page.goto(`/runs/${checkRunId}`);
+      await expect(page.getByRole('region', { name: 'Second run' })).toHaveText('not ok 1');
       await expectNoAxeViolations(page);
     });
 
