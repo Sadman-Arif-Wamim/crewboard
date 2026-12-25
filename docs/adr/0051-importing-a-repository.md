@@ -22,6 +22,8 @@ A project could start only empty or from a seed. People want crewboard to work o
 4. It fetches only `main` into a second, clean repository, in which git checks every object. Fetching from a bundle stores the objects of all its branches, so the first repository is never kept. This is also why the checks are here: git before 2.46 does not check what it fetches from a bundle, and versions before 2.48 ignore the settings below when they do.
 5. The clean repository is moved into place while the import's row is locked, together with `repository.ready`. It is there whole or not at all.
 
+**git's memory is limited too.** git rebuilds each packed file in memory before anything can look at its size: a bundle of 16 KB made it use 3 GB. So no git command may ask for more than 640 MiB at once (`GIT_ALLOC_LIMIT`), and an import that needs more is refused as damaged or unsafe. An import also uses one thread, and does not look for new ways to compress files, which would load several at once. Honest repositories stay below: git itself never stores a file of over 512 MiB in the form that needs this memory. The variable is not in git's documentation, so a test checks that it works.
+
 **Objects are checked with `fetch.fsckObjects`, and three checks only warn.** Old tools made these mistakes in repositories that people still use:
 
 | Check                    | What it finds                                         | Why it is harmless                                                |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gitEnvironment, GitFailed, gitIdentity, gitNullPath } from './git.ts';
+import { gitAllocationLimit, gitEnvironment, GitFailed, gitIdentity, gitNullPath } from './git.ts';
 
 describe('gitEnvironment', () => {
   it('keeps only what starts git, and fixes everything that shapes what it writes', () => {
@@ -18,6 +18,7 @@ describe('gitEnvironment', () => {
       GIT_CONFIG_GLOBAL: gitNullPath,
       GIT_TERMINAL_PROMPT: '0',
       GIT_ATTR_NOSYSTEM: '1',
+      GIT_ALLOC_LIMIT: gitAllocationLimit,
       GIT_AUTHOR_NAME: 'crewboard',
       GIT_AUTHOR_EMAIL: 'crewboard@crewboard.invalid',
       GIT_COMMITTER_NAME: 'crewboard',

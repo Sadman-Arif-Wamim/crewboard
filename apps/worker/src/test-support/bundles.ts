@@ -86,3 +86,67 @@ export async function aTreeBomb(
   const commit = commitIdOf(await source.run('commit-tree', tree, '-m', 'Example bomb'));
   await source.run('update-ref', 'refs/heads/main', commit);
 }
+
+/** A number as a pack writes a size: seven bits a byte, the lowest first. */
+function packedSize(size: number): Buffer {
+  const bytes: number[] = [];
+  let rest = size;
+  do {
+    const next = Math.floor(rest / 128);
+    bytes.push((rest % 128) + (next > 0 ? 128 : 0));
+    rest = next;
+  } while (rest > 0);
+  return Buffer.from(bytes);
+}
+
+/** An object of a pack: its type and size, what it is a delta of, and its compressed body. */
+function packedObject(type: number, body: Buffer, deltaOf = Buffer.alloc(0)): Buffer {
+  const rest = Math.floor(body.length / 16);
+  const first = Buffer.from([type * 16 + (body.length % 16) + (rest > 0 ? 128 : 0)]);
+  const size = rest > 0 ? packedSize(rest) : Buffer.alloc(0);
+  return Buffer.concat([first, size, deltaOf, deflateSync(body)]);
+}
+
+/**
+ * A valid bundle of under 20 KB whose one file is `copies` times 16 MiB of zeros. It is stored as a
+ * delta: a list of instructions to copy a smaller file again and again.
+ */
+export function aDeltaBomb(copies: number): Buffer {
+  const piece = Buffer.alloc(0xff_ff_ff);
+  const fileSize = copies * piece.length;
+  const idOf = (type: string, body: Buffer) =>
+    createHash('sha1')
+      .update(`${type} ${String(body.length)}\0`)
+      .update(body)
+      .digest();
+  const file = createHash('sha1').update(`blob ${String(fileSize)}\0`);
+  for (let copy = 0; copy < copies; copy += 1) {
+    file.update(piece);
+  }
+  // Copy from the start of the smaller file, as much as one instruction can: all of it.
+  const copyAll = Buffer.from([0xf0, 0xff, 0xff, 0xff]);
+  const delta = Buffer.concat([
+    packedSize(piece.length),
+    packedSize(fileSize),
+    ...Array.from({ length: copies }, () => copyAll),
+  ]);
+  const tree = treeBody([{ mode: '100644', name: 'zeros.bin', id: file.digest('hex') }]);
+  const person = 'Example <example@crewboard.invalid> 0 +0000';
+  const commit = Buffer.from(
+    `tree ${idOf('tree', tree).toString('hex')}\nauthor ${person}\ncommitter ${person}\n\nBomb\n`,
+  );
+  const [commitType, treeType, blobType, deltaType] = [1, 2, 3, 7];
+  const header = Buffer.from('PACK\0\0\0\u0002\0\0\0\u0004', 'latin1');
+  const pack = Buffer.concat([
+    header,
+    packedObject(commitType, commit),
+    packedObject(treeType, tree),
+    packedObject(blobType, piece),
+    packedObject(deltaType, delta, idOf('blob', piece)),
+  ]);
+  return Buffer.concat([
+    Buffer.from(`# v2 git bundle\n${idOf('commit', commit).toString('hex')} HEAD\n\n`),
+    pack,
+    createHash('sha1').update(pack).digest(),
+  ]);
+}
