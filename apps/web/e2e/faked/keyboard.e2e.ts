@@ -68,6 +68,8 @@ test.describe('with the keyboard alone', () => {
     await page.keyboard.press('Tab');
     await expect(dialog.getByRole('radio', { name: /^Empty repository/ })).toBeFocused();
     await page.keyboard.press('ArrowDown');
+    await expect(dialog.getByRole('radio', { name: /^Import a repository/ })).toBeChecked();
+    await page.keyboard.press('ArrowDown');
     await expect(dialog.getByRole('radio', { name: /^Node\.js starter/ })).toBeChecked();
     await expectVisibleFocus(page);
 
