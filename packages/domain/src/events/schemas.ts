@@ -15,6 +15,7 @@ import {
 import { z } from 'zod';
 import { agentTools } from '../capability/capability.ts';
 import { maxEnginesPerRole } from '../agent-profile/agent-profile.ts';
+import { defaultRoleLimits, roleLimitsJson, runLimitRanges } from '../agent-profile/role-limits.ts';
 import { toolCallDecisions, toolCallRefusalReasons } from '../capability/decision.ts';
 import { parseEngineName, type EngineName } from '../engine/engine.ts';
 import { maxPlanTickets } from '../plan/plan-draft.ts';
@@ -42,6 +43,13 @@ const engineName = z.custom<EngineName>(
   'must be an engine name',
 );
 const roleEngines = z.array(engineName).min(1).max(maxEnginesPerRole);
+const limit = ({ min, max }: { readonly min: number; readonly max: number }) =>
+  z.number().int().min(min).max(max);
+const runLimits = z.strictObject({
+  time_minutes: limit(runLimitRanges.timeMinutes),
+  steps: limit(runLimitRanges.steps),
+  output_mib: limit(runLimitRanges.outputMib),
+});
 
 /** Which edge a blocker event is about: `ticket_id` waits for `blocker_id`. */
 const blockerChange = z.strictObject({
@@ -235,6 +243,7 @@ export const eventCatalogue = {
     z.strictObject({ org_id: id(OrgId), runner_id: id(RunnerId), revoked_by: id(UserId) }),
   ),
   // Which engines may fill each role from now on, preferred first (ADR 0043).
+  // Version 2 adds what a run may use (ADR 0049): until then the default limits held.
   'agent_profile.updated': eventType(
     z.strictObject({
       org_id: id(OrgId),
@@ -244,6 +253,17 @@ export const eventCatalogue = {
       builder: roleEngines,
       qa: roleEngines,
     }),
+  ).next(
+    z.strictObject({
+      org_id: id(OrgId),
+      updated_by: id(UserId),
+      revision: z.number().int().min(1),
+      planner: roleEngines,
+      builder: roleEngines,
+      qa: roleEngines,
+      limits: z.strictObject({ planner: runLimits, builder: runLimits, qa: runLimits }),
+    }),
+    (v1) => ({ ...v1, limits: roleLimitsJson(defaultRoleLimits) }),
   ),
   // Version 2: a job works for a ticket or, as a planner's, for a brief (ADR 0037).
   'stage_job.queued': eventType(z.strictObject(stageAttemptFields)).next(

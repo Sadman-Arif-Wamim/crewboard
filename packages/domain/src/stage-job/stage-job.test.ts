@@ -5,6 +5,7 @@ import {
   createSeededRandom,
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
+import { defaultRoleLimits } from '../agent-profile/role-limits.ts';
 import { simulatedEngine } from '../engine/engine.ts';
 import { parseCommitId } from '../project/repository.ts';
 import { parseFencingToken, parseLeaseDuration, type FencingToken } from '../lease/lease.ts';
@@ -316,6 +317,29 @@ describe('the fenced writes', () => {
         result: succeededRun,
       }),
     ).toMatchObject({ ok: false, error: { code: 'LeaseExpired' } });
+  });
+
+  it('never renews past the time the server takes the job back, however often it is asked', () => {
+    const setup = aSetup();
+    const claim = { holder: setup.alice, fencingToken: token(1) };
+    let job = parsed(
+      claimStageJob(aQueuedJob(setup.ids), setup.deps, {
+        ...{ runner: setup.alice, engine: simulatedEngine, durationMs },
+        limits: { ...defaultRoleLimits.builder, timeMinutes: 1 },
+        besideTurnMs: 15_000,
+      }),
+    ).job;
+    for (let renewal = 0; renewal < 5; renewal += 1) {
+      setup.clock.advanceMs(12_500);
+      job = parsed(renewStageJobLease(job, setup.clock, { ...claim, durationMs }));
+    }
+    // One minute for the turn and 15 seconds beside it.
+    expect(job.lease.expiresAtEpochMs).toBe(startEpochMs + 75_000);
+    setup.clock.advanceMs(12_500);
+    expect(renewStageJobLease(job, setup.clock, { ...claim, durationMs })).toMatchObject({
+      error: { code: 'LeaseExpired' },
+    });
+    expect(isOverdue(job, setup.clock)).toBe(true);
   });
 
   it('renews the lease from now, recording nothing', () => {

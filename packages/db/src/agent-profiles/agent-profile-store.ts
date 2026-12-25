@@ -1,4 +1,5 @@
 import type { AgentProfileReader, AgentProfileStore } from '@crewboard/app';
+import { roleLimitsJson } from '@crewboard/domain';
 import { withAbortSignal } from '../abort-signal.ts';
 import type { EventStore } from '../events/event-store.ts';
 import {
@@ -49,18 +50,20 @@ export function agentProfileStoreIn(
     save: async (event, traceId) => {
       const { profile, updatedBy } = event.payload;
       const { planner, builder, qa } = profile.engines;
+      const limits = roleLimitsJson(profile.limits);
       const saved = await runner.query(
         `INSERT INTO agent_profiles AS p
-           (org_id, revision, planner, builder, qa, updated_by, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+           (org_id, revision, planner, builder, qa, updated_by, updated_at, limits)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (org_id) DO UPDATE SET revision = excluded.revision,
            planner = excluded.planner, builder = excluded.builder, qa = excluded.qa,
-           updated_by = excluded.updated_by, updated_at = excluded.updated_at
+           updated_by = excluded.updated_by, updated_at = excluded.updated_at,
+           limits = excluded.limits
          WHERE p.revision = excluded.revision - 1
          RETURNING revision`,
         [
           ...[orgId, profile.revision, planner, builder, qa],
-          ...[updatedBy, new Date(event.occurredAtEpochMs)],
+          ...[updatedBy, new Date(event.occurredAtEpochMs), JSON.stringify(limits)],
         ],
       );
       if (saved.rows.length !== 1) {
@@ -78,6 +81,7 @@ export function agentProfileStoreIn(
           planner: [...planner],
           builder: [...builder],
           qa: [...qa],
+          limits,
         },
       });
       if (!appended.ok) {

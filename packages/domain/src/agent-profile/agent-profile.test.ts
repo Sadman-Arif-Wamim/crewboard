@@ -18,13 +18,14 @@ import {
   parseRoleEngines,
   type AgentProfile,
 } from './agent-profile.ts';
+import { defaultRoleLimits } from './role-limits.ts';
 
 function profileOf(engines: Record<(typeof agentRoles)[number], readonly string[]>): AgentProfile {
   const parsed = parseRoleEngines(engines);
   if (!parsed.ok) {
     throw new Error(parsed.error.message);
   }
-  return { revision: 1, engines: parsed.value };
+  return { revision: 1, engines: parsed.value, limits: defaultRoleLimits };
 }
 // Safe: valid names, as the parser's own tests show.
 const named = (...names: string[]) => names as EngineName[];
@@ -121,20 +122,35 @@ describe('decideUpdateAgentProfile', () => {
       ok: true,
       value: {
         type: 'AgentProfileUpdated',
-        version: 1,
+        version: 2,
         occurredAtEpochMs: 1_000,
         payload: {
           orgId: input.orgId,
           updatedBy: input.updatedBy,
-          profile: { revision: 1, engines },
+          profile: { revision: 1, engines, limits: defaultRoleLimits },
         },
       },
     });
   });
 
+  it('sets the limits it is given, and keeps the ones there are without any', () => {
+    const limits = { ...defaultRoleLimits, qa: { timeMinutes: 5, steps: 6, outputMib: 7 } };
+    const set = decideUpdateAgentProfile(defaultAgentProfile, {
+      ...{ ...input, expectedRevision: 0, limits },
+    });
+    const profile = set.ok ? set.value.payload.profile : defaultAgentProfile;
+    expect(profile.limits).toEqual(limits);
+    expect(decideUpdateAgentProfile(profile, { ...input, expectedRevision: 1 })).toMatchObject({
+      value: { payload: { profile: { revision: 2, limits } } },
+    });
+  });
+
   it('refuses an edit of a revision that is no longer the latest', () => {
     expect(
-      decideUpdateAgentProfile({ revision: 2, engines }, { ...input, expectedRevision: 1 }),
+      decideUpdateAgentProfile(
+        { revision: 2, engines, limits: defaultRoleLimits },
+        { ...input, expectedRevision: 1 },
+      ),
     ).toMatchObject({ ok: false, error: { code: 'AgentProfileChanged' } });
   });
 });

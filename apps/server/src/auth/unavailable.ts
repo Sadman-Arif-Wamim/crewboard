@@ -200,6 +200,7 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
       agentProfile: unavailable,
       lockNextDue: unavailable,
       lock: unavailable,
+      testsPassedOnBase: unavailable,
       hasProposal: unavailable,
       saveClaim: unavailable,
       saveAbandoned: unavailable,

@@ -3,6 +3,7 @@ import { upcastEvent, type EventCatalogue } from './catalogue.ts';
 import exampleV1 from './golden-examples/example.member_joined/v1.json' with { type: 'json' };
 import exampleV2 from './golden-examples/example.member_joined/v2.json' with { type: 'json' };
 import stageJobAbandonedV1 from './golden-examples/stage_job.abandoned/v1.json' with { type: 'json' };
+import agentProfileUpdatedV1 from './golden-examples/agent_profile.updated/v1.json' with { type: 'json' };
 import stageJobClaimedV1 from './golden-examples/stage_job.claimed/v1.json' with { type: 'json' };
 import stageJobClaimedV2 from './golden-examples/stage_job.claimed/v2.json' with { type: 'json' };
 import stageJobCompletedV1 from './golden-examples/stage_job.completed/v1.json' with { type: 'json' };
@@ -20,6 +21,7 @@ type GoldenFixtures = Readonly<Record<string, Readonly<Record<number, unknown>>>
 
 const catalogueFixtures: GoldenFixtures = {
   'stage_job.queued': { 1: stageJobQueuedV1 },
+  'agent_profile.updated': { 1: agentProfileUpdatedV1 },
   'stage_job.claimed': { 1: stageJobClaimedV1, 2: stageJobClaimedV2 },
   'stage_job.released': { 1: stageJobReleasedV1 },
   'stage_job.completed': { 1: stageJobCompletedV1 },

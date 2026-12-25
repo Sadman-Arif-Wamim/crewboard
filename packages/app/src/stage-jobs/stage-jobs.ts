@@ -128,6 +128,8 @@ export type ClaimedJob =
       readonly job: LeasedStageJob;
       /** The engine the runner must run it with: the role's first one it has. */
       readonly engine: EngineName;
+      /** For a job that checks work: its tests passed on the same commit when it was built. */
+      readonly baseTestsPassed: boolean;
       readonly eventSeq: number;
     }
   | { readonly kind: 'none' };
@@ -144,6 +146,8 @@ export function claimNextJob(
     readonly runnerId: RunnerId;
     /** The engines the runner says it can start now. */
     readonly engines: readonly EngineName[];
+    /** The most time its settings allow a run beside its agent's turn; a runner may not say. */
+    readonly besideTurnMs?: number;
     readonly traceId: string;
   },
 ): Promise<ClaimedJob> {
@@ -167,6 +171,8 @@ export function claimNextJob(
     const claim = claimStageJob(job, deps, {
       runner: input.runnerId,
       engine,
+      limits: profile.limits[job.role],
+      ...(input.besideTurnMs === undefined ? {} : { besideTurnMs: input.besideTurnMs }),
       durationMs: deps.leaseDurationMs,
     });
     if (!claim.ok) {
@@ -178,7 +184,8 @@ export function claimNextJob(
       claim.value.event,
       input.traceId,
     );
-    return { kind: 'claimed', job: claim.value.job, engine, eventSeq };
+    const baseTestsPassed = job.role === 'qa' && (await deps.store.testsPassedOnBase(job));
+    return { kind: 'claimed', job: claim.value.job, engine, baseTestsPassed, eventSeq };
   });
 }
 

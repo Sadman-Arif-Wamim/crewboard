@@ -1,9 +1,10 @@
 import type { StageJobStore } from '@crewboard/app';
-import type {
-  LeaseClaim,
-  QueuedStageJob,
-  StageJobEventPayload,
-  StageJobQueued,
+import {
+  runLimitsJson,
+  type LeaseClaim,
+  type QueuedStageJob,
+  type StageJobEventPayload,
+  type StageJobQueued,
 } from '@crewboard/domain';
 import type { StageJobId } from '@crewboard/kernel';
 import { readAgentProfileRow } from '../agent-profiles/agent-profile-rows.ts';
@@ -84,6 +85,12 @@ WHERE org_id = $1 AND status IN ('queued', 'leased')
 ORDER BY queued_at, id
 LIMIT 1
 FOR UPDATE SKIP LOCKED`;
+
+/** A job of the run in $2 whose tests passed on its own commit, $3: a range of the unique index. */
+export const testsPassedOnBaseSql = `SELECT 1 FROM stage_jobs
+WHERE org_id = $1 AND run_id = $2 AND status = 'completed'
+  AND result -> 'change' ->> 'commit' = $3 AND result -> 'test' ->> 'status' = 'passed'
+LIMIT 1`;
 
 /** The fencing check of every write after a claim (ADR 0008): `$3`–`$5` must hold the lease now. */
 const heldBy =
@@ -172,6 +179,14 @@ export function stageJobStoreIn(
       return row === undefined ? undefined : stageJobFrom(row);
     },
 
+    testsPassedOnBase: async ({ baseRunId, baseCommit }) => {
+      if (baseRunId === null) {
+        return false;
+      }
+      const found = await runner.query(testsPassedOnBaseSql, [orgId, baseRunId, baseCommit]);
+      return found.rows.length > 0;
+    },
+
     hasProposal: async (id) => {
       const found = await runner.query(
         'SELECT 1 FROM plan_proposals WHERE org_id = $1 AND job_id = $2 LIMIT 1',
@@ -184,7 +199,7 @@ export function stageJobStoreIn(
       await update(
         `UPDATE stage_jobs SET status = 'leased', fencing_token = $4, lease_id = $5,
            holder_runner_id = $6, lease_expires_at = $7, leased_at = $8, engine = $9,
-           contract_version = $10
+           contract_version = $10, limits = $11, take_back_at = $12
          WHERE org_id = $1 AND id = $2 AND fencing_token = $3 AND status = 'queued'`,
         [
           orgId,
@@ -197,6 +212,8 @@ export function stageJobStoreIn(
           new Date(event.occurredAtEpochMs),
           event.payload.engine,
           job.contractVersion,
+          job.limits === null ? null : JSON.stringify(runLimitsJson(job.limits)),
+          job.takeBackAtEpochMs === null ? null : new Date(job.takeBackAtEpochMs),
         ],
       );
       return append(

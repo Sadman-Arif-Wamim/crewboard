@@ -14,6 +14,7 @@ import {
 } from '@crewboard/kernel';
 import { currentContract } from '@crewboard/role-contracts';
 import type { AgentRole } from '../agent-profile/agent-profile.ts';
+import { defaultRoleLimits, type RunLimits } from '../agent-profile/role-limits.ts';
 import type { EngineName } from '../engine/engine.ts';
 import type { LeaseExpired, StaleLease } from '../lease/errors.ts';
 import {
@@ -29,6 +30,7 @@ import {
 } from '../lease/lease.ts';
 import type { CommitId } from '../project/repository.ts';
 import type { StageJobNotClaimable, StageJobNotFound } from './errors.ts';
+import { takeBackAtEpochMs } from './run-clock.ts';
 import type { StageJobResult } from './run-result.ts';
 
 /** How a runner finished a stage job. */
@@ -107,6 +109,10 @@ export interface LeasedStageJob extends StageJobWork {
    * before versions were recorded.
    */
   readonly contractVersion: number | null;
+  /** What the run may use (ADR 0049); null only for a claim made before limits were recorded. */
+  readonly limits: RunLimits | null;
+  /** No renewal moves the lease past this time (ADR 0050); null only for a claim made before it. */
+  readonly takeBackAtEpochMs: number | null;
 }
 
 /** A runner finished the job. Its lease keeps the last token, so no older write gets through. */
@@ -319,8 +325,8 @@ export function abandonStageJob(
 }
 
 /**
- * Grants a queued job to `runner`, to run with `engine` under its role's current contract, with its
- * next token, for `durationMs`.
+ * Grants a queued job to `runner`, to run with `engine` under its role's current contract and within
+ * `limits`, with its next token, for `durationMs`.
  */
 export function claimStageJob(
   job: StageJob,
@@ -328,6 +334,10 @@ export function claimStageJob(
   input: {
     readonly runner: RunnerId;
     readonly engine: EngineName;
+    /** What the run may use: its role's default limits unless given. */
+    readonly limits?: RunLimits;
+    /** The most time the runner's settings allow a run beside its agent's turn, if it says so. */
+    readonly besideTurnMs?: number;
     readonly durationMs: LeaseDurationMs;
   },
 ): Result<StageJobDecision<LeasedStageJob, StageJobClaimed>, StageJobNotClaimable> {
@@ -341,6 +351,7 @@ export function claimStageJob(
   if (!lease.ok) {
     throw new Error('A queued stage job has a lease that someone holds.');
   }
+  const limits = input.limits ?? defaultRoleLimits[job.role];
   return ok({
     job: {
       ...job,
@@ -348,6 +359,8 @@ export function claimStageJob(
       lease: lease.value,
       engine: input.engine,
       contractVersion: currentContract(job.role).version,
+      limits,
+      takeBackAtEpochMs: takeBackAtEpochMs(deps.clock.nowEpochMs(), limits, input.besideTurnMs),
     },
     event: {
       type: 'StageJobClaimed',
@@ -386,7 +399,10 @@ export function checkStageJobWrite(
   return ok(job);
 }
 
-/** Moves the holder's lease expiry to `durationMs` from now. Not recorded as an event. */
+/**
+ * Moves the holder's lease expiry to `durationMs` from now, but never past the time the server takes
+ * the job back: a runner that hangs and still renews would keep it otherwise. Records no event.
+ */
 export function renewStageJobLease(
   job: StageJob | undefined,
   clock: Clock,
@@ -400,7 +416,12 @@ export function renewStageJobLease(
   if (!renewed.ok) {
     return renewed;
   }
-  return ok({ ...leased.value, lease: renewed.value });
+  const { takeBackAtEpochMs: takeBackAt } = leased.value;
+  const expiresAtEpochMs = Math.min(
+    renewed.value.expiresAtEpochMs,
+    takeBackAt ?? Number.POSITIVE_INFINITY,
+  );
+  return ok({ ...leased.value, lease: { ...renewed.value, expiresAtEpochMs } });
 }
 
 /** Queues the job again for any runner, keeping its token, so the next claim goes above it. */

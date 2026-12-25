@@ -7,6 +7,7 @@ import {
   stageJobOutcomes,
   type AgentRole,
   type EngineName,
+  type RunLimits,
   type StageAttemptPayload,
   type StageJob,
   type StageJobAbandonReason,
@@ -26,11 +27,13 @@ import {
   StageJobId,
   TicketId,
 } from '@crewboard/kernel';
+import { runLimitsFrom } from '../agent-profiles/agent-profile-rows.ts';
 import type { JsonValue } from '../events/json.ts';
 import { stageJobResultFrom } from './stage-job-results.ts';
 import {
   dateField,
   integerField,
+  jsonField,
   nullableDateField,
   nullableIntegerField,
   nullableStringField,
@@ -38,7 +41,7 @@ import {
 } from '../rows.ts';
 
 export const stageJobColumns =
-  'id, org_id, project_id, ticket_id, brief_id, run_id, stage, role, attempt, base_commit, base_run_id, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at, result, abandoned_at, abandon_reason, engine, contract_version';
+  'id, org_id, project_id, ticket_id, brief_id, run_id, stage, role, attempt, base_commit, base_run_id, queued_at, status, fencing_token, lease_id, holder_runner_id, lease_expires_at, outcome, completed_by, completed_at, result, abandoned_at, abandon_reason, engine, contract_version, limits, take_back_at';
 
 function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly ok: false }): T {
   if (!result.ok) {
@@ -125,6 +128,12 @@ function contractVersionFrom(row: unknown): number | null {
   return nullableIntegerField(row, 'contract_version');
 }
 
+/** What the job's last claim let its run use; null before one, or before limits were recorded. */
+export function limitsFrom(row: unknown): RunLimits | null {
+  const stored = jsonField(row, 'limits');
+  return stored === null ? null : runLimitsFrom(stored);
+}
+
 /** A job's state follows from its status; the table's checks keep the other columns whole. */
 export function stageJobFrom(row: unknown): StageJob {
   const baseRunId = nullableStringField(row, 'base_run_id');
@@ -161,6 +170,8 @@ export function stageJobFrom(row: unknown): StageJob {
         },
         engine: engineFrom(row),
         contractVersion: contractVersionFrom(row),
+        limits: limitsFrom(row),
+        takeBackAtEpochMs: nullableDateField(row, 'take_back_at')?.getTime() ?? null,
       };
     case 'completed': {
       const outcome = present(nullableStringField(row, 'outcome'));

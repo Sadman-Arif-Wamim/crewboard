@@ -1,6 +1,6 @@
 import { updateAgentProfile } from '@crewboard/app';
 import { createRecordingTracer } from '@crewboard/app/testing';
-import { eventCatalogue } from '@crewboard/domain';
+import { defaultRoleLimits, eventCatalogue, type RoleLimits } from '@crewboard/domain';
 import type { OrgId, UserId } from '@crewboard/kernel';
 import {
   createManualClock,
@@ -35,7 +35,13 @@ afterAll(async () => {
 const read = (orgId: OrgId) =>
   createAgentProfileReader({ pool: postgres.app }).read(orgId, AbortSignal.timeout(10_000));
 
-const update = (orgId: OrgId, updatedBy: UserId, expectedRevision: number, builder: string[]) =>
+const update = (
+  orgId: OrgId,
+  updatedBy: UserId,
+  expectedRevision: number,
+  builder: string[],
+  limits?: RoleLimits,
+) =>
   withOrgTransaction(
     postgres.app,
     orgId,
@@ -49,6 +55,7 @@ const update = (orgId: OrgId, updatedBy: UserId, expectedRevision: number, build
         {
           ...{ orgId, updatedBy, expectedRevision },
           engines: { planner: ['sim'], builder, qa: ['sim'] },
+          ...(limits === undefined ? {} : { limits }),
           traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
         },
       ),
@@ -64,14 +71,18 @@ describe('the agent profile store', () => {
     const userId = await aUser(postgres.owner, ids);
     expect((await read(orgId)).revision).toBe(0);
 
-    expect((await update(orgId, userId, 0, ['alt-sim', 'sim'])).ok).toBe(true);
+    const qa = { timeMinutes: 20, steps: 50, outputMib: 8 };
+    const limits = { ...defaultRoleLimits, qa };
+    expect((await update(orgId, userId, 0, ['alt-sim', 'sim'], limits)).ok).toBe(true);
     expect((await update(orgId, userId, 1, ['sim', 'alt-sim'])).ok).toBe(true);
 
     expect(await read(orgId)).toEqual({
       revision: 2,
       engines: { planner: ['sim'], builder: ['sim', 'alt-sim'], qa: ['sim'] },
+      // The second edit had none, so it kept these.
+      limits,
     });
-    expect((await read(other)).revision).toBe(0);
+    expect(await read(other)).toMatchObject({ revision: 0, limits: defaultRoleLimits });
     const events = await postgres.owner.query<{ type: string; payload: unknown }>(
       'SELECT type, payload FROM events WHERE org_id = $1 ORDER BY seq',
       [orgId],
