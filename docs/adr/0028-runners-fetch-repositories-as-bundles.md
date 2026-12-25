@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-16
 - Amended by: [ADR 0029](0029-runs-push-their-branch-as-a-bundle.md), runs push their branch as a bundle, and the server mounts the repositories read and write; [ADR 0033](0033-ticket-pipeline-workflow.md), a bundle can hold an earlier run's branch
+- Amended by: [ADR 0052](0052-downloading-repositories.md), people's downloads share the cap, runners go first, and a build may outlast the request timeout
 
 ## Context
 
