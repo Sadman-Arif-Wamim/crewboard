@@ -415,6 +415,18 @@ export {
   type RepositoryReady,
 } from './project/repository.ts';
 export {
+  importHostRefusal,
+  maxRepositoryUrlLength,
+  parseImportHosts,
+  parseRepositoryUrl,
+  repositoryUrlText,
+  type ImportedFrom,
+  type InvalidImportHosts,
+  type InvalidRepositoryUrl,
+  type RepositoryUrl,
+} from './project/import-url.ts';
+export { isPublicAddress } from './project/public-address.ts';
+export {
   decideImport,
   decideImportFailed,
   decideImportSucceeded,

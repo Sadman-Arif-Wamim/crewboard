@@ -201,6 +201,10 @@ const statusByCode = {
   RunNotFound: 404,
   // Importing a repository (ADR 0051).
   ImportRefused: 422,
+  // Answered as a request that does not match its schema, so that nothing of it is stored.
+  InvalidRepositoryUrl: 400,
+  // The allowed hosts come from configuration, never from a request.
+  InvalidImportHosts: 500,
   ImportInProgress: 409,
   RepositoryAlreadyReady: 409,
   ProjectNotImported: 409,
