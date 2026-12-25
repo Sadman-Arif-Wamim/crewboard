@@ -130,7 +130,10 @@ describe('createTicketReader', () => {
       ticket?.id ?? TicketId.generate(ids),
       signal(),
     );
-    expect(found).toEqual({ ok: true, value: { ticket, blockerIds: [], eventSeq: 2 } });
+    expect(found).toEqual({
+      ok: true,
+      value: { ticket, blockerIds: [], waiting: new Map(), eventSeq: 2 },
+    });
   });
 
   it('gets one ticket with what it waits for', async () => {
