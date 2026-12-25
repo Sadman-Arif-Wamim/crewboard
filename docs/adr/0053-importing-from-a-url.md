@@ -33,6 +33,8 @@ Nothing in crewboard turns certificate checks off. Tests give git a certificate 
 
 **The size is measured while it arrives.** git has no limit of its own on a fetch. The worker adds up the scratch folder four times a second, counts each file as 4 KiB or more, and stops git above `CREWBOARD_IMPORT_MAX_BYTES`. Under 1 KB a second for a minute also ends it, as does `CREWBOARD_IMPORT_TIMEOUT_MS`. The page shows how much has arrived.
 
+**The worker's container has a limit on memory, 3 GiB in Compose.** A host can list branches without end. git keeps them all in memory, where the size on disk shows nothing, and in pieces too small for ADR 0051's limit on one request: 2.5 GB in eight seconds, measured. Over the container's limit the system ends git, the import fails, and the worker goes on. An operator who runs the worker without Compose sets such a limit too.
+
 **Each failure has a reason in words,** such as `address_not_allowed`, `redirected` or `repository_unavailable`. git's own message holds the address and what the host said, so it is neither stored nor logged.
 
 **The address is in Postgres only.** The workflow is given the import's ID, and the activity reads the address, so Temporal's history does not hold it.
