@@ -1,7 +1,8 @@
-// The activities that import a repository (ADR 0051): prepare it, then record how that ended.
+// The activities that import a repository (ADRs 0051 and 0053): prepare it, then record how that ended.
 import {
   failImport,
   finishImport,
+  readImportSource,
   reportImportPhase,
   type EndedImport,
   type ImportEnd,
@@ -15,11 +16,21 @@ import {
   type OrgTransaction,
   type TransactionPool,
 } from '@crewboard/db';
-import type { CommitId, ImportFailureReason, ImportPhase, ImportRefused } from '@crewboard/domain';
+import type {
+  CommitId,
+  ImportedFrom,
+  ImportFailureReason,
+  ImportPhase,
+  ImportRefused,
+} from '@crewboard/domain';
 import type { Clock, Result } from '@crewboard/kernel';
 import { ApplicationFailure, Context } from '@temporalio/activity';
 import type { Limiter } from '../limiter.ts';
-import { ImportFilesMissing, type ImportTarget } from '../repositories/import-repository.ts';
+import {
+  ImportFilesMissing,
+  type ImportTarget,
+  type OnPhase,
+} from '../repositories/import-repository.ts';
 
 /** The type of the failure that carries, as its one detail, why the import cannot succeed. */
 export const importRefusedType = 'ImportRefused';
@@ -30,7 +41,8 @@ const heartbeatEveryMs = 10_000;
 export interface ImportFiles {
   readonly prepare: (
     target: ImportTarget,
-    onPhase: (phase: ImportPhase) => Promise<void>,
+    from: ImportedFrom,
+    onPhase: OnPhase,
     signal: AbortSignal,
   ) => Promise<Result<CommitId, ImportRefused>>;
   readonly place: (target: ImportTarget) => Promise<void>;
@@ -40,10 +52,18 @@ export interface ImportFiles {
 
 /** What the activities record, each in one transaction of the import's organization. */
 export interface ImportSteps {
+  /**
+   * Where the repository comes from; undefined when the attempt has ended. The activity reads it
+   * from Postgres, so that no address is ever in Temporal's history.
+   */
+  readonly sourceOf: (
+    target: ImportTarget,
+    signal: AbortSignal,
+  ) => Promise<ImportedFrom | undefined>;
   /** False when the attempt has ended. */
   readonly report: (
     target: ImportTarget,
-    phase: ImportPhase,
+    progress: { readonly phase: ImportPhase; readonly receivedBytes?: number },
     signal: AbortSignal,
   ) => Promise<boolean>;
   readonly finish: (
@@ -85,9 +105,11 @@ export function importStepsInPostgres(deps: {
     repositories: repositoryStoreIn(transaction, deps.eventStore),
   });
   return {
-    report: ({ orgId, importId }, phase, signal) =>
+    sourceOf: ({ orgId, importId }, signal) =>
+      inOrg({ orgId }, signal, (transaction) => readImportSource(storesIn(transaction), importId)),
+    report: ({ orgId, importId }, progress, signal) =>
       inOrg({ orgId }, signal, (transaction) =>
-        reportImportPhase(storesIn(transaction), { importId, phase }),
+        reportImportPhase(storesIn(transaction), { importId, ...progress }),
       ),
     finish: async (input, place, signal) =>
       ended(await inOrg(input, signal, (at) => finishImport(storesIn(at), input, place))),
@@ -118,7 +140,7 @@ function refuse(reason: ImportFailureReason, message: string): ApplicationFailur
  */
 export function createImportActivities(deps: ImportActivityDeps) {
   return {
-    /** Checks the upload and prepares its repository. Returns the commit of `main`. */
+    /** Receives, checks and prepares the repository. Returns the commit of `main`. */
     prepareRepositoryImport: async (request: EndedImport): Promise<string> => {
       const context = Context.current();
       const cancelled = context.cancellationSignal;
@@ -130,16 +152,20 @@ export function createImportActivities(deps: ImportActivityDeps) {
         return await deps.limiter.run(async () => {
           const timeout = AbortSignal.timeout(deps.timeoutMs);
           const signal = AbortSignal.any([cancelled, timeout]);
-          const report = async (phase: ImportPhase) => {
-            if (!(await deps.steps.report(request, phase, signal))) {
-              throw refuse(
-                'replaced',
-                'The import has ended; another attempt may have replaced it.',
-              );
+          const ended = () =>
+            refuse('replaced', 'The import has ended; another attempt may have replaced it.');
+          const report: OnPhase = async (phase, receivedBytes) => {
+            const progress = { phase, ...(receivedBytes === undefined ? {} : { receivedBytes }) };
+            if (!(await deps.steps.report(request, progress, signal))) {
+              throw ended();
             }
           };
           try {
-            const prepared = await deps.files.prepare(request, report, signal);
+            const from = await deps.steps.sourceOf(request, signal);
+            if (from === undefined) {
+              throw ended();
+            }
+            const prepared = await deps.files.prepare(request, from, report, signal);
             if (!prepared.ok) {
               throw refuse(prepared.error.reason, prepared.error.message);
             }

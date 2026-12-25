@@ -1,4 +1,4 @@
-import { importRefused, type ImportFailureReason, type ImportPhase } from '@crewboard/domain';
+import { importRefused, type ImportFailureReason } from '@crewboard/domain';
 import { err, ok } from '@crewboard/kernel';
 import type { TestWorkflowEnvironment } from '@temporalio/testing';
 import { bundleWorkflowCode, Worker, type WorkflowBundle } from '@temporalio/worker';
@@ -59,7 +59,8 @@ async function run(
 ): Promise<unknown> {
   const deps: ImportActivityDeps = {
     files: {
-      prepare: async (_target, onPhase: (phase: ImportPhase) => Promise<void>) => {
+      prepare: async (_target, from, onPhase) => {
+        await note(from.source);
         await onPhase('checking');
         return ok(commit);
       },
@@ -69,7 +70,8 @@ async function run(
       ...overrides.files,
     },
     steps: {
-      report: async (_target, phase) => {
+      sourceOf: () => Promise.resolve({ source: 'bundle', bytes: 1_024 }),
+      report: async (_target, { phase }) => {
         await note(phase);
         return true;
       },
@@ -104,7 +106,7 @@ async function run(
 describe('importRepository', { timeout: 30_000 }, () => {
   it('prepares the repository, records it ready, and removes the upload', async () => {
     expect(await run()).toEqual({ reason: null });
-    expect(done).toEqual(['checking', 'place', 'ready', 'discard']);
+    expect(done).toEqual(['bundle', 'checking', 'place', 'ready', 'discard']);
   });
 
   it('records the reason a repository is refused for, without trying it again', async () => {
@@ -143,7 +145,7 @@ describe('importRepository', { timeout: 30_000 }, () => {
       'it takes too long',
       {
         files: {
-          prepare: (_target, _onPhase, signal) =>
+          prepare: (_target, _from, _onPhase, signal) =>
             new Promise((_resolve, reject) => {
               signal.addEventListener('abort', () => {
                 reject(signal.reason as Error);
@@ -157,6 +159,11 @@ describe('importRepository', { timeout: 30_000 }, () => {
     [
       'another attempt replaced it',
       { steps: { report: () => Promise.resolve(false) } },
+      'replaced',
+    ],
+    [
+      'it had ended before a worker took it',
+      { steps: { sourceOf: () => Promise.resolve(undefined) } },
       'replaced',
     ],
   ])('ends as failed when %s', async (_name, overrides, reason) => {

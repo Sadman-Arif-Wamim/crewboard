@@ -1,10 +1,13 @@
-// Turns a git bundle a person uploaded into a project's repository (ADR 0051). The bundle is
-// untrusted, so git unpacks it in a scratch repository first, where its files are counted. Only its
-// default branch is then fetched into a clean one, which holds nothing else of the bundle: git
-// stores every object of a bundle it fetches from, those of other branches and tags too. git checks
-// each object on that second fetch, because how it checks a bundle's differs between its versions:
-// before 2.46 not at all, and before 2.48 without the settings below. The clean repository is renamed into place only while the attempt's row is locked, so it is there whole or not at all.
-import { access, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+// Turns a git bundle a person uploaded (ADR 0051), or a repository at an address they named
+// (ADR 0053), into a project's repository. Either is untrusted, so git unpacks it in a scratch
+// repository first, where its files are counted. Only its default branch is then fetched into a
+// clean one, which holds nothing else that came along: git stores every object of a bundle, those of
+// other branches and tags too, and every object a host sends, asked for or not. git checks each
+// object on that second fetch, because how it checks a bundle's differs between its versions: before
+// 2.46 not at all, and before 2.48 without the settings below. Once received, a bundle and a clone go
+// through the same checks. The clean repository is renamed into place only while the attempt's row
+// is locked, so it is there whole or not at all.
+import { access, mkdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   defaultBranchOf,
@@ -12,12 +15,12 @@ import {
   importRefused,
   parseCommitId,
   type CommitId,
+  type ImportedFrom,
   type ImportFailureReason,
   type ImportPhase,
   type ImportRefused,
 } from '@crewboard/domain';
 import {
-  GitFailed,
   importObjectChecks,
   importUploadPath,
   maxImportHeaderBytes,
@@ -27,7 +30,17 @@ import {
   scratchRoot,
   type Git,
 } from '@crewboard/git';
-import { err, ok, type ImportId, type OrgId, type ProjectId, type Result } from '@crewboard/kernel';
+import {
+  assertNever,
+  err,
+  ok,
+  type ImportId,
+  type OrgId,
+  type ProjectId,
+  type Result,
+} from '@crewboard/kernel';
+import { checkSource, cloneInto, type CloneDeps } from './clone-from-url.ts';
+import { fetchOne, folderBytes, Refused } from './import-fetch.ts';
 import { treeMeter } from './tree-meter.ts';
 
 export interface ImportRepositoryDeps {
@@ -36,7 +49,11 @@ export interface ImportRepositoryDeps {
   readonly reposDir: string;
   /** The most the repository may take on disk, packed: the limit uploads have too. */
   readonly maxBytes: number;
+  readonly clone: CloneDeps;
 }
+
+/** Hears what the work does, and how much has been fetched. May throw to stop it. */
+export type OnPhase = (phase: ImportPhase, receivedBytes?: number) => Promise<void>;
 
 export interface ImportTarget {
   readonly orgId: OrgId;
@@ -50,16 +67,6 @@ export class ImportFilesMissing extends Error {
 
   constructor() {
     super('The files of this import are gone.');
-  }
-}
-
-/** Ends the work with a reason for the person; thrown inside this module only. */
-class Refused extends Error {
-  readonly reason: ImportFailureReason;
-
-  constructor(reason: ImportFailureReason) {
-    super(reason);
-    this.reason = reason;
   }
 }
 
@@ -93,21 +100,6 @@ async function exists(path: string): Promise<boolean> {
 const remove = (path: string) => rm(path, { recursive: true, force: true });
 
 /**
- * Why git would not take the objects, if the bundle is to blame. A shallow clone's bundle lacks the
- * commits it was cut at. A full disk is the server's fault, and may have room at the next try.
- */
-function refusedFetch(error: unknown): unknown {
-  if (!(error instanceof GitFailed) || /No space left|quota exceeded/i.test(error.stderr)) {
-    return error;
-  }
-  const isCutOff = /did not send all necessary objects|Failed to traverse parents/i;
-  return new Refused(isCutOff.test(error.stderr) ? 'shallow_history' : 'damaged');
-}
-
-/** One thread, so git rebuilds one of the bundle's files in memory at a time, not one per core. */
-const oneThread = ['-c', 'pack.threads=1'];
-
-/**
  * Keeps git from loading several large files at once to look for a smaller way to store them, when
  * it packs what is fetched from `gitDir`. A setting of that repository, because git passes none of
  * a fetch's own settings to the side it fetches from.
@@ -121,22 +113,6 @@ async function packPlainly(git: Git, gitDir: string, signal: AbortSignal): Promi
 async function initBare(git: Git, path: string, signal: AbortSignal): Promise<void> {
   const options = ['--bare', '--quiet', '--template=', '--initial-branch=main'];
   await git.run(['init', ...options, '--object-format=sha1', path], { signal });
-}
-
-/** Fetches one ref, and no tag, into `gitDir`, keeping what arrives as one pack. */
-async function fetchOne(
-  git: Git,
-  input: { gitDir: string; source: string; refspec: string; settings?: readonly string[] },
-  signal: AbortSignal,
-): Promise<void> {
-  const settings = ['-c', 'fetch.unpackLimit=1', ...oneThread, ...(input.settings ?? [])];
-  const options = ['--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules'];
-  const at = `--git-dir=${input.gitDir}`;
-  try {
-    await git.run([at, ...settings, 'fetch', ...options, input.source, input.refspec], { signal });
-  } catch (error) {
-    throw refusedFetch(error);
-  }
 }
 
 /** Refuses a tree that is too large checked out, reading only as much of its listing as it must. */
@@ -156,44 +132,75 @@ async function checkFiles(git: Git, gitDir: string, signal: AbortSignal): Promis
   }
 }
 
-async function folderBytes(path: string): Promise<number> {
-  let bytes = 0;
-  for (const entry of await readdir(path, { withFileTypes: true, recursive: true })) {
-    if (entry.isFile()) {
-      bytes += (await stat(join(entry.parentPath, entry.name))).size;
+/** Starts the import's scratch folder over, with an empty repository to receive the objects. */
+async function startScratch(
+  git: Git,
+  { scratch, checked }: { readonly scratch: string; readonly checked: string },
+  signal: AbortSignal,
+): Promise<void> {
+  await remove(scratch);
+  await mkdir(scratch, { recursive: true });
+  await initBare(git, checked, signal);
+  await packPlainly(git, checked, signal);
+}
+
+/** Brings the default branch into the scratch repository, as `incomingRef`. */
+async function receive(
+  deps: ImportRepositoryDeps,
+  target: ImportTarget,
+  from: ImportedFrom,
+  onPhase: OnPhase,
+  signal: AbortSignal,
+): Promise<void> {
+  const { git, maxBytes, clone } = deps;
+  const { upload, scratch, checked } = pathsOf(deps.reposDir, target);
+  switch (from.source) {
+    case 'bundle': {
+      await onPhase('unpacking');
+      if (!(await exists(upload))) {
+        throw new ImportFilesMissing();
+      }
+      const branch = defaultBranchOf(await readBundleHeader(upload, maxImportHeaderBytes));
+      if (!branch.ok) {
+        throw new Refused(branch.error.reason);
+      }
+      await startScratch(git, { scratch, checked }, signal);
+      const incoming = `${branch.value}:${incomingRef}`;
+      await fetchOne(git, { gitDir: checked, source: upload, refspec: incoming }, signal);
+      return;
     }
+    case 'url': {
+      await onPhase('fetching', 0);
+      const source = await checkSource(clone, from.url, signal);
+      await startScratch(git, { scratch, checked }, signal);
+      const onBytes = (bytes: number) => onPhase('fetching', bytes);
+      await cloneInto(
+        { git, network: clone.network, maxBytes },
+        { source, gitDir: checked, ref: incomingRef, scratch, onBytes },
+        signal,
+      );
+      return;
+    }
+    default:
+      assertNever(from);
   }
-  return bytes;
 }
 
 /**
- * Checks the import's upload and prepares its repository beside where it will live. Returns the
- * commit of `main`, or why the bundle cannot be imported. Safe to repeat: it starts over each time.
- * `onPhase` hears what it does, and may throw to stop it.
+ * Receives the import's repository, checks it, and prepares it beside where it will live. Returns
+ * the commit of `main`, or why it cannot be imported. Safe to repeat: it starts over each time.
  */
 export async function prepareImport(
   deps: ImportRepositoryDeps,
   target: ImportTarget,
-  onPhase: (phase: ImportPhase) => Promise<void>,
+  from: ImportedFrom,
+  onPhase: OnPhase,
   signal: AbortSignal,
 ): Promise<Result<CommitId, ImportRefused>> {
   const { git } = deps;
-  const { upload, scratch, checked, clean } = pathsOf(deps.reposDir, target);
+  const { checked, clean } = pathsOf(deps.reposDir, target);
   try {
-    await onPhase('unpacking');
-    if (!(await exists(upload))) {
-      throw new ImportFilesMissing();
-    }
-    const branch = defaultBranchOf(await readBundleHeader(upload, maxImportHeaderBytes));
-    if (!branch.ok) {
-      return branch;
-    }
-    await remove(scratch);
-    await mkdir(scratch, { recursive: true });
-    await initBare(git, checked, signal);
-    await packPlainly(git, checked, signal);
-    const incoming = `${branch.value}:${incomingRef}`;
-    await fetchOne(git, { gitDir: checked, source: upload, refspec: incoming }, signal);
+    await receive(deps, target, from, onPhase, signal);
 
     await onPhase('checking');
     await checkFiles(git, checked, signal);

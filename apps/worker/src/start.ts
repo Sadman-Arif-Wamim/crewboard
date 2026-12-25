@@ -56,6 +56,8 @@ import { plannerStarter } from './pipelines/planner-starter.ts';
 import { readMainCommit, readPipeline } from './pipelines/read-pipeline.ts';
 import { stageJobCompleter } from './pipelines/stage-job-completer.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
+import { internet } from './repositories/clone-address.ts';
+import { canPinAddress } from './repositories/clone-from-url.ts';
 import { createRepository, seedsDir } from './repositories/create-repository.ts';
 import {
   discardImportFiles,
@@ -204,6 +206,15 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     process.exit(1);
   }
   logger.info({ git_version: usable.value }, 'the repositories folder is writable');
+  if (imports.allowedHosts.length > 0 && !canPinAddress(usable.value)) {
+    logger.fatal(
+      { git_version: usable.value },
+      'importing from addresses needs git 2.37 or newer; update git or empty CREWBOARD_IMPORT_ALLOWED_HOSTS',
+    );
+    await healthServer.close();
+    await pool.end();
+    process.exit(1);
+  }
 
   let connection: NativeConnection;
   try {
@@ -263,6 +274,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     git: createGit({ timeoutMs: imports.timeoutMs, host: process.env }),
     reposDir: repositories.dir,
     maxBytes: imports.maxBytes,
+    clone: { allowedHosts: imports.allowedHosts, network: internet },
   };
 
   let worker: Worker;
@@ -300,8 +312,8 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
         }),
         ...createImportActivities({
           files: {
-            prepare: (target, onPhase, signal) =>
-              prepareImport(importDeps, target, onPhase, signal),
+            prepare: (target, from, onPhase, signal) =>
+              prepareImport(importDeps, target, from, onPhase, signal),
             place: (target: ImportTarget) => placeImport(importDeps, target),
             removeUnrecorded: (target) => removeUnrecordedRepository(importDeps, target),
             discard: (target) => discardImportFiles(importDeps, target),

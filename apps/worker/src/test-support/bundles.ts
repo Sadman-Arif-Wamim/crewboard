@@ -100,7 +100,7 @@ function packedSize(size: number): Buffer {
 }
 
 /** An object of a pack: its type and size, what it is a delta of, and its compressed body. */
-function packedObject(type: number, body: Buffer, deltaOf = Buffer.alloc(0)): Buffer {
+export function packedObject(type: number, body: Buffer, deltaOf = Buffer.alloc(0)): Buffer {
   const rest = Math.floor(body.length / 16);
   const first = Buffer.from([type * 16 + (body.length % 16) + (rest > 0 ? 128 : 0)]);
   const size = rest > 0 ? packedSize(rest) : Buffer.alloc(0);
