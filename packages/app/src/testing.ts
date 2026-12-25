@@ -389,12 +389,17 @@ export function createInMemoryImportStore(
       projects.imports.set(attempt.id, attempt);
       return Promise.resolve(append(event.type, traceId));
     },
-    savePhase: (importId, phase) => {
+    findRunning: (importId) => {
+      const attempt = projects.imports.get(importId);
+      const isFound = attempt?.status === 'running' && attempt.orgId === orgId;
+      return Promise.resolve(isFound ? attempt : undefined);
+    },
+    savePhase: (importId, phase, receivedBytes) => {
       const attempt = projects.imports.get(importId);
       if (attempt?.status !== 'running') {
         return Promise.resolve(false);
       }
-      projects.imports.set(importId, { ...attempt, phase });
+      projects.imports.set(importId, { ...attempt, phase, bytes: receivedBytes ?? attempt.bytes });
       return Promise.resolve(true);
     },
     saveFailure: ({ attempt, event }, traceId) => {

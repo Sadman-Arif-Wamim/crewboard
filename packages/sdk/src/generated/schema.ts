@@ -1178,13 +1178,15 @@ export interface paths {
                                 repository_status: "setting_up" | "ready";
                                 import: {
                                     max_bytes: number;
+                                    allowed_hosts: string[];
                                     attempt: {
                                         id: string;
                                         /** @enum {string} */
                                         status: "running" | "succeeded" | "failed";
-                                        phase: ("queued" | "unpacking" | "checking" | "finishing") | null;
+                                        phase: ("queued" | "fetching" | "unpacking" | "checking" | "finishing") | null;
+                                        url: string | null;
                                         bytes: number;
-                                        reason: ("not_a_bundle" | "no_default_branch" | "incomplete_history" | "shallow_history" | "unsupported_object_format" | "damaged" | "too_large" | "too_many_files" | "files_too_large" | "timed_out" | "replaced" | "server_fault") | null;
+                                        reason: ("not_a_bundle" | "no_default_branch" | "incomplete_history" | "shallow_history" | "unsupported_object_format" | "damaged" | "too_large" | "too_many_files" | "files_too_large" | "url_imports_off" | "host_not_allowed" | "host_not_found" | "address_not_allowed" | "host_unreachable" | "redirected" | "repository_unavailable" | "empty_repository" | "timed_out" | "replaced" | "server_fault") | null;
                                         message: string | null;
                                         requested_at: string;
                                         ended_at: string | null;
@@ -1283,13 +1285,15 @@ export interface paths {
                             repository_status: "setting_up" | "ready";
                             import: {
                                 max_bytes: number;
+                                allowed_hosts: string[];
                                 attempt: {
                                     id: string;
                                     /** @enum {string} */
                                     status: "running" | "succeeded" | "failed";
-                                    phase: ("queued" | "unpacking" | "checking" | "finishing") | null;
+                                    phase: ("queued" | "fetching" | "unpacking" | "checking" | "finishing") | null;
+                                    url: string | null;
                                     bytes: number;
-                                    reason: ("not_a_bundle" | "no_default_branch" | "incomplete_history" | "shallow_history" | "unsupported_object_format" | "damaged" | "too_large" | "too_many_files" | "files_too_large" | "timed_out" | "replaced" | "server_fault") | null;
+                                    reason: ("not_a_bundle" | "no_default_branch" | "incomplete_history" | "shallow_history" | "unsupported_object_format" | "damaged" | "too_large" | "too_many_files" | "files_too_large" | "url_imports_off" | "host_not_allowed" | "host_not_found" | "address_not_allowed" | "host_unreachable" | "redirected" | "repository_unavailable" | "empty_repository" | "timed_out" | "replaced" | "server_fault") | null;
                                     message: string | null;
                                     requested_at: string;
                                     ended_at: string | null;
@@ -1411,9 +1415,10 @@ export interface paths {
                             id: string;
                             /** @enum {string} */
                             status: "running" | "succeeded" | "failed";
-                            phase: ("queued" | "unpacking" | "checking" | "finishing") | null;
+                            phase: ("queued" | "fetching" | "unpacking" | "checking" | "finishing") | null;
+                            url: string | null;
                             bytes: number;
-                            reason: ("not_a_bundle" | "no_default_branch" | "incomplete_history" | "shallow_history" | "unsupported_object_format" | "damaged" | "too_large" | "too_many_files" | "files_too_large" | "timed_out" | "replaced" | "server_fault") | null;
+                            reason: ("not_a_bundle" | "no_default_branch" | "incomplete_history" | "shallow_history" | "unsupported_object_format" | "damaged" | "too_large" | "too_many_files" | "files_too_large" | "url_imports_off" | "host_not_allowed" | "host_not_found" | "address_not_allowed" | "host_unreachable" | "redirected" | "repository_unavailable" | "empty_repository" | "timed_out" | "replaced" | "server_fault") | null;
                             message: string | null;
                             requested_at: string;
                             ended_at: string | null;
@@ -1494,6 +1499,140 @@ export interface paths {
                 };
                 /** @description ImportUploadsBusy: the organization is uploading another repository, or the server is taking as many as it may. Try again after Retry-After. */
                 503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/imports/url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Imports a public repository into the project, from its https address
+         * @description Only hosts the operator allowed can be named: the project’s import lists them, and with none this is off. The branch the repository’s HEAD is on becomes the project’s main with its whole history; other branches and tags are left out. A worker connects to the host after the answer: the project’s import shows how that goes, and a failed import can be followed by another.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        url: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** @enum {string} */
+                            status: "running" | "succeeded" | "failed";
+                            phase: ("queued" | "fetching" | "unpacking" | "checking" | "finishing") | null;
+                            url: string | null;
+                            bytes: number;
+                            reason: ("not_a_bundle" | "no_default_branch" | "incomplete_history" | "shallow_history" | "unsupported_object_format" | "damaged" | "too_large" | "too_many_files" | "files_too_large" | "url_imports_off" | "host_not_allowed" | "host_not_found" | "address_not_allowed" | "host_unreachable" | "redirected" | "repository_unavailable" | "empty_repository" | "timed_out" | "replaced" | "server_fault") | null;
+                            message: string | null;
+                            requested_at: string;
+                            ended_at: string | null;
+                        };
+                    };
+                };
+                /** @description The address cannot be used, and errors says why. Or the Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no such project */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ProjectNotImported: the project was not created to import a repository. RepositoryAlreadyReady: it has its repository. ImportInProgress: another import of it is running. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ImportRefused: this server does not import from that host, or from any; reason and detail say why. IdempotencyKeyReused: the key was already used for a different request. */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };

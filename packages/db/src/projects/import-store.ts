@@ -1,5 +1,5 @@
 import { projectNotFound, type ImportStore } from '@crewboard/app';
-import type { ImportFailure } from '@crewboard/domain';
+import { repositoryUrlText, type ImportFailure } from '@crewboard/domain';
 import { err, ok, type OrgId } from '@crewboard/kernel';
 import type { EventActor, EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
@@ -28,10 +28,13 @@ const runningSql = `SELECT ${importColumns} FROM project_imports
 WHERE org_id = $1 AND project_id = $2 AND status = 'running'`;
 
 const insertSql = `INSERT INTO project_imports
-  (org_id, id, project_id, source, bytes, requested_by, requested_at, expires_at, status, phase)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'running', $9)`;
+  (org_id, id, project_id, source, url, bytes, requested_by, requested_at, expires_at, status, phase)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'running', $10)`;
 
-const savePhaseSql = `UPDATE project_imports SET phase = $3
+const findRunningSql = `SELECT ${importColumns} FROM project_imports
+WHERE org_id = $1 AND id = $2 AND status = 'running'`;
+
+const savePhaseSql = `UPDATE project_imports SET phase = $3, bytes = COALESCE($4, bytes)
 WHERE org_id = $1 AND id = $2 AND status = 'running' RETURNING id`;
 
 const endSql = `UPDATE project_imports SET status = $3, reason = $4, ended_at = $5
@@ -115,8 +118,9 @@ export function importStoreIn(transaction: OrgTransaction, eventStore: EventStor
         await saveFailure(replaced, traceId);
       }
       await runner.query(insertSql, [
-        ...[orgId, attempt.id, attempt.projectId, attempt.source, attempt.bytes],
-        attempt.requestedBy,
+        ...[orgId, attempt.id, attempt.projectId, attempt.source],
+        attempt.source === 'url' ? repositoryUrlText(attempt.url) : null,
+        ...[attempt.bytes, attempt.requestedBy],
         new Date(attempt.requestedAtEpochMs),
         new Date(attempt.expiresAtEpochMs),
         attempt.phase,
@@ -130,8 +134,14 @@ export function importStoreIn(transaction: OrgTransaction, eventStore: EventStor
       );
       return { eventSeq };
     },
-    savePhase: async (importId, phase) => {
-      const saved = await runner.query(savePhaseSql, [orgId, importId, phase]);
+    findRunning: async (importId) => {
+      const [row] = (await runner.query(findRunningSql, [orgId, importId])).rows;
+      const attempt = row === undefined ? undefined : importFrom(row);
+      return attempt?.status === 'running' ? attempt : undefined;
+    },
+    savePhase: async (importId, phase, receivedBytes) => {
+      const values = [orgId, importId, phase, receivedBytes ?? null];
+      const saved = await runner.query(savePhaseSql, values);
       return saved.rows.length === 1;
     },
     saveFailure,

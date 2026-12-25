@@ -1,6 +1,12 @@
-import { failImport, finishImport, reportImportPhase, requestImport } from '@crewboard/app';
+import {
+  failImport,
+  finishImport,
+  readImportSource,
+  reportImportPhase,
+  requestImport,
+} from '@crewboard/app';
 import { createRecordingTracer } from '@crewboard/app/testing';
-import { eventCatalogue, importLifetimeMs } from '@crewboard/domain';
+import { eventCatalogue, importLifetimeMs, type ImportedFrom } from '@crewboard/domain';
 import type { ImportId, OrgId, ProjectId, UserId } from '@crewboard/kernel';
 import {
   createManualClock,
@@ -14,7 +20,7 @@ import {
   startupTimeoutMs,
   type TestPostgres,
 } from '../test-support/postgres.ts';
-import { anImportedProject, anOrganization, aUser } from '../test-support/seed.ts';
+import { anImport, anImportedProject, anOrganization, aUser } from '../test-support/seed.ts';
 import { withOrgTransaction, type OrgTransaction } from '../transaction.ts';
 import { importStoreIn, runningImportIds } from './import-store.ts';
 import { createRepositoryReader } from './repository-reader.ts';
@@ -56,15 +62,14 @@ const depsIn = (transaction: OrgTransaction) => ({
   tracer: createRecordingTracer(),
 });
 
-const request = () =>
+const request = (from: ImportedFrom = { source: 'bundle', bytes: 4_000_000_000 }) =>
   inTransaction((transaction) =>
     requestImport(depsIn(transaction), {
-      ...{ orgId, projectId, source: 'bundle', bytes: 4_000_000_000 },
-      ...{ requestedBy: userId, traceId },
+      ...{ orgId, projectId, from, requestedBy: userId, traceId },
     }),
   );
-async function anAttempt(): Promise<ImportId> {
-  const requested = await request();
+async function anAttempt(from?: ImportedFrom): Promise<ImportId> {
+  const requested = await request(from);
   if (!requested.ok) {
     throw new Error(requested.error.message);
   }
@@ -114,6 +119,44 @@ describe('importStoreIn', () => {
       },
       { type: 'repository.ready', payload: { ...ofProject, initial_commit: commit } },
     ]);
+  });
+
+  it('keeps the address and how much has arrived, and puts neither in an event', async () => {
+    const url = { host: 'git.example.com', path: '/team/project.git' };
+    const importId = await anAttempt({ source: 'url', url, bytes: 0 });
+    const source = () =>
+      inTransaction((transaction) => readImportSource(depsIn(transaction), importId));
+    const report = (receivedBytes?: number) =>
+      inTransaction((transaction) =>
+        reportImportPhase(depsIn(transaction), {
+          ...{ importId, phase: 'fetching' },
+          ...(receivedBytes === undefined ? {} : { receivedBytes }),
+        }),
+      );
+    expect(await report(4_096)).toBe(true);
+    expect(await report()).toBe(true);
+    expect(await source()).toMatchObject({ source: 'url', url, bytes: 4_096 });
+    expect(await finish(importId)).toEqual({ ok: true, value: 'recorded' });
+    expect(await source()).toBeUndefined();
+
+    const recorded = await events();
+    expect(recorded).toMatchObject([
+      { type: 'repository.import_requested', payload: { source: 'url' } },
+      { type: 'repository.ready' },
+    ]);
+    expect(JSON.stringify(recorded)).not.toContain('example.com');
+  });
+
+  it.each([
+    ['a password', 'https://me:example-secret@git.example.com/project'],
+    ['a query', 'https://git.example.com/project?token=example-secret'],
+    ['a fragment', 'https://git.example.com/project#example-secret'],
+    ['another protocol', 'http://git.example.com/project'],
+  ])('cannot hold an address with %s, whatever writes it', async (_name, url) => {
+    const attempt = { orgId, projectId, requestedBy: userId, url };
+    await expect(anImport(postgres.owner, ids, attempt)).rejects.toThrow(
+      'project_imports_url_plain',
+    );
   });
 
   it('lets only one of two requests at once start an attempt', async () => {

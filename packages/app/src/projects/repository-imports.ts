@@ -6,10 +6,10 @@ import {
   decideImport,
   decideImportFailed,
   decideImportSucceeded,
+  type ImportedFrom,
   type ImportFailureReason,
   type ImportInProgress,
   type ImportPhase,
-  type ImportSource,
   type InvalidCommitId,
   type ProjectNotImported,
   type RepositoryAlreadyReady,
@@ -41,14 +41,13 @@ export interface RequestImportDeps {
 export type RequestImportFailure =
   ProjectNotFound | ProjectNotImported | RepositoryAlreadyReady | ImportInProgress;
 
-/** Starts an attempt to import what the person uploaded; the outbox hands it to the worker. */
+/** Starts an attempt to import what the person uploaded or named; the outbox tells the worker. */
 export function requestImport(
   deps: RequestImportDeps,
   input: {
     readonly orgId: OrgId;
     readonly projectId: ProjectId;
-    readonly source: ImportSource;
-    readonly bytes: number;
+    readonly from: ImportedFrom;
     readonly requestedBy: UserId;
     /** The W3C trace ID of the request, recorded on the event. */
     readonly traceId: string;
@@ -71,13 +70,26 @@ export function requestImport(
   });
 }
 
+/** Where a running attempt's repository comes from. Undefined when the attempt has ended. */
+export function readImportSource(
+  deps: { readonly store: ImportStore; readonly tracer: Tracer },
+  importId: ImportId,
+): Promise<ImportedFrom | undefined> {
+  return inUseCaseSpan(deps.tracer, 'readImportSource', () => deps.store.findRunning(importId));
+}
+
 /** Records what the worker is doing. False when the attempt has ended, so its work can stop. */
 export function reportImportPhase(
   deps: { readonly store: ImportStore; readonly tracer: Tracer },
-  input: { readonly importId: ImportId; readonly phase: ImportPhase },
+  input: {
+    readonly importId: ImportId;
+    readonly phase: ImportPhase;
+    /** How much of a repository that is being fetched has arrived. */
+    readonly receivedBytes?: number;
+  },
 ): Promise<boolean> {
   return inUseCaseSpan(deps.tracer, 'reportImportPhase', () =>
-    deps.store.savePhase(input.importId, input.phase),
+    deps.store.savePhase(input.importId, input.phase, input.receivedBytes),
   );
 }
 

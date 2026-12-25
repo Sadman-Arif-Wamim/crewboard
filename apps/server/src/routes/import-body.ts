@@ -3,6 +3,7 @@ import {
   importFailureReasons,
   importFailureText,
   importPhases,
+  repositoryUrlText,
   type RepositoryImport,
 } from '@crewboard/domain';
 import { z } from 'zod';
@@ -14,7 +15,14 @@ export const importAttemptSchema = z.object({
     .enum(importPhases)
     .nullable()
     .describe('What the worker is doing now; null once the import has ended.'),
-  bytes: z.number().int().describe('The size of the uploaded bundle.'),
+  url: z
+    .string()
+    .nullable()
+    .describe('The address it is cloned from; null when it was uploaded as a bundle.'),
+  bytes: z
+    .number()
+    .int()
+    .describe('The size of the uploaded bundle, or how much has been fetched from the address.'),
   reason: z.enum(importFailureReasons).nullable().describe('Why it failed; null unless it did.'),
   message: z.string().nullable().describe('The reason in words for a person.'),
   requested_at: z.string().describe('UTC, ISO 8601.'),
@@ -27,6 +35,7 @@ export function importAttemptBody(attempt: RepositoryImport): z.input<typeof imp
     id: attempt.id,
     status: attempt.status,
     phase: attempt.status === 'running' ? attempt.phase : null,
+    url: attempt.source === 'url' ? repositoryUrlText(attempt.url) : null,
     bytes: attempt.bytes,
     reason: isFailed ? attempt.reason : null,
     message: isFailed ? importFailureText(attempt.reason) : null,

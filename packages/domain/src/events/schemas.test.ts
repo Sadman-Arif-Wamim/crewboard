@@ -95,6 +95,7 @@ const valid = [
   ['project.created', { org_id: orgId, project_id: projectId, created_by: userId }],
   ['repository.ready', { org_id: orgId, project_id: projectId, initial_commit: commit }],
   ['repository.import_requested', { ...attempt, source: 'bundle', requested_by: userId }],
+  ['repository.import_requested', { ...attempt, source: 'url', requested_by: userId }],
   ['repository.import_failed', { ...attempt, reason: 'no_default_branch' }],
   [
     'ticket.created',
@@ -202,6 +203,14 @@ describe('the catalogue event types', () => {
     [
       'project.created',
       { org_id: orgId, project_id: projectId, created_by: userId, key: 'CREW' },
+      'payload',
+    ],
+    [
+      'repository.import_requested',
+      {
+        ...{ ...attempt, source: 'url', requested_by: userId },
+        url: 'https://git.example.com/project',
+      },
       'payload',
     ],
     [

@@ -197,6 +197,7 @@ export type { ImportStore } from './projects/import-ports.ts';
 export {
   failImport,
   finishImport,
+  readImportSource,
   reportImportPhase,
   requestImport,
   type EndedImport,

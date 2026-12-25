@@ -226,21 +226,23 @@ export async function anImport(
     readonly projectId: ProjectId;
     readonly requestedBy: UserId;
     readonly reason?: ImportFailureReason;
+    /** Where it is cloned from; without one, it is an uploaded bundle. */
+    readonly url?: string;
   },
 ): Promise<ImportId> {
   const id = ImportId.generate(ids);
   const reason = attempt.reason ?? null;
   await owner.query(
     `INSERT INTO project_imports (
-       id, org_id, project_id, source, bytes, requested_by, requested_at, expires_at, status, phase,
-       reason, ended_at
+       id, org_id, project_id, source, url, bytes, requested_by, requested_at, expires_at, status,
+       phase, reason, ended_at
      )
      VALUES (
-       $1, $2, $3, 'bundle', 1024, $4, now(), now() + interval '2 hours',
+       $1, $2, $3, CASE WHEN $6::text IS NULL THEN 'bundle' ELSE 'url' END, $6, 1024, $4, now(), now() + interval '2 hours',
        CASE WHEN $5::text IS NULL THEN 'running' ELSE 'failed' END, 'queued', $5,
        CASE WHEN $5::text IS NULL THEN NULL ELSE now() END
      )`,
-    [id, attempt.orgId, attempt.projectId, attempt.requestedBy, reason],
+    [id, attempt.orgId, attempt.projectId, attempt.requestedBy, reason, attempt.url ?? null],
   );
   return id;
 }

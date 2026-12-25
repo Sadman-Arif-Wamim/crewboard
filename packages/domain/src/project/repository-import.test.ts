@@ -5,6 +5,7 @@ import {
   createSeededRandom,
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
+import type { ImportedFrom } from './import-url.ts';
 import {
   decideImport,
   decideImportFailed,
@@ -25,19 +26,25 @@ const ids = createSeededIdGenerator(clock, createSeededRandom(51));
 const orgId = OrgId.generate(ids);
 const projectId = ProjectId.generate(ids);
 const requestedBy = UserId.generate(ids);
-const input = { orgId, projectId, source: 'bundle', bytes: 1_024, requestedBy } as const;
+const from = { source: 'bundle', bytes: 1_024 } as const;
+const input = { orgId, projectId, requestedBy };
 const waiting: ImportableProject = {
   origin: { kind: 'import' },
   isRepositoryReady: false,
   running: undefined,
 };
 
-function request(project: ImportableProject = waiting, nowEpochMs = startEpochMs) {
-  return decideImport({ clock: { nowEpochMs: () => nowEpochMs }, ids }, project, input);
+function request(
+  project: ImportableProject = waiting,
+  nowEpochMs = startEpochMs,
+  source: ImportedFrom = from,
+) {
+  const deps = { clock: { nowEpochMs: () => nowEpochMs }, ids };
+  return decideImport(deps, project, { ...input, from: source });
 }
 
-function aRunningImport() {
-  const decided = request();
+function aRunningImport(source: ImportedFrom = from) {
+  const decided = request(waiting, startEpochMs, source);
   if (!decided.ok) {
     throw new Error('Expected the import to be allowed.');
   }
@@ -54,6 +61,7 @@ describe('decideImport', () => {
       value: {
         attempt: {
           ...input,
+          ...from,
           id,
           status: 'running',
           phase: 'queued',
@@ -109,7 +117,7 @@ describe('ending an import', () => {
 
   it('keeps what was asked for, and drops what only a running attempt has', () => {
     const running = aRunningImport();
-    const base = { ...input, id: running.id, requestedAtEpochMs: startEpochMs };
+    const base = { ...input, ...from, id: running.id, requestedAtEpochMs: startEpochMs };
     const endedAtEpochMs = startEpochMs + 5_000;
 
     expect(decideImportSucceeded(later, running)).toEqual({
@@ -126,6 +134,24 @@ describe('ending an import', () => {
         payload: { orgId, projectId, importId: running.id, reason: 'damaged' },
       },
     });
+  });
+});
+
+describe('an import from a URL', () => {
+  const url = { host: 'git.example.com', path: '/team/project.git' };
+
+  it('keeps the address on the attempt, and out of every event', () => {
+    const decided = request(waiting, startEpochMs, { source: 'url', url, bytes: 0 });
+    if (!decided.ok) {
+      throw new Error('Expected the import to be allowed.');
+    }
+    const { attempt, event } = decided.value;
+    expect(attempt).toMatchObject({ source: 'url', url, bytes: 0, phase: 'queued' });
+    expect(event.payload.source).toBe('url');
+    const failure = decideImportFailed({ clock }, attempt, 'host_unreachable');
+    expect(failure.attempt).toMatchObject({ source: 'url', url, reason: 'host_unreachable' });
+    expect(decideImportSucceeded({ clock }, attempt)).toMatchObject({ source: 'url', url });
+    expect(JSON.stringify([event, failure.event])).not.toContain('example.com');
   });
 });
 

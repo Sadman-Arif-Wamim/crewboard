@@ -1,4 +1,4 @@
-// Importing a repository a person already has into a project (ADR 0051). Each try is an attempt of its
+// Importing a repository a person already has into a project (ADRs 0051 and 0053). Each try is an attempt of its
 // own, so a failed one can be followed by another. A project has at most one attempt running, and
 // none once its repository is ready.
 import {
@@ -14,14 +14,15 @@ import {
   type Result,
   type UserId,
 } from '@crewboard/kernel';
+import type { ImportedFrom } from './import-url.ts';
 import type { RepositoryOrigin } from './starting-point.ts';
 
 /** Where an import's repository comes from. */
-export const importSources = ['bundle'] as const;
-export type ImportSource = (typeof importSources)[number];
+export const importSources = ['bundle', 'url'] as const satisfies readonly ImportedFrom['source'][];
+export type ImportSource = ImportedFrom['source'];
 
-/** What the worker is doing with a running import, in this order. */
-export const importPhases = ['queued', 'unpacking', 'checking', 'finishing'] as const;
+/** What the worker is doing with a running import, in this order. A URL is fetched, a file unpacked. */
+export const importPhases = ['queued', 'fetching', 'unpacking', 'checking', 'finishing'] as const;
 export type ImportPhase = (typeof importPhases)[number];
 
 /** The most files, and the most folders, `main` may hold: a tiny repository can list millions. */
@@ -43,13 +44,27 @@ const failureTexts = {
   not_a_bundle: `This file is not a git bundle. Make one with ${makeBundle}.`,
   no_default_branch: `This bundle doesn’t say which branch is the default. Make it again with ${makeBundle}.`,
   incomplete_history: `This bundle holds only part of the history. Make it again with ${makeBundle}.`,
-  shallow_history: `This bundle was made from a shallow clone. Run \`git fetch --unshallow\` there, then ${makeBundle}.`,
+  shallow_history:
+    'This repository comes from a shallow clone, so part of its history is missing. Run `git fetch --unshallow` there, then import it again.',
   unsupported_object_format:
     'This repository uses SHA-256 commit IDs. crewboard supports only SHA-1, git’s default.',
   damaged: 'git found a damaged or unsafe object in this repository.',
   too_large: 'This repository is larger than this server accepts.',
   too_many_files: `This repository’s default branch has more than ${maxImportedFiles.toLocaleString('en-US')} files or folders.`,
   files_too_large: 'The files on this repository’s default branch take more than 2 GiB in total.',
+  url_imports_off: 'This server imports git bundles only, not addresses.',
+  host_not_allowed:
+    'This server doesn’t import from that host. An operator can add it to CREWBOARD_IMPORT_ALLOWED_HOSTS.',
+  host_not_found: 'The host’s name could not be looked up. Check the address, then try again.',
+  address_not_allowed:
+    'The host’s name leads to an address outside the public internet, which crewboard never connects to.',
+  host_unreachable:
+    'No secure connection to the host could be made, or it was too slow or broke off. Try again later.',
+  redirected:
+    'The host redirects this address to another one, which crewboard doesn’t follow. Use the repository’s exact clone address, which often ends in .git.',
+  repository_unavailable:
+    'The host has no public repository at this address. Check that it can be cloned without signing in.',
+  empty_repository: 'There is no git repository with commits at this address.',
   timed_out: 'The import took longer than this server allows.',
   replaced: 'This attempt stopped without finishing, and a new one replaced it.',
   server_fault: 'Something went wrong on the server. Try again.',
@@ -64,34 +79,31 @@ export function importFailureText(reason: ImportFailureReason): string {
   return failureTexts[reason];
 }
 
-interface ImportBase {
+type ImportBase = ImportedFrom & {
   readonly id: ImportId;
   readonly orgId: OrgId;
   readonly projectId: ProjectId;
-  readonly source: ImportSource;
-  /** The size of what was uploaded. */
-  readonly bytes: number;
   readonly requestedBy: UserId;
   readonly requestedAtEpochMs: number;
-}
+};
 
-export interface RunningImport extends ImportBase {
+export type RunningImport = ImportBase & {
   readonly status: 'running';
   readonly phase: ImportPhase;
   /** From then on, another attempt may replace this one. */
   readonly expiresAtEpochMs: number;
-}
+};
 
-export interface SucceededImport extends ImportBase {
+export type SucceededImport = ImportBase & {
   readonly status: 'succeeded';
   readonly endedAtEpochMs: number;
-}
+};
 
-export interface FailedImport extends ImportBase {
+export type FailedImport = ImportBase & {
   readonly status: 'failed';
   readonly reason: ImportFailureReason;
   readonly endedAtEpochMs: number;
-}
+};
 
 export type RepositoryImport = RunningImport | SucceededImport | FailedImport;
 
@@ -113,7 +125,7 @@ export type ImportRequested = ImportEventOf<
 >;
 export type ImportFailed = ImportEventOf<'ImportFailed', { readonly reason: ImportFailureReason }>;
 
-/** What cannot be imported, and why, in words for the person who tried. */
+/** What cannot be imported, and why, in words for the person who tried. Never holds an address. */
 export interface ImportRefused extends DomainError<'ImportRefused'> {
   readonly reason: ImportFailureReason;
 }
@@ -187,10 +199,18 @@ export interface ImportDecision {
   readonly replaced: ImportFailure | undefined;
 }
 
+/** Where the repository comes from, without the rest of what `from` holds. */
+function sourceOf(from: ImportedFrom): ImportedFrom {
+  const { bytes } = from;
+  return from.source === 'url'
+    ? { source: from.source, url: from.url, bytes }
+    : { source: from.source, bytes };
+}
+
 /** What of a running attempt stays once it has ended. */
 function lasting(attempt: RunningImport): ImportBase {
-  const { id, orgId, projectId, source, bytes, requestedBy, requestedAtEpochMs } = attempt;
-  return { id, orgId, projectId, source, bytes, requestedBy, requestedAtEpochMs };
+  const { id, orgId, projectId, requestedBy, requestedAtEpochMs } = attempt;
+  return { ...sourceOf(attempt), id, orgId, projectId, requestedBy, requestedAtEpochMs };
 }
 
 /** Ends a running attempt as failed. */
@@ -230,8 +250,7 @@ export function decideImport(
   input: {
     readonly orgId: OrgId;
     readonly projectId: ProjectId;
-    readonly source: ImportSource;
-    readonly bytes: number;
+    readonly from: ImportedFrom;
     readonly requestedBy: UserId;
   },
 ): Result<ImportDecision, ImportInProgress | RepositoryAlreadyReady | ProjectNotImported> {
@@ -256,11 +275,11 @@ export function decideImport(
     });
   }
   const id = ImportId.generate(deps.ids);
-  const { orgId, projectId, source, requestedBy } = input;
+  const { orgId, projectId, from, requestedBy } = input;
   return ok({
     attempt: {
-      ...input,
-      id,
+      ...sourceOf(from),
+      ...{ id, orgId, projectId, requestedBy },
       status: 'running',
       phase: 'queued',
       requestedAtEpochMs: now,
@@ -270,7 +289,7 @@ export function decideImport(
       type: 'ImportRequested',
       version: 1,
       occurredAtEpochMs: now,
-      payload: { orgId, projectId, importId: id, source, requestedBy },
+      payload: { orgId, projectId, importId: id, source: from.source, requestedBy },
     },
     replaced: running === undefined ? undefined : decideImportFailed(deps, running, 'replaced'),
   });

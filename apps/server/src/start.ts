@@ -86,7 +86,8 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
   });
   const feedHub = createFeedHub();
   const progressHub = createFeedHub();
-  const { reposDir, bundles, maxBranchBytes, maxImportBytes, diffs } = config.repositories;
+  const { reposDir, bundles, maxBranchBytes, maxImportBytes, importHosts, diffs } =
+    config.repositories;
   // git never runs longer than a whole bundle build may.
   const git = createGit({ timeoutMs: bundles.buildTimeoutMs, host: process.env });
   const bundleTempDir = await createBundleTempDir();
@@ -136,6 +137,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         importStoreIn: (transaction) => importStoreIn(transaction, eventStore),
         importUploads: createImportUploads({ reposDir }),
         maxImportBytes,
+        importHosts,
         repositoryReader: createRepositoryReader({ pool: lazyPool }),
         exporter: createRepositoryExporter({
           ...{ git, reposDir, tempDir: bundleTempDir, slots: gitSlots, log: gitLog },
