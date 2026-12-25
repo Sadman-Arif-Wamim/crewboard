@@ -11,6 +11,7 @@ import {
   deliverOutboxBatch,
   outboxBacklog,
   outboxLagSeconds,
+  runningImportIds,
   startOutboxNotifications,
   waitForSafeDatabaseRole,
   type OutboxConsumer,
@@ -28,6 +29,7 @@ import {
 } from '@crewboard/telemetry';
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
+import { createImportActivities, importStepsInPostgres } from './activities/import-activities.ts';
 import {
   createPipelineActivities,
   pipelineStepsInPostgres,
@@ -42,9 +44,11 @@ import {
 } from './activities/repository-activities.ts';
 import type { WorkerConfig } from './config.ts';
 import { startHealthServer, type HealthServer } from './health.ts';
+import { createLimiter } from './limiter.ts';
 import { coreLogLevel, createLogger, toTemporalLogger } from './logger.ts';
 import { startOutboxDispatcher, type RunningDispatcher } from './outbox-dispatcher.ts';
-import { startProgressRetention, type RunningProgressRetention } from './progress-retention.ts';
+import { startPeriodic } from './periodic.ts';
+import { startProgressRetention } from './progress-retention.ts';
 import { outboxLagReader } from './outbox-lag.ts';
 import { reviewSignaller } from './pipelines/review-signaller.ts';
 import { pipelineStarter } from './pipelines/pipeline-starter.ts';
@@ -53,6 +57,15 @@ import { readMainCommit, readPipeline } from './pipelines/read-pipeline.ts';
 import { stageJobCompleter } from './pipelines/stage-job-completer.ts';
 import { shutDown, type ShutdownOutcome } from './shutdown.ts';
 import { createRepository, seedsDir } from './repositories/create-repository.ts';
+import {
+  discardImportFiles,
+  placeImport,
+  prepareImport,
+  removeUnrecordedRepository,
+  type ImportTarget,
+} from './repositories/import-repository.ts';
+import { importStarter } from './repositories/import-starter.ts';
+import { sweepImportFiles } from './repositories/import-sweep.ts';
 import { projectMain } from './repositories/merge-commit.ts';
 import { createGit } from '@crewboard/git';
 import { checkRepositoriesDir } from './repositories/repos-dir.ts';
@@ -62,6 +75,11 @@ import { workflowSource } from './workflow-source.ts';
 
 /** Time beyond the activities' grace period for the worker to wind down and the connection to close. */
 const closeMarginMs = 5_000;
+
+/** How many imports one worker prepares at once: each may use a core and disk for minutes. */
+const maxConcurrentImports = 2;
+
+const hourMs = 60 * 60 * 1_000;
 
 export async function startWorker(config: WorkerConfig, telemetry: Telemetry): Promise<void> {
   const {
@@ -77,6 +95,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     outbox,
     progressRetentionDays,
     repositories,
+    imports,
   } = config;
 
   const logger = createLogger({ level: logLevel });
@@ -236,8 +255,15 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     pipelineStarter({ client, taskQueue, tracer }),
     reviewSignaller({ client }),
     plannerStarter({ client, taskQueue }),
+    importStarter({ client, taskQueue }),
   ];
   const dispatcherRuns = outboxConsumers.length > 0;
+
+  const importDeps = {
+    git: createGit({ timeoutMs: imports.timeoutMs, host: process.env }),
+    reposDir: repositories.dir,
+    maxBytes: imports.maxBytes,
+  };
 
   let worker: Worker;
   try {
@@ -271,6 +297,18 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
             ids: systemIdGenerator,
             tracer,
           }),
+        }),
+        ...createImportActivities({
+          files: {
+            prepare: (target, onPhase, signal) =>
+              prepareImport(importDeps, target, onPhase, signal),
+            place: (target: ImportTarget) => placeImport(importDeps, target),
+            removeUnrecorded: (target) => removeUnrecordedRepository(importDeps, target),
+            discard: (target) => discardImportFiles(importDeps, target),
+          },
+          steps: importStepsInPostgres({ pool, eventStore, clock: systemClock, tracer }),
+          limiter: createLimiter(maxConcurrentImports),
+          timeoutMs: imports.timeoutMs,
         }),
         ...createRepositoryActivities({
           createRepository: (request, signal) =>
@@ -365,7 +403,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
   }
 
   // Every worker instance runs it; the database function skips rows another is clearing (ADR 0042).
-  const progressRetention: RunningProgressRetention = startProgressRetention(
+  const progressRetention = startProgressRetention(
     {
       deleteBatch: (options) => deleteOldRunProgress(pool, options),
       clock: systemClock,
@@ -376,6 +414,28 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
   );
   logger.info({ retention_days: progressRetentionDays }, 'old run progress is deleted hourly');
 
+  const importSweep = startPeriodic(
+    {
+      run: async (signal) => {
+        const removed = await sweepImportFiles(
+          {
+            reposDir: repositories.dir,
+            runningImports: (orgId, stop) =>
+              runningImportIds(pool, orgId, AbortSignal.any([stop, AbortSignal.timeout(30_000)])),
+            clock: systemClock,
+          },
+          signal,
+        );
+        if (removed.uploads + removed.scratch > 0) {
+          logger.info(removed, 'removed files that imports left behind');
+        }
+      },
+      sleep: (durationMs, signal) => sleep(durationMs, undefined, { signal }),
+      log: logger,
+    },
+    { name: 'import sweep', intervalMs: hourMs },
+  );
+
   let shutdown: Promise<ShutdownOutcome> | undefined;
 
   function onSignal(signal: NodeJS.Signals): void {
@@ -385,7 +445,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     logger.info({ signal }, 'shutting down');
     shutdown = shutDown(
       {
-        stopProgressRetention: () => progressRetention.stop(),
+        stopCleanups: () => Promise.all([progressRetention.stop(), importSweep.stop()]),
         stopNotifications: () => notifications?.stop() ?? Promise.resolve(),
         stopDispatcher: () => dispatcher?.stop() ?? Promise.resolve(),
         closeClient: () => clientConnection.close(),

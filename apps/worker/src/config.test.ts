@@ -23,6 +23,7 @@ describe('parseConfig', () => {
         outbox: { pollIntervalMs: 5_000, drainTimeoutMs: 2_000 },
         progressRetentionDays: 180,
         repositories: { dir: reposDir, gitTimeoutMs: 30_000 },
+        imports: { maxBytes: 512 * 1024 * 1024, timeoutMs: 600_000 },
       },
     });
   });
@@ -43,6 +44,8 @@ describe('parseConfig', () => {
       CREWBOARD_OUTBOX_DRAIN_TIMEOUT_MS: '1500',
       CREWBOARD_REPOS_DIR: '/srv/example/repos',
       CREWBOARD_GIT_TIMEOUT_MS: '4000',
+      CREWBOARD_IMPORT_MAX_BYTES: '1048576',
+      CREWBOARD_IMPORT_TIMEOUT_MS: '60000',
       CREWBOARD_PROGRESS_RETENTION_DAYS: '30',
       UNRELATED: 'ignored',
     });
@@ -61,6 +64,7 @@ describe('parseConfig', () => {
         outbox: { pollIntervalMs: 250, drainTimeoutMs: 1500 },
         progressRetentionDays: 30,
         repositories: { dir: '/srv/example/repos', gitTimeoutMs: 4000 },
+        imports: { maxBytes: 1_048_576, timeoutMs: 60_000 },
       },
     });
   });
@@ -78,11 +82,16 @@ describe('parseConfig', () => {
       CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS: '0',
       CREWBOARD_REPOS_DIR: 'repos',
       CREWBOARD_GIT_TIMEOUT_MS: '0',
+      // More than a runner could fetch once the project has grown a little.
+      CREWBOARD_IMPORT_MAX_BYTES: '1073741824',
+      CREWBOARD_IMPORT_TIMEOUT_MS: '7200000',
     });
     expect(config.ok ? [] : config.error.issues.map((issue) => issue.variable).sort()).toEqual([
       'CREWBOARD_DATABASE_STARTUP_TIMEOUT_MS',
       'CREWBOARD_DATABASE_URL',
       'CREWBOARD_GIT_TIMEOUT_MS',
+      'CREWBOARD_IMPORT_MAX_BYTES',
+      'CREWBOARD_IMPORT_TIMEOUT_MS',
       'CREWBOARD_LOG_LEVEL',
       'CREWBOARD_REPOS_DIR',
       'CREWBOARD_SHUTDOWN_TIMEOUT_MS',

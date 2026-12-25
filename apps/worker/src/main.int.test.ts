@@ -223,6 +223,7 @@ describe('worker process', () => {
               'pipeline-starter',
               'review-signaller',
               'planner-starter',
+              'import-starter',
             ],
           },
         );
