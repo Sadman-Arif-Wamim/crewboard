@@ -230,7 +230,10 @@ describe('a ticket’s pipeline in Postgres', () => {
         ),
       ).waiting;
 
-    // No runner is paired, so it waits for one with the role's engine.
+    // The organization's own runner can start no engine, so the job waits for one that can.
+    await postgres.owner.query(`UPDATE runners SET engines = '{}' WHERE org_id = $1`, [
+      ticket.orgId,
+    ]);
     expect(await waited()).toEqual({ waitedMs: 60_000, waitingFor: { engines: ['sim'] } });
     expect(await shown()).toEqual(new Map([[ticket.ticketId, ['sim']]]));
 
