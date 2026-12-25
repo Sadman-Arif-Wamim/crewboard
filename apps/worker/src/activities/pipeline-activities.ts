@@ -6,6 +6,7 @@ import {
   giveUpMerge,
   mergeTicket,
   openTicketReview,
+  readStageWait,
   startAttemptAfterConflict,
   startStageAttempt,
   type ApprovedCommit,
@@ -17,6 +18,7 @@ import {
   type PipelineDeps,
   type PipelineRole,
   type SentBack,
+  type StageWait,
   type StartedAttempt,
   type TicketPosition,
   type Tracer,
@@ -115,6 +117,13 @@ export interface OpenReviewRequest extends TicketRef {
   readonly baseCommit: CommitId;
 }
 
+/** A stage of a run whose wait for runners is asked for. */
+export interface StageWaitRequest {
+  readonly orgId: OrgId;
+  readonly runId: RunId;
+  readonly stage: string;
+}
+
 type Step<Request, Value, Failure> = (
   request: Request,
   signal: AbortSignal,
@@ -137,6 +146,7 @@ export interface PipelineSteps {
   >;
   readonly blockTicket: Step<BlockTicketRequest, TicketPosition, DomainError<string>>;
   readonly openReview: Step<OpenReviewRequest, Review, DomainError<string>>;
+  readonly readWait: (request: StageWaitRequest, signal: AbortSignal) => Promise<StageWait>;
 }
 
 /** What sent the work back to this attempt: a check's job, or a person's review. */
@@ -202,6 +212,17 @@ export function pipelineStepsInPostgres(deps: {
     giveUpMerge: step(giveUpMerge),
     blockTicket: step(blockTicket),
     openReview: step(openTicketReview),
+    readWait: (request, signal) =>
+      withOrgTransaction(
+        pool,
+        request.orgId,
+        (transaction) =>
+          readStageWait(
+            { clock, tracer, store: pipelineStoreIn(transaction, eventStore) },
+            request,
+          ),
+        { signal },
+      ),
   };
 }
 
@@ -313,6 +334,10 @@ export function createPipelineActivities({ readPipeline, steps, random }: Pipeli
       }
       return stageReport(started.jobId, started.verdict);
     },
+
+    /** How long the stage's jobs have waited for runners, and what the last one waits for. */
+    readStageWait: (request: StageWaitRequest): Promise<StageWait> =>
+      steps.readWait(request, signal()),
 
     /** Marks the ticket done, on a person's approval. */
     finishTicket: async (request: FinishTicketRequest): Promise<TicketPosition> =>

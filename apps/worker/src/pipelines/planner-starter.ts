@@ -1,6 +1,6 @@
 // Starts a brief's planning when a person submits it (ADR 0037).
 import type { OutboxConsumer } from '@crewboard/db';
-import { eventCatalogue } from '@crewboard/domain';
+import { eventCatalogue, stageWaitMs } from '@crewboard/domain';
 import { WorkflowExecutionAlreadyStartedError, type Client } from '@temporalio/client';
 import type { planBrief } from '../workflows/plan-brief.ts';
 
@@ -33,7 +33,12 @@ export function plannerStarter(deps: {
             workflowId: `brief-${briefId}`,
             workflowIdConflictPolicy: 'USE_EXISTING',
             workflowIdReusePolicy: 'REJECT_DUPLICATE',
-            args: [{ orgId: transaction.orgId, projectId, briefId, traceId: event.traceId }],
+            args: [
+              {
+                ...{ orgId: transaction.orgId, projectId, briefId, traceId: event.traceId },
+                waitMs: stageWaitMs,
+              },
+            ],
           }),
         );
       } catch (error) {

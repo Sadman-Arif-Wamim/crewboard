@@ -3,7 +3,7 @@
 // through timers. The ticket's status changes only in the application's use cases, which the
 // activities call (architecture rule 1).
 import type { PipelineRole, TicketPosition } from '@crewboard/app';
-import type { CommitId } from '@crewboard/domain';
+import { attemptTimeoutMs, type CommitId } from '@crewboard/domain';
 import {
   assertNever,
   createIdGenerator,
@@ -34,6 +34,7 @@ import type {
   SettledMerge,
   TicketRef,
 } from '../activities/pipeline-activities.ts';
+import { stageFailureWords } from '../pipelines/failure-words.ts';
 import type {
   PlannedAgentStage,
   PlannedHumanStage,
@@ -41,6 +42,7 @@ import type {
   PlannedStage,
   StageReport,
 } from '../pipelines/planned-stages.ts';
+import { separateWaitPatch, waitedOutWords, withinWait } from './stage-wait.ts';
 
 /** What starts a ticket's pipeline: plain JSON, parsed here. */
 export interface TicketPipelineInput {
@@ -109,7 +111,7 @@ const boardRetry = {
 
 // A fault, such as Postgres being away, is retried for as long as it lasts: a ticket must not be
 // left in a stage its pipeline has finished. Refusals are thrown as non-retryable.
-const { enterTicketStage, finishTicket, blockTicket, openReview } =
+const { enterTicketStage, finishTicket, blockTicket, openReview, readStageWait } =
   proxyActivities<PipelineActivities>({
     startToCloseTimeout: '30 seconds',
     retry: boardRetry,
@@ -196,7 +198,15 @@ function retryOf(retry: PlannedAgentStage['retry']) {
   };
 }
 
-/** Runs a stage's attempts; a stage that fails them all blocks the ticket. */
+/** How many attempts failed: all the policy allows, or one that no other could better. */
+function failedAttempts(error: ActivityFailure, retry: PlannedAgentStage['retry']): number {
+  return error.retryState === 'MAXIMUM_ATTEMPTS_REACHED' ? retry.maxAttempts : 1;
+}
+
+/**
+ * Runs a stage's attempts; a stage that fails them all, or that no runner takes in time, blocks the
+ * ticket.
+ */
 async function runStage(
   ticket: TicketRef,
   stage: PlannedAgentStage,
@@ -209,21 +219,37 @@ async function runStage(
   },
 ): Promise<StageReport> {
   const { retry, timeoutMs, name, role } = stage;
+  // The wait is the timer's to end, and the run its runner's: this only ends what both missed.
+  const waitMs =
+    stage.waitMs !== undefined && patched(separateWaitPatch) ? stage.waitMs : undefined;
   const { runAgentStage } = proxyActivities<PipelineActivities>({
-    startToCloseTimeout: timeoutMs,
+    startToCloseTimeout: waitMs === undefined ? timeoutMs : attemptTimeoutMs(waitMs),
     retry: retryOf(retry),
   });
+  const attempts = () => runAgentStage({ ...ticket, ...work, stage: name, role });
   try {
-    return await runAgentStage({ ...ticket, ...work, stage: name, role });
+    if (waitMs === undefined) {
+      return await attempts();
+    }
+    const { orgId } = ticket;
+    const ended = await withinWait(
+      waitMs,
+      () => readStageWait({ orgId, runId: work.runId, stage: name }),
+      attempts,
+    );
+    if (ended.kind === 'waited-out') {
+      throw new Blocked(waitedOutWords(name, waitMs, ended.engines));
+    }
+    return ended.value;
   } catch (error) {
     if (!(error instanceof ActivityFailure) || refusalOf(error) !== undefined) {
       throw error;
     }
     if (error.cause instanceof TimeoutFailure) {
-      throw new Blocked(`The stage "${name}" did not finish in time.`);
+      throw new Blocked(`The ${name} stage did not finish in time.`);
     }
     if (error.cause instanceof ApplicationFailure) {
-      throw new Blocked(`The stage "${name}" failed: ${error.cause.message}`);
+      throw new Blocked(stageFailureWords(name, error.cause.message, failedAttempts(error, retry)));
     }
     throw error;
   }

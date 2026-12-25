@@ -201,7 +201,11 @@ describe('ticketPipeline', { timeout: 30_000 }, () => {
       results: Array.from({ length: 3 }, () => failedFor('agent_failed')),
     });
 
-    expect(outcome).toEqual({ kind: 'blocked', reason: 'The stage "build" failed: agent_failed' });
+    expect(outcome).toEqual({
+      kind: 'blocked',
+      reason:
+        'The build stage failed 3 times, the last time because its agent could not do the work.',
+    });
     expect(pipeline.attempts).toHaveLength(3);
     // The waits before the second and third attempts: 10 and 20 seconds.
     expect(timeline.durationMs).toBeGreaterThanOrEqual(30_000);
@@ -210,7 +214,8 @@ describe('ticketPipeline', { timeout: 30_000 }, () => {
   it('does not retry a failure that another attempt would only repeat', async () => {
     const { pipeline, outcome } = await run({ results: [failedFor('invalid_job')] });
 
-    expect(outcome).toMatchObject({ kind: 'blocked' });
+    const reason = 'The build stage failed because the runner could not read the job.';
+    expect(outcome).toEqual({ kind: 'blocked', reason });
     expect(pipeline.attempts).toHaveLength(1);
   });
 
@@ -239,7 +244,7 @@ describe('ticketPipeline', { timeout: 30_000 }, () => {
       results: ['silent', 'silent', 'silent'],
     });
 
-    const reason = 'The stage "build" did not finish in time.';
+    const reason = 'The build stage did not finish in time.';
     expect(outcome).toEqual({ kind: 'blocked', reason });
     expect([...pipeline.jobs.values()].map((job) => job.status)).toEqual([
       'abandoned',
