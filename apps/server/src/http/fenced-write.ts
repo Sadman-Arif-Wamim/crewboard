@@ -5,12 +5,6 @@
 // StaleLease and changes nothing. Reads are registered with `fencedRunnerRead`, whose handler
 // checks the same claim before it answers anything. `registerFencedWriteGuard` refuses, at
 // startup, any route under a job's path registered another way.
-import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
-import { Transform } from 'node:stream';
 import { unknownJob, type FencedWrite } from '@crewboard/app';
 import { parseFencingToken, type RunnerUnauthenticated } from '@crewboard/domain';
 import { StageJobId, type Result } from '@crewboard/kernel';
@@ -29,6 +23,7 @@ import {
   type WriteResponse,
   type WriteRouteOptions,
 } from './idempotency.ts';
+import { acceptUploads } from './streamed-upload.ts';
 import { isFencedHandler, registerFencedHandler } from './write-registry.ts';
 
 /** Every route under a stage job's path, `/v1/orgs/:org_id/stage-jobs/:job_id/...`. */
@@ -71,6 +66,11 @@ export interface FencedReadOptions {
   readonly summary: string;
   readonly description: string;
   readonly tags: readonly string[];
+  /**
+   * The answer is a file the server builds first, so it may take longer than a request may run. The
+   * request's signal then has no timeout, and the handler bounds each of its own steps.
+   */
+  readonly streaming?: true;
   /** OpenAPI responses, beside the 401, 404 and 409 every fenced read can answer. */
   readonly response: Readonly<Record<number, unknown>>;
   readonly handler: (input: {
@@ -136,6 +136,7 @@ export function fencedRunnerRead(
     {
       // A HEAD route would reach the job without a handler registered as fenced.
       exposeHeadRoute: false,
+      ...(options.streaming === undefined ? {} : { config: { streaming: options.streaming } }),
       schema: {
         summary: options.summary,
         description: options.description,
@@ -238,25 +239,10 @@ export interface FencedUploadOptions extends Omit<
   ) => Promise<WriteResponse>;
 }
 
-/** An error Fastify answers with its status, for a body the upload parser refuses. */
-class UploadRefused extends Error {
-  readonly statusCode: number;
-  readonly code: string;
-
-  constructor(statusCode: number, code: string, message: string) {
-    super(message);
-    this.statusCode = statusCode;
-    this.code = code;
-  }
-}
-
 /**
  * Registers a runner's upload on a stage job it holds: a PUT whose body is a file, such as a git
  * bundle, with the fencing token in the Crewboard-Fencing-Token header. Like every write it takes
- * an Idempotency-Key. The body is streamed to the server's temporary folder under a size cap
- * while its SHA-256 is taken, and that digest and size stand for the body in the request's
- * fingerprint, so a retry of the same file under the same key replays. The file is removed once
- * the response is sent or the client goes away, whatever the handler did.
+ * an Idempotency-Key. The body waits in the server's temporary folder (streamed-upload.ts).
  */
 export function fencedRunnerUpload(
   app: FastifyInstance,
@@ -266,50 +252,7 @@ export function fencedRunnerUpload(
   if (!jobPath.test(options.url)) {
     throw new Error(`${options.url} is not under a stage job's path, /stage-jobs/:job_id/.`);
   }
-  const saved = new WeakMap<FastifyRequest, string>();
-  const remove = async (request: FastifyRequest) => {
-    const path = saved.get(request);
-    if (path !== undefined) {
-      saved.delete(request);
-      await rm(path, { force: true });
-    }
-  };
-  app.addHook('onResponse', remove);
-  app.addHook('onRequestAbort', remove);
-  app.addContentTypeParser(options.contentType, (request, payload, done) => {
-    const declared = Number(request.headers['content-length']);
-    if (Number.isFinite(declared) && declared > options.maxBytes) {
-      done(new UploadRefused(413, options.tooLarge.code, options.tooLarge.detail), undefined);
-      return;
-    }
-    const path = join(options.tempDir, `upload-${randomUUID()}`);
-    saved.set(request, path);
-    const hash = createHash('sha256');
-    let bytes = 0;
-    const counted = new Transform({
-      transform(chunk: Buffer, _encoding, callback) {
-        bytes += chunk.length;
-        if (bytes > options.maxBytes) {
-          callback(new UploadRefused(413, options.tooLarge.code, options.tooLarge.detail));
-          return;
-        }
-        hash.update(chunk);
-        callback(null, chunk);
-      },
-    });
-    pipeline(payload, counted, createWriteStream(path, { flags: 'wx', mode: 0o600 })).then(
-      () => {
-        done(null, `sha256=${hash.digest('hex')};bytes=${String(bytes)}`);
-      },
-      async (error: unknown) => {
-        await remove(request);
-        done(
-          error instanceof Error ? error : new Error('The upload could not be saved.'),
-          undefined,
-        );
-      },
-    );
-  });
+  const uploadOf = acceptUploads(app, { ...options, folderOf: () => options.tempDir });
 
   writeRoute(app, deps, {
     ...options,
@@ -328,7 +271,7 @@ export function fencedRunnerUpload(
       const token = parseFencingToken(
         fencedReadHeaders.parse(input.request.headers)[fencingTokenHeader],
       );
-      const bodyPath = saved.get(input.request);
+      const bodyPath = uploadOf(input.request)?.path;
       if (principal.kind !== 'runner' || !token.ok || bodyPath === undefined) {
         throw new Error('A fenced upload ran without a runner, a valid token or its saved body.');
       }

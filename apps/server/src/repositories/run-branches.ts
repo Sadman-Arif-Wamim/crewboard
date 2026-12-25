@@ -4,7 +4,7 @@
 //
 // `writeRunBranch` is the server's only write to a project repository. It refuses any ref outside
 // `refs/heads/crewboard/`, so no bug elsewhere can move `main` or any other ref.
-import { open, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   parseCommitId,
@@ -21,6 +21,7 @@ import {
   GitOutputTooLarge,
   maxRawDiffBytes,
   rawDiffArguments,
+  readBundleHeader,
   repositoryPath,
   type Git,
 } from '@crewboard/git';
@@ -56,9 +57,6 @@ export const maxRunBranchCommits = 1000;
 
 /** The ref a scratch repository holds the pushed tip under while it is checked. */
 const incomingRef = 'refs/crewboard/incoming';
-
-/** The most a bundle's header may take before its pack starts. */
-const maxHeaderBytes = 64 * 1024;
 
 export interface RunBranchLimits {
   /** How long one import may run before git is stopped. */
@@ -129,50 +127,6 @@ export async function writeRunBranch(
   if (written.trim() !== input.tip) {
     throw new Error('The run’s branch does not point at the commit just written.');
   }
-}
-
-/** What a bundle's header lists: the commits it needs, and the refs it carries. */
-interface BundleHeader {
-  readonly prerequisites: readonly string[];
-  readonly refs: readonly { readonly commit: string; readonly ref: string }[];
-}
-
-/** Reads a bundle's header, or undefined if the file does not start with one. */
-async function readBundleHeader(path: string): Promise<BundleHeader | undefined> {
-  const file = await open(path, 'r');
-  let text: string;
-  try {
-    const buffer = Buffer.alloc(maxHeaderBytes);
-    const { bytesRead } = await file.read(buffer, 0, maxHeaderBytes, 0);
-    text = buffer.subarray(0, bytesRead).toString('latin1');
-  } finally {
-    await file.close();
-  }
-  const end = text.indexOf('\n\n');
-  if (end === -1) {
-    return undefined;
-  }
-  const [signature, ...lines] = text.slice(0, end).split('\n');
-  if (signature !== '# v2 git bundle' && signature !== '# v3 git bundle') {
-    return undefined;
-  }
-  const prerequisites: string[] = [];
-  const refs: { commit: string; ref: string }[] = [];
-  for (const line of lines) {
-    if (line.startsWith('@')) {
-      continue;
-    }
-    const prerequisite = /^-([0-9a-f]{40})(?: .*)?$/.exec(line);
-    const carried = /^([0-9a-f]{40}) (\S+)$/.exec(line);
-    if (prerequisite?.[1] !== undefined) {
-      prerequisites.push(prerequisite[1]);
-    } else if (carried?.[1] !== undefined && carried[2] !== undefined) {
-      refs.push({ commit: carried[1], ref: carried[2] });
-    } else {
-      return undefined;
-    }
-  }
-  return { prerequisites, refs };
 }
 
 class Refused extends Error {
@@ -339,7 +293,7 @@ export function createRunBranches(deps: RunBranchDeps): RunBranches {
     },
 
     importBundle: async (job, bundlePath, signal) => {
-      const release = deps.slots.tryAcquire();
+      const release = await deps.slots.acquireForRunner();
       if (release === undefined) {
         return { kind: 'busy' };
       }

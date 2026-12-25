@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   createInMemoryRunBranches,
   createInMemoryRunners,
@@ -86,6 +87,8 @@ interface FakeBundles {
   /** What the next build answers; `built` unless set. */
   next: Exclude<BundleBuild['kind'], 'built'> | 'built';
   readonly requests: BundleRequest[];
+  /** How long each build takes, unless its signal aborts first. */
+  takesMs: number;
   /** The folder built bundles are written to, which disposing them empties. */
   readonly folder: string;
 }
@@ -96,10 +99,12 @@ async function aFakeBundler(): Promise<FakeBundles> {
   const fake: FakeBundles = {
     next: 'built',
     requests: [],
+    takesMs: 0,
     folder,
     bundler: {
-      build: async (request) => {
+      build: async (request, signal) => {
         fake.requests.push(request);
+        await sleep(fake.takesMs, undefined, { signal });
         if (fake.next !== 'built') {
           return { kind: fake.next };
         }
@@ -171,7 +176,7 @@ interface StageJobServer {
 /** The trace the next claimed job says it was queued in. */
 let jobTraceparent: string | null = null;
 
-async function aStageJobServer(): Promise<StageJobServer> {
+async function aStageJobServer(requestTimeoutMs = 10_000): Promise<StageJobServer> {
   const runners = createInMemoryRunners();
   const jobs = createInMemoryStageJobs();
   const bundles = await aFakeBundler();
@@ -190,7 +195,7 @@ async function aStageJobServer(): Promise<StageJobServer> {
   const storedResponses: RecordedResponse[] = [];
   const writes = inMemoryIdempotentWrites();
   const server = await buildServer(
-    { logLevel: 'trace', requestTimeoutMs: 10_000, logStream },
+    { logLevel: 'trace', requestTimeoutMs, logStream },
     {
       checkDatabase: () => Promise.resolve(),
       auth: {
@@ -606,6 +611,21 @@ describe('GET /v1/orgs/{org_id}/stage-jobs/{job_id}/repository', () => {
     ]);
     // The bundle is removed once it has been sent.
     await expect.poll(() => readdir(setup.bundles.folder)).toEqual([]);
+  });
+
+  it('waits for a build that takes longer than a request may otherwise run', async () => {
+    const quick = await aStageJobServer(500);
+    try {
+      const runner = quick.aRunner(quick.orgId, 'runner-1');
+      const job = quick.aJob();
+      expect((await quick.runnerWrite(runner, 'claim')).statusCode).toBe(200);
+      quick.bundles.takesMs = 800;
+      expect((await quick.repositoryOf(runner, job.id, 1)).statusCode).toBe(200);
+    } finally {
+      await quick.server.close();
+      await rm(quick.bundles.folder, { recursive: true, force: true });
+      await rm(quick.tempDir, { recursive: true, force: true });
+    }
   });
 
   it('records nothing and leaves the lease as it was', async () => {

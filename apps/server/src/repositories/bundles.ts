@@ -70,7 +70,7 @@ export interface BundlerDeps {
   readonly log: { warn(fields: object, message: string): void };
 }
 
-async function exists(path: string): Promise<boolean> {
+export async function exists(path: string): Promise<boolean> {
   try {
     await access(path);
     return true;
@@ -102,7 +102,7 @@ async function isOn(
   }
 }
 
-function isTimeout(error: unknown): boolean {
+export function isTimeout(error: unknown): boolean {
   return error instanceof Error && error.name === 'TimeoutError';
 }
 
@@ -112,7 +112,7 @@ export function createRepositoryBundler(deps: BundlerDeps): RepositoryBundler {
 
   return {
     build: async (request, signal) => {
-      const release = slots.tryAcquire();
+      const release = await slots.acquireForRunner();
       if (release === undefined) {
         return { kind: 'busy' };
       }
@@ -156,7 +156,7 @@ export function createRepositoryBundler(deps: BundlerDeps): RepositoryBundler {
   };
 }
 
-async function removeFolder(folder: string, log: BundlerDeps['log']): Promise<void> {
+export async function removeFolder(folder: string, log: BundlerDeps['log']): Promise<void> {
   try {
     await rm(folder, { recursive: true, force: true });
   } catch (error) {
@@ -164,7 +164,8 @@ async function removeFolder(folder: string, log: BundlerDeps['log']): Promise<vo
   }
 }
 
-function disposable(
+/** The bundle at `path`, which goes with its folder. */
+export function disposable(
   folder: string,
   path: string,
   sizeBytes: number,
@@ -180,11 +181,20 @@ function disposable(
 
 /**
  * A stream of the bundle's bytes that removes the bundle once it closes: after the last byte,
- * on a read error, or when the response is cut off and the server destroys the stream.
+ * on a read error, or when the response is cut off and the server destroys the stream. A client
+ * that reads nothing for `stallMs` is cut off, so it cannot keep the file on the server's disk.
  */
-export function bundleStream(bundle: BuiltBundle): ReadStream {
+export function bundleStream(bundle: BuiltBundle, stallMs = 60_000): ReadStream {
   const stream = createReadStream(bundle.path);
+  let readBefore = -1;
+  const watch = setInterval(() => {
+    if (stream.bytesRead === readBefore) {
+      stream.destroy(new Error('The client stopped reading the bundle.'));
+    }
+    readBefore = stream.bytesRead;
+  }, stallMs);
   stream.once('close', () => {
+    clearInterval(watch);
     void bundle.dispose();
   });
   return stream;

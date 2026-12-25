@@ -20,6 +20,7 @@ import {
 } from './problems.ts';
 import { RateLimited } from './rate-limit.ts';
 import { ClientDisconnected, RequestTimedOut } from './request-signal.ts';
+import { UploadRefused } from './streamed-upload.ts';
 
 // Every error response is a problem response (RFC 9457), including the ones Fastify would
 // otherwise write itself. Each path that bypasses the error handler is covered here.
@@ -69,6 +70,9 @@ export function registerErrorHandling(app: FastifyInstance): void {
         reply.header('retry-after', error.retryAfterSeconds),
         serverProblem(request, error.code, error.message),
       );
+    }
+    if (error instanceof UploadRefused) {
+      return sendProblem(reply, serverProblem(request, error.problemCode, error.message));
     }
     if (error instanceof RateLimited) {
       return sendProblem(

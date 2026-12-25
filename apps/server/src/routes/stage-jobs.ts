@@ -420,6 +420,8 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
     { contextOf: caller.contextOf },
     {
       url: '/v1/orgs/:org_id/stage-jobs/:job_id/repository',
+      // A build has its own, longer timeout: CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS.
+      streaming: true,
       summary: 'A runner fetches the repository of a job it is working on, as a git bundle',
       description: `${credentialNote} Send the lease's fencing token in the ${fencingTokenHeader} header. The bundle holds the project's main and, when the job has a base_run_id, that run's branch; one of them holds the job's base_commit: fetch it into a repository, then check out base_commit. Building a bundle runs git on the server, so a server builds only a few at once; a 503 carries Retry-After.`,
       tags,
