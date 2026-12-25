@@ -115,6 +115,22 @@ describe.each(['ollama', 'openai'] as const)('the %s provider', (provider) => {
     });
   });
 
+  it('says what a reply took, when the server does', async () => {
+    const counted = {
+      ollama:
+        ollamaLine('{}') + ollamaLine('', { done: true, prompt_eval_count: 90, eval_count: 5 }),
+      openai: `data: ${JSON.stringify({
+        choices: [{ delta: { content: '{}' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 90, completion_tokens: 5, total_tokens: 95 },
+      })}\n\n`,
+    };
+    const server = await aServer(inParts(counted[provider]));
+    expect(await ask(provider, server.url)).toEqual({
+      ok: true,
+      value: { kind: 'whole', text: '{}', tokens: { input: 90, output: 5 } },
+    });
+  });
+
   it('says when the model reached the most it may write', async () => {
     const server = await aServer(inParts(ends[provider].cutOff));
     expect(await ask(provider, server.url)).toEqual({ ok: true, value: { kind: 'cut-off' } });

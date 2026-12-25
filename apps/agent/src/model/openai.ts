@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { replyTokens, type RunFailure } from '../limits.ts';
 import type { AgentSettings } from '../settings.ts';
 import { jsonOf, modelFailed, postForLines } from './lines.ts';
-import type { ModelProvider, ModelReply } from './provider.ts';
+import type { ModelProvider, ModelReply, ReplyTokens } from './provider.ts';
 
 const eventSchema = z.object({
   error: z.unknown().optional(),
@@ -18,6 +18,12 @@ const eventSchema = z.object({
       }),
     )
     .default([]),
+  // Read when a server sends it before it ends the reply. It is not asked for, since a server that
+  // does not know the setting may refuse the question.
+  usage: z
+    .object({ prompt_tokens: z.number(), completion_tokens: z.number() })
+    .nullish()
+    .catch(null),
 });
 
 export function createOpenAiCompatible(
@@ -28,14 +34,15 @@ export function createOpenAiCompatible(
     ask: (request, { signal, onText }) => {
       let text = '';
       let reason: string | undefined;
+      let tokens: { readonly tokens?: ReplyTokens } = {};
       const finished = (): Result<ModelReply, RunFailure> | undefined => {
         switch (reason) {
           case undefined:
             return undefined;
           case 'stop':
-            return ok({ kind: 'whole', text });
+            return ok({ kind: 'whole', text, ...tokens });
           case 'length':
-            return ok({ kind: 'cut-off' });
+            return ok({ kind: 'cut-off', ...tokens });
           default:
             return modelFailed('The model server ended the reply for a reason of its own.');
         }
@@ -59,6 +66,10 @@ export function createOpenAiCompatible(
         const [choice] = parsed.data.choices;
         text += choice?.delta?.content ?? '';
         reason ??= choice?.finish_reason ?? undefined;
+        const { usage } = parsed.data;
+        if (usage !== undefined && usage !== null) {
+          tokens = { tokens: { input: usage.prompt_tokens, output: usage.completion_tokens } };
+        }
         onText();
         return finished();
       };

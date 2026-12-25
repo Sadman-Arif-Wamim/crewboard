@@ -18,9 +18,9 @@ import { assertNever, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
 import { briefRules, createAsker, ticketRules, type Activity } from './ask.ts';
 import { createBoard, httpServerOf, traceMetaOf, type Board, type ToolAnswer } from './board.ts';
-import { plannerRunMs, type RunFailure, type RunLimits } from './limits.ts';
+import { limitsWithin, plannerRunMs, type RunFailure, type RunLimits } from './limits.ts';
 import { newMarkerId } from './marked.ts';
-import type { ModelProvider } from './model/provider.ts';
+import { withTokenCount, type ModelProvider, type ReplyTokens } from './model/provider.ts';
 import { runBuilder } from './roles/builder.ts';
 import { runPlanner, type Proposed } from './roles/planner.ts';
 import { runQa } from './roles/qa.ts';
@@ -39,6 +39,33 @@ const stageSchema = z.enum(['plan', 'build', 'qa']);
 type Stage = z.infer<typeof stageSchema>;
 /** Which files the work changed that a QA run checks (ADR 0048). */
 const changedSchema = z.object({ names: z.array(z.string()), total: z.number() });
+
+/** What the runner allows the run (ADR 0049); an older runner does not say. */
+const runnerLimitsSchema = z.object({
+  time_ms: z.number().positive(),
+  steps: z.number().positive(),
+  output_bytes: z.number().positive(),
+});
+
+/**
+ * What the turn's questions took, where Claude's adapter puts it too: ACP has no stable field for it
+ * yet. Nothing when the model's server does not count.
+ */
+function tokenMeta(spent: ReplyTokens | undefined) {
+  return spent === undefined
+    ? {}
+    : {
+        _meta: {
+          quota: {
+            token_count: {
+              totalTokens: spent.input + spent.output,
+              inputTokens: spent.input,
+              outputTokens: spent.output,
+            },
+          },
+        },
+      };
+}
 
 /** What the board made of a plan. Only its words about the plan itself go back to the model. */
 export function proposedOf(answer: ToolAnswer | undefined): Proposed {
@@ -78,9 +105,15 @@ interface Session {
 }
 
 /** Shows what the run does as ACP tool calls. */
-function createActivities(update: (update: SessionUpdate) => Promise<void>) {
+function createActivities(update: (update: SessionUpdate) => Promise<void>, most: number) {
   let count = 0;
   return async (title: string, kind: ToolKind, path?: string): Promise<Activity> => {
+    if (count >= most) {
+      throw new RequestError(
+        runFailed,
+        `The run took ${String(count)} steps, the most it may, and was not done.`,
+      );
+    }
     count += 1;
     const toolCallId = `call-${String(count)}`;
     const locations = path === undefined ? {} : { locations: [{ path }] };
@@ -114,16 +147,19 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
     session: Session,
     stage: Stage,
     prompt: string,
+    model: ModelProvider,
     signal: AbortSignal,
   ): Promise<Result<void, RunFailure>> {
     const { runMs } = options.limits;
-    const limits =
+    const limits = limitsWithin(
       stage === 'plan'
         ? { ...options.limits, runMs: Math.min(runMs, plannerRunMs) }
-        : options.limits;
+        : options.limits,
+      runnerLimitsSchema.safeParse(session.meta['crewboard/limits']).data,
+    );
     const update = (sessionUpdate: SessionUpdate) =>
       client.notify('session/update', { sessionId, update: sessionUpdate });
-    const begin = createActivities(update);
+    const begin = createActivities(update, limits.calls);
 
     /** Runs `work` as an activity that ends as the work does. */
     async function shown<T>(
@@ -169,7 +205,7 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
       const shared = {
         ...{ prompt, markerId: newMarkerId(), limits },
         asker: createAsker({
-          ...{ model: options.model, contextTokens: options.contextTokens, limits, signal },
+          ...{ model, contextTokens: options.contextTokens, limits, signal },
           rules: stage === 'plan' ? briefRules : ticketRules,
           begin: (title) => begin(title, 'think'),
         }),
@@ -183,8 +219,11 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
           propose: async (plan) => {
             try {
               return proposedOf(await callBoard('propose_plan', plan));
-            } catch {
+            } catch (error) {
               signal.throwIfAborted();
+              if (error instanceof RequestError) {
+                throw error;
+              }
               return { kind: 'failed', message: 'The board could not be reached with the plan.' };
             }
           },
@@ -200,9 +239,13 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
         callTool: async (tool, args) => {
           try {
             await callBoard(tool, args);
-          } catch {
-            // These tools only tell people about the work, so the work goes on without them.
+          } catch (error) {
             signal.throwIfAborted();
+            // The run's own step limit, which ends it here as anywhere.
+            if (error instanceof RequestError) {
+              throw error;
+            }
+            // These tools only tell people about the work, so the work goes on without them.
           }
         },
       };
@@ -262,20 +305,21 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
       const turn = new AbortController();
       session.turn = turn;
       const cancelled = AbortSignal.any([turn.signal, signal]);
+      const { model, spent } = withTokenCount(options.model);
       try {
         const run = await work(
-          ...([client, params.sessionId, session, stage.data, prompt, cancelled] as const),
+          ...([client, params.sessionId, session, stage.data, prompt, model, cancelled] as const),
         );
         if (cancelled.aborted) {
-          return { stopReason: 'cancelled' };
+          return { stopReason: 'cancelled', ...tokenMeta(spent()) };
         }
         if (!run.ok) {
           throw new RequestError(runFailed, run.error.message);
         }
-        return { stopReason: 'end_turn' };
+        return { stopReason: 'end_turn', ...tokenMeta(spent()) };
       } catch (error) {
         if (cancelled.aborted) {
-          return { stopReason: 'cancelled' };
+          return { stopReason: 'cancelled', ...tokenMeta(spent()) };
         }
         if (error instanceof RequestError && error.code === runFailed) {
           throw error;
