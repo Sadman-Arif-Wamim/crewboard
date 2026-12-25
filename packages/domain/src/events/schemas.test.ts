@@ -76,6 +76,12 @@ const review = { ...ticket, review_id: '01936d8a-0000-7000-8000-00000000000a' };
 const opened = { ...review, run_id: stageJob.run_id, commit };
 const reviewDecided = { ...review, commit, decision: 'approved', decided_by: userId };
 
+const attempt = {
+  org_id: orgId,
+  project_id: projectId,
+  import_id: '01936d8a-0000-7000-8000-00000000000b',
+};
+
 // The payloads the identity store writes at sign-up, the project store at creation, the
 // repository store when a project's repository is ready, and the ticket store at creation and
 // when a ticket's blockers change, the runner store when a runner is paired or revoked, and the
@@ -88,6 +94,8 @@ const valid = [
   ['member.added', { org_id: orgId, user_id: userId, role: 'member' }],
   ['project.created', { org_id: orgId, project_id: projectId, created_by: userId }],
   ['repository.ready', { org_id: orgId, project_id: projectId, initial_commit: commit }],
+  ['repository.import_requested', { ...attempt, source: 'bundle', requested_by: userId }],
+  ['repository.import_failed', { ...attempt, reason: 'no_default_branch' }],
   [
     'ticket.created',
     { org_id: orgId, project_id: projectId, ticket_id: ticketId, created_by: userId },
@@ -195,6 +203,11 @@ describe('the catalogue event types', () => {
       'project.created',
       { org_id: orgId, project_id: projectId, created_by: userId, key: 'CREW' },
       'payload',
+    ],
+    [
+      'repository.import_failed',
+      { ...attempt, reason: 'Something a tool printed' },
+      'payload.reason',
     ],
     [
       'repository.ready',

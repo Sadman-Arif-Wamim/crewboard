@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseStartingPoint, seedNames, seedOf, seeds } from './starting-point.ts';
+import { importedOrigin, parseStartingPoint, seedNames, seedOf, seeds } from './starting-point.ts';
 
 describe('parseStartingPoint', () => {
   it('starts empty when no seed is named', () => {
@@ -32,6 +32,7 @@ describe('seedOf', () => {
   it('names the seed of a seeded starting point, and none of an empty one', () => {
     expect(seedOf({ kind: 'seed', seed: 'node-starter' })).toBe('node-starter');
     expect(seedOf({ kind: 'empty' })).toBeUndefined();
+    expect(seedOf(importedOrigin)).toBeUndefined();
   });
 });
 
