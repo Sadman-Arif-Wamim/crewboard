@@ -118,11 +118,13 @@ interface SessionOptions {
   readonly changedFiles?: unknown;
   readonly offersWrites?: boolean;
   readonly cancelWhen?: Promise<void>;
+  readonly runnerLimits?: Record<string, number>;
 }
 
 async function runSession(options: SessionOptions = {}) {
   const updates: SessionUpdate[] = [];
   const requested: string[] = [];
+  let meta: unknown;
   const app = client()
     .onNotification('session/update', ({ params }) => {
       updates.push(params.update);
@@ -152,12 +154,16 @@ async function runSession(options: SessionOptions = {}) {
       _meta: {
         ...{ traceparent, 'crewboard/stage': options.stage ?? 'build', 'crewboard/attempt': 1 },
         'crewboard/changed_files': options.changedFiles,
+        'crewboard/limits': options.runnerLimits,
       },
     });
     const turn = context
       .request('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'Do it.' }] })
       .then(
-        ({ stopReason }) => stopReason as string,
+        (answer) => {
+          meta = answer._meta;
+          return answer.stopReason;
+        },
         (error: unknown) => (error instanceof Error ? error.message : 'unknown'),
       );
     if (options.cancelWhen !== undefined) {
@@ -166,7 +172,7 @@ async function runSession(options: SessionOptions = {}) {
     }
     return turn;
   });
-  return { ended, updates, requested };
+  return { ended, updates, requested, meta };
 }
 
 /** Each tool call's title and how it ended. */
@@ -225,6 +231,28 @@ describe('a session of the reference agent', () => {
     const { ended, updates } = await runSession({ mcpServers: [board] });
     expect(ended).toBe('end_turn');
     expect(toolCalls(updates)).toContainEqual(['Call request_review', 'failed']);
+  });
+
+  it('stops before the runner would, and says at which limit', async () => {
+    const runnerLimits = { time_ms: 60_000, steps: 6, output_bytes: 1_048_576 };
+    const { ended, updates } = await runSession({ runnerLimits });
+    expect(ended).toBe('The run took 5 steps, the most it may, and was not done.');
+    expect(toolCalls(updates)).toHaveLength(5);
+  });
+
+  it('adds up what its questions took, and says it with its answer', async () => {
+    const plain = modelThatReplies(replies);
+    const model: ModelProvider = {
+      ask: async (request, options) => {
+        const reply = await plain.ask(request, options);
+        return reply.ok ? ok({ ...reply.value, tokens: { input: 100, output: 7 } }) : reply;
+      },
+    };
+    const { meta } = await runSession({ model });
+    expect(meta).toEqual({
+      quota: { token_count: { totalTokens: 321, inputTokens: 300, outputTokens: 21 } },
+    });
+    expect((await runSession()).meta).toBeUndefined();
   });
 
   it('refuses a stage it does not know', async () => {

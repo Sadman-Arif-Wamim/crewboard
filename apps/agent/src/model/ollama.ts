@@ -14,6 +14,7 @@ const lineSchema = z.object({
   done: z.boolean().default(false),
   done_reason: z.string().optional(),
   prompt_eval_count: z.number().optional(),
+  eval_count: z.number().optional(),
 });
 
 export function createOllama(
@@ -28,7 +29,14 @@ export function createOllama(
         if (!parsed.success) {
           return modelFailed('The model server’s answer is not what Ollama sends.');
         }
-        const { error, message, done, done_reason, prompt_eval_count = 0 } = parsed.data;
+        const {
+          error,
+          message,
+          done,
+          done_reason,
+          prompt_eval_count = 0,
+          eval_count,
+        } = parsed.data;
         if (error !== undefined) {
           // Its text may name the model, so it stays with the model's server, which logs it.
           return modelFailed('The model server reported an error while the model was replying.');
@@ -45,7 +53,15 @@ export function createOllama(
             'A question took more of the model’s context than was left for it. A larger MODEL_CONTEXT_TOKENS, if the model allows it, would help.',
           );
         }
-        return ok(done_reason === 'length' ? { kind: 'cut-off' } : { kind: 'whole', text });
+        const tokens =
+          eval_count === undefined
+            ? {}
+            : { tokens: { input: prompt_eval_count, output: eval_count } };
+        return ok(
+          done_reason === 'length'
+            ? { kind: 'cut-off', ...tokens }
+            : { kind: 'whole', text, ...tokens },
+        );
       };
       return postForLines(
         {

@@ -16,10 +16,40 @@ export interface ModelRequest {
   readonly schema: Readonly<Record<string, unknown>>;
 }
 
-export type ModelReply =
+/** The tokens one reply took, as the model's server counted them. */
+export interface ReplyTokens {
+  readonly input: number;
+  readonly output: number;
+}
+
+/** `tokens` is absent when the server does not say. */
+export type ModelReply = { readonly tokens?: ReplyTokens } & (
   | { readonly kind: 'whole'; readonly text: string }
   /** The model reached the most it may write for one reply. */
-  | { readonly kind: 'cut-off' };
+  | { readonly kind: 'cut-off' }
+);
+
+/** A provider that also adds up what its replies took. */
+export function withTokenCount(model: ModelProvider): {
+  readonly model: ModelProvider;
+  /** Undefined until a reply says what it took. */
+  readonly spent: () => ReplyTokens | undefined;
+} {
+  let spent: ReplyTokens | undefined;
+  return {
+    model: {
+      ask: async (request, options) => {
+        const reply = await model.ask(request, options);
+        if (reply.ok && reply.value.tokens !== undefined) {
+          const { input, output } = reply.value.tokens;
+          spent = { input: (spent?.input ?? 0) + input, output: (spent?.output ?? 0) + output };
+        }
+        return reply;
+      },
+    },
+    spent: () => spent,
+  };
+}
 
 export interface ModelProvider {
   /**
