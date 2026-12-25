@@ -17,6 +17,7 @@ import {
   treeBody,
   type SourceRepository,
 } from '../test-support/bundles.ts';
+import { internet } from './clone-address.ts';
 import {
   discardImportFiles,
   ImportFilesMissing,
@@ -52,11 +53,16 @@ afterEach(async () => {
   await rm(reposDir, { recursive: true, force: true });
 });
 
-const deps = (maxBytes = 1024 * 1024) => ({ git: source.git, reposDir, maxBytes });
+const deps = (maxBytes = 1024 * 1024) => ({
+  ...{ git: source.git, reposDir, maxBytes },
+  clone: { allowedHosts: [], network: internet },
+});
+const uploaded = { source: 'bundle', bytes: 1_024 } as const;
 const prepare = (maxBytes?: number) =>
   prepareImport(
     deps(maxBytes),
     target,
+    uploaded,
     (phase) => {
       phases.push(phase);
       return Promise.resolve();
@@ -299,6 +305,8 @@ describe('repeating a step', { timeout: 30_000 }, () => {
   it('stops when the attempt is no longer the current one', async () => {
     await source.upload(reposDir, target, 'HEAD', 'main');
     const stop = () => Promise.reject(new Error('Example: another attempt replaced it.'));
-    await expect(prepareImport(deps(), target, stop, signal())).rejects.toThrow('replaced it');
+    await expect(prepareImport(deps(), target, uploaded, stop, signal())).rejects.toThrow(
+      'replaced it',
+    );
   });
 });
