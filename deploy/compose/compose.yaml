@@ -199,6 +199,8 @@ services:
   # crewboard_app, which row-level security applies to, and starts once migrations are applied.
   server:
     build: *server-build
+    # PID 1 ends the helpers of a git command that was stopped; node would leave them as zombies.
+    init: true
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -212,13 +214,15 @@ services:
       CREWBOARD_WEBAUTHN_RP_ID: localhost
       CREWBOARD_ALLOWED_ORIGINS: http://localhost:${CREWBOARD_SERVER_PORT:-8080}
       CREWBOARD_TRUSTED_PROXIES: ''
+      # The largest repository people may import (ADR 0051), the same for the worker below.
+      CREWBOARD_IMPORT_MAX_BYTES: ${CREWBOARD_IMPORT_MAX_BYTES:-536870912}
       # Empty unless set: the command below then reads the key the capability-key job made.
       CREWBOARD_CAPABILITY_PRIVATE_KEY: ${CREWBOARD_CAPABILITY_PRIVATE_KEY:-}
       CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
       CREWBOARD_ENVIRONMENT: development
       # The board links each run to its trace in this stack's Jaeger UI (ADR 0038).
       CREWBOARD_TRACE_URL_TEMPLATE: http://localhost:${CREWBOARD_JAEGER_UI_PORT:-16686}/trace/{trace_id}
-    # exec replaces the shell, so node is still PID 1 and gets SIGTERM itself.
+    # exec replaces the shell, so node is what init passes SIGTERM on to.
     command:
       - sh
       - -c
@@ -262,6 +266,8 @@ services:
     # Named, so the backup and restore scripts, and a second stack that restores one, run this
     # same image instead of building it again.
     image: crewboard-worker:local
+    # As for the server: git's helpers are ended when a git command is stopped.
+    init: true
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -273,6 +279,7 @@ services:
       # crewboard_worker, not crewboard_app: only it may delete old run progress (ADR 0042).
       CREWBOARD_DATABASE_URL: postgres://crewboard_worker:${CREWBOARD_WORKER_DB_PASSWORD:-dev-only-worker-password}@postgres:5432/${CREWBOARD_POSTGRES_DB:-crewboard}
       CREWBOARD_PROGRESS_RETENTION_DAYS: ${CREWBOARD_PROGRESS_RETENTION_DAYS:-180}
+      CREWBOARD_IMPORT_MAX_BYTES: ${CREWBOARD_IMPORT_MAX_BYTES:-536870912}
       CREWBOARD_TEMPORAL_ADDRESS: temporal:7233
       CREWBOARD_OTLP_ENDPOINT: http://jaeger:4318
       CREWBOARD_ENVIRONMENT: development

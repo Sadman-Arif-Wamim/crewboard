@@ -204,14 +204,16 @@ jobs:
           docker compose exec -T server sh -c \
             'git --version && test -r /var/lib/crewboard/repos && test -w /var/lib/crewboard/repos'
       # The stack made its own key for signing capability tokens (ADR 0011), as there is no .env:
-      # only the server's user can read it, the server cannot change it, and node is still PID 1.
-      - name: Check the capability key is private and the server runs as PID 1
+      # only the server's user can read it, the server cannot change it, and node, not a shell, is
+      # what init passes signals on to.
+      - name: Check the capability key is private and the server gets its signals
         run: |
           docker compose exec -T server sh -c \
             'test "$(stat -c %U:%a /var/lib/crewboard/keys)" = node:700 &&
              test "$(stat -c %U:%a /var/lib/crewboard/keys/capability-key)" = node:600 &&
              ! touch /var/lib/crewboard/keys/probe 2>/dev/null &&
-             test "$(cat /proc/1/comm)" != sh'
+             child=$(cut -d" " -f1 /proc/1/task/1/children) && test -n "$child" &&
+             test "$(cat "/proc/$child/comm")" != sh'
       # The runner keeps its credential in its own volume (ADR 0027): it runs as an unprivileged
       # user, has git, and owns its data folder, which no one else may open.
       - name: Check the runner image runs unprivileged, with git and a private data folder
