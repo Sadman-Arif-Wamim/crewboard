@@ -133,6 +133,7 @@ describe('listTickets', () => {
         tickets: all.slice(0, 2),
         nextAfterId: all[1]?.id,
         blockers: new Map(),
+        waiting: new Map(),
         eventSeq: 4,
       },
     });
@@ -169,7 +170,7 @@ describe('listTickets', () => {
   it('returns an empty last page for a project with no tickets', async () => {
     await expect(list()).resolves.toEqual({
       ok: true,
-      value: { tickets: [], blockers: new Map(), eventSeq: 1 },
+      value: { tickets: [], blockers: new Map(), waiting: new Map(), eventSeq: 1 },
     });
   });
 
@@ -239,7 +240,7 @@ describe('getTicket', () => {
     }
     await expect(get({ ticketId: ticket.id })).resolves.toEqual({
       ok: true,
-      value: { ticket, blockerIds: [], eventSeq: 2 },
+      value: { ticket, blockerIds: [], waiting: new Map(), eventSeq: 2 },
     });
     expect(tracer.spans.map((span) => span.name)).toEqual(['app.getTicket']);
   });

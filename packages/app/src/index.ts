@@ -184,6 +184,7 @@ export {
   type StageVerdict,
   type StartedAttempt,
 } from './pipelines/stage-attempts.ts';
+export { readStageWait, type StageWait } from './pipelines/stage-wait.ts';
 export {
   createProject,
   type CreateProjectDeps,
@@ -295,6 +296,7 @@ export {
   type TicketReader,
   type TicketSnapshot,
   type TicketStore,
+  type WaitingTickets,
 } from './tickets/ports.ts';
 export {
   getTicket,

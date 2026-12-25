@@ -10,7 +10,13 @@ import {
 import { checkPageSize, pageOf } from '../paging.ts';
 import type { ProjectNotFound } from '../projects/repository-ports.ts';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
-import type { BlockerLists, FoundTicket, TicketNotFound, TicketReader } from './ports.ts';
+import type {
+  BlockerLists,
+  FoundTicket,
+  TicketNotFound,
+  TicketReader,
+  WaitingTickets,
+} from './ports.ts';
 
 export interface ReadTicketsDeps {
   readonly reader: TicketReader;
@@ -24,6 +30,8 @@ export interface TicketPage {
   readonly nextAfterId?: TicketId;
   /** What each ticket on the page waits for, read with it. */
   readonly blockers: BlockerLists;
+  /** The tickets whose run waits for a runner; it may name one that is not on the page. */
+  readonly waiting: WaitingTickets;
   /** The organization's event log position the page was read at (TicketSnapshot). */
   readonly eventSeq: number;
 }
@@ -47,7 +55,7 @@ export function listTickets(
       { afterId: input.afterId, limit: input.limit + 1 },
       signal,
     );
-    return map(snapshot, ({ tickets, blockers, eventSeq }) => {
+    return map(snapshot, ({ tickets, blockers, waiting, eventSeq }) => {
       const { items, ...next } = pageOf(tickets, input.limit);
       // Leaves out the blockers of the extra row read only to learn whether a next page exists.
       const onPage = new Map(
@@ -56,7 +64,7 @@ export function listTickets(
           return blockerIds === undefined ? [] : [[ticket.id, blockerIds] as const];
         }),
       );
-      return { tickets: items, ...next, blockers: onPage, eventSeq };
+      return { tickets: items, ...next, blockers: onPage, waiting, eventSeq };
     });
   });
 }

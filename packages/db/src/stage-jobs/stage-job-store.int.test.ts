@@ -43,8 +43,10 @@ import {
 import { stringField } from '../rows.ts';
 import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
 import { progressStoreIn } from './progress-store.ts';
+import { stageJobTimesSql } from '../runs/waiting.ts';
+import { waitingRunsSql } from '../tickets/ticket-reader.ts';
 import { createStageJobReader } from './stage-job-reader.ts';
-import { nextDueSql, stageJobStoreIn } from './stage-job-store.ts';
+import { nextDueSql, stageJobStoreIn, testsPassedOnBaseSql } from './stage-job-store.ts';
 
 const startEpochMs = 1_800_000_000_000;
 const clock = createManualClock({ startEpochMs });
@@ -234,6 +236,69 @@ describe('claiming', () => {
       }),
     );
     expect(await leasedAt()).toEqual(claimedAt);
+  });
+
+  it('keeps the run’s limits, and renews no lease past the time it takes the job back', async () => {
+    const org = await anOrganizationWithRunners();
+    const jobId = await org.aJob();
+    const claimed = await inOrg(org.orgId, (deps) =>
+      claimNextJob(deps, {
+        ...{ runnerId: org.alice, engines: defaultRunnerEngines, traceId },
+        besideTurnMs: 60_000,
+      }),
+    );
+    if (claimed.kind !== 'claimed') {
+      throw new Error('Expected a claim.');
+    }
+    const claimedAt = clock.nowEpochMs();
+    const takeBackAt = claimedAt + 61 * 60_000;
+    const stored = await postgres.owner.query<{ limits: unknown; take_back_at: Date }>(
+      'SELECT limits, take_back_at FROM stage_jobs WHERE id = $1',
+      [jobId],
+    );
+    expect(stored.rows[0]).toEqual({
+      limits: { time_minutes: 60, steps: 300, output_mib: 64 },
+      take_back_at: new Date(takeBackAt),
+    });
+
+    const claim = { holder: org.alice, fencingToken: claimed.job.lease.fencingToken };
+    const renew = () => inOrg(org.orgId, (deps) => renewJobLease(deps, { jobId, claim }));
+    while (clock.nowEpochMs() < takeBackAt - 20_000) {
+      clock.advanceMs(20_000);
+      expect((await renew()).ok).toBe(true);
+    }
+    expect((await storedJob(jobId))?.['lease_expires_at']).toEqual(new Date(takeBackAt));
+    clock.advanceMs(takeBackAt - clock.nowEpochMs());
+    expect(await renew()).toMatchObject({ ok: false, error: { code: 'LeaseExpired' } });
+  }, 60_000);
+
+  it('says whether an earlier run’s tests passed on the commit a job starts from', async () => {
+    const org = await anOrganizationWithRunners();
+    const { orgId, alice } = org;
+    const built = await org.aJob();
+    const claimed = await claim(orgId, alice);
+    if (claimed.kind !== 'claimed') {
+      throw new Error('Expected a claim.');
+    }
+    const { job } = claimed;
+    const { runId, lease } = job;
+    const passedOn = (baseRunId: typeof runId | null, baseCommit = pushedCommit) =>
+      inOrg(orgId, ({ store }) => store.testsPassedOnBase({ ...job, baseRunId, baseCommit }));
+    expect(await passedOn(runId)).toBe(false);
+
+    branches.setTip(built, pushedCommit);
+    const write = {
+      jobId: built,
+      claim: { holder: alice, fencingToken: lease.fencingToken },
+    };
+    const done = await inOrg(orgId, (deps) =>
+      completeJob(deps, { ...write, result: succeeded, traceId }, signal),
+    );
+    expect(done.ok).toBe(true);
+
+    expect(await passedOn(runId)).toBe(true);
+    expect(await passedOn(runId, parsed(parseCommitId(exampleBaseCommit)))).toBe(false);
+    expect(await passedOn(null)).toBe(false);
   });
 
   it('never gives one job to two runners claiming at once', async () => {
@@ -582,6 +647,38 @@ describe('the claim query', () => {
     expect(await printPlan(busy.orgId, 'half of the queue for its roles')).toContain(
       'Execution Time',
     );
+  });
+
+  it('is not the only one: the reads of one run’s jobs print their plans, which use an index', async () => {
+    const org = await anOrganizationWithRunners();
+    const { orgId, projectId, ticketId } = org;
+    await manyQueuedStageJobs(postgres.owner, ids, { orgId, projectId, ticketId, count: 5_000 });
+    await postgres.owner.query('ANALYZE stage_jobs');
+    const found = await postgres.owner.query<{ run_id: string }>(
+      'SELECT run_id FROM stage_jobs WHERE org_id = $1 LIMIT 20',
+      [orgId],
+    );
+    const runIds = found.rows.map((row) => row.run_id);
+    for (const [what, sql, values] of [
+      ['whether tests passed on a commit', testsPassedOnBaseSql, [runIds[0], exampleBaseCommit]],
+      ['how long a stage waited', stageJobTimesSql, [runIds[0], 'build']],
+      ['which of 20 runs wait', waitingRunsSql, [runIds]],
+    ] as const) {
+      const plan = await withOrgTransaction(
+        postgres.app,
+        orgId,
+        async (transaction) => {
+          const rows = await queryRunnerOf(transaction).query(`EXPLAIN (ANALYZE, BUFFERS) ${sql}`, [
+            orgId,
+            ...values,
+          ]);
+          return rows.rows.map((row) => stringField(row, 'QUERY PLAN')).join('\n');
+        },
+        options(),
+      );
+      process.stdout.write(`\n--- EXPLAIN (ANALYZE, BUFFERS) of ${what} ---\n${plan}\n---\n`);
+      expect(plan).not.toContain('Seq Scan on stage_jobs');
+    }
   });
 
   it('prints its plan with 5,000 waiting jobs the runner has no engine for', async () => {

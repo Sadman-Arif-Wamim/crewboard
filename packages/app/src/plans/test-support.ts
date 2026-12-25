@@ -122,6 +122,7 @@ export function createInMemoryBriefs(): InMemoryBriefs {
           )
           .toSorted((left, right) => right.attempt - left.attempt)[0],
       ),
+    stageWait: () => Promise.resolve({ waitedMs: 0, waitingFor: null }),
     queueJob: (job, event, attached) => {
       jobs.set(job.id, job);
       jobOrgs.set(job.id, orgId);

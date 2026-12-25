@@ -143,4 +143,6 @@ export interface BriefReader {
 
 /** What a brief's planning workflow writes: the brief, and the jobs of its planner's attempts. */
 export interface PlannerStore
-  extends BriefStore, Pick<PipelineStore, 'lockLatestJob' | 'queueJob' | 'saveAbandoned'> {}
+  extends
+    BriefStore,
+    Pick<PipelineStore, 'lockLatestJob' | 'queueJob' | 'saveAbandoned' | 'stageWait'> {}

@@ -11,6 +11,7 @@ import type {
 } from '@crewboard/domain';
 import type { DomainError, ProjectId, RunId, StageJobId, TicketId } from '@crewboard/kernel';
 import type { ReviewStore } from '../reviews/ports.ts';
+import type { StageWait } from './stage-wait.ts';
 
 /** What a queued job carries beside its work, which only its store reads. */
 export interface StageJobAttachments {
@@ -44,6 +45,8 @@ export interface PipelineStore extends ReviewStore {
   lockLatestJob(runId: RunId, stage: string): Promise<StageJob | undefined>;
   /** The ticket's jobs that have not ended, locked. */
   lockOpenJobs(ticketId: TicketId): Promise<readonly OpenStageJob[]>;
+  /** How long the run's stage has waited for runners, over all its jobs, by `nowEpochMs`. */
+  stageWait(runId: RunId, stage: string, nowEpochMs: number): Promise<StageWait>;
   /** A job as it is now; undefined if the organization has none. */
   findJob(id: StageJobId): Promise<StageJob | undefined>;
   queueJob(

@@ -395,6 +395,21 @@ describe('the planner’s attempts', () => {
     });
     expect(setup.briefs.events.at(-1)).toBe('BriefPlanningFailed');
   });
+
+  it('abandons the job no runner came for', async () => {
+    const setup = aSetup();
+    const brief = await setup.submit();
+    const runId = RunId.generate(setup.deps.ids);
+    value(
+      await startPlannerAttempt(setup.deps, {
+        ...{ orgId: setup.orgId, projectId: setup.projectId, briefId: brief.id, runId },
+        ...{ baseCommit, taskToken: new Uint8Array([1]), traceId },
+      }),
+    );
+    value(await failBriefPlanning(setup.deps, { briefId: brief.id, runId, traceId }));
+
+    expect(setup.briefs.events.slice(-2)).toEqual(['StageJobAbandoned', 'BriefPlanningFailed']);
+  });
 });
 
 describe('reading', () => {

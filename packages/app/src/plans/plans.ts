@@ -377,13 +377,24 @@ export function startPlannerAttempt(
 
 /**
  * Records that every planner attempt ended without a plan. A brief that has a proposal, or has
- * ended, stays as it is, so running this twice changes nothing.
+ * ended, stays as it is, so running this twice changes nothing. A job of the planner's that is still
+ * open, because no runner came for it, is abandoned.
  */
 export function failBriefPlanning(
   deps: PlannerDeps,
-  input: { readonly briefId: BriefId; readonly traceId: string },
+  input: {
+    readonly briefId: BriefId;
+    /** The planner's run; absent from what older workflows asked. */
+    readonly runId?: RunId;
+    readonly traceId: string;
+  },
 ): Promise<Result<{ readonly status: Brief['status'] }, BriefNotFound>> {
   return inUseCaseSpan(deps.tracer, 'failBriefPlanning', async () => {
+    // The job before the brief, in the order a planner's proposal locks them.
+    const latest =
+      input.runId === undefined
+        ? undefined
+        : await deps.store.lockLatestJob(input.runId, plannerStage);
     const brief = await deps.store.lockBrief(input.briefId);
     if (brief === undefined) {
       return err(briefNotFound);
@@ -391,6 +402,10 @@ export function failBriefPlanning(
     const failed = failPlanning(deps, brief);
     if (failed.kind === 'unchanged') {
       return ok({ status: brief.status });
+    }
+    if (latest?.status === 'queued' || latest?.status === 'leased') {
+      const abandoned = abandonStageJob(latest, deps.clock, 'superseded');
+      await deps.store.saveAbandoned(abandoned.job, abandoned.event, input.traceId);
     }
     await deps.store.saveFailedPlanning(failed.brief, failed.event, input.traceId);
     return ok({ status: failed.brief.status });
