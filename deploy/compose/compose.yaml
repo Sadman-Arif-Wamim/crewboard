@@ -270,6 +270,11 @@ services:
     image: crewboard-worker:local
     # As for the server: git's helpers are ended when a git command is stopped.
     init: true
+    # git reads repositories of strangers here. Over this, the system ends the process that uses the
+    # most, which is git, and the worker goes on (ADR 0053).
+    mem_limit: 3g
+    # The same as mem_limit: no swap.
+    memswap_limit: 3g
     depends_on:
       migrate:
         condition: service_completed_successfully
