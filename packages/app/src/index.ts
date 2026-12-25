@@ -192,6 +192,19 @@ export {
   type CreatedProject,
 } from './projects/create-project.ts';
 export { defaultPageSize, maxPageSize, type PageOf } from './paging.ts';
+export { checkRepositoryExport } from './projects/export-repository.ts';
+export type { ImportStore } from './projects/import-ports.ts';
+export {
+  failImport,
+  finishImport,
+  reportImportPhase,
+  requestImport,
+  type EndedImport,
+  type EndImportDeps,
+  type ImportEnd,
+  type RequestImportDeps,
+  type RequestImportFailure,
+} from './projects/repository-imports.ts';
 export { listProjects, type ProjectPage } from './projects/list-projects.ts';
 export {
   projectKeyTaken,
@@ -209,6 +222,8 @@ export {
 } from './projects/record-repository-ready.ts';
 export {
   projectNotFound,
+  type RepositoryReader,
+  type RepositoryState,
   type ProjectNotFound,
   type RecordedRepository,
   type RepositoryStore,

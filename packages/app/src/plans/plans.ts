@@ -67,7 +67,7 @@ export interface BriefDeps {
 
 const repositoryNotReady: RepositoryNotReady = {
   code: 'RepositoryNotReady',
-  message: 'The project’s repository is still being set up. Submit the brief once it is ready.',
+  message: 'The project’s repository is not ready. Submit the brief once it is.',
 };
 
 /** Submits a person's brief; the outbox hands its event to the brief's planning workflow. */
