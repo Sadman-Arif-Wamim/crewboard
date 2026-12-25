@@ -41,6 +41,10 @@ export function repositoryProvisioner(deps: RepositoryProvisionerDeps): OutboxCo
       if (!startingPoint.ok) {
         throw new Error(startingPoint.error.message);
       }
+      // Its repository comes from an import, which a person starts (ADR 0051).
+      if (startingPoint.value.kind === 'import') {
+        return;
+      }
       try {
         await deps.client.withAbortSignal(signal, () =>
           deps.client.workflow.start<typeof provisionRepository>('provisionRepository', {

@@ -1,13 +1,24 @@
-import { parseStartingPoint, seedOf, type StartingPoint } from '@crewboard/domain';
-import { nullableStringField } from '../rows.ts';
+import {
+  importedOrigin,
+  parseStartingPoint,
+  seedOf,
+  type RepositoryOrigin,
+} from '@crewboard/domain';
+import { booleanField, nullableStringField } from '../rows.ts';
 
-/** `projects.seed` for a starting point: the seed's name, or NULL for an empty repository. */
-export function seedColumn(startingPoint: StartingPoint): string | null {
-  return seedOf(startingPoint) ?? null;
+/** The columns of `projects` that say where its repository comes from. */
+export const originColumns = 'seed, is_imported';
+
+/** The values of `originColumns`: the seed's name if it has one, and whether it is imported. */
+export function originValues(origin: RepositoryOrigin): readonly [string | null, boolean] {
+  return [seedOf(origin) ?? null, origin.kind === 'import'];
 }
 
-/** The starting point a row's `seed` column records. Throws if it names no shipped seed. */
-export function startingPointFrom(row: unknown): StartingPoint {
+/** The origin a row's `originColumns` record. Throws if they name no shipped seed. */
+export function startingPointFrom(row: unknown): RepositoryOrigin {
+  if (booleanField(row, 'is_imported')) {
+    return importedOrigin;
+  }
   const parsed = parseStartingPoint(nullableStringField(row, 'seed') ?? undefined);
   if (!parsed.ok) {
     throw new Error('A stored project names a seed this release does not ship.');

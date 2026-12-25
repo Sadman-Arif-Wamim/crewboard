@@ -12,7 +12,7 @@ import {
 } from '@crewboard/kernel';
 import type { InvalidName } from '../identity/errors.ts';
 import { parseName } from '../identity/names.ts';
-import type { StartingPoint } from './starting-point.ts';
+import type { RepositoryOrigin } from './starting-point.ts';
 
 /** The name of a project, shown on the board. */
 export type ProjectName = Brand<string, 'ProjectName'>;
@@ -60,8 +60,8 @@ export interface Project {
   readonly orgId: OrgId;
   readonly key: ProjectKey;
   readonly name: ProjectName;
-  /** What its repository's first commit holds. */
-  readonly startingPoint: StartingPoint;
+  /** Where its repository comes from. */
+  readonly startingPoint: RepositoryOrigin;
   readonly createdAtEpochMs: number;
 }
 
@@ -101,7 +101,7 @@ export function decideCreateProject(
     readonly orgId: OrgId;
     readonly key: ProjectKey;
     readonly name: ProjectName;
-    readonly startingPoint: StartingPoint;
+    readonly startingPoint: RepositoryOrigin;
     readonly createdBy: UserId;
   },
 ): ProjectDecision {
