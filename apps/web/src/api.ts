@@ -122,7 +122,7 @@ export interface NewProject {
   readonly name: string;
   readonly key: string;
   readonly seed: string | undefined;
-  /** The person uploads its repository next. */
+  /** The person brings its repository next, by upload or address. */
   readonly isImported?: boolean;
 }
 
@@ -558,6 +558,26 @@ export function createApi(client: CrewboardClient) {
         },
       });
       return answer('Creating a project', result, [409, 422]);
+    },
+
+    /**
+     * Imports a project's repository from its address, under `idempotencyKey`. Sending the same key
+     * again, for the same address, answers what the first request did.
+     */
+    async importFromUrl(
+      organizationId: string,
+      projectId: string,
+      url: string,
+      idempotencyKey: string,
+    ): Promise<Answer<ImportAttempt>> {
+      const result = await client.POST('/v1/orgs/{org_id}/projects/{project_id}/imports/url', {
+        params: {
+          path: { org_id: organizationId, project_id: projectId },
+          header: { 'idempotency-key': idempotencyKey },
+        },
+        body: { url },
+      });
+      return answer('Importing a repository', result, [400, 409, 422]);
     },
 
     /** The requests to pair a runner that may be approved now. Their codes are never listed. */

@@ -213,7 +213,7 @@ export function CreateProjectDialog({
           <StartingPoint
             value={importedRepository}
             title="Import a repository"
-            description="One you already have. You upload it as a git bundle next."
+            description="One you already have. You bring it in the next step."
             checked={seed === importedRepository}
             onSelect={setSeed}
           />
