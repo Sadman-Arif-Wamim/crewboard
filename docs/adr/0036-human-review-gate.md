@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-17
+- Amended by: [ADR 0052](0052-downloading-repositories.md), diffs share the git slots with downloads too
 
 ## Context
 

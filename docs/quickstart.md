@@ -33,6 +33,18 @@ crewboard signs people in with passkeys only ([ADR 0020](adr/0020-passkeys-for-s
 4. Choose **Create an account**, enter a display name such as `Example Person`, and choose **Create a passkey**. The new passkey appears in the WebAuthn panel and the empty board opens.
 5. After signing out, **Sign in with a passkey** uses the same virtual passkey again.
 
+## Bring a repository, and take it away
+
+To work on code you already have, make a git bundle of it:
+
+```bash
+git bundle create project.bundle HEAD main
+```
+
+Choose **Create project**, then **Import a repository**, and upload the file on the project's page. The branch `HEAD` is on becomes the project's `main`, with its history. Submodules and Git LFS files are not downloaded, and dependencies are not installed, so tests that need them fail for now.
+
+**Download main as a git bundle** on the project's page gives it back, and `git clone <file>` opens it. A run's page offers the run's own branch the same way.
+
 ## Stop
 
 ```bash

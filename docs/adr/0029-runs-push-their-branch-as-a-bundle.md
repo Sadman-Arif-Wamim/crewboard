@@ -4,6 +4,7 @@
 - Date: 2026-12-17
 - Amended by: [ADR 0043](0043-engines-and-agent-profiles.md), which replaces the two agent settings with engines, [ADR 0044](0044-role-contracts-and-agent-conformance.md), which judges permission requests by the role's contract, and [ADR 0045](0045-agent-sandbox.md), which runs agents and tests in a sandbox and refuses new submodules
 - Amended by: [ADR 0049](0049-run-limits-and-usage.md), the agent’s turn is limited by its role too, and a turn that runs out fails as `time_limit_reached`
+- Amended by: [ADR 0052](0052-downloading-repositories.md), an import can take the git slot of a download
 
 ## Context
 
