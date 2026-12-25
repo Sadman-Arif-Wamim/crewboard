@@ -14,8 +14,8 @@ describe('shutDown', () => {
     const calls: string[] = [];
     const outcome = await shutDown(
       {
-        stopProgressRetention: () => {
-          calls.push('stopProgressRetention');
+        stopCleanups: () => {
+          calls.push('stopCleanups');
           return Promise.resolve();
         },
         stopNotifications: () => {
@@ -55,7 +55,7 @@ describe('shutDown', () => {
     );
     expect(outcome).toBe('stopped');
     expect(calls).toEqual([
-      'stopProgressRetention',
+      'stopCleanups',
       'stopNotifications',
       'stopDispatcher',
       'closeClient',
@@ -72,7 +72,7 @@ describe('shutDown', () => {
     let finishDraining = (): void => undefined;
     const outcome = shutDown(
       {
-        stopProgressRetention: () => Promise.resolve(),
+        stopCleanups: () => Promise.resolve(),
         stopNotifications: () => Promise.resolve(),
         stopDispatcher: () => Promise.resolve(),
         closeClient: () => Promise.resolve(),
@@ -105,7 +105,7 @@ describe('shutDown', () => {
     let finishClosing = (): void => undefined;
     const outcome = shutDown(
       {
-        stopProgressRetention: () => Promise.resolve(),
+        stopCleanups: () => Promise.resolve(),
         stopNotifications: () => Promise.resolve(),
         stopDispatcher: () => Promise.resolve(),
         closeClient: () => Promise.resolve(),
@@ -138,7 +138,7 @@ describe('shutDown', () => {
     let finishDraining = (): void => undefined;
     const outcome = shutDown(
       {
-        stopProgressRetention: () => Promise.resolve(),
+        stopCleanups: () => Promise.resolve(),
         stopNotifications: () => Promise.resolve(),
         stopDispatcher: () => Promise.resolve(),
         closeClient: () => Promise.resolve(),
@@ -172,7 +172,7 @@ describe('shutDown', () => {
     const flushTelemetry = vi.fn(() => Promise.resolve());
     const outcome = shutDown(
       {
-        stopProgressRetention: () => Promise.resolve(),
+        stopCleanups: () => Promise.resolve(),
         stopNotifications: () => Promise.resolve(),
         stopDispatcher: () => Promise.resolve(),
         closeClient: () => Promise.resolve(),
@@ -194,7 +194,7 @@ describe('shutDown', () => {
   it('clears its timer once shutdown is done', async () => {
     await shutDown(
       {
-        stopProgressRetention: () => Promise.resolve(),
+        stopCleanups: () => Promise.resolve(),
         stopNotifications: () => Promise.resolve(),
         stopDispatcher: () => Promise.resolve(),
         closeClient: () => Promise.resolve(),

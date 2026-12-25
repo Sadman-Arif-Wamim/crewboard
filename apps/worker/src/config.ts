@@ -49,6 +49,13 @@ export interface WorkerConfig {
     /** The longest one git command may run before it is stopped. */
     readonly gitTimeoutMs: number;
   };
+  /** Repositories people import (ADR 0051). */
+  readonly imports: {
+    /** The most a repository may take, packed. The server refuses larger uploads by the same setting. */
+    readonly maxBytes: number;
+    /** The longest preparing one import may take. */
+    readonly timeoutMs: number;
+  };
 }
 
 const logLevels = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -63,6 +70,8 @@ export interface ConfigIssue {
 export interface InvalidConfig extends DomainError<'InvalidConfig'> {
   readonly issues: readonly ConfigIssue[];
 }
+
+const mebibyte = 1024 * 1024;
 
 const environmentSchema = z.object({
   CREWBOARD_TEMPORAL_ADDRESS: z
@@ -92,6 +101,14 @@ const environmentSchema = z.object({
     .string()
     .refine(isAbsolute, 'Expected an absolute path, such as /var/lib/crewboard/repos.'),
   CREWBOARD_GIT_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
+  // Below the 1 GiB a runner fetches by default, with room for the project's own work to grow.
+  CREWBOARD_IMPORT_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(mebibyte)
+    .max(768 * mebibyte)
+    .default(512 * mebibyte),
+  CREWBOARD_IMPORT_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(3_600_000).default(600_000),
   // At least 2: the database never deletes the progress of a job that ended within the last day.
   CREWBOARD_PROGRESS_RETENTION_DAYS: z.coerce.number().int().min(2).max(36_500).default(180),
 });
@@ -143,6 +160,10 @@ export function parseConfig(
     repositories: {
       dir: values.CREWBOARD_REPOS_DIR,
       gitTimeoutMs: values.CREWBOARD_GIT_TIMEOUT_MS,
+    },
+    imports: {
+      maxBytes: values.CREWBOARD_IMPORT_MAX_BYTES,
+      timeoutMs: values.CREWBOARD_IMPORT_TIMEOUT_MS,
     },
   });
 }

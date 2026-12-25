@@ -1,4 +1,5 @@
 import type { Clock } from '@crewboard/kernel';
+import { startPeriodic, type RunningPeriodic } from './periodic.ts';
 
 // Deletes the progress entries of old jobs (ADR 0042). Every worker instance runs this loop;
 // instances that pick the same jobs skip each other's locked rows, and deleting twice is harmless.
@@ -40,11 +41,6 @@ export interface ProgressRetentionOptions {
   readonly batchTimeoutMs?: number;
 }
 
-export interface RunningProgressRetention {
-  /** Stops the loop, cancelling a batch in progress, and resolves once it has stopped. */
-  stop(): Promise<void>;
-}
-
 /** What one run did. */
 export interface ProgressRetentionRun {
   readonly rowsDeleted: number;
@@ -84,7 +80,7 @@ export async function pruneOldRunProgress(
 export function startProgressRetention(
   deps: ProgressRetentionDeps,
   options: ProgressRetentionOptions,
-): RunningProgressRetention {
+): RunningPeriodic {
   const intervalMs = options.intervalMs ?? 60 * 60 * 1_000;
   const runOptions = {
     retentionDays: options.retentionDays,
@@ -92,15 +88,9 @@ export function startProgressRetention(
     maxBatchesPerRun: options.maxBatchesPerRun ?? 100,
     batchTimeoutMs: options.batchTimeoutMs ?? 30_000,
   };
-  const stopping = new AbortController();
-  const { signal } = stopping;
-  // A function, not `signal.aborted` inline: stop() changes it while the loop awaits, which
-  // narrowing cannot see.
-  const isStopping = (): boolean => signal.aborted;
-
-  const loop = (async (): Promise<void> => {
-    while (!isStopping()) {
-      try {
+  return startPeriodic(
+    {
+      run: async (signal) => {
         const run = await pruneOldRunProgress(deps, { ...runOptions, signal });
         if (run.rowsDeleted + run.jobsCleared > 0) {
           deps.log.info(
@@ -108,33 +98,11 @@ export function startProgressRetention(
             'deleted old run progress',
           );
         }
-      } catch (error) {
-        // Stopping cancels a batch in progress; that is not a failure. Operators alert on this
-        // message repeating (ADR 0042).
-        if (!isStopping()) {
-          deps.log.error({ err: error }, 'progress retention failed; retrying at the next run');
-        }
-      }
-      if (isStopping()) {
-        return;
-      }
-      try {
-        await deps.sleep(intervalMs, signal);
-      } catch (error) {
-        // An abort ends the wait early, and the loop condition then stops the loop. Any other
-        // failure would make the loop spin without waiting, so it stops instead.
-        if (!isStopping()) {
-          deps.log.error({ err: error }, 'progress retention stopped: its timer failed');
-          return;
-        }
-      }
-    }
-  })();
-
-  return {
-    stop: async () => {
-      stopping.abort();
-      await loop;
+      },
+      sleep: deps.sleep,
+      log: deps.log,
     },
-  };
+    // Operators alert on this name's failures repeating (ADR 0042).
+    { name: 'progress retention', intervalMs },
+  );
 }
