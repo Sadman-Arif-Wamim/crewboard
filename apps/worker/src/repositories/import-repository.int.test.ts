@@ -11,6 +11,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  aDeltaBomb,
   aSourceRepository,
   aTreeBomb,
   treeBody,
@@ -190,6 +191,23 @@ describe('refusing a bundle', { timeout: 30_000 }, () => {
 
     expect(await prepare()).toMatchObject(refusal('too_many_files'));
     expect(phases).toEqual(['unpacking', 'checking']);
+  });
+
+  it('stops git before a tiny bundle’s file fills the worker’s memory', async () => {
+    const upload = importUploadPath(reposDir, target.orgId, target.importId);
+    await mkdir(dirname(upload), { recursive: true });
+    const save = async (copies: number) => {
+      const bundle = aDeltaBomb(copies);
+      expect(bundle.length).toBeLessThan(20_000);
+      await writeFile(upload, bundle);
+    };
+    // About 700 MiB: over what git may ask for at once, and under the limit on a branch's files.
+    await save(44);
+    expect(await prepare()).toMatchObject(refusal('damaged'));
+    expect(phases).toEqual(['unpacking']);
+    // The same bundle with a smaller file is a good one, so its size alone was refused.
+    await save(2);
+    expect(await prepare()).toMatchObject({ ok: true });
   });
 
   it('refuses a repository larger on disk than the limit', async () => {

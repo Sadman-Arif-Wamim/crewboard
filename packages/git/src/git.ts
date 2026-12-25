@@ -88,6 +88,13 @@ export interface Git {
 }
 
 /**
+ * The most memory git may ask for at once. A pack of a few kilobytes can hold a file that takes
+ * gigabytes to rebuild, and git rebuilds it before anything can look at its size. git never packs a
+ * file of over 512 MiB that way itself, and streams larger ones, so honest repositories stay below.
+ */
+export const gitAllocationLimit = '640m';
+
+/**
  * The whole environment git runs with. Nothing else of the process's environment reaches it, so
  * no configuration, credential helper, pager or identity of the host can change what it writes.
  * `PATH` finds git; Windows also needs `SystemRoot` to start it.
@@ -110,6 +117,8 @@ export function gitEnvironment(
     GIT_CONFIG_GLOBAL: gitNullPath,
     GIT_TERMINAL_PROMPT: '0',
     GIT_ATTR_NOSYSTEM: '1',
+    // Not in git's documentation, so an import's test checks that git still obeys it.
+    GIT_ALLOC_LIMIT: gitAllocationLimit,
     GIT_AUTHOR_NAME: gitIdentity.name,
     GIT_AUTHOR_EMAIL: gitIdentity.email,
     GIT_COMMITTER_NAME: gitIdentity.name,

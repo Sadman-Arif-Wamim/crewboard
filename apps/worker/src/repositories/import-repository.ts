@@ -104,6 +104,19 @@ function refusedFetch(error: unknown): unknown {
   return new Refused(isCutOff.test(error.stderr) ? 'shallow_history' : 'damaged');
 }
 
+/** One thread, so git rebuilds one of the bundle's files in memory at a time, not one per core. */
+const oneThread = ['-c', 'pack.threads=1'];
+
+/**
+ * Keeps git from loading several large files at once to look for a smaller way to store them, when
+ * it packs what is fetched from `gitDir`. A setting of that repository, because git passes none of
+ * a fetch's own settings to the side it fetches from.
+ */
+async function packPlainly(git: Git, gitDir: string, signal: AbortSignal): Promise<void> {
+  await git.run([`--git-dir=${gitDir}`, 'config', 'pack.window', '0'], { signal });
+  await git.run([`--git-dir=${gitDir}`, 'config', 'pack.threads', '1'], { signal });
+}
+
 /** Makes an empty bare repository without the sample hooks and files a template would add. */
 async function initBare(git: Git, path: string, signal: AbortSignal): Promise<void> {
   const options = ['--bare', '--quiet', '--template=', '--initial-branch=main'];
@@ -116,7 +129,7 @@ async function fetchOne(
   input: { gitDir: string; source: string; refspec: string; settings?: readonly string[] },
   signal: AbortSignal,
 ): Promise<void> {
-  const settings = ['-c', 'fetch.unpackLimit=1', ...(input.settings ?? [])];
+  const settings = ['-c', 'fetch.unpackLimit=1', ...oneThread, ...(input.settings ?? [])];
   const options = ['--quiet', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules'];
   const at = `--git-dir=${input.gitDir}`;
   try {
@@ -178,6 +191,7 @@ export async function prepareImport(
     await remove(scratch);
     await mkdir(scratch, { recursive: true });
     await initBare(git, checked, signal);
+    await packPlainly(git, checked, signal);
     const incoming = `${branch.value}:${incomingRef}`;
     await fetchOne(git, { gitDir: checked, source: upload, refspec: incoming }, signal);
 
