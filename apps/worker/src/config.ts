@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { parseImportHosts } from '@crewboard/domain';
 import { err, ok, type DomainError, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
 
@@ -55,6 +56,8 @@ export interface WorkerConfig {
     readonly maxBytes: number;
     /** The longest preparing one import may take. */
     readonly timeoutMs: number;
+    /** The hosts repositories may be cloned from, by exact name; none means that is off (ADR 0053). */
+    readonly allowedHosts: readonly string[];
   };
 }
 
@@ -109,6 +112,19 @@ const environmentSchema = z.object({
     .max(768 * mebibyte)
     .default(512 * mebibyte),
   CREWBOARD_IMPORT_TIMEOUT_MS: z.coerce.number().int().min(60_000).max(3_600_000).default(600_000),
+  // The hosts repositories may be cloned from, by exact name (ADR 0053). Empty turns that off. The
+  // server checks them too, so give both the same value.
+  CREWBOARD_IMPORT_ALLOWED_HOSTS: z
+    .string()
+    .default('')
+    .transform((list, context) => {
+      const hosts = parseImportHosts(list);
+      if (!hosts.ok) {
+        context.addIssue({ code: 'custom', message: hosts.error.message });
+        return z.NEVER;
+      }
+      return hosts.value;
+    }),
   // At least 2: the database never deletes the progress of a job that ended within the last day.
   CREWBOARD_PROGRESS_RETENTION_DAYS: z.coerce.number().int().min(2).max(36_500).default(180),
 });
@@ -164,6 +180,7 @@ export function parseConfig(
     imports: {
       maxBytes: values.CREWBOARD_IMPORT_MAX_BYTES,
       timeoutMs: values.CREWBOARD_IMPORT_TIMEOUT_MS,
+      allowedHosts: values.CREWBOARD_IMPORT_ALLOWED_HOSTS,
     },
   });
 }
