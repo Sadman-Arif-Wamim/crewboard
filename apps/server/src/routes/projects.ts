@@ -9,7 +9,13 @@ import {
   type Tracer,
 } from '@crewboard/app';
 import type { OrgTransaction } from '@crewboard/db';
-import { maxNameLength, seedNames, seedOf, type Project } from '@crewboard/domain';
+import {
+  maxNameLength,
+  seedNames,
+  seedOf,
+  type Project,
+  type RepositoryImport,
+} from '@crewboard/domain';
 import { map, ok, ProjectId, type Clock, type IdGenerator } from '@crewboard/kernel';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -23,10 +29,13 @@ import {
 import { problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import { signedInUserOf } from '../http/request-context.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
+import type { ExportDeps } from './exports.ts';
 import { idCursor, parseIdCursor } from './id-cursor.ts';
+import { importAttemptBody, importAttemptSchema } from './import-body.ts';
+import type { ImportDeps } from './imports.ts';
 
 /** What the project routes need from the composition root. */
-export interface ProjectDeps {
+export interface ProjectDeps extends ImportDeps, ExportDeps {
   /** Projects inside a write route's transaction, which also records its idempotency key. */
   readonly projectStoreIn: (transaction: OrgTransaction) => ProjectStore;
   /** Pages of projects, each read in a transaction of its own. */
@@ -54,16 +63,29 @@ const projectSchema = z.object({
   seed: z
     .string()
     .nullable()
-    .describe('The seed its repository started from; null when it started empty.'),
+    .describe('The seed its repository started from; null when it started empty or is imported.'),
   created_at: z.string().describe('UTC, ISO 8601.'),
   repository_status: z
     .enum(['setting_up', 'ready'])
     .describe(
-      'setting_up until the project’s repository exists with its first commit, then ready. A new project is always setting_up.',
+      'setting_up until the project’s repository exists with its first commit, then ready. A new project is always setting_up; one whose repository is imported stays so until an import succeeds.',
     ),
+  import: z
+    .object({
+      max_bytes: z.number().int().describe('The largest bundle the server accepts.'),
+      attempt: importAttemptSchema
+        .nullable()
+        .describe('The latest attempt; null before the first upload.'),
+    })
+    .nullable()
+    .describe('Set when a person imports the project’s repository; null for any other project.'),
 });
 
-function projectBody(project: Project, isRepositoryReady: boolean) {
+function projectBody(
+  project: Project,
+  isRepositoryReady: boolean,
+  imports: { readonly maxBytes: number; readonly latest: RepositoryImport | undefined },
+) {
   return {
     id: project.id,
     key: project.key,
@@ -71,6 +93,13 @@ function projectBody(project: Project, isRepositoryReady: boolean) {
     seed: seedOf(project.startingPoint) ?? null,
     created_at: new Date(project.createdAtEpochMs).toISOString(),
     repository_status: isRepositoryReady ? ('ready' as const) : ('setting_up' as const),
+    import:
+      project.startingPoint.kind === 'import'
+        ? {
+            max_bytes: imports.maxBytes,
+            attempt: imports.latest === undefined ? null : importAttemptBody(imports.latest),
+          }
+        : null,
   };
 }
 
@@ -83,19 +112,30 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
     summary: 'Creates a project in the organization',
     tags,
     params: z.object({ org_id: z.string() }),
-    body: z.object({
-      // Generous limits: the domain parses both, and its messages say what is allowed.
-      name: z.string().max(maxNameLength * 4),
-      key: z.string().max(100).describe('Case does not matter: crew is stored as CREW.'),
-      // Any string, so an unknown seed gets the domain's UnknownSeed rather than a schema error.
-      seed: z
-        .string()
-        .max(100)
-        .optional()
-        .describe(
-          `The seed the project's repository starts from, one of: ${seedNames.join(', ')}. Leave it out for an empty repository.`,
-        ),
-    }),
+    body: z
+      .object({
+        // Generous limits: the domain parses both, and its messages say what is allowed.
+        name: z.string().max(maxNameLength * 4),
+        key: z.string().max(100).describe('Case does not matter: crew is stored as CREW.'),
+        // Any string, so an unknown seed gets the domain's UnknownSeed rather than a schema error.
+        seed: z
+          .string()
+          .max(100)
+          .optional()
+          .describe(
+            `The seed the project's repository starts from, one of: ${seedNames.join(', ')}. Leave it out for an empty repository.`,
+          ),
+        import: z
+          .boolean()
+          .optional()
+          .describe(
+            'True to import a repository you already have: upload it next, to the project’s imports/bundle. Such a project has no seed.',
+          ),
+      })
+      .refine((body) => body.import !== true || body.seed === undefined, {
+        path: ['seed'],
+        error: 'An imported project has no seed. Leave one of them out.',
+      }),
     response: {
       201: projectSchema.describe(
         'Created. Crewboard-Event-Seq holds the seq of its project.created event.',
@@ -119,13 +159,16 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
           name: body.name,
           key: body.key,
           seed: body.seed,
+          isImported: body.import === true,
           traceId: deps.traceId(),
         },
       );
       return resultResponse(
         request,
         // Its repository is set up after the project commits, by a workflow of its own.
-        map(created, ({ project }: CreatedProject) => projectBody(project, false)),
+        map(created, ({ project }: CreatedProject) =>
+          projectBody(project, false, { maxBytes: deps.maxImportBytes, latest: undefined }),
+        ),
         {
           status: 201,
           ...(created.ok
@@ -207,7 +250,10 @@ export function registerProjectRoutes(app: FastifyInstance, deps: ProjectRouteDe
       reply.header(eventSeqHeader, String(page.eventSeq));
       return {
         items: page.projects.map((project) =>
-          projectBody(project, page.readyRepositories.has(project.id)),
+          projectBody(project, page.readyRepositories.has(project.id), {
+            maxBytes: deps.maxImportBytes,
+            latest: page.latestImports.get(project.id),
+          }),
         ),
         next_cursor: page.nextAfterId === undefined ? null : idCursor(page.nextAfterId),
       };

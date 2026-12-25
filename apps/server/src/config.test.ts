@@ -58,6 +58,7 @@ describe('parseConfig', () => {
           reposDir,
           bundles: { maxConcurrentBuilds: 2, buildTimeoutMs: 60_000 },
           maxBranchBytes: 67_108_864,
+          maxImportBytes: 536_870_912,
           diffs: { maxBytes: 524_288, timeoutMs: 10_000 },
         },
       },
@@ -89,6 +90,7 @@ describe('parseConfig', () => {
       CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: '4',
       CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS: '90000',
       CREWBOARD_RUN_BRANCH_MAX_BYTES: '2097152',
+      CREWBOARD_IMPORT_MAX_BYTES: '1048576',
       CREWBOARD_DIFF_MAX_BYTES: '65536',
       CREWBOARD_DIFF_TIMEOUT_MS: '5000',
       CREWBOARD_TRUSTED_PROXIES: '10.0.0.0/8, 192.0.2.7',
@@ -127,6 +129,7 @@ describe('parseConfig', () => {
           reposDir,
           bundles: { maxConcurrentBuilds: 4, buildTimeoutMs: 90_000 },
           maxBranchBytes: 2_097_152,
+          maxImportBytes: 1_048_576,
           diffs: { maxBytes: 65_536, timeoutMs: 5_000 },
         },
       },
@@ -255,6 +258,10 @@ describe('parseConfig', () => {
       'CREWBOARD_BUNDLE_BUILD_TIMEOUT_MS',
     ]);
     expect(issuesFor({ CREWBOARD_BUNDLE_MAX_CONCURRENT_BUILDS: '1' })).toEqual([]);
+    // More than a runner could fetch once the project has grown a little.
+    expect(issuesFor({ CREWBOARD_IMPORT_MAX_BYTES: '1073741824' })).toEqual([
+      'CREWBOARD_IMPORT_MAX_BYTES',
+    ]);
     expect(issuesFor({ CREWBOARD_RUN_BRANCH_MAX_BYTES: '1048575' })).toEqual([
       'CREWBOARD_RUN_BRANCH_MAX_BYTES',
     ]);

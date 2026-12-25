@@ -2104,6 +2104,9 @@
                   "seed": {
                     "type": "string",
                     "maxLength": 100
+                  },
+                  "import": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -2172,6 +2175,122 @@
                         "setting_up",
                         "ready"
                       ]
+                    },
+                    "import": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "max_bytes": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "attempt": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "status": {
+                                      "type": "string",
+                                      "enum": [
+                                        "running",
+                                        "succeeded",
+                                        "failed"
+                                      ]
+                                    },
+                                    "phase": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "queued",
+                                            "unpacking",
+                                            "checking",
+                                            "finishing"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "bytes": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "reason": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "not_a_bundle",
+                                            "no_default_branch",
+                                            "incomplete_history",
+                                            "shallow_history",
+                                            "unsupported_object_format",
+                                            "damaged",
+                                            "too_large",
+                                            "too_many_files",
+                                            "files_too_large",
+                                            "timed_out",
+                                            "replaced",
+                                            "server_fault"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "message": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "requested_at": {
+                                      "type": "string"
+                                    },
+                                    "ended_at": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "status",
+                                    "phase",
+                                    "bytes",
+                                    "reason",
+                                    "message",
+                                    "requested_at",
+                                    "ended_at"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "max_bytes",
+                            "attempt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -2180,7 +2299,8 @@
                     "name",
                     "seed",
                     "created_at",
-                    "repository_status"
+                    "repository_status",
+                    "import"
                   ],
                   "additionalProperties": false
                 }
@@ -2339,6 +2459,122 @@
                               "setting_up",
                               "ready"
                             ]
+                          },
+                          "import": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "max_bytes": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "attempt": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string"
+                                          },
+                                          "status": {
+                                            "type": "string",
+                                            "enum": [
+                                              "running",
+                                              "succeeded",
+                                              "failed"
+                                            ]
+                                          },
+                                          "phase": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "enum": [
+                                                  "queued",
+                                                  "unpacking",
+                                                  "checking",
+                                                  "finishing"
+                                                ]
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "bytes": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          "reason": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "enum": [
+                                                  "not_a_bundle",
+                                                  "no_default_branch",
+                                                  "incomplete_history",
+                                                  "shallow_history",
+                                                  "unsupported_object_format",
+                                                  "damaged",
+                                                  "too_large",
+                                                  "too_many_files",
+                                                  "files_too_large",
+                                                  "timed_out",
+                                                  "replaced",
+                                                  "server_fault"
+                                                ]
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "message": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "requested_at": {
+                                            "type": "string"
+                                          },
+                                          "ended_at": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "status",
+                                          "phase",
+                                          "bytes",
+                                          "reason",
+                                          "message",
+                                          "requested_at",
+                                          "ended_at"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "max_bytes",
+                                  "attempt"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -2347,7 +2583,8 @@
                           "name",
                           "seed",
                           "created_at",
-                          "repository_status"
+                          "repository_status",
+                          "import"
                         ],
                         "additionalProperties": false
                       }
@@ -2390,6 +2627,510 @@
           },
           "403": {
             "description": "The caller is not a member of the organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orgs/{org_id}/projects/{project_id}/imports/bundle": {
+      "post": {
+        "summary": "Imports a repository into the project, from a git bundle",
+        "tags": [
+          "projects"
+        ],
+        "description": "Send the file as application/x-git-bundle, made with `git bundle create project.bundle HEAD main`. Its HEAD, or its only branch, becomes the project's main with its whole history; other branches and tags are left out. A worker checks it after the answer: the project's import shows how that goes, and a failed import can be followed by another. A 503 carries Retry-After.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-git-bundle": {
+              "schema": {
+                "type": "string",
+                "description": "The file, as raw bytes."
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "project_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "succeeded",
+                        "failed"
+                      ]
+                    },
+                    "phase": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "queued",
+                            "unpacking",
+                            "checking",
+                            "finishing"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "reason": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "not_a_bundle",
+                            "no_default_branch",
+                            "incomplete_history",
+                            "shallow_history",
+                            "unsupported_object_format",
+                            "damaged",
+                            "too_large",
+                            "too_many_files",
+                            "files_too_large",
+                            "timed_out",
+                            "replaced",
+                            "server_fault"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "message": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "requested_at": {
+                      "type": "string"
+                    },
+                    "ended_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "phase",
+                    "bytes",
+                    "reason",
+                    "message",
+                    "requested_at",
+                    "ended_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request does not say who sent it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a member of the selected organization, or the Origin is not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization has no such project",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "UploadStalled: the file stopped arriving.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ProjectNotImported: the project was not created to import a repository. RepositoryAlreadyReady: it has its repository. ImportInProgress: another import of it is running.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "ImportTooLarge: the bundle is larger than the server accepts.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ImportRefused: the bundle cannot be imported; reason and detail say why. IdempotencyKeyReused: the key was already used for a different request.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ImportUploadsBusy: the organization is uploading another repository, or the server is taking as many as it may. Try again after Retry-After.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orgs/{org_id}/projects/{project_id}/bundle": {
+      "get": {
+        "summary": "Downloads the project’s main branch, with its history, as a git bundle",
+        "tags": [
+          "projects"
+        ],
+        "description": "Holds main and nothing else: no run’s branch, and no tags. Building it runs git on the server, which runners' work goes before, so it may take a while to start; a 503 carries Retry-After.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "project_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bundle (git bundle format): `git clone <file>` opens it",
+            "content": {
+              "application/x-git-bundle": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request does not come from a signed-in person",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a member of the organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The organization has no such project",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RepositoryNotReady: the project’s repository is not ready",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ExportBusy: the server is running as much git as it may. ExportTimedOut: the build ran too long. Try again after Retry-After.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "A problem with the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "A problem on the server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/orgs/{org_id}/runs/{run_id}/bundle": {
+      "get": {
+        "summary": "Downloads the work of a run as a git bundle",
+        "tags": [
+          "runs"
+        ],
+        "description": "Holds the run’s branch with its history, and nothing else. Building it runs git on the server, which runners' work goes before, so it may take a while to start; a 503 carries Retry-After.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "org_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "run_id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "crewboard-org-id",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bundle (git bundle format): `git clone <file>` opens it",
+            "content": {
+              "application/x-git-bundle": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Crewboard-Org-Id names another organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The request does not come from a signed-in person",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not a member of the organization",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "RunNotFound: the organization has no such run. RunHasNoWork: the run changed nothing, or has not pushed yet.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ExportBusy: the server is running as much git as it may. ExportTimedOut: the build ran too long. Try again after Retry-After.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4943,7 +5684,7 @@
             }
           },
           "409": {
-            "description": "RepositoryNotReady: the project’s repository is still being set up",
+            "description": "RepositoryNotReady: the project’s repository is still being set up, or its import failed",
             "content": {
               "application/problem+json": {
                 "schema": {

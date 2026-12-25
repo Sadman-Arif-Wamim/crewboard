@@ -1176,6 +1176,20 @@ export interface paths {
                                 created_at: string;
                                 /** @enum {string} */
                                 repository_status: "setting_up" | "ready";
+                                import: {
+                                    max_bytes: number;
+                                    attempt: {
+                                        id: string;
+                                        /** @enum {string} */
+                                        status: "running" | "succeeded" | "failed";
+                                        phase: ("queued" | "unpacking" | "checking" | "finishing") | null;
+                                        bytes: number;
+                                        reason: ("not_a_bundle" | "no_default_branch" | "incomplete_history" | "shallow_history" | "unsupported_object_format" | "damaged" | "too_large" | "too_many_files" | "files_too_large" | "timed_out" | "replaced" | "server_fault") | null;
+                                        message: string | null;
+                                        requested_at: string;
+                                        ended_at: string | null;
+                                    } | null;
+                                } | null;
                             }[];
                             next_cursor: string | null;
                         };
@@ -1248,6 +1262,7 @@ export interface paths {
                         name: string;
                         key: string;
                         seed?: string;
+                        import?: boolean;
                     };
                 };
             };
@@ -1266,6 +1281,20 @@ export interface paths {
                             created_at: string;
                             /** @enum {string} */
                             repository_status: "setting_up" | "ready";
+                            import: {
+                                max_bytes: number;
+                                attempt: {
+                                    id: string;
+                                    /** @enum {string} */
+                                    status: "running" | "succeeded" | "failed";
+                                    phase: ("queued" | "unpacking" | "checking" | "finishing") | null;
+                                    bytes: number;
+                                    reason: ("not_a_bundle" | "no_default_branch" | "incomplete_history" | "shallow_history" | "unsupported_object_format" | "damaged" | "too_large" | "too_many_files" | "files_too_large" | "timed_out" | "replaced" | "server_fault") | null;
+                                    message: string | null;
+                                    requested_at: string;
+                                    ended_at: string | null;
+                                } | null;
+                            } | null;
                         };
                     };
                 };
@@ -1334,6 +1363,387 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/imports/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Imports a repository into the project, from a git bundle
+         * @description Send the file as application/x-git-bundle, made with `git bundle create project.bundle HEAD main`. Its HEAD, or its only branch, becomes the project's main with its whole history; other branches and tags are left out. A worker checks it after the answer: the project's import shows how that goes, and a failed import can be followed by another. A 503 carries Retry-After.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/x-git-bundle": string;
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            id: string;
+                            /** @enum {string} */
+                            status: "running" | "succeeded" | "failed";
+                            phase: ("queued" | "unpacking" | "checking" | "finishing") | null;
+                            bytes: number;
+                            reason: ("not_a_bundle" | "no_default_branch" | "incomplete_history" | "shallow_history" | "unsupported_object_format" | "damaged" | "too_large" | "too_many_files" | "files_too_large" | "timed_out" | "replaced" | "server_fault") | null;
+                            message: string | null;
+                            requested_at: string;
+                            ended_at: string | null;
+                        };
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no such project */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description UploadStalled: the file stopped arriving. */
+                408: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ProjectNotImported: the project was not created to import a repository. RepositoryAlreadyReady: it has its repository. ImportInProgress: another import of it is running. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ImportTooLarge: the bundle is larger than the server accepts. */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ImportRefused: the bundle cannot be imported; reason and detail say why. IdempotencyKeyReused: the key was already used for a different request. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ImportUploadsBusy: the organization is uploading another repository, or the server is taking as many as it may. Try again after Retry-After. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Downloads the project’s main branch, with its history, as a git bundle
+         * @description Holds main and nothing else: no run’s branch, and no tags. Building it runs git on the server, which runners' work goes before, so it may take a while to start; a 503 carries Retry-After.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The bundle (git bundle format): `git clone <file>` opens it */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/x-git-bundle": string;
+                    };
+                };
+                /** @description Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not come from a signed-in person */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no such project */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description RepositoryNotReady: the project’s repository is not ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ExportBusy: the server is running as much git as it may. ExportTimedOut: the build ran too long. Try again after Retry-After. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/runs/{run_id}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Downloads the work of a run as a git bundle
+         * @description Holds the run’s branch with its history, and nothing else. Building it runs git on the server, which runners' work goes before, so it may take a while to start; a 503 carries Retry-After.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    run_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The bundle (git bundle format): `git clone <file>` opens it */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/x-git-bundle": string;
+                    };
+                };
+                /** @description Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not come from a signed-in person */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description RunNotFound: the organization has no such run. RunHasNoWork: the run changed nothing, or has not pushed yet. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description ExportBusy: the server is running as much git as it may. ExportTimedOut: the build ran too long. Try again after Retry-After. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2848,7 +3258,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description RepositoryNotReady: the project’s repository is still being set up */
+                /** @description RepositoryNotReady: the project’s repository is still being set up, or its import failed */
                 409: {
                     headers: {
                         [name: string]: unknown;

@@ -30,6 +30,7 @@ import {
   unavailableBriefDeps,
   unavailableAuthDeps,
   unavailableFeedDeps,
+  unavailableProjectDeps,
   unavailableRunnerDeps,
   unavailableStageJobDeps,
 } from '../auth/unavailable.ts';
@@ -90,6 +91,7 @@ beforeAll(async () => {
       },
       feed: unavailableFeedDeps(),
       projects: {
+        ...unavailableProjectDeps(),
         projectStoreIn: (transaction) => projectStoreIn(transaction, eventStore),
         projectReader: createProjectReader({ pool: app, eventStore }),
       },

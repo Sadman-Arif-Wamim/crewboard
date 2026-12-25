@@ -83,13 +83,23 @@ export function unavailableFeedDeps(): FeedDeps {
 
 /** Project dependencies whose storage fails if used, for building the server without a database. */
 export function unavailableProjectDeps(): ProjectDeps {
+  const unavailable = () => Promise.reject(new Error('Project storage is not available here.'));
   return {
-    projectStoreIn: () => ({
-      create: () => Promise.reject(new Error('Project storage is not available here.')),
+    importStoreIn: () => ({
+      lockProject: unavailable,
+      create: unavailable,
+      savePhase: unavailable,
+      saveFailure: unavailable,
+      saveSuccess: unavailable,
     }),
-    projectReader: {
-      list: () => Promise.reject(new Error('Project storage is not available here.')),
-    },
+    importUploads: { begin: unavailable, check: unavailable, handOver: unavailable },
+    maxImportBytes: 1024 * 1024,
+    repositoryReader: { stateOf: unavailable },
+    exporter: { build: unavailable },
+    projectStoreIn: () => ({
+      create: unavailable,
+    }),
+    projectReader: { list: unavailable },
   };
 }
 
