@@ -114,6 +114,20 @@ export interface WriteRouteOptions<
   /** Descriptions of the specific problem responses the route sends, by status, for OpenAPI. */
   readonly problems?: Readonly<Record<number, string>>;
   readonly bodyLimit?: number;
+  /**
+   * The body may take longer to arrive than a request may run, as a large file does. The request's
+   * signal then has no timeout; the write itself, once the body is here, still has one.
+   */
+  readonly streaming?: true;
+  /**
+   * Runs once the caller is known, before the body is read. It lets the request go on by returning
+   * nothing, or answers it and returns the reply: a large body then never arrives for nothing.
+   */
+  readonly admit?: (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    context: RequestContext,
+  ) => Promise<FastifyReply | undefined>;
   readonly handler: (
     input: WriteInput<z.output<BodySchema>, z.output<ParamsSchema>>,
   ) => Promise<WriteResponse>;
@@ -133,6 +147,9 @@ export function registerWriteGuard(app: FastifyInstance): void {
     }
   });
 }
+
+/** How long the write of a `streaming` route may take once its body has arrived. */
+const streamedWriteTimeoutMs = 10_000;
 
 const maxKeyLength = 255;
 const quotedKey = /^"((?:[\x20\x21\x23-\x5B\x5D-\x7E]|\\["\\])*)"$/;
@@ -304,7 +321,15 @@ export function writeRoute<
           });
           return toRecorded(options.response, response);
         },
-        { signal: requestSignalOf(request) },
+        {
+          signal:
+            options.streaming === true
+              ? AbortSignal.any([
+                  requestSignalOf(request),
+                  AbortSignal.timeout(streamedWriteTimeoutMs),
+                ])
+              : requestSignalOf(request),
+        },
       );
     // An authenticated runner's work joins the trace it sent (ADR 0041).
     const outcome = await (options.caller === undefined ? run() : inCallerTrace(request.raw, run));
@@ -346,6 +371,7 @@ export function writeRoute<
     method: options.method,
     url: options.url,
     ...(options.bodyLimit === undefined ? {} : { bodyLimit: options.bodyLimit }),
+    ...(options.streaming === undefined ? {} : { config: { streaming: options.streaming } }),
     schema: {
       summary: options.summary,
       ...(options.description === undefined ? {} : { description: options.description }),
@@ -399,7 +425,7 @@ export function writeRoute<
         return sendProblem(reply, serverProblem(request, 'IdempotencyKeyRequired', key.error));
       }
       admitted.set(request, { context: context.value, key: key.value });
-      return undefined;
+      return options.admit?.(request, reply, context.value);
     },
     // After parsing, before validation: the fingerprint covers the body exactly as sent, before
     // the schema strips or converts anything.
