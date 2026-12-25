@@ -24,6 +24,18 @@ export interface FakeProject {
   readonly seed: string | null;
   readonly created_at: string;
   repository_status: 'setting_up' | 'ready';
+  import: { max_bytes: number; attempt: FakeImportAttempt | null } | null;
+}
+
+export interface FakeImportAttempt {
+  readonly id: string;
+  status: 'running' | 'succeeded' | 'failed';
+  phase: 'queued' | 'unpacking' | 'checking' | 'finishing' | null;
+  readonly bytes: number;
+  reason: string | null;
+  message: string | null;
+  readonly requested_at: string;
+  ended_at: string | null;
 }
 
 export interface FakeSeed {
@@ -171,6 +183,8 @@ export interface FakeApi {
   lastSignUp: Readonly<Record<string, unknown>> | undefined;
   /** Each project creation as the board sent it: its body and its Idempotency-Key. */
   readonly projectCreations: { readonly body: unknown; readonly idempotencyKey: string }[];
+  /** The Idempotency-Key of each uploaded repository. */
+  readonly uploads: string[];
   /** Each decision as the board sent it: the review, its body and its Idempotency-Key. */
   readonly decisions: {
     readonly reviewId: string;
@@ -273,6 +287,7 @@ export function aFakeProject(overrides: Partial<FakeProject> = {}): FakeProject 
     seed: null,
     created_at: '2027-01-15T08:00:00.000Z',
     repository_status: 'setting_up',
+    import: null,
     ...overrides,
   };
 }
@@ -483,6 +498,7 @@ function answerRunners(
 }
 
 const projectsPath = /^\/v1\/orgs\/([^/]+)\/projects$/;
+const uploadPath = /^\/v1\/orgs\/[^/]+\/projects\/([^/]+)\/imports\/bundle$/;
 const ticketsPath = /^\/v1\/orgs\/([^/]+)\/projects\/([^/]+)\/tickets(?:\/([^/]+)(\/events)?)?$/;
 
 /** A ticket, its history a page at a time, or the project's tickets, as the path asks. */
@@ -592,9 +608,27 @@ function createProject(api: FakeApi, request: Request): FakeAnswer {
   if (seed !== undefined && !api.state.seeds.some((known) => known.name === seed)) {
     return problem(422, 'UnknownSeed', 'There is no such seed.');
   }
-  const project = aFakeProject({ name, key, seed: typeof seed === 'string' ? seed : null });
+  const project = aFakeProject({
+    ...{ name, key, seed: typeof seed === 'string' ? seed : null },
+    import: body['import'] === true ? { max_bytes: 512 * 1024 * 1024, attempt: null } : null,
+  });
   api.state.projects.push(project);
   return json(201, project);
+}
+
+/** Starts an import, which then waits for the test to move it on. */
+function startImport(api: FakeApi, request: Request, projectId: string): FakeAnswer {
+  const project = api.state.projects.find(({ id }) => id === projectId);
+  if (project?.import === undefined || project.import === null) {
+    return problem(409, 'ProjectNotImported', 'This project was not created to import one.');
+  }
+  api.uploads.push(request.headers()['idempotency-key'] ?? '');
+  const attempt: FakeImportAttempt = {
+    ...{ id: `import-${String(api.uploads.length)}`, status: 'running', phase: 'queued' },
+    ...{ bytes: 1, reason: null, message: null, requested_at: fakeTime, ended_at: null },
+  };
+  project.import.attempt = attempt;
+  return json(202, attempt);
 }
 
 function answer(api: FakeApi, request: Request): FakeAnswer {
@@ -617,6 +651,12 @@ function answer(api: FakeApi, request: Request): FakeAnswer {
     const decided = answerReview(api, request, review);
     api.answered.set(idempotencyKey, decided);
     return decided;
+  }
+  const upload = request.method() === 'POST' ? uploadPath.exec(path)?.[1] : undefined;
+  if (upload !== undefined) {
+    return state.signedIn
+      ? startImport(api, request, upload)
+      : problem(401, 'Unauthenticated', 'Nobody is signed in.');
   }
   const tickets = request.method() === 'GET' ? ticketsPath.exec(path) : null;
   if (tickets !== null) {
@@ -812,6 +852,7 @@ export async function aFakeApi(
     requests: [],
     lastSignUp: undefined,
     projectCreations: [],
+    uploads: [],
     decisions: [],
     answered: new Map(),
     plans: noFakePlans(),

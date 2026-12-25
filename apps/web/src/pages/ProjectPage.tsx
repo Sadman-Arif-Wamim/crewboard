@@ -3,6 +3,8 @@ import { Outlet, getRouteApi, useRouteContext } from '@tanstack/react-router';
 import { Board } from '../components/Board.tsx';
 import { BriefsSection } from '../components/BriefsSection.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
+import { ImportPanel } from '../components/ImportPanel.tsx';
+import { RepositoryLine } from '../components/RepositoryLine.tsx';
 import { Skeleton } from '../components/Skeleton.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
 import { BoardIcon } from '../components/icons.tsx';
@@ -53,17 +55,27 @@ export function ProjectPage() {
       {/* Polite, so the change from "Setting up" to ready is announced without a reload. The
           board stays outside it: its own changes are not this region's to announce. */}
       <div aria-live="polite">
-        {isSettingUp(project) ? (
+        {isSettingUp(project) && project.import === null ? (
           <EmptyState icon={<BoardIcon />} title="Setting up the repository">
             crewboard is creating the repository for {project.name}. This page updates when it’s
             ready.
           </EmptyState>
-        ) : (
-          <p className="visually-hidden">The repository is ready.</p>
-        )}
+        ) : null}
+        {isSettingUp(project) ? null : <p className="visually-hidden">The repository is ready.</p>}
       </div>
+      {isSettingUp(project) && project.import !== null ? (
+        // Keyed by project, so an upload never carries over to another project's page.
+        <ImportPanel
+          key={project.id}
+          organizationId={organization.id}
+          projectId={project.id}
+          projectName={project.name}
+          imported={project.import}
+        />
+      ) : null}
       {isSettingUp(project) ? null : (
         <>
+          <RepositoryLine organizationId={organization.id} project={project} />
           <BriefsSection organizationId={organization.id} projectId={projectId} />
           <Board
             organizationId={organization.id}
