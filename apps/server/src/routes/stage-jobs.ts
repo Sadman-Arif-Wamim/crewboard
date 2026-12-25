@@ -18,10 +18,12 @@ import {
 } from '@crewboard/app';
 import type { OrgTransaction } from '@crewboard/db';
 import {
+  defaultRoleLimits,
   defaultRunnerEngines,
   parseRunnerEngines,
   parseStageJobResult,
   runBranchName,
+  runLimitsJson,
   stageJobReleaseReasons,
   ticketIdOf,
   type CapabilityLifetimeMs,
@@ -53,6 +55,7 @@ import {
 } from '../repositories/bundles.ts';
 import { eventSeqHeader } from './projects.ts';
 import { reportedEngines } from './runner-contract.ts';
+import { runLimitsSchema } from './run-limits-body.ts';
 import { completionBody, rawResultOf } from './run-result-body.ts';
 import { registerRunRoutes } from './stage-job-runs.ts';
 
@@ -178,6 +181,14 @@ const claimedSchema = z.object({
       .describe(
         'The ticket’s earlier run whose branch, crewboard/<ticket_id>/<base_run_id>, holds base_commit; null when main does.',
       ),
+    limits: runLimitsSchema.describe(
+      'What the agent may use (ADR 0049). Stop it as soon as it goes past any of them.',
+    ),
+    base_tests_passed: z
+      .boolean()
+      .describe(
+        'For a job that checks work: whether the tests passed on base_commit when it was built. If they then fail and the agent changed nothing, run them once more from clean files (ADR 0050).',
+      ),
     traceparent: z
       .string()
       .nullable()
@@ -237,7 +248,19 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
     tags,
     params: z.object({ org_id: z.string() }),
     // A runner of an earlier release sends no body, which Fastify hands over as null.
-    body: z.object({ engines: reportedEngines.optional() }).nullish(),
+    body: z
+      .object({
+        engines: reportedEngines.optional(),
+        beside_turn_ms: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe(
+            'The most time the runner’s settings allow a run beside its agent’s turn: fetching, starting, pushing and two test runs. The server takes the job back only after the turn’s limit and this. Without it, 52 hours, which is also the most.',
+          ),
+      })
+      .nullish(),
     response: {
       200: claimedSchema,
       204: z.null().describe('No job is waiting. Claim again after a pause.'),
@@ -256,6 +279,7 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
       const claimed = await claimNextJob(useCaseDeps(transaction), {
         runnerId: context.principal.runnerId,
         engines: engines.value,
+        ...(body?.beside_turn_ms === undefined ? {} : { besideTurnMs: body.beside_turn_ms }),
         traceId: deps.traceId(),
       });
       if (claimed.kind === 'none') {
@@ -293,6 +317,8 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
             contract: contractJson(job),
             base_commit: job.baseCommit,
             base_run_id: job.baseRunId,
+            limits: runLimitsJson(job.limits ?? defaultRoleLimits[job.role]),
+            base_tests_passed: claimed.baseTestsPassed,
             traceparent,
           },
           lease: leaseJson(job, deps.leaseDurationMs),

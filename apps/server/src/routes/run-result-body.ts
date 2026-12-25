@@ -4,10 +4,14 @@ import {
   maxRunFailureMessageLength,
   maxTestOutputTailLength,
   runFailureReasons,
+  type FailedTest,
   type RawRunChange,
   type RawStageJobResult,
+  type TestRun,
+  type TimedOutTest,
 } from '@crewboard/domain';
 import { z } from 'zod';
+import { reportedUsageOf, reportedUsageSchema } from './run-usage-body.ts';
 import { fencingTokenField } from '../http/fenced-write.ts';
 
 const count = z.number().int().min(0);
@@ -55,6 +59,16 @@ const permissions = z
     'How many of the agent’s requests the runner allowed and refused (ADR 0044): permission requests, and reads and writes of files. Left out when no agent ran.',
   );
 
+const firstTest = z
+  .discriminatedUnion('status', [timedOut, failed])
+  .optional()
+  .describe(
+    'The first run of the tests, when they failed on work that they had passed on before and were run once more (ADR 0050). `test` is then the second run.',
+  );
+
+/** What a run counted, whatever its outcome. */
+const counts = { permissions, usage: reportedUsageSchema.optional(), first_test: firstTest };
+
 /** A completion's body: an outcome, and the result that goes with it. */
 export const completionBody = z.discriminatedUnion('outcome', [
   z.object({
@@ -62,7 +76,7 @@ export const completionBody = z.discriminatedUnion('outcome', [
     outcome: z.literal('succeeded'),
     change: changeSchema.nullable(),
     test: z.discriminatedUnion('status', [notConfigured, passed]),
-    permissions,
+    ...counts,
   }),
   z.object({
     fencing_token: fencingTokenField,
@@ -71,7 +85,7 @@ export const completionBody = z.discriminatedUnion('outcome', [
     message: z.string().min(1).max(maxRunFailureMessageLength).describe('Why the run failed.'),
     change: changeSchema.nullable(),
     test: z.discriminatedUnion('status', [notConfigured, passed, timedOut, failed]).nullable(),
-    permissions,
+    ...counts,
   }),
 ]);
 
@@ -96,7 +110,11 @@ type TestBody =
   | z.output<typeof timedOut>
   | z.output<typeof failed>;
 
-function rawTest(test: TestBody) {
+function rawTest(
+  test: Exclude<TestBody, { status: 'passed' | 'not_configured' }>,
+): FailedTest | TimedOutTest;
+function rawTest(test: TestBody): TestRun;
+function rawTest(test: TestBody): TestRun {
   switch (test.status) {
     case 'not_configured':
       return test;
@@ -113,9 +131,17 @@ function rawTest(test: TestBody) {
   }
 }
 
+function rawCounts({ permissions, usage, first_test }: CompletionBody) {
+  return {
+    ...(permissions === undefined ? {} : { permissions }),
+    ...(usage === undefined ? {} : { usage: reportedUsageOf(usage) }),
+    ...(first_test === undefined ? {} : { firstTest: rawTest(first_test) }),
+  };
+}
+
 /** The domain's raw result for a completion's body, for `parseStageJobResult` to check. */
 export function rawResultOf(body: CompletionBody): RawStageJobResult {
-  const requests = body.permissions === undefined ? {} : { permissions: body.permissions };
+  const counted = rawCounts(body);
   if (body.outcome === 'succeeded') {
     const test = body.test;
     return {
@@ -125,7 +151,7 @@ export function rawResultOf(body: CompletionBody): RawStageJobResult {
         test.status === 'passed'
           ? { status: 'passed', durationMs: test.duration_ms, outputTail: test.output_tail }
           : test,
-      ...requests,
+      ...counted,
     };
   }
   return {
@@ -134,6 +160,6 @@ export function rawResultOf(body: CompletionBody): RawStageJobResult {
     message: body.message,
     change: rawChange(body.change),
     test: body.test === null ? null : rawTest(body.test),
-    ...requests,
+    ...counted,
   };
 }

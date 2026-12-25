@@ -1,5 +1,5 @@
 import { readAgentProfile, updateAgentProfile, type Tracer } from '@crewboard/app';
-import { maxEnginesPerRole, type AgentProfile } from '@crewboard/domain';
+import { maxEnginesPerRole, roleLimitsJson, type AgentProfile } from '@crewboard/domain';
 import type { Clock } from '@crewboard/kernel';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -14,6 +14,7 @@ import { problemResponse, sendProblem, serverProblem } from '../http/problems.ts
 import { signedInUserOf } from '../http/request-context.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
 import { eventSeqHeader } from './projects.ts';
+import { roleLimitsOf, roleLimitsSchema } from './run-limits-body.ts';
 import type { StageJobRouteConfig } from './stage-jobs.ts';
 
 export interface AgentProfileRouteDeps {
@@ -46,14 +47,18 @@ const profileSchema = roles.extend({
     .number()
     .int()
     .describe('One more with every edit; 0 for the default, the simulated agent in every role.'),
+  limits: roleLimitsSchema.describe(
+    'What one run of each role may use. The runner stops an agent that goes past any of them.',
+  ),
 });
 
-function profileBody({ revision, engines }: AgentProfile): z.input<typeof profileSchema> {
+function profileBody({ revision, engines, limits }: AgentProfile): z.input<typeof profileSchema> {
   return {
     revision,
     planner: [...engines.planner],
     builder: [...engines.builder],
     qa: [...engines.qa],
+    limits: roleLimitsJson(limits),
   };
 }
 
@@ -63,13 +68,13 @@ function revisionOf(ifMatch: string): number | undefined {
   return digits === undefined ? undefined : Number(digits);
 }
 
-/** Registers reading and editing which engines fill each role (ADR 0043). */
+/** Registers reading and editing which engines fill each role (ADR 0043), and its limits. */
 export function registerAgentProfileRoutes(app: FastifyInstance, deps: AgentProfileRouteDeps) {
   app.withTypeProvider<ZodTypeProvider>().get(
     url,
     {
       schema: {
-        summary: 'Shows which engines may fill each role',
+        summary: 'Shows which engines may fill each role, and what a run of it may use',
         description:
           'ETag holds the revision: send it back as If-Match to edit. Engines are names; only a runner knows what each one starts.',
         tags,
@@ -107,7 +112,7 @@ export function registerAgentProfileRoutes(app: FastifyInstance, deps: AgentProf
     url,
     organization: 'path',
     adminOnly: true,
-    summary: 'Replaces which engines may fill each role',
+    summary: 'Replaces which engines may fill each role, and what a run of it may use',
     description:
       'Send the ETag the profile was read with as If-Match, and a new Idempotency-Key for each edit. Jobs already waiting follow the new profile. Crewboard-Event-Seq holds the seq of its agent_profile.updated event.',
     tags,
@@ -115,11 +120,13 @@ export function registerAgentProfileRoutes(app: FastifyInstance, deps: AgentProf
     headers: z.object({
       'if-match': z.string().optional().describe('The ETag the profile was read with. Required.'),
     }),
-    body: roles,
+    body: roles.extend({
+      limits: roleLimitsSchema.optional().describe('Left out, the limits stay as they are.'),
+    }),
     response: { 200: profileSchema },
     problems: {
       412: 'Someone edited the profile after it was read. Read it again.',
-      422: 'A role has no engine, too many or one twice, a name is invalid, or the Idempotency-Key was used for another request',
+      422: 'A role has no engine, too many or one twice, a name is invalid, a limit is out of its range, or the Idempotency-Key was used for another request',
       428: 'The request has no If-Match header',
     },
     handler: async ({ request, body, context, transaction }) => {
@@ -143,6 +150,7 @@ export function registerAgentProfileRoutes(app: FastifyInstance, deps: AgentProf
           // No profile has a negative revision, so an unreadable tag matches none.
           expectedRevision: revisionOf(ifMatch) ?? -1,
           engines: body,
+          ...(body.limits === undefined ? {} : { limits: roleLimitsOf(body.limits) }),
           updatedBy: signedInUserOf(context),
           traceId: deps.traceId(),
         },

@@ -1,4 +1,4 @@
-import { lanes, TicketStatus, type Ticket } from '@crewboard/domain';
+import { lanes, TicketStatus, type EngineName, type Ticket } from '@crewboard/domain';
 import { assertNever, type TicketId } from '@crewboard/kernel';
 import type { OpenAPIV3_1 } from 'openapi-types';
 import { z } from 'zod';
@@ -36,6 +36,16 @@ const base = {
     ),
 };
 
+const waiting = z
+  .object({
+    engines: z
+      .array(z.string())
+      .nullable()
+      .describe('The engines that may run it, when no paired runner has any of them, else null.'),
+  })
+  .nullable()
+  .describe('Set while its run waits for a runner to take it; null once one has.');
+
 /**
  * A ticket in exactly one state. `status` says which, and each state carries only the fields
  * valid in it, as the domain's ticket types do.
@@ -57,6 +67,7 @@ export const ticketSchema = z.discriminatedUnion('status', [
       ...base,
       run_id: z.string().describe('The build run working on it.'),
       started_at: time('When the run started'),
+      waiting,
     })
     .describe('Being built by an agent run.'),
   z
@@ -65,6 +76,7 @@ export const ticketSchema = z.discriminatedUnion('status', [
       ...base,
       run_id: z.string().describe('The QA run checking it.'),
       qa_started_at: time('When QA started'),
+      waiting,
     })
     .describe('Being checked by a QA run.'),
   z
@@ -113,8 +125,17 @@ function iso(epochMs: number): string {
   return new Date(epochMs).toISOString();
 }
 
-/** The API's view of a ticket and what it waits for: the fields of its state, and no others. */
-export function ticketBody(ticket: Ticket, blockerIds: readonly TicketId[]): TicketBody {
+/**
+ * The API's view of a ticket and what it waits for: the fields of its state, and no others.
+ * `waitingFor` is given only while its run waits for a runner.
+ */
+export function ticketBody(
+  ticket: Ticket,
+  blockerIds: readonly TicketId[],
+  waitingFor?: readonly EngineName[] | null,
+): TicketBody {
+  const waiting =
+    waitingFor === undefined ? null : { engines: waitingFor === null ? null : [...waitingFor] };
   const shared = {
     id: ticket.id,
     project_id: ticket.projectId,
@@ -135,6 +156,7 @@ export function ticketBody(ticket: Ticket, blockerIds: readonly TicketId[]): Tic
         ...shared,
         run_id: ticket.runId,
         started_at: iso(ticket.startedAtEpochMs),
+        waiting,
       };
     case TicketStatus.InQa:
       return {
@@ -142,6 +164,7 @@ export function ticketBody(ticket: Ticket, blockerIds: readonly TicketId[]): Tic
         ...shared,
         run_id: ticket.runId,
         qa_started_at: iso(ticket.qaStartedAtEpochMs),
+        waiting,
       };
     case TicketStatus.InReview:
       return {

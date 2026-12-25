@@ -107,7 +107,7 @@ export interface RejectedBrief extends BriefBase {
   readonly decidedAtEpochMs: number;
 }
 
-/** Every planner attempt ended without a plan. */
+/** Every planner attempt ended without a plan, or no runner came in time. */
 export interface PlanningFailedBrief extends BriefBase {
   readonly status: 'planning_failed';
   readonly failedAtEpochMs: number;

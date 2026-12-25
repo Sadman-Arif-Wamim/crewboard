@@ -93,7 +93,18 @@ export interface FakeAgentProfile {
   readonly planner: readonly string[];
   readonly builder: readonly string[];
   readonly qa: readonly string[];
+  /** What one run of each role may use. */
+  readonly limits: Readonly<Record<'planner' | 'builder' | 'qa', FakeRunLimits>>;
 }
+
+export interface FakeRunLimits {
+  readonly time_minutes: number;
+  readonly steps: number;
+  readonly output_mib: number;
+}
+
+const fakeLimits: FakeRunLimits = { time_minutes: 60, steps: 300, output_mib: 64 };
+export const fakeRoleLimits = { planner: fakeLimits, builder: fakeLimits, qa: fakeLimits };
 
 /** A ticket's review as the API sends it, with the diff the fake answers for it. */
 export interface FakeReview {
@@ -192,8 +203,12 @@ const fakeTime = '2027-01-15T08:00:00.000Z';
 const stateFields: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   draft: {},
   ready: { ready_at: fakeTime },
-  in_progress: { run_id: '0193a000-0000-7000-8000-00000000b001', started_at: fakeTime },
-  in_qa: { run_id: '0193a000-0000-7000-8000-00000000c001', qa_started_at: fakeTime },
+  in_progress: {
+    run_id: '0193a000-0000-7000-8000-00000000b001',
+    started_at: fakeTime,
+    waiting: null,
+  },
+  in_qa: { run_id: '0193a000-0000-7000-8000-00000000c001', qa_started_at: fakeTime, waiting: null },
   in_review: { review_requested_at: fakeTime },
   done: { approved_by: 'user-example-1', done_at: fakeTime },
   blocked: { reason: 'Waiting for a decision', blocked_at: fakeTime },
@@ -786,7 +801,10 @@ export async function aFakeApi(
       events: [],
       pairings: [],
       runners: [],
-      agentProfile: { revision: 0, planner: ['sim'], builder: ['sim'], qa: ['sim'] },
+      agentProfile: {
+        ...{ revision: 0, planner: ['sim'], builder: ['sim'], qa: ['sim'] },
+        limits: fakeRoleLimits,
+      },
       reviews: [],
       decisionDelayMs: 0,
       ...overrides,

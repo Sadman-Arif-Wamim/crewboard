@@ -105,6 +105,7 @@ const snapshot: RunSnapshot = {
       progressPrunedAtEpochMs: null,
       traceId,
       waitingFor: null,
+      limits: { timeMinutes: 60, steps: 300, outputMib: 64 },
     },
   ],
   runnerNames: new Map([[runnerId, '<b>runner</b>']]),
@@ -239,6 +240,7 @@ describe('GET /v1/orgs/{org_id}/runs/{run_id}', () => {
           runner: { id: runnerId, name: '<b>runner</b>' },
           engine: 'sim',
           contract_version: 1,
+          limits: { time_minutes: 60, steps: 300, output_mib: 64 },
           leased_at: new Date(clock.nowEpochMs()).toISOString(),
           lease_expires_at: new Date(leased.lease.expiresAtEpochMs).toISOString(),
         },
@@ -270,6 +272,45 @@ describe('GET /v1/orgs/{org_id}/runs/{run_id}', () => {
         jobs: [{ status: 'completed', permissions: shown }],
       });
     }
+  });
+
+  it('shows what a finished job used, why it failed, and both runs of its tests', async () => {
+    const { server: app, cookie } = await aServer();
+    const [job] = snapshot.jobs;
+    const test = { status: 'failed' as const, exitCode: 1, durationMs: 80, outputTail: 'not ok 1' };
+    const { job: done } = parsed(
+      completeStageJob(leased, clock, {
+        holder: runnerId,
+        fencingToken: leased.lease.fencingToken,
+        result: {
+          ...{ outcome: 'failed', reason: 'tests_failed', message: 'Example.', change: null },
+          ...{ firstTest: test, test: { ...test, outputTail: 'not ok 2' } },
+          usage: {
+            ...{ turnMs: 1_500, steps: 124, outputBytes: 2_048 },
+            tokens: { total: 12, input: 10, cachedInput: null, cachedWrite: null, output: 2 },
+          },
+        },
+      }),
+    );
+    runShown = { ...snapshot, jobs: [{ ...job, job: done }] };
+
+    const response = await app.inject({ url: runPath, headers: { cookie } });
+
+    const shown = { status: 'failed', exit_code: 1, duration_ms: 80 };
+    expect(response.json()).toMatchObject({
+      jobs: [
+        {
+          failure: { reason: 'tests_failed', message: 'Example.' },
+          limits: { time_minutes: 60, steps: 300, output_mib: 64 },
+          usage: {
+            ...{ turn_ms: 1_500, steps: 124, output_bytes: 2_048 },
+            tokens: { total: 12, input: 10, cached_input: null, cached_write: null, output: 2 },
+          },
+          first_test: { ...shown, output_tail: 'not ok 1' },
+          test: { ...shown, output_tail: 'not ok 2' },
+        },
+      ],
+    });
   });
 
   it('names the engines a queued job waits for, when no paired runner has any', async () => {

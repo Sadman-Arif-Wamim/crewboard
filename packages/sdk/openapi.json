@@ -213,6 +213,37 @@
               "started_at": {
                 "type": "string",
                 "description": "When the run started. UTC, ISO 8601."
+              },
+              "waiting": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "engines": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The engines that may run it, when no paired runner has any of them, else null."
+                      }
+                    },
+                    "required": [
+                      "engines"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Set while its run waits for a runner to take it; null once one has."
               }
             },
             "required": [
@@ -225,7 +256,8 @@
               "created_at",
               "blocker_ids",
               "run_id",
-              "started_at"
+              "started_at",
+              "waiting"
             ],
             "additionalProperties": false,
             "description": "Being built by an agent run."
@@ -280,6 +312,37 @@
               "qa_started_at": {
                 "type": "string",
                 "description": "When QA started. UTC, ISO 8601."
+              },
+              "waiting": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "engines": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The engines that may run it, when no paired runner has any of them, else null."
+                      }
+                    },
+                    "required": [
+                      "engines"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Set while its run waits for a runner to take it; null once one has."
               }
             },
             "required": [
@@ -292,7 +355,8 @@
               "created_at",
               "blocker_ids",
               "run_id",
-              "qa_started_at"
+              "qa_started_at",
+              "waiting"
             ],
             "additionalProperties": false,
             "description": "Being checked by a QA run."
@@ -6795,6 +6859,39 @@
                                   }
                                 ]
                               },
+                              "limits": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "time_minutes": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "steps": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "output_mib": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "time_minutes",
+                                      "steps",
+                                      "output_mib"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "leased_at": {
                                 "type": [
                                   "string",
@@ -6815,6 +6912,7 @@
                               "runner",
                               "engine",
                               "contract_version",
+                              "limits",
                               "leased_at",
                               "lease_expires_at"
                             ],
@@ -6874,6 +6972,50 @@
                                   "failed"
                                 ]
                               },
+                              "failure": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "reason": {
+                                        "type": "string",
+                                        "enum": [
+                                          "empty_change",
+                                          "tests_failed",
+                                          "tests_timed_out",
+                                          "engine_unavailable",
+                                          "agent_failed",
+                                          "agent_crashed",
+                                          "agent_silent",
+                                          "agent_message_too_large",
+                                          "agent_timed_out",
+                                          "time_limit_reached",
+                                          "step_limit_reached",
+                                          "output_limit_reached",
+                                          "agent_stopped",
+                                          "stage_not_runnable",
+                                          "repository_unavailable",
+                                          "repository_too_large",
+                                          "secret_in_change",
+                                          "branch_too_large",
+                                          "invalid_job"
+                                        ]
+                                      },
+                                      "message": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "reason",
+                                      "message"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "permissions": {
                                 "anyOf": [
                                   {
@@ -6893,6 +7035,247 @@
                                     "required": [
                                       "allowed",
                                       "refused"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "limits": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "time_minutes": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "steps": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "output_mib": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "time_minutes",
+                                      "steps",
+                                      "output_mib"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "usage": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "turn_ms": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "steps": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "output_bytes": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "tokens": {
+                                        "anyOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "total": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "input": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "cached_input": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "cached_write": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "output": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "integer",
+                                                    "minimum": -9007199254740991,
+                                                    "maximum": 9007199254740991
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "total",
+                                              "input",
+                                              "cached_input",
+                                              "cached_write",
+                                              "output"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "turn_ms",
+                                      "steps",
+                                      "output_bytes",
+                                      "tokens"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "test": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "status": {
+                                        "type": "string",
+                                        "enum": [
+                                          "passed",
+                                          "failed",
+                                          "timed_out"
+                                        ]
+                                      },
+                                      "exit_code": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "duration_ms": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "output_tail": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "status",
+                                      "exit_code",
+                                      "duration_ms",
+                                      "output_tail"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "first_test": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "status": {
+                                        "type": "string",
+                                        "enum": [
+                                          "passed",
+                                          "failed",
+                                          "timed_out"
+                                        ]
+                                      },
+                                      "exit_code": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "duration_ms": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "output_tail": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "status",
+                                      "exit_code",
+                                      "duration_ms",
+                                      "output_tail"
                                     ],
                                     "additionalProperties": false
                                   },
@@ -6927,7 +7310,12 @@
                               "engine",
                               "contract_version",
                               "outcome",
+                              "failure",
                               "permissions",
+                              "limits",
+                              "usage",
+                              "test",
+                              "first_test",
                               "leased_at",
                               "completed_at",
                               "progress_pruned_at"
@@ -6988,6 +7376,39 @@
                                   "superseded"
                                 ]
                               },
+                              "limits": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "time_minutes": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "steps": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "output_mib": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      }
+                                    },
+                                    "required": [
+                                      "time_minutes",
+                                      "steps",
+                                      "output_mib"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "leased_at": {
                                 "type": [
                                   "string",
@@ -7014,6 +7435,7 @@
                               "engine",
                               "contract_version",
                               "reason",
+                              "limits",
                               "leased_at",
                               "abandoned_at",
                               "progress_pruned_at"
@@ -8468,6 +8890,11 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "beside_turn_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 }
               }
@@ -8598,6 +9025,35 @@
                             "null"
                           ]
                         },
+                        "limits": {
+                          "type": "object",
+                          "properties": {
+                            "time_minutes": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "steps": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "output_mib": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "time_minutes",
+                            "steps",
+                            "output_mib"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "base_tests_passed": {
+                          "type": "boolean"
+                        },
                         "traceparent": {
                           "type": [
                             "string",
@@ -8618,6 +9074,8 @@
                         "contract",
                         "base_commit",
                         "base_run_id",
+                        "limits",
+                        "base_tests_passed",
                         "traceparent"
                       ],
                       "additionalProperties": false
@@ -9205,6 +9663,148 @@
                           "allowed",
                           "refused"
                         ]
+                      },
+                      "usage": {
+                        "type": "object",
+                        "properties": {
+                          "turn_ms": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "steps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "output_bytes": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "tokens": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "total": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "input": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "cached_input": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "cached_write": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "output": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "total",
+                                  "input",
+                                  "cached_input",
+                                  "cached_write",
+                                  "output"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "turn_ms",
+                          "steps",
+                          "output_bytes",
+                          "tokens"
+                        ]
+                      },
+                      "first_test": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "timed_out"
+                                ]
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "output_tail": {
+                                "type": "string",
+                                "maxLength": 16384
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "duration_ms",
+                              "output_tail"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "failed"
+                                ]
+                              },
+                              "exit_code": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "output_tail": {
+                                "type": "string",
+                                "maxLength": 16384
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "exit_code",
+                              "duration_ms",
+                              "output_tail"
+                            ]
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -9240,6 +9840,9 @@
                           "agent_silent",
                           "agent_message_too_large",
                           "agent_timed_out",
+                          "time_limit_reached",
+                          "step_limit_reached",
+                          "output_limit_reached",
                           "agent_stopped",
                           "stage_not_runnable",
                           "repository_unavailable",
@@ -9428,6 +10031,148 @@
                         "required": [
                           "allowed",
                           "refused"
+                        ]
+                      },
+                      "usage": {
+                        "type": "object",
+                        "properties": {
+                          "turn_ms": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "steps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "output_bytes": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "tokens": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "total": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "input": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "cached_input": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "cached_write": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "output": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "total",
+                                  "input",
+                                  "cached_input",
+                                  "cached_write",
+                                  "output"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "turn_ms",
+                          "steps",
+                          "output_bytes",
+                          "tokens"
+                        ]
+                      },
+                      "first_test": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "timed_out"
+                                ]
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "output_tail": {
+                                "type": "string",
+                                "maxLength": 16384
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "duration_ms",
+                              "output_tail"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "failed"
+                                ]
+                              },
+                              "exit_code": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "output_tail": {
+                                "type": "string",
+                                "maxLength": 16384
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "exit_code",
+                              "duration_ms",
+                              "output_tail"
+                            ]
+                          }
                         ]
                       }
                     },
@@ -10582,7 +11327,7 @@
     },
     "/v1/orgs/{org_id}/agent-profile": {
       "get": {
-        "summary": "Shows which engines may fill each role",
+        "summary": "Shows which engines may fill each role, and what a run of it may use",
         "tags": [
           "agent profile"
         ],
@@ -10635,13 +11380,103 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "limits": {
+                      "type": "object",
+                      "properties": {
+                        "planner": {
+                          "type": "object",
+                          "properties": {
+                            "time_minutes": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "steps": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "output_mib": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "time_minutes",
+                            "steps",
+                            "output_mib"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "builder": {
+                          "type": "object",
+                          "properties": {
+                            "time_minutes": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "steps": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "output_mib": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "time_minutes",
+                            "steps",
+                            "output_mib"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "qa": {
+                          "type": "object",
+                          "properties": {
+                            "time_minutes": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "steps": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "output_mib": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "time_minutes",
+                            "steps",
+                            "output_mib"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "planner",
+                        "builder",
+                        "qa"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "planner",
                     "builder",
                     "qa",
-                    "revision"
+                    "revision",
+                    "limits"
                   ],
                   "additionalProperties": false
                 }
@@ -10701,7 +11536,7 @@
         }
       },
       "put": {
-        "summary": "Replaces which engines may fill each role",
+        "summary": "Replaces which engines may fill each role, and what a run of it may use",
         "tags": [
           "agent profile"
         ],
@@ -10730,6 +11565,91 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "limits": {
+                    "type": "object",
+                    "properties": {
+                      "planner": {
+                        "type": "object",
+                        "properties": {
+                          "time_minutes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "steps": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "output_mib": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "time_minutes",
+                          "steps",
+                          "output_mib"
+                        ]
+                      },
+                      "builder": {
+                        "type": "object",
+                        "properties": {
+                          "time_minutes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "steps": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "output_mib": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "time_minutes",
+                          "steps",
+                          "output_mib"
+                        ]
+                      },
+                      "qa": {
+                        "type": "object",
+                        "properties": {
+                          "time_minutes": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "steps": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "output_mib": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "time_minutes",
+                          "steps",
+                          "output_mib"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "planner",
+                      "builder",
+                      "qa"
+                    ]
                   }
                 },
                 "required": [
@@ -10805,13 +11725,103 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "limits": {
+                      "type": "object",
+                      "properties": {
+                        "planner": {
+                          "type": "object",
+                          "properties": {
+                            "time_minutes": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "steps": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "output_mib": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "time_minutes",
+                            "steps",
+                            "output_mib"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "builder": {
+                          "type": "object",
+                          "properties": {
+                            "time_minutes": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "steps": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "output_mib": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "time_minutes",
+                            "steps",
+                            "output_mib"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "qa": {
+                          "type": "object",
+                          "properties": {
+                            "time_minutes": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "steps": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "output_mib": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "time_minutes",
+                            "steps",
+                            "output_mib"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "planner",
+                        "builder",
+                        "qa"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "planner",
                     "builder",
                     "qa",
-                    "revision"
+                    "revision",
+                    "limits"
                   ],
                   "additionalProperties": false
                 }
@@ -10869,7 +11879,7 @@
             }
           },
           "422": {
-            "description": "A role has no engine, too many or one twice, a name is invalid, or the Idempotency-Key was used for another request",
+            "description": "A role has no engine, too many or one twice, a name is invalid, a limit is out of its range, or the Idempotency-Key was used for another request",
             "content": {
               "application/problem+json": {
                 "schema": {

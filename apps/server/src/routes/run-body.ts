@@ -1,8 +1,16 @@
 import type { ProgressRecord, RunJob, RunSnapshot } from '@crewboard/app';
-import { progressEntryJsonSchema } from '@crewboard/domain';
+import {
+  progressEntryJsonSchema,
+  runFailureReasons,
+  runLimitsJson,
+  type StageJobResult,
+  type TestRun,
+} from '@crewboard/domain';
 import { assertNever, type RunnerId } from '@crewboard/kernel';
 import { z } from 'zod';
 import { traceUrlOf } from '../config.ts';
+import { runLimitsSchema } from './run-limits-body.ts';
+import { runUsageBody, runUsageSchema } from './run-usage-body.ts';
 
 const time = (what: string) => z.string().describe(`${what}. UTC, ISO 8601.`);
 const iso = (epochMs: number) => new Date(epochMs).toISOString();
@@ -12,7 +20,7 @@ const leasedAt = time(
 ).nullable();
 
 const progressPrunedAt = time(
-  'When the job�s session entries were deleted to limit storage; null while they are kept',
+  'When the job’s session entries were deleted to limit storage; null while they are kept',
 ).nullable();
 
 const engine = z
@@ -36,6 +44,21 @@ const permissions = z
   .describe(
     'How many of the agent’s requests its runner allowed and refused, whether or not its progress still holds them; null when no agent ran, or for a job completed before this was counted.',
   );
+
+const limits = runLimitsSchema
+  .nullable()
+  .describe('What its agent may use (ADR 0049); null for a job claimed before this was recorded.');
+
+const testRun = z
+  .object({
+    status: z.enum(['passed', 'failed', 'timed_out']),
+    exit_code: z.number().int().nullable().describe('Null unless the command exited and failed.'),
+    duration_ms: z.number().int(),
+    output_tail: z
+      .string()
+      .describe('The last part of the output. Untrusted: show it only as text.'),
+  })
+  .nullable();
 
 const base = {
   id: z.string(),
@@ -78,6 +101,7 @@ export const runJobSchema = z.discriminatedUnion('status', [
         .describe('The runner holding the lease.'),
       engine,
       contract_version: contractVersion,
+      limits,
       leased_at: leasedAt,
       lease_expires_at: time('When the lease runs out unless the runner renews it'),
     })
@@ -89,7 +113,22 @@ export const runJobSchema = z.discriminatedUnion('status', [
       engine,
       contract_version: contractVersion,
       outcome: z.enum(['succeeded', 'failed']),
+      failure: z
+        .object({
+          reason: z.enum(runFailureReasons),
+          message: z
+            .string()
+            .describe('For people. It may quote an agent. Untrusted: show it only as text.'),
+        })
+        .nullable()
+        .describe('Why it failed; null when it succeeded.'),
       permissions,
+      limits,
+      usage: runUsageSchema,
+      test: testRun.describe('The stage’s tests; null when none ran.'),
+      first_test: testRun.describe(
+        'The tests’ first run, when they failed on work that they had passed on before and were run once more; `test` is then the second run (ADR 0050).',
+      ),
       leased_at: leasedAt,
       completed_at: time('When its runner finished it'),
       progress_pruned_at: progressPrunedAt,
@@ -102,6 +141,7 @@ export const runJobSchema = z.discriminatedUnion('status', [
       engine,
       contract_version: contractVersion,
       reason: z.enum(['lease_expired', 'superseded']),
+      limits,
       leased_at: leasedAt,
       abandoned_at: time('When it was abandoned'),
       progress_pruned_at: progressPrunedAt,
@@ -151,8 +191,31 @@ function runnerNameOf(snapshot: RunSnapshot, runnerId: RunnerId): string {
   return name;
 }
 
+function testRunBody(test: TestRun | null | undefined): z.infer<typeof testRun> {
+  return test === null || test === undefined || test.status === 'not_configured'
+    ? null
+    : {
+        status: test.status,
+        exit_code: test.status === 'failed' ? test.exitCode : null,
+        duration_ms: test.durationMs,
+        output_tail: test.outputTail,
+      };
+}
+
+/** What the run came to; each null for a job completed before results were stored. */
+function resultBody(result: StageJobResult | null) {
+  return {
+    failure:
+      result?.outcome === 'failed' ? { reason: result.reason, message: result.message } : null,
+    permissions: result?.permissions ?? null,
+    usage: runUsageBody(result?.usage),
+    test: testRunBody(result?.test),
+    first_test: testRunBody(result?.firstTest),
+  };
+}
+
 function runJobBody(
-  { job, leasedAtEpochMs, progressPrunedAtEpochMs, traceId, waitingFor }: RunJob,
+  { job, leasedAtEpochMs, progressPrunedAtEpochMs, traceId, waitingFor, ...row }: RunJob,
   snapshot: RunSnapshot,
   traceUrlTemplate: string | undefined,
 ): z.infer<typeof runJobSchema> {
@@ -163,6 +226,7 @@ function runJobBody(
     queued_at: iso(job.queuedAtEpochMs),
     trace_url: traceUrlOf(traceUrlTemplate, traceId),
   };
+  const limits = row.limits === null ? null : runLimitsJson(row.limits);
   const leased_at = leasedAtEpochMs === null ? null : iso(leasedAtEpochMs);
   const progress_pruned_at = progressPrunedAtEpochMs === null ? null : iso(progressPrunedAtEpochMs);
   switch (job.status) {
@@ -179,6 +243,7 @@ function runJobBody(
         runner: { id: job.lease.holder, name: runnerNameOf(snapshot, job.lease.holder) },
         engine: job.engine,
         contract_version: job.contractVersion,
+        limits,
         leased_at,
         lease_expires_at: iso(job.lease.expiresAtEpochMs),
       };
@@ -189,7 +254,8 @@ function runJobBody(
         engine: job.engine,
         contract_version: job.contractVersion,
         outcome: job.outcome,
-        permissions: job.result?.permissions ?? null,
+        ...resultBody(job.result),
+        limits,
         leased_at,
         completed_at: iso(job.completedAtEpochMs),
         progress_pruned_at,
@@ -201,6 +267,7 @@ function runJobBody(
         engine: job.engine,
         contract_version: job.contractVersion,
         reason: job.reason,
+        limits,
         leased_at,
         abandoned_at: iso(job.abandonedAtEpochMs),
         progress_pruned_at,

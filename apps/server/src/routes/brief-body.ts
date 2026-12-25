@@ -53,7 +53,7 @@ export const briefSchema = z.discriminatedUnion('status', [
     .describe('A person rejected the plan. Final: submit a new brief to try again.'),
   z
     .object({ status: z.literal('planning_failed'), ...base, failed_at: time('When it failed') })
-    .describe('Every planner attempt ended without a plan.'),
+    .describe('Every planner attempt ended without a plan, or no runner came in time.'),
 ]);
 
 export const proposalSchema = z.object({

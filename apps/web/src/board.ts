@@ -2,6 +2,8 @@ import { ticketStatuses, type TicketStatus } from '@crewboard/sdk';
 import { queryOptions } from '@tanstack/react-query';
 import type { Api, Ticket } from './api.ts';
 import type { TicketsSnapshot } from './live-board.ts';
+import { visibleText } from './review.ts';
+import { waitingWords } from './run-view.ts';
 
 export function ticketsQueryKey(organizationId: string, projectId: string) {
   return ['tickets', organizationId, projectId] as const;
@@ -45,6 +47,10 @@ export interface BoardCard {
   readonly openBlockers: number;
   /** The run working on it now, as the card names it, if one is. */
   readonly run: string | undefined;
+  /** What that run waits for before an agent can work, if it waits. */
+  readonly waiting: string | undefined;
+  /** Why the ticket is blocked, cut to what fits a card; its panel says all of it. */
+  readonly blockedBecause: string | undefined;
   /** It waits for a person's review: the board's one "needs you" accent. */
   readonly needsYou: boolean;
 }
@@ -70,6 +76,25 @@ export function runLabel(ticket: Ticket): string | undefined {
   return undefined;
 }
 
+const maxReasonOnCard = 120;
+
+/** The reason a blocked ticket's card shows, on one line and no longer than fits. */
+export function shortReason(reason: string): string {
+  const characters = Array.from(visibleText(reason).replace(/\s+/gu, ' ').trim());
+  return characters.length <= maxReasonOnCard
+    ? characters.join('')
+    : `${characters
+        .slice(0, maxReasonOnCard - 1)
+        .join('')
+        .trimEnd()}…`;
+}
+
+function waitingOf(ticket: Ticket): string | undefined {
+  return (ticket.status === 'in_progress' || ticket.status === 'in_qa') && ticket.waiting !== null
+    ? waitingWords(ticket.waiting.engines)
+    : undefined;
+}
+
 /**
  * One column per ticket state, in the domain's order, each holding its tickets in the order
  * given. A state with no tickets still has its column.
@@ -90,6 +115,8 @@ export function boardColumns(tickets: readonly Ticket[]): readonly BoardColumn[]
         lane: ticket.lane,
         openBlockers: openBlockersOf(ticket),
         run: runLabel(ticket),
+        waiting: waitingOf(ticket),
+        blockedBecause: ticket.status === 'blocked' ? shortReason(ticket.reason) : undefined,
         needsYou: ticket.status === 'in_review',
       })),
   }));

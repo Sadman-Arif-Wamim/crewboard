@@ -1,4 +1,4 @@
-import { aFakeApi, aFakePairing, aFakeRunner } from '../support/fake-api.ts';
+import { aFakeApi, aFakePairing, aFakeRunner, fakeRoleLimits } from '../support/fake-api.ts';
 import { expect, test } from '../support/test.ts';
 
 test.describe('agents page', () => {
@@ -157,12 +157,36 @@ test.describe('engines for each role', () => {
     expect(api.state.agentProfile).toMatchObject({ revision: 1, builder: ['alt-sim', 'sim'] });
   });
 
+  test('lets an admin change what one run of a role may use', async ({ page }) => {
+    const api = await aFakeApi(page, { signedIn: true, runners });
+    await page.goto('/agents');
+    const section = page.getByRole('region', { name: 'Engines for each role' });
+    await expect(section).toContainText('60 minutes, 300 steps, 64 MiB of output');
+    await section.getByRole('button', { name: 'Edit engines' }).click();
+    const steps = section
+      .getByRole('group', { name: 'Most that one QA run may use' })
+      .getByLabel('Steps');
+
+    await steps.fill('many');
+    await section.getByRole('button', { name: 'Save engines' }).click();
+    await expect(steps).toBeFocused();
+    await expect(steps).toHaveAccessibleDescription(/a whole number from 1 to 10,000/);
+
+    await steps.fill('120');
+    await section.getByRole('button', { name: 'Save engines' }).click();
+    await expect(section).toContainText('60 minutes, 120 steps, 64 MiB of output');
+    expect(api.state.agentProfile.limits.qa.steps).toBe(120);
+  });
+
   test('shows what someone else saved meanwhile, instead of overwriting it', async ({ page }) => {
     const api = await aFakeApi(page, { signedIn: true, runners });
     await page.goto('/agents');
     const section = page.getByRole('region', { name: 'Engines for each role' });
     await section.getByRole('button', { name: 'Edit engines' }).click();
-    api.state.agentProfile = { revision: 1, planner: ['sim'], builder: ['sim'], qa: ['alt-sim'] };
+    api.state.agentProfile = {
+      ...{ revision: 1, planner: ['sim'], builder: ['sim'], qa: ['alt-sim'] },
+      limits: fakeRoleLimits,
+    };
     await section.getByLabel('Builder').fill('alt-sim');
     await section.getByRole('button', { name: 'Save engines' }).click();
     await expect(section.getByRole('alert')).toContainText('Someone else changed the engines');
@@ -178,7 +202,10 @@ test.describe('engines for each role', () => {
       signedIn: true,
       organizations: [{ id: 'org-example-1', name: 'Example Org', role: 'member' }],
       runners: [aFakeRunner({ name: 'laptop' })],
-      agentProfile: { revision: 1, planner: ['sim'], builder: ['alt-sim'], qa: ['sim'] },
+      agentProfile: {
+        ...{ revision: 1, planner: ['sim'], builder: ['alt-sim'], qa: ['sim'] },
+        limits: fakeRoleLimits,
+      },
     });
     await page.goto('/agents');
     const section = page.getByRole('region', { name: 'Engines for each role' });
