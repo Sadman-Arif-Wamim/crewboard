@@ -15,6 +15,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { defaultRoleLimits, parseCommitId, parseEngineName } from '@crewboard/domain';
 import { createGit } from '@crewboard/git';
+import { loopbackCertificate } from '@crewboard/git/testing';
 import type { AgentRole } from '@crewboard/role-contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runAgentJob, type AgentWorkspace } from './agent-job.ts';
@@ -24,7 +25,6 @@ import { runPlannerJob, type PlannerJobDeps } from './planner-job.ts';
 import { allowlistedEnvironment } from './programs.ts';
 import { openGateway } from './sandbox/gateway.ts';
 import { machinePlace, type ProgramPlace } from './sandbox/place.ts';
-import { loopbackCertificate } from './test-support/certificate.ts';
 import { claimedContract } from './test-support/contract.ts';
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
