@@ -18,7 +18,8 @@ import {
 } from '../components/use-live-reads.ts';
 import { projectsQuery } from '../projects.ts';
 import { visibleText } from '../review.ts';
-import { latestJob, prunedProgressNotice, runQuery } from '../run-view.ts';
+import { lastFailureWords } from '../run-outcome.ts';
+import { latestJob, prunedProgressNotice, runQuery, waitingWords } from '../run-view.ts';
 import '../components/Briefs.css';
 import '../components/ReviewSection.css';
 import '../components/Runs.css';
@@ -114,7 +115,7 @@ function BriefDetail({
           ) : null}
           {brief.status === 'planning_failed' ? (
             <p className="review-error">
-              Every planner attempt ended without a plan. Submit a new brief to try again.
+              Planning ended without a plan. Submit a new brief to try again.
             </p>
           ) : null}
         </section>
@@ -161,6 +162,8 @@ function PlannerSection({
   const run = useQuery(options);
   useLiveSubject(organizationId, { kind: 'run', id: runId }, options, run.data);
   const job = run.data === undefined || run.data === null ? undefined : latestJob(run.data.value);
+  const failure =
+    run.data === undefined || run.data === null ? undefined : lastFailureWords(run.data.value);
   const progress = useJobProgress(
     job === undefined ? undefined : { organizationId, runId, jobId: job.id },
   );
@@ -174,6 +177,8 @@ function PlannerSection({
           Open the planner run
         </Link>
       </p>
+      {failure === undefined ? null : <p className="brief-reason">{failure}</p>}
+      {job?.status === 'queued' ? <p>{waitingWords(job.waiting_for)}.</p> : null}
       <RunProgress
         records={progress.records}
         state={progress.state}

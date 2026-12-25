@@ -200,3 +200,28 @@
   color: var(--fg3);
   text-decoration: line-through;
 }
+
+.run-test {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.run-test-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+
+.run-output {
+  max-height: 320px;
+  margin: 0;
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  font-size: var(--text-md);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -186,6 +186,29 @@
   background: var(--ok);
 }
 
+/* No agent works yet. The words say it too. */
+.board-run-dot-waiting {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border: 1px solid var(--fg3);
+  border-radius: var(--radius-round);
+}
+
+.board-run-waiting {
+  display: block;
+  color: var(--fg2);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.board-blocked {
+  margin: 0;
+  color: var(--fg2);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
 .board-message {
   padding: var(--space-24);
   color: var(--fg2);

@@ -7,6 +7,8 @@ import {
   permissionWords,
   safeTraceUrl,
 } from '../run-view.ts';
+import { visibleText } from '../review.ts';
+import { failureWords, rerunWords, testRuns, testWords, usageWords } from '../run-outcome.ts';
 import { useNow } from './use-live-reads.ts';
 import './Runs.css';
 
@@ -14,6 +16,8 @@ import './Runs.css';
 export function JobFacts({ job }: { readonly job: RunJob }) {
   const now = useNow(isJobOpen(job));
   const words = jobWords(job, now);
+  const failure = failureWords(job);
+  const usage = usageWords(job);
   const traceUrl = safeTraceUrl(job.trace_url);
   return (
     <dl className="run-facts">
@@ -21,6 +25,12 @@ export function JobFacts({ job }: { readonly job: RunJob }) {
       <dd>{job.stage}</dd>
       <dt>State</dt>
       <dd>{words.state}</dd>
+      {failure === undefined || job.status === 'abandoned' ? null : (
+        <>
+          <dt>Why it failed</dt>
+          <dd>{failure}</dd>
+        </>
+      )}
       <dt>Runner</dt>
       <dd>{words.holder}</dd>
       <dt>Engine</dt>
@@ -31,6 +41,14 @@ export function JobFacts({ job }: { readonly job: RunJob }) {
       <dd>{permissionWords(job)}</dd>
       <dt>Elapsed</dt>
       <dd>{words.elapsed ?? 'Not started'}</dd>
+      <dt>Agent’s time</dt>
+      <dd>{usage.time}</dd>
+      <dt>Steps</dt>
+      <dd>{usage.steps}</dd>
+      <dt>Output</dt>
+      <dd>{usage.output}</dd>
+      <dt>Tokens</dt>
+      <dd>{usage.tokens}</dd>
       <dt>Trace</dt>
       <dd>
         {traceUrl === undefined ? (
@@ -42,5 +60,39 @@ export function JobFacts({ job }: { readonly job: RunJob }) {
         )}
       </dd>
     </dl>
+  );
+}
+
+/** The stage's tests with the end of what they printed; nothing when none ran. */
+export function JobTests({ job }: { readonly job: RunJob }) {
+  const runs = testRuns(job);
+  const rerun = rerunWords(runs);
+  if (runs.length === 0) {
+    return null;
+  }
+  return (
+    <section className="run-section" aria-labelledby="tests-title">
+      <h2 id="tests-title" className="run-title">
+        Tests
+      </h2>
+      {rerun === undefined ? null : <p>{rerun}</p>}
+      {runs.map((test, index) => {
+        const name = runs.length === 1 ? 'Test output' : index === 0 ? 'First run' : 'Second run';
+        return (
+          <div key={name} className="run-test">
+            <h3 className="run-test-title">
+              {name} · {testWords(test)}
+            </h3>
+            {test.output_tail === '' ? (
+              <p className="run-none">It printed nothing.</p>
+            ) : (
+              <pre className="run-output" tabIndex={0} role="region" aria-label={name}>
+                {visibleText(test.output_tail)}
+              </pre>
+            )}
+          </div>
+        );
+      })}
+    </section>
   );
 }
