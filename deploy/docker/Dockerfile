@@ -87,10 +87,11 @@ CMD ["node", "apps/server/src/main.ts"]
 # The Temporal worker. It hosts every project's git repository (ADR 0025), so it needs git. git is
 # not pinned to a Debian version: security updates replace old ones in the archive, and the base
 # image is pinned by digest. The repositories folder is created owned by node, the user the worker
-# runs as; Docker copies that ownership into an empty named volume mounted there.
+# runs as; Docker copies that ownership into an empty named volume mounted there. ca-certificates
+# lets git check the host of a repository it imports by its https address (ADR 0053).
 FROM runtime AS worker
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends git \
+    && apt-get install --yes --no-install-recommends ca-certificates git \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /var/lib/crewboard/repos \
     && chown node:node /var/lib/crewboard/repos
