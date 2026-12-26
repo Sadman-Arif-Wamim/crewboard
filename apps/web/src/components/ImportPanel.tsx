@@ -6,7 +6,6 @@ import { projectsQueryKey } from '../projects.ts';
 import {
   bundleCommand,
   checkBundleFile,
-  importNotice,
   percentSent,
   phaseWords,
   refusalOfUpload,
@@ -15,6 +14,7 @@ import {
 } from '../repository-import.ts';
 import { checkRepositoryUrl, hostList } from '../repository-url.ts';
 import { uploadBundle } from '../upload-bundle.ts';
+import { ImportNotice } from './ImportNotice.tsx';
 import './controls.css';
 import './ImportPanel.css';
 
@@ -63,7 +63,7 @@ export function ImportPanel({ imported, projectName, ...place }: ImportPanelProp
           <UploadForm maxBytes={imported.max_bytes} {...place} />
         </>
       )}
-      <p>{importNotice}</p>
+      <ImportNotice organizationId={place.organizationId} />
     </section>
   );
 }

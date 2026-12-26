@@ -3,7 +3,7 @@ import { Link, getRouteApi, useRouteContext } from '@tanstack/react-router';
 import { useState } from 'react';
 import type { Run } from '../api.ts';
 import { EmptyState } from '../components/EmptyState.tsx';
-import { JobFacts, JobTests } from '../components/JobFacts.tsx';
+import { JobFacts, JobSetup, JobTests } from '../components/JobFacts.tsx';
 import { RunProgress } from '../components/RunProgress.tsx';
 import { Skeleton } from '../components/Skeleton.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
@@ -116,6 +116,7 @@ function RunDetail({
           ) : null}
           {job === undefined ? null : <JobFacts job={job} />}
         </section>
+        {job === undefined ? null : <JobSetup job={job} />}
         {job === undefined ? null : <JobTests job={job} />}
         <section className="run-section" aria-labelledby="session-title">
           <h2 id="session-title" className="run-title">

@@ -3,6 +3,7 @@ import type { ImportAttempt } from './api.ts';
 import { isBeingSetUp } from './projects.ts';
 import {
   checkBundleFile,
+  importNotice,
   isWaitingForUpload,
   percentSent,
   phaseWords,
@@ -19,6 +20,24 @@ const attempt = (status: ImportAttempt['status']): ImportAttempt => ({
 const imported = (last: ImportAttempt | null, repositoryStatus: 'setting_up' | 'ready') => ({
   repository_status: repositoryStatus,
   import: { max_bytes: 1024, allowed_hosts: [], attempt: last },
+});
+
+describe('what an import leaves out', () => {
+  const runner = (able: boolean | null) => ({ downloads_dependencies: able });
+
+  it('says whether the organization’s runners install dependencies', () => {
+    expect(importNotice([runner(false), runner(null)])).toContain('None of your runners can');
+    expect(importNotice([runner(true), runner(null)])).toMatch(/Some of your runners .* others/);
+    const all = importNotice([runner(true), runner(true)]);
+    expect(all).toContain('Your runners install dependencies');
+    expect(all).not.toContain('will fail');
+  });
+
+  it('claims nothing about runners it does not know', () => {
+    for (const unknown of [undefined, []]) {
+      expect(importNotice(unknown)).toContain('Runners that are set up for it install');
+    }
+  });
 });
 
 describe('a project without its repository', () => {

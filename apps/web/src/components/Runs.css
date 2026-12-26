@@ -213,6 +213,12 @@
   font-weight: 500;
 }
 
+.run-refused {
+  margin: 0;
+  padding-left: var(--space-20);
+  overflow-wrap: anywhere;
+}
+
 .run-output {
   max-height: 320px;
   margin: 0;

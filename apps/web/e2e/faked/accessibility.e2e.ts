@@ -230,6 +230,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
         ...{ id: '0193c000-0000-7000-8000-000000000002', stage: 'qa', status: 'completed' },
         ...{ outcome: 'succeeded', permissions: null, failure: null, progress_pruned_at: null },
         usage: { turn_ms: 723_000, steps: 124, output_bytes: 1_258_291, tokens: null },
+        setup: {
+          ...{ ...tests, status: 'failed', output_tail: 'npm error 403' },
+          refused_addresses: ['files.example.com:443'],
+        },
         first_test: { ...tests, status: 'failed' },
         test: { ...tests, status: 'passed', exit_code: null },
         completed_at: '2027-01-15T08:20:00.000Z',
