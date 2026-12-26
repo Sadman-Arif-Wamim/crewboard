@@ -2,7 +2,12 @@
 // lease every third of the lease's duration, then complete it or give it back. With nothing to
 // claim it waits the idle interval; after failures it backs off exponentially. Every wait has
 // jitter, so runners started together do not claim in step.
-import type { EngineName, StageJobReleaseReason, StageJobResult } from '@crewboard/domain';
+import type {
+  EngineName,
+  RunnerProblem,
+  StageJobReleaseReason,
+  StageJobResult,
+} from '@crewboard/domain';
 import type { Clock, Random } from '@crewboard/kernel';
 import type { ClaimedJob, FencedAnswer, StageJobApi } from './api.ts';
 import type { JobHandler, JobResult } from './job-handler.ts';
@@ -24,6 +29,8 @@ export interface ClaimLoopDeps {
    * sandbox is gone (ADR 0045), nothing is claimed: a job claimed only to be released helps no one.
    */
   readonly isReady?: (signal: AbortSignal) => Promise<boolean>;
+  /** Why it is not ready, when only a person can change that: the server is then told. */
+  readonly problem?: () => RunnerProblem | null;
   readonly clock: Clock;
   readonly random: Random;
   /** Resolves after `durationMs`; rejects as soon as `signal` aborts. */
@@ -227,10 +234,30 @@ export function startClaimLoop(deps: ClaimLoopDeps, options: ClaimLoopOptions): 
     }
   }
 
+  /** Tells the server of a problem while there is one. That it could not is no reason to stop. */
+  async function reported(): Promise<JobEnd> {
+    const problem = deps.problem?.() ?? null;
+    if (problem === null || isStopping()) {
+      return 'done';
+    }
+    try {
+      const answer = await api.claim([], stopping.signal, problem);
+      return answer.kind === 'revoked' ? 'revoked' : 'done';
+    } catch (error) {
+      if (!isStopping()) {
+        log.warn({ err: error, problem }, 'could not tell the server of this runner’s problem');
+      }
+      return 'done';
+    }
+  }
+
   async function run(): Promise<ClaimLoopEnd> {
     let failures = 0;
     while (!isStopping()) {
       if (deps.isReady !== undefined && !(await deps.isReady(stopping.signal))) {
+        if ((await reported()) === 'revoked') {
+          return 'revoked';
+        }
         await wait(jittered(options.idlePollMs, random));
         continue;
       }

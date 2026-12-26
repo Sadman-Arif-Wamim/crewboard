@@ -34,15 +34,21 @@ function instructionsWith(instructions: string, id: string): string {
   return instructions.replaceAll('{{id}}', id);
 }
 
+/** What an agent is told, in the runner's own words, when setup ran before it (ADR 0054). */
+const afterSetup =
+  'The project’s setup command ran already, and installed the dependencies its lockfile names. No package registry can be reached from here, so do not add, remove or upgrade a dependency. What setup made, such as node_modules, never becomes part of your change, and neither does a file you put into a folder that setup made.';
+
 /** A builder's or a QA agent's prompt. */
 export function promptFor(
   instructions: string,
   ticket: PromptTicket,
   id: string = newMarkerId(),
+  isSetUp = false,
 ): string {
   const text = `Title: ${ticket.title}\nLane: ${ticket.lane}\n\n${ticket.description}`;
   return [
     instructionsWith(instructions, id),
+    ...(isSetUp ? [afterSetup] : []),
     block('ticket', id, text),
     ...(ticket.notes === null ? [] : [block('report', id, ticket.notes)]),
   ].join('\n\n');

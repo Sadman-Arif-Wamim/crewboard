@@ -1,6 +1,7 @@
 // A job's whole run (P1-25, P1-26, P1-31), in the workspace made for it: reads the ticket and gets
 // the run's capability token through the API, runs the agent on it with the board's tools, commits what the agent changed under crewboard's identity, pushes
-// the run's branch, runs the stage's test command, and answers the result the job completes with.
+// the run's branch, runs the stage's test command, and answers the result the job completes with. A
+// project's setup command runs before the agent, and again before the tests (ADR 0054).
 // A failed test is a failed run, never a passed one, and so is an empty change, except from a QA
 // stage: one that finds nothing to correct changes nothing, and its test command still decides.
 import { rm } from 'node:fs/promises';
@@ -10,6 +11,7 @@ import {
   turnLimitMinutes,
   type CommitId,
   type RunChange,
+  type SetupRun,
   type StageJobResult,
 } from '@crewboard/domain';
 import type { Git } from '@crewboard/git';
@@ -27,7 +29,7 @@ import { findKeyInChange } from './key-in-change.ts';
 import { removeNestedGit } from './nested-git.ts';
 import { cleanOutput } from './programs.ts';
 import { createRedactor, type Redactor } from './redact.ts';
-import { promptFor, type PromptTicket } from './prompt.ts';
+import { newMarkerId, promptFor, type PromptTicket } from './prompt.ts';
 import type { CapabilityApi } from './run-api.ts';
 import type { ProgramPlace } from './sandbox/place.ts';
 import { createProgressRecorder, type ProgressAnswer } from './progress.ts';
@@ -43,6 +45,15 @@ import {
   stageAtBase,
   type RunCheckout,
 } from './run-work.ts';
+import type { SetupMade } from './setup-files.ts';
+import {
+  lacksLockfile,
+  setUp,
+  setUpAnew,
+  setupFailureWords,
+  type PreparedWorkspace,
+  type SetupDeps,
+} from './setup.ts';
 
 /** What the run asks the API, as the lease's holder. */
 export interface RunApi {
@@ -82,6 +93,8 @@ export interface AgentJobDeps {
   /** How long an agent may send nothing during its turn, whatever the stage's timeout. */
   readonly silenceTimeoutMs: number;
   readonly tests: { readonly env: Readonly<Record<string, string>>; readonly timeoutMs: number };
+  /** The registries a project's setup may reach, and how long it may take. */
+  readonly setup: Pick<SetupDeps, 'allowHosts' | 'timeoutMs'>;
   /** Where the job's branch bundle is written before it is pushed. */
   bundlePathOf(job: ClaimedJob): string;
   readonly log: AgentLog;
@@ -216,9 +229,18 @@ async function refusedForKey(
 async function restored(
   deps: Pick<AgentJobDeps, 'git' | 'log'>,
   checkout: RunCheckout,
+  /** Makes the workspace anew instead, when the project has a setup command. */
+  setupAgain: (() => Promise<PreparedWorkspace>) | undefined,
   signal: AbortSignal,
 ): Promise<boolean> {
   try {
+    if (setupAgain !== undefined) {
+      const { kind } = await setupAgain();
+      if (kind === 'failed') {
+        deps.log.warn({}, 'the setup failed this time, so the tests are not run again');
+      }
+      return kind === 'ready';
+    }
     await removeNestedGit(checkout.path);
     await restoreFiles(deps.git, checkout, signal);
     return true;
@@ -285,14 +307,29 @@ export async function runAgentJob(
   if (!found.ok) {
     return finished(failedRun('stage_not_runnable', found.message));
   }
-  if (found.stage.testCommand !== undefined && !deps.place.runsTests) {
+  const { setupCommand, testCommand } = found.stage;
+  if ((testCommand ?? setupCommand) !== undefined && !deps.place.runsTests) {
     // Before the agent does any work. Another runner may have a sandbox, so it is worth retrying.
     return finished(
       failedRun(
         'engine_unavailable',
-        'This runner has no sandbox, so it does not run the project’s tests. Set CREWBOARD_RUNNER_SANDBOX on it.',
+        'This runner has no sandbox, so it does not run the project’s setup or tests. Set CREWBOARD_RUNNER_SANDBOX on it.',
       ),
     );
+  }
+  const setupDeps = { ...deps, ...deps.setup, env: deps.tests.env };
+  let setup: SetupRun | undefined;
+  let setupMade: SetupMade = new Set();
+  if (setupCommand !== undefined) {
+    // Before the ticket's text or a token is here: the project's packages run code of their own.
+    const { redact } = createRedactor('', engine.secrets);
+    const prepared = await setUp(setupDeps, setupCommand, checkout, redact, signal);
+    ({ setup } = prepared);
+    if (prepared.kind === 'failed') {
+      const message = setupFailureWords(setupDeps, prepared.setup, 'before the agent');
+      return finished({ ...failedRun('setup_failed', message), setup });
+    }
+    ({ setupMade } = prepared);
   }
   const role = stageRole(found.stage) === 'qa' ? 'qa' : 'build';
   const ticket = await deps.api.ticketOf(job, signal);
@@ -313,7 +350,10 @@ export async function runAgentJob(
   try {
     agent = await runEngine(deps, engine, {
       workspace: workspace.path,
-      prompt: promptFor(job.contract.instructions, ticket.ticket),
+      prompt: promptFor(
+        ...([job.contract.instructions, ticket.ticket] as const),
+        ...([newMarkerId(), setupCommand !== undefined] as const),
+      ),
       permissions: job.contract.permissions,
       job: {
         ...{ stage: role, attempt: job.attempt },
@@ -332,7 +372,8 @@ export async function runAgentJob(
   }
   const counts = countsOf(agent);
   /** The run's end, with what the runner counted of the agent's part in it. */
-  const ended = (result: StageJobResult) => finished({ ...result, ...counts });
+  const ended = (result: StageJobResult) =>
+    finished({ ...result, ...counts, ...(setup === undefined ? {} : { setup }) });
   if (agent.kind === 'failed') {
     return ended(failedRun(agent.reason, agent.message));
   }
@@ -342,6 +383,7 @@ export async function runAgentJob(
     checkout,
     `crewboard: ${job.stage} for ticket ${ticketId}\n\nRun ${job.runId}, attempt ${String(job.attempt)}.`,
     signal,
+    setupMade,
   );
   if (work.kind === 'submodules') {
     const paths = redactor.redact(cleanOutput(work.paths.slice(0, 5).join(', '))).slice(0, 500);
@@ -365,6 +407,28 @@ export async function runAgentJob(
     change = { commit: work.commit, diff: work.diff };
   }
 
+  const setupAgain =
+    setupCommand === undefined || testCommand === undefined
+      ? undefined
+      : () => setUpAnew(setupDeps, setupCommand, checkout, redactor.redact, signal);
+  // On exactly what was pushed: a change of the dependencies counts, and leftovers do not.
+  const again = await setupAgain?.();
+  if (again?.kind === 'failed') {
+    ({ setup } = again);
+    const about =
+      change === null
+        ? 'unchanged work'
+        : { lacksLockfile: await lacksLockfile(deps.git, checkout, change.commit, signal) };
+    return ended({
+      ...failedRun(
+        change === null ? 'setup_failed' : 'setup_failed_on_change',
+        setupFailureWords(setupDeps, again.setup, about),
+      ),
+      change,
+    });
+  }
+  setup = again?.setup ?? setup;
+
   const runStageTests = () =>
     runTests(found.stage, {
       ...{ cwd: workspace.path, ...deps.tests, signal },
@@ -378,7 +442,7 @@ export async function runAgentJob(
     mayBeFlaky &&
     (test.status === 'failed' || test.status === 'timed_out') &&
     !isAborted(signal) &&
-    (await restored(deps, checkout, signal))
+    (await restored(deps, checkout, setupAgain, signal))
   ) {
     deps.log.info({ job_id: job.id }, 'the tests failed on work they had passed on; once more');
     retried = { firstTest: test };

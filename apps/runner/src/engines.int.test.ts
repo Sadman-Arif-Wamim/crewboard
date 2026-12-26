@@ -14,7 +14,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { runAgentJob, type AgentWorkspace } from './agent-job.ts';
 import { stageJobApi } from './api.ts';
 import { startClaimLoop } from './claim-loop.ts';
-import { checkEngine, createEngineSet, readEngineFile, type StartableEngine } from './engines.ts';
+import { checkEngine, createEngineSet, readRunnerFile, type StartableEngine } from './engines.ts';
 import { allowlistedEnvironment } from './programs.ts';
 import { runApi } from './run-api.ts';
 import { machinePlace } from './sandbox/place.ts';
@@ -104,8 +104,8 @@ async function altSim(command: readonly string[]): Promise<StartableEngine> {
   const path = join(root, 'runner.json');
   const engine = { name: 'alt-sim', command, pass_env: [variable] };
   await writeFile(path, JSON.stringify({ engines: [engine] }));
-  const configured = await readEngineFile(path);
-  const [entry] = configured.ok ? configured.value : [];
+  const configured = await readRunnerFile(path);
+  const [entry] = configured.ok ? configured.value.engines : [];
   const checked =
     entry &&
     (await checkEngine(
@@ -187,13 +187,16 @@ async function runOneJob(command: readonly string[]) {
     ...{ toolsUrl: 'http://127.0.0.1:9/mcp', git, engines, place, startTimeoutMs: 20_000 },
     silenceTimeoutMs: 20_000,
     tests: { env: allowlistedEnvironment(process.env), timeoutMs: 20_000 },
+    setup: { allowHosts: [], timeoutMs: 20_000 },
     bundlePathOf: () => join(root, 'branch.bundle'),
     log: { info: () => undefined, warn: () => undefined },
   };
   const quiet = () => undefined;
   const loop = startClaimLoop(
     {
-      api: stageJobApi(client, orgId, 'example-credential', 60_000),
+      api: stageJobApi(client, orgId, 'example-credential', {
+        ...{ mostBesideTurnMs: 60_000, downloadsDependencies: false },
+      }),
       handler: { run: (job, stopping) => runAgentJob(run, job, workspace, stopping) },
       engines: () => engines.names(),
       ...{ clock: systemClock, random: systemRandom },
@@ -247,8 +250,8 @@ it('completes a job with the engine, telling the server its name alone', async (
   ]);
   expect(completion).toMatchObject({ outcome: 'succeeded' });
   expect(claims).toEqual([
-    { engines: ['alt-sim'], beside_turn_ms: 60_000 },
-    { engines: ['alt-sim'], beside_turn_ms: 60_000 },
+    { engines: ['alt-sim'], beside_turn_ms: 60_000, downloads_dependencies: false },
+    { engines: ['alt-sim'], beside_turn_ms: 60_000, downloads_dependencies: false },
   ]);
   expect(sent.map(({ path }) => path.split('/').at(-1))).toEqual(
     expect.arrayContaining(['claim', 'progress', 'branch', 'complete']),
@@ -263,7 +266,11 @@ it('reports an engine that repeats all it was started with, without what it repe
   expect(completion).toMatchObject({ outcome: 'failed', reason: 'agent_failed' });
   expect(sent.find(({ path }) => path.endsWith('/progress'))?.body).toContain('[redacted]');
   // It started, so it is still offered.
-  expect(claims.at(-1)).toEqual({ engines: ['alt-sim'], beside_turn_ms: 60_000 });
+  expect(claims.at(-1)).toEqual({
+    engines: ['alt-sim'],
+    beside_turn_ms: 60_000,
+    downloads_dependencies: false,
+  });
   expectNothingLeft(sent, marker);
 }, 60_000);
 
@@ -276,8 +283,8 @@ it('fails the job and stops offering the engine when it does not start', async (
     message: 'The engine alt-sim could not start; the runner’s log says why.',
   });
   expect(claims).toEqual([
-    { engines: ['alt-sim'], beside_turn_ms: 60_000 },
-    { engines: [], beside_turn_ms: 60_000 },
+    { engines: ['alt-sim'], beside_turn_ms: 60_000, downloads_dependencies: false },
+    { engines: [], beside_turn_ms: 60_000, downloads_dependencies: false },
   ]);
   // It never got to say anything, so only its name is there to find.
   expectNothingLeft(sent, 'could not start');

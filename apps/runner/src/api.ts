@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   EngineName,
   RunLimits,
+  RunnerProblem,
   StageJobReleaseReason,
   StageJobResult,
 } from '@crewboard/domain';
@@ -82,8 +83,15 @@ export type FencedAnswer =
 
 /** The runner's calls, once paired. Each rejects on an answer it has no plan for. */
 export interface StageJobApi {
-  /** Claims a job one of `engines` may run; the server keeps them as what the runner has. */
-  claim(engines: readonly EngineName[], signal: AbortSignal): Promise<ClaimAnswer>;
+  /**
+   * Claims a job one of `engines` may run; the server keeps them as what the runner has. With a
+   * `problem` it claims nothing, and only says why, for the Agents page.
+   */
+  claim(
+    engines: readonly EngineName[],
+    signal: AbortSignal,
+    problem?: RunnerProblem,
+  ): Promise<ClaimAnswer>;
   renew(job: ClaimedJob, signal: AbortSignal): Promise<FencedAnswer>;
   release(
     job: ClaimedJob,
@@ -202,6 +210,14 @@ export function pairingApi(client: CrewboardClient, orgId: OrgId): PairingApi {
   };
 }
 
+/** What the runner says of its own settings with each claim. */
+export interface ClaimSettings {
+  /** The most time they allow a run beside its agent's turn (ADR 0050). */
+  readonly mostBesideTurnMs: number;
+  /** Whether a project's setup can reach any registry here (ADR 0054). */
+  readonly downloadsDependencies: boolean;
+}
+
 /**
  * The stage-job calls, as the runner whose credential this is. Each call is a new write, with a
  * key of its own; the SDK resends that key on its retries, so a retried claim claims once.
@@ -210,8 +226,7 @@ export function stageJobApi(
   client: CrewboardClient,
   orgId: OrgId,
   credential: string,
-  /** The most time the runner's settings allow a run beside its agent's turn (ADR 0050). */
-  mostBesideTurnMs: number,
+  settings: ClaimSettings,
   newKey: () => string = randomUUID,
 ): StageJobApi {
   const headers = bearer(credential);
@@ -238,10 +253,15 @@ export function stageJobApi(
   });
 
   return {
-    claim: async (engines, signal) => {
+    claim: async (engines, signal, problem) => {
       const { data, error, response } = await client.POST('/v1/orgs/{org_id}/stage-jobs/claim', {
         params: { path: { org_id: orgId }, header: { 'idempotency-key': newKey() } },
-        body: { engines: [...engines], beside_turn_ms: mostBesideTurnMs },
+        body: {
+          engines: [...engines],
+          beside_turn_ms: settings.mostBesideTurnMs,
+          downloads_dependencies: settings.downloadsDependencies,
+          ...(problem === undefined ? {} : { problem }),
+        },
         headers,
         signal,
       });

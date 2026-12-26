@@ -3,6 +3,7 @@ import {
   defaultRunnerEngines,
   parseCommitId,
   type EngineName,
+  type RunnerProblem,
   type StageJobResult,
 } from '@crewboard/domain';
 import { createManualClock, createSeededRandom } from '@crewboard/kernel/testing';
@@ -80,6 +81,7 @@ function aLoop(script: {
   readonly handler?: JobHandler;
   readonly engines?: () => readonly EngineName[];
   readonly isReady?: () => Promise<boolean>;
+  readonly problem?: () => RunnerProblem | null;
 }) {
   const clock = createManualClock({ startEpochMs: Date.UTC(2027, 0, 15, 8) });
   const calls: string[] = [];
@@ -93,9 +95,9 @@ function aLoop(script: {
     return next instanceof Error ? Promise.reject(next) : Promise.resolve(next);
   };
   const api: StageJobApi = {
-    claim: (engines) => {
+    claim: (engines, _signal, problem) => {
       claimed.push(engines);
-      calls.push('claim');
+      calls.push(problem === undefined ? 'claim' : `report ${problem}`);
       return answer(script.claims, { kind: 'none' });
     },
     renew: (job) => {
@@ -121,6 +123,7 @@ function aLoop(script: {
       handler: script.handler ?? failsEveryJob,
       engines: script.engines ?? (() => defaultRunnerEngines),
       ...(script.isReady === undefined ? {} : { isReady: script.isReady }),
+      ...(script.problem === undefined ? {} : { problem: script.problem }),
       clock,
       random: createSeededRandom(7),
       sleep: (durationMs, signal) =>
@@ -260,6 +263,32 @@ describe('startClaimLoop', () => {
     await nextSleep();
     expect(calls).toEqual(['claim']);
     await loop.stop();
+  });
+
+  it('tells the server of a problem while it is not ready, and goes on without an answer', async () => {
+    const answers = [false, false, true];
+    const { loop, calls, claimed, logs, nextSleep } = aLoop({
+      claims: [new Error('Example: the server is away.')],
+      isReady: () => Promise.resolve(answers.shift() ?? true),
+      problem: () => 'sandbox_outdated',
+    });
+    for (let n = 0; n < 2; n += 1) {
+      (await nextSleep()).wake();
+    }
+    await nextSleep();
+    expect(calls).toEqual(['report sandbox_outdated', 'report sandbox_outdated', 'claim']);
+    expect(claimed).toEqual([[], [], defaultRunnerEngines]);
+    expect(logs.filter((line) => line.level === 'warn')).toHaveLength(1);
+    await loop.stop();
+  });
+
+  it('ends when its credential is refused while it reports a problem', async () => {
+    const { loop } = aLoop({
+      claims: [{ kind: 'revoked' }],
+      isReady: () => Promise.resolve(false),
+      problem: () => 'sandbox_outdated',
+    });
+    expect(await loop.ended).toBe('revoked');
   });
 
   it('completes a job its handler fails, with the handler’s result', async () => {

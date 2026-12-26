@@ -77,6 +77,7 @@ const job: ClaimedJob = {
 };
 
 let keys = 0;
+const settings = { mostBesideTurnMs: 60_000, downloadsDependencies: true };
 const newKey = () => `key-${String((keys += 1))}`;
 
 describe('stageJobApi', () => {
@@ -112,7 +113,7 @@ describe('stageJobApi', () => {
       }),
     );
     expect(
-      await stageJobApi(client, orgId, credential, 60_000, newKey).claim(
+      await stageJobApi(client, orgId, credential, settings, newKey).claim(
         defaultRunnerEngines,
         signal,
       ),
@@ -126,14 +127,21 @@ describe('stageJobApi', () => {
         path: `/v1/orgs/${orgId}/stage-jobs/claim`,
         authorization: `Bearer ${credential}`,
         idempotencyKey: expect.stringMatching(/^key-\d+$/) as unknown,
-        body: { engines: ['sim'], beside_turn_ms: 60_000 },
+        body: { engines: ['sim'], beside_turn_ms: 60_000, downloads_dependencies: true },
       },
     ]);
   });
 
+  it('says why it claims nothing, for the Agents page', async () => {
+    const { client, sent } = aClient(() => new Response(null, { status: 204 }));
+    const api = stageJobApi(client, orgId, credential, settings, newKey);
+    expect(await api.claim([], signal, 'sandbox_outdated')).toEqual({ kind: 'none' });
+    expect(sent[0]?.body).toMatchObject({ engines: [], problem: 'sandbox_outdated' });
+  });
+
   it('answers nothing to claim, a revoked credential, and throws on anything else', async () => {
     const claimWith = (response: Response) =>
-      stageJobApi(aClient(() => response).client, orgId, credential, 60_000, newKey).claim(
+      stageJobApi(aClient(() => response).client, orgId, credential, settings, newKey).claim(
         defaultRunnerEngines,
         signal,
       );
@@ -144,7 +152,7 @@ describe('stageJobApi', () => {
 
   it('sends how many requests were allowed and refused with either outcome', async () => {
     const { client, sent } = aClient(() => new Response(null, { status: 204 }));
-    const api = stageJobApi(client, orgId, credential, 60_000, newKey);
+    const api = stageJobApi(client, orgId, credential, settings, newKey);
     const permissions = { allowed: 4, refused: 2 };
     await api.complete(job, { ...failedRun('agent_silent', 'Example.'), permissions }, signal);
     await api.complete(
@@ -160,7 +168,7 @@ describe('stageJobApi', () => {
 
   it('sends the fencing token with each write on the job, and a new key each time', async () => {
     const { client, sent } = aClient(() => new Response(null, { status: 204 }));
-    const api = stageJobApi(client, orgId, credential, 60_000, newKey);
+    const api = stageJobApi(client, orgId, credential, settings, newKey);
     expect(
       await api.complete(job, failedRun('agent_failed', 'The agent stopped.'), signal),
     ).toEqual({ kind: 'done' });
@@ -195,7 +203,7 @@ describe('stageJobApi', () => {
         aClient(() => problem(status, code)).client,
         orgId,
         credential,
-        60_000,
+        settings,
         newKey,
       );
       expect(await api.renew(job, signal)).toEqual({ kind: 'lost', code });

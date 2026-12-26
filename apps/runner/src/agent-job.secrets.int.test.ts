@@ -172,6 +172,7 @@ async function runLeakyJob(end: 'succeed' | 'fail' | 'change', isContained: bool
     place: { ...machinePlace({ host: process.env, unsafe: true }), isContained },
     ...{ startTimeoutMs: 20_000, silenceTimeoutMs: 20_000 },
     tests: { env: allowlistedEnvironment(process.env), timeoutMs: 20_000 },
+    setup: { allowHosts: [], timeoutMs: 20_000 },
     bundlePathOf: () => join(root, 'branch.bundle'),
     log: { info: log, warn: log },
   };
