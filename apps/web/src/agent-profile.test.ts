@@ -15,7 +15,7 @@ const runner = (engines: string[]): Runner => ({
   name: 'laptop',
   status: 'idle',
   current_job: null,
-  engines,
+  ...{ engines, downloads_dependencies: null, problem: null },
   last_seen_at: '2026-12-21T10:00:00.000Z',
   paired_at: '2026-12-21T10:00:00.000Z',
 });

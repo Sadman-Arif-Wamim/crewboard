@@ -12,6 +12,7 @@ import {
   lastSeen,
   leaseLeft,
   pendingPairingsQuery,
+  problemLabel,
   runnersQuery,
   statusLabel,
   timeLeft,
@@ -190,6 +191,9 @@ export function AgentsPage() {
                         <span className={`agents-status agents-status-${runner.status}`}>
                           {statusLabel(runner.status)}
                         </span>
+                        {runner.problem === null ? null : (
+                          <p className="agents-problem">{problemLabel(runner.problem)}</p>
+                        )}
                       </td>
                       <td>
                         {runner.engines.length === 0 ? (

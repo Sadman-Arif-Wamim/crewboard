@@ -18,6 +18,7 @@ import {
   type ProgressEntry,
   type ProgressLimitReached,
   type RunBranchMissing,
+  type RunnerProblem,
   type StageJobNotFound,
   type StageJobResult,
   type StageJobReleaseReason,
@@ -144,17 +145,26 @@ export function claimNextJob(
   deps: StageJobDeps & { readonly ids: IdGenerator; readonly leaseDurationMs: LeaseDurationMs },
   input: {
     readonly runnerId: RunnerId;
-    /** The engines the runner says it can start now. */
+    /** The engines the runner says it can start now; none while it has a problem. */
     readonly engines: readonly EngineName[];
+    /** Whether a setup can download dependencies there; an older runner does not say. */
+    readonly downloadsDependencies?: boolean;
+    /** What keeps the runner from working. It is then given no job, whatever engines it names. */
+    readonly problem?: RunnerProblem;
     /** The most time its settings allow a run beside its agent's turn; a runner may not say. */
     readonly besideTurnMs?: number;
     readonly traceId: string;
   },
 ): Promise<ClaimedJob> {
   return inUseCaseSpan(deps.tracer, 'claimNextJob', async () => {
-    await deps.store.recordEngines(input.runnerId, input.engines);
+    const engines = input.problem === undefined ? input.engines : [];
+    await deps.store.recordReport(input.runnerId, {
+      engines,
+      downloadsDependencies: input.downloadsDependencies ?? null,
+      problem: input.problem ?? null,
+    });
     const profile = await deps.store.agentProfile();
-    const roles = claimableRoles(profile, input.engines);
+    const roles = claimableRoles(profile, engines);
     let job = await deps.store.lockNextDue(deps.clock.nowEpochMs(), roles);
     while (job !== undefined && isOverdue(job, deps.clock)) {
       const abandoned = abandonStageJob(job, deps.clock, 'lease_expired');
@@ -164,7 +174,7 @@ export function claimNextJob(
     if (job === undefined) {
       return { kind: 'none' };
     }
-    const engine = engineFor(profile, job.role, input.engines);
+    const engine = engineFor(profile, job.role, engines);
     if (engine === undefined) {
       throw new Error('The store offered a stage job of a role the runner cannot fill.');
     }

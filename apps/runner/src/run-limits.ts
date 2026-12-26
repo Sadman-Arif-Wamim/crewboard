@@ -120,11 +120,13 @@ export function reportedTokens(meta: unknown): TokenTotals | null {
 }
 
 /** More git commands, downloads and uploads than any run makes, each with its own timeout. */
-const mostRepositoryOperations = 21;
+const mostRepositoryOperations = 30;
 /** How many times an agent's start is waited for: `initialize`, then `session/new`. */
 const startSteps = 2;
 /** The stage's tests, and once more when they fail on work they had passed on (ADR 0050). */
 const mostTestRuns = 2;
+/** The project's setup: before the agent, and before each run of the tests (ADR 0054). */
+const mostSetupRuns = 3;
 /** For the calls of the API and for stopping programs. */
 const restMs = 10 * msPerMinute;
 
@@ -135,11 +137,13 @@ const restMs = 10 * msPerMinute;
 export function besideTurnMs(settings: {
   readonly startTimeoutMs: number;
   readonly testTimeoutMs: number;
+  readonly setupTimeoutMs: number;
   readonly repositoryTimeoutMs: number;
 }): number {
   return (
     startSteps * settings.startTimeoutMs +
     mostTestRuns * settings.testTimeoutMs +
+    mostSetupRuns * settings.setupTimeoutMs +
     mostRepositoryOperations * settings.repositoryTimeoutMs +
     restMs
   );

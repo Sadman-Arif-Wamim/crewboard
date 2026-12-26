@@ -22,16 +22,31 @@ export const runnerActivityIntervalMs = 30_000;
 /** Bytes of randomness in a runner's credential. */
 export const runnerCredentialLength = 32;
 
-/** A paired runner of an organization. Revoked runners are never loaded. */
-export interface Runner {
+/** What keeps a runner from working, as it says itself. Stable codes: the Agents page explains them. */
+export const runnerProblems = [
+  /** Its sandbox's image is older than the runner, so it must be rebuilt (ADR 0054). */
+  'sandbox_outdated',
+] as const;
+export type RunnerProblem = (typeof runnerProblems)[number];
+
+/** What a runner says of itself each time it asks for a job. */
+export interface RunnerReport {
+  /** The engines it can start now, by name (ADR 0043). */
+  readonly engines: readonly EngineName[];
+  /** Whether a project's setup can download dependencies there; null if it did not say. */
+  readonly downloadsDependencies: boolean | null;
+  /** Null while it can work. */
+  readonly problem: RunnerProblem | null;
+}
+
+/** A paired runner of an organization, with what it last reported. Revoked runners are never loaded. */
+export interface Runner extends RunnerReport {
   readonly id: RunnerId;
   readonly orgId: OrgId;
   readonly name: RunnerName;
   readonly approvedBy: UserId;
   readonly pairedAtEpochMs: number;
   readonly lastSeenAtEpochMs: number;
-  /** The engines it last said it can start, by name (ADR 0043). */
-  readonly engines: readonly EngineName[];
 }
 
 /**
@@ -105,6 +120,8 @@ export function decideRunnerPaired(pairing: ClaimedPairing): RunnerPairedDecisio
       pairedAtEpochMs: pairing.claimedAtEpochMs,
       lastSeenAtEpochMs: pairing.claimedAtEpochMs,
       engines: pairing.engines,
+      downloadsDependencies: null,
+      problem: null,
     },
     event: {
       type: 'RunnerPaired',

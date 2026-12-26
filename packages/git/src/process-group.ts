@@ -87,20 +87,27 @@ async function stopWindowsTree(child: ChildProcess, pid: number): Promise<void> 
   });
 }
 
-/** Starts a program, without a shell and with nothing on its standard input, in its own group. */
+/** Starts a program, without a shell and with only `input` on its standard input, in its own group. */
 export function startInGroup(
   file: string,
   args: readonly string[],
-  options: { readonly cwd?: string; readonly env: Readonly<Record<string, string>> },
+  options: {
+    readonly cwd?: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly input?: Uint8Array;
+  },
 ): ProcessGroup {
   const child = spawn(file, args, {
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     env: { ...options.env },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['pipe', 'pipe', 'pipe'],
     shell: false,
     windowsHide: true,
     detached: !isWindows,
   });
+  // It may end before it has read everything. How it ended then says why, not this.
+  child.stdin.on('error', () => undefined);
+  child.stdin.end(options.input);
   const ended = new Promise<number | null>((resolve, reject) => {
     child.once('error', (error) => {
       if (child.pid === undefined) {

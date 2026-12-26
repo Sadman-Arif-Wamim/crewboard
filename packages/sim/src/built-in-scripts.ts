@@ -90,6 +90,29 @@ const scripts: readonly unknown[] = [
     ],
     end: 'end_turn',
   },
+  // A planner whose one ticket names its script, so the whole pipeline plays on any project.
+  {
+    id: 'plan-greeting',
+    steps: [
+      {
+        kind: 'call_tool',
+        tool: 'propose_plan',
+        arguments: {
+          tickets: [
+            {
+              key: 'greeting',
+              title: 'Add a greeting function',
+              description:
+                'Add src/greeting.js, which greets a person by name.\n\nscript: add-greeting',
+              lane: 'backend',
+            },
+          ],
+        },
+      },
+      { kind: 'message', text: 'Proposed a plan of one ticket.' },
+    ],
+    end: 'end_turn',
+  },
   {
     id: 'refuse',
     steps: [{ kind: 'message', text: 'I cannot do this ticket as written.' }],

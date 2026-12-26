@@ -2,7 +2,7 @@
 // that run as this user. What only a container can give, other users and killing everything, is
 // faked here and proved by the hostile agent's test in CI.
 import { mkdtemp, rm } from 'node:fs/promises';
-import { connect, type AddressInfo, type Server, type Socket } from 'node:net';
+import { connect, createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,7 +14,7 @@ import {
   startProgram,
   type RunningProgram,
 } from '../programs.ts';
-import { createSandbox, SandboxUnavailable, type Sandbox } from './client.ts';
+import { createSandbox, SandboxOutdated, SandboxUnavailable, type Sandbox } from './client.ts';
 import { createLauncher, type LauncherDeps } from './launcher.ts';
 import { createFrameReader, encodeJson, helloSchema, parseJson } from './protocol.ts';
 
@@ -27,6 +27,7 @@ let port: number;
 let running: RunningProgram | undefined;
 let events: string[];
 let sockets: Socket[];
+let stopForDisk: ((why: string) => void) | undefined;
 
 async function serve(overrides: Partial<LauncherDeps> = {}): Promise<void> {
   let nonces = 0;
@@ -41,6 +42,10 @@ async function serve(overrides: Partial<LauncherDeps> = {}): Promise<void> {
         onExit,
       })),
     find: (program) => findProgram(program, undefined),
+    watchDisk: (stop) => {
+      stopForDisk = stop;
+      return () => events.push('unwatched');
+    },
     killAll: () => {
       events.push('killed');
       void running?.stop(0);
@@ -109,7 +114,7 @@ describe('a program started in the sandbox', () => {
     expect(run.outputTail).toContain('example value\n');
     expect(run.outputTail).toContain('to stderr\n');
     // Killed as soon as it exited, and settled before the runner heard of it.
-    expect(events).toEqual(['killed', 'settled']);
+    expect(events).toEqual(['killed', 'unwatched', 'settled']);
   });
 
   it('reads what the runner writes, larger than a frame, and the end of it', async () => {
@@ -143,10 +148,21 @@ describe('a program started in the sandbox', () => {
     expect(events.at(-1)).toBe('settled');
   }, 30_000);
 
+  it('is killed when its files take too much disk, and its output says why', async () => {
+    const run = inSandbox('setInterval(() => {}, 1000)');
+    await expect.poll(() => running).toBeDefined();
+    stopForDisk?.('Example: the disk is full.');
+    const ended = await run;
+    expect(ended).toMatchObject({ kind: 'exited' });
+    expect(ended).not.toMatchObject({ exitCode: 0 });
+    expect(ended.outputTail).toBe('\nExample: the disk is full.\n');
+    expect(events.at(-1)).toBe('settled');
+  });
+
   it('that does not exist is said not to have started', async () => {
     const program = sandbox.start({ command: [join(cwd, 'missing')], cwd, env: {} });
     await expect(program.exited).rejects.toBeInstanceOf(ProgramNotStarted);
-    expect(events).toEqual(['settled']);
+    expect(events).toEqual(['unwatched', 'settled']);
   });
 });
 
@@ -163,6 +179,25 @@ describe('the launcher', () => {
       instance: 'example-instance',
       runnerAddress: '127.0.0.1',
     });
+  });
+
+  it.each([
+    { version: 1, says: /older than this runner\. Rebuild it/, outdated: true },
+    { version: 3, says: /Update the runner/, outdated: false },
+  ])('of version $version is told from one that is down', async ({ version, says, outdated }) => {
+    const other = createServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.write(encodeJson('hello', { version, instance: 'i', nonce: 'n', more: true }));
+    });
+    await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve));
+    const { port: otherPort } = other.address() as AddressInfo;
+    const error: unknown = await createSandbox({ host: '127.0.0.1', port: otherPort })
+      .greet(signal)
+      .catch((thrown: unknown) => thrown);
+    other.close();
+    expect(error).toBeInstanceOf(SandboxUnavailable);
+    expect(error instanceof SandboxOutdated).toBe(outdated);
+    expect(error).toMatchObject({ message: expect.stringMatching(says) as string });
   });
 
   it('obeys no order that does not repeat the value it sent on that connection', async () => {

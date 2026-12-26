@@ -75,6 +75,8 @@ export interface GitRunOptions {
    * none of it and answers an empty string. Returning false stops the command, which is no failure.
    */
   readonly onOutput?: (chunk: Buffer) => boolean;
+  /** What the command reads, such as a list of names. It reads nothing without it. */
+  readonly input?: Uint8Array;
   readonly signal: AbortSignal;
 }
 
@@ -186,12 +188,15 @@ export function createGit(options: {
   readonly host: Readonly<Record<string, string | undefined>>;
 }): Git {
   return {
-    run: async (args, { cwd, env, signal, onOutput, maxOutputBytes = defaultMaxOutputBytes }) => {
+    run: async (args, runOptions) => {
+      const { cwd, env, signal, onOutput, input } = runOptions;
+      const { maxOutputBytes = defaultMaxOutputBytes } = runOptions;
       const command = args.find((arg) => !arg.startsWith('-')) ?? args[0] ?? '';
       const stopSignal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)]);
       stopSignal.throwIfAborted();
       const group: ProcessGroup = startInGroup('git', [...gitCommandLineSettings, ...args], {
         ...(cwd === undefined ? {} : { cwd }),
+        ...(input === undefined ? {} : { input }),
         env: gitEnvironment(options.host, env),
       });
       // An object, not a `let`: listeners change it, which narrowing cannot see.

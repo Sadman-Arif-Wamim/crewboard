@@ -100,6 +100,9 @@ export interface FakeRunner {
   } | null;
   /** The engines it said it can start, by name. */
   readonly engines: readonly string[];
+  /** Whether it can download a project's dependencies; null when it never said. */
+  readonly downloads_dependencies: boolean | null;
+  readonly problem: 'sandbox_outdated' | null;
   readonly last_seen_at: string;
   readonly paired_at: string;
 }
@@ -325,6 +328,8 @@ export function aFakeRunner(overrides: Partial<FakeRunner> = {}): FakeRunner {
     status: 'idle',
     current_job: null,
     engines: ['sim'],
+    downloads_dependencies: null,
+    problem: null,
     last_seen_at: now,
     paired_at: now,
     ...overrides,

@@ -66,7 +66,16 @@ const pathSeparator = /[/\\]/;
 /** A name or an IPv4 address, and a port. No wildcard: each address is one the operator chose. */
 const hostAndPort = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?:([1-9]\d{0,4})$/;
 
+/** What the operator's file sets: the engines, and what a project's setup may reach (ADR 0054). */
+export interface RunnerFile {
+  readonly engines: readonly ConfiguredEngine[];
+  readonly setup: { readonly allowHosts: readonly string[] };
+}
+
+const allowHostsSchema = z.array(z.string()).max(64).default([]);
+
 const fileSchema = z.strictObject({
+  setup: z.strictObject({ allow_hosts: allowHostsSchema }).default({ allow_hosts: [] }),
   engines: z
     .array(
       z.strictObject({
@@ -74,20 +83,21 @@ const fileSchema = z.strictObject({
         command: z.array(z.string().min(1)).min(1),
         pass_env: z.array(z.string()).default([]),
         set_env: z.record(z.string(), z.string()).default({}),
-        allow_hosts: z.array(z.string()).max(64).default([]),
+        allow_hosts: allowHostsSchema,
       }),
     )
     // One less than a runner may report: the simulated agent is always there too.
-    .max(maxRunnerEngines - 1),
+    .max(maxRunnerEngines - 1)
+    .default([]),
 });
 
 /** A fault in the configuration file, saying where it is and never what is written there. */
-export interface InvalidEngineFile {
-  readonly code: 'InvalidEngineFile';
+export interface InvalidRunnerFile {
+  readonly code: 'InvalidRunnerFile';
   readonly message: string;
 }
 
-const invalid = (message: string) => err({ code: 'InvalidEngineFile' as const, message });
+const invalid = (message: string) => err({ code: 'InvalidRunnerFile' as const, message });
 
 /** A name or password written before the host of an address. */
 const addressWithLogin = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*@/i;
@@ -127,13 +137,19 @@ function settingsFault(
   return undefined;
 }
 
+/** The position of the first entry that is no `host:port`; undefined if each is one. */
+function addressFault(addresses: readonly string[]): number | undefined {
+  const at = addresses.findIndex(
+    (address) => Number(hostAndPort.exec(address)?.[2] ?? 65_536) > 65_535,
+  );
+  return at === -1 ? undefined : at;
+}
+
 /**
- * Parses the runner's file:
- * `{"engines":[{"name","command","pass_env","set_env","allow_hosts"}]}`.
+ * Parses the runner's file, each part of it optional:
+ * `{"engines":[{"name","command","pass_env","set_env","allow_hosts"}],"setup":{"allow_hosts"}}`.
  */
-export function parseEngineFile(
-  text: string,
-): Result<readonly ConfiguredEngine[], InvalidEngineFile> {
+export function parseRunnerFile(text: string): Result<RunnerFile, InvalidRunnerFile> {
   let json: unknown;
   try {
     json = JSON.parse(text);
@@ -153,7 +169,14 @@ export function parseEngineFile(
         : `${where} is missing, empty, too long or of the wrong type`;
     });
     return invalid(
-      `${[...new Set(places)].join('; ')}. Each engine has a name, a command (a list of the program and its arguments) and, if it needs any, pass_env (a list of variable names), set_env (an object of variable names to plain values) and allow_hosts (a list of host:port).`,
+      `${[...new Set(places)].join('; ')}. The file has engines (a list) and setup (an object with allow_hosts, a list of host:port). Each engine has a name, a command (a list of the program and its arguments) and, if it needs any, pass_env (a list of variable names), set_env (an object of variable names to plain values) and allow_hosts (a list of host:port).`,
+    );
+  }
+  const setupHosts = parsed.data.setup.allow_hosts.map((address) => address.toLowerCase());
+  const wrongSetupHost = addressFault(setupHosts);
+  if (wrongSetupHost !== undefined) {
+    return invalid(
+      `setup.allow_hosts.${String(wrongSetupHost)} is not a host and a port, such as registry.example.com:443.`,
     );
   }
   const engines: ConfiguredEngine[] = [];
@@ -190,27 +213,26 @@ export function parseEngineFile(
       return invalid(`${where}.set_env, ${fault}`);
     }
     const allowHosts = entry.allow_hosts.map((address) => address.toLowerCase());
-    for (const [at, address] of allowHosts.entries()) {
-      if (Number(hostAndPort.exec(address)?.[2] ?? 65_536) > 65_535) {
-        return invalid(
-          `${where}.allow_hosts.${String(at)} is not a host and a port, such as api.example.com:443.`,
-        );
-      }
+    const wrongHost = addressFault(allowHosts);
+    if (wrongHost !== undefined) {
+      return invalid(
+        `${where}.allow_hosts.${String(wrongHost)} is not a host and a port, such as api.example.com:443.`,
+      );
     }
     engines.push({
       ...{ name: name.value, command: [program, ...args], passEnv: entry.pass_env, allowHosts },
       setEnv: entry.set_env,
     });
   }
-  return ok(engines);
+  return ok({ engines, setup: { allowHosts: setupHosts } });
 }
 
-/** Reads the configuration file; without one, no engine is configured. */
-export async function readEngineFile(
+/** Reads the configuration file; without one, nothing is configured. */
+export async function readRunnerFile(
   path: string | undefined,
-): Promise<Result<readonly ConfiguredEngine[], InvalidEngineFile>> {
+): Promise<Result<RunnerFile, InvalidRunnerFile>> {
   if (path === undefined) {
-    return ok([]);
+    return ok({ engines: [], setup: { allowHosts: [] } });
   }
   let text: string;
   try {
@@ -219,7 +241,7 @@ export async function readEngineFile(
     const code = error instanceof Error && 'code' in error ? String(error.code) : 'unknown error';
     return invalid(`The file cannot be read (${code}).`);
   }
-  return parseEngineFile(text);
+  return parseRunnerFile(text);
 }
 
 export interface EngineLog {

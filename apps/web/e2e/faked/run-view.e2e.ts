@@ -90,7 +90,7 @@ test.describe('the run view', () => {
           ...{ status: 'completed', outcome: 'failed', permissions: { allowed: 3, refused: 0 } },
           failure: { reason: 'tests_failed', message: 'The tests failed with exit code 1.' },
           usage: { turn_ms: 723_000, steps: 124, output_bytes: 1_258_291, tokens: null },
-          ...{ first_test: test, test: { ...test, output_tail: 'not ok 2' } },
+          ...{ setup: null, first_test: test, test: { ...test, output_tail: 'not ok 2' } },
           ...{ completed_at: '2027-01-15T08:20:00.000Z', progress_pruned_at: null },
         },
       ],
@@ -105,6 +105,35 @@ test.describe('the run view', () => {
     await expect(facts).toContainText('Not reported');
     await expect(page.getByRole('region', { name: 'First run' })).toHaveText(attack);
     await expect(page.getByRole('region', { name: 'Second run' })).toHaveText('not ok 2');
+  });
+
+  test('shows why a setup failed, and each address it was refused', async ({ page }) => {
+    const api = await aRunPage(page, 0, { ended: true });
+    api.plans.runs[0] = {
+      ...aRun(),
+      jobs: [
+        {
+          ...job,
+          ...{ status: 'completed', outcome: 'failed', permissions: null, usage: null },
+          failure: { reason: 'setup_failed', message: 'Example: the setup failed.' },
+          setup: {
+            ...{ status: 'failed', exit_code: 1, duration_ms: 2_000, output_tail: attack },
+            refused_addresses: ['files.example.com:443'],
+          },
+          ...{ first_test: null, test: null },
+          ...{ completed_at: '2027-01-15T08:20:00.000Z', progress_pruned_at: null },
+        },
+      ],
+    };
+    await page.goto(`/runs/${runId}`);
+
+    const section = page.getByRole('region', { name: 'Setup', exact: true });
+    await expect(section).toContainText('Failed in 2 s with exit code 1');
+    await expect(section.getByRole('listitem')).toHaveText([
+      'Setup tried to reach files.example.com:443, which this runner does not list.',
+    ]);
+    await expect(section.getByRole('region', { name: 'Setup output' })).toHaveText(attack);
+    await expect(page.getByRole('heading', { name: 'Tests' })).toHaveCount(0);
   });
 
   test('draws a 2,000-entry session in fewer than 100 rows, following its end', async ({

@@ -2,7 +2,7 @@ import { access, chmod, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { removeNestedGit } from './nested-git.ts';
+import { emptyFolder, removeNestedGit } from './nested-git.ts';
 
 const isWindows = process.platform === 'win32';
 let root: string;
@@ -52,4 +52,12 @@ it.skipIf(isWindows)('opens folders the agent closed to hide one', async () => {
   await chmod(join(workspace, 'closed'), 0o300);
 
   expect(await removeNestedGit(workspace)).toEqual(['closed/.git']);
+});
+
+it('empties a folder, what is hidden in it too, and keeps the folder', async () => {
+  await mkdir(join(workspace, 'a', 'b'), { recursive: true });
+  await writeFile(join(workspace, 'a', 'b', 'file.txt'), 'example');
+  await writeFile(join(workspace, '.git'), 'gitdir: elsewhere');
+  await emptyFolder(workspace);
+  expect(await readdir(workspace)).toEqual([]);
 });

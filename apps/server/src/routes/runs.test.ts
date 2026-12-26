@@ -22,6 +22,7 @@ import {
   parseOrganizationName,
   queueStageJob,
   startSession,
+  type StageJobResult,
 } from '@crewboard/domain';
 import {
   err,
@@ -311,6 +312,41 @@ describe('GET /v1/orgs/{org_id}/runs/{run_id}', () => {
         },
       ],
     });
+  });
+
+  it('shows how a finished job’s setup went', async () => {
+    const { server: app, cookie } = await aServer();
+    const [job] = snapshot.jobs;
+    const holder = { holder: runnerId, fencingToken: leased.lease.fencingToken };
+    const refusedAddresses = ['registry.example.com:443'];
+    const failed: StageJobResult = {
+      ...{ outcome: 'failed', reason: 'setup_failed', message: 'Example.' },
+      ...{ change: null, test: null },
+      setup: {
+        ...{ status: 'failed', exitCode: 1, durationMs: 900, outputTail: 'npm error' },
+        refusedAddresses,
+      },
+    };
+    const passed: StageJobResult = {
+      ...{ outcome: 'succeeded', change: null, test: { status: 'not_configured' } },
+      setup: { status: 'passed', durationMs: 4_000 },
+    };
+    const unprinted = { output_tail: '', refused_addresses: [] };
+    for (const [result, shown] of [
+      [
+        failed,
+        {
+          ...{ status: 'failed', exit_code: 1, duration_ms: 900, output_tail: 'npm error' },
+          refused_addresses: refusedAddresses,
+        },
+      ],
+      [passed, { status: 'passed', exit_code: null, duration_ms: 4_000, ...unprinted }],
+    ] as const) {
+      const { job: done } = parsed(completeStageJob(leased, clock, { ...holder, result }));
+      runShown = { ...snapshot, jobs: [{ ...job, job: done }] };
+      const response = await app.inject({ url: runPath, headers: { cookie } });
+      expect(response.json()).toMatchObject({ jobs: [{ setup: shown }] });
+    }
   });
 
   it('names the engines a queued job waits for, when no paired runner has any', async () => {

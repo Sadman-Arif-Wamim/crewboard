@@ -89,6 +89,7 @@ describe('builtInScripts', () => {
       'add-greeting',
       'work-ticket',
       'plan-brief',
+      'plan-greeting',
       'refuse',
       'demo-plan',
       'demo-farewell',

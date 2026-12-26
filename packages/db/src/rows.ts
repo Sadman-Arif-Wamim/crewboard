@@ -69,6 +69,11 @@ export function jsonField(row: unknown, column: string): unknown {
   return fieldOf(row, column);
 }
 
+/** A nullable boolean column. */
+export function nullableBooleanField(row: unknown, column: string): boolean | null {
+  return fieldOf(row, column) === null ? null : booleanField(row, column);
+}
+
 /** A nullable integer column. */
 export function nullableIntegerField(row: unknown, column: string): number | null {
   return fieldOf(row, column) === null ? null : integerField(row, column);

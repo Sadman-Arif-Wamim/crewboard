@@ -1,0 +1,40 @@
+# Only for the tests of a project's setup (../dependencies.int.test.ts and
+# apps/web/e2e/real/dependencies.e2e.ts): adds a package registry that serves one package made for
+# them, and gives the runner the file that lists it. Used on top of ../compose.yaml. The images never
+# hold any of it.
+services:
+  registry:
+    profiles: [runner]
+    # The sandbox's image for its Node.js, but none of the sandbox's rights.
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: sandbox
+    init: true
+    user: node
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    # Not on the sandbox's network: only the runner's gateway leads here.
+    networks: [default]
+    command: [node, deploy/compose/dependencies/registry.ts, '4873']
+    volumes:
+      - ./dependencies:/app/deploy/compose/dependencies:ro
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4873/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  runner:
+    depends_on:
+      registry:
+        condition: service_healthy
+    environment:
+      CREWBOARD_RUNNER_CONFIG_FILE: /app/deploy/compose/dependencies/runner.json
+    volumes:
+      - ./dependencies:/app/deploy/compose/dependencies:ro

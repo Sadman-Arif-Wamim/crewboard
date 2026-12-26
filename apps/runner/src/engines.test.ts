@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   checkEngine,
   createEngineSet,
-  parseEngineFile,
-  readEngineFile,
+  parseRunnerFile,
+  readRunnerFile,
   type ConfiguredEngine,
   type StartableEngine,
 } from './engines.ts';
@@ -24,31 +24,46 @@ const on = (host: Readonly<Record<string, string | undefined>>) => ({
 const altSim = { name: 'alt-sim', command: [process.execPath, '--acp'] };
 
 function engineOf(entry: object): ConfiguredEngine {
-  const parsed = parseEngineFile(fileOf(entry));
-  const [engine] = parsed.ok ? parsed.value : [];
+  const parsed = parseRunnerFile(fileOf(entry));
+  const [engine] = parsed.ok ? parsed.value.engines : [];
   if (engine === undefined) {
     throw new Error('Expected one valid engine.');
   }
   return engine;
 }
 
-describe('parseEngineFile', () => {
+describe('parseRunnerFile', () => {
   it('reads each engine’s name, command and variables', () => {
     expect(
-      parseEngineFile(fileOf(altSim, { name: 'other', command: ['agent'], pass_env: ['A_KEY'] })),
+      parseRunnerFile(fileOf(altSim, { name: 'other', command: ['agent'], pass_env: ['A_KEY'] })),
     ).toEqual({
       ok: true,
-      value: [
-        {
-          ...{ name: 'alt-sim', command: [process.execPath, '--acp'] },
-          ...{ passEnv: [], setEnv: {}, allowHosts: [] },
-        },
-        {
-          ...{ name: 'other', command: ['agent'] },
-          ...{ passEnv: ['A_KEY'], setEnv: {}, allowHosts: [] },
-        },
-      ],
+      value: {
+        engines: [
+          {
+            ...{ name: 'alt-sim', command: [process.execPath, '--acp'] },
+            ...{ passEnv: [], setEnv: {}, allowHosts: [] },
+          },
+          {
+            ...{ name: 'other', command: ['agent'] },
+            ...{ passEnv: ['A_KEY'], setEnv: {}, allowHosts: [] },
+          },
+        ],
+        setup: { allowHosts: [] },
+      },
     });
+  });
+
+  it('reads the registries setup may reach, by the same rules', () => {
+    const file = (allow_hosts: readonly string[]) => JSON.stringify({ setup: { allow_hosts } });
+    expect(parseRunnerFile(file(['Registry.example.com:443']))).toEqual({
+      ok: true,
+      value: { engines: [], setup: { allowHosts: ['registry.example.com:443'] } },
+    });
+    const wrong = parseRunnerFile(file(['registry.example.com:443', misplaced]));
+    expect(wrong.ok ? '' : wrong.error.message).toContain('setup.allow_hosts.1');
+    expect(JSON.stringify(wrong)).not.toContain(misplaced);
+    expect(parseRunnerFile('{ "setup": { "allowed": [] } }').ok).toBe(false);
   });
 
   it('reads the addresses an engine may reach, in lower case, and refuses anything else', () => {
@@ -66,7 +81,7 @@ describe('parseEngineFile', () => {
       'user@api.example.com:443',
       '',
     ]) {
-      const parsed = parseEngineFile(fileOf({ ...altSim, allow_hosts: [address] }));
+      const parsed = parseRunnerFile(fileOf({ ...altSim, allow_hosts: [address] }));
       expect(parsed.ok ? '' : parsed.error.message, address).toContain('engines.0.allow_hosts.0');
     }
   });
@@ -94,7 +109,7 @@ describe('parseEngineFile', () => {
     ['a value that is not text', { [misplaced]: 5 }, 'of the wrong type'],
   ])('refuses %s in plain settings, saying where and never what', (_what, wrong, why) => {
     const set_env = { FINE: 'yes', ...wrong };
-    const parsed = parseEngineFile(fileOf({ ...altSim, pass_env: ['EXAMPLE_KEY'], set_env }));
+    const parsed = parseRunnerFile(fileOf({ ...altSim, pass_env: ['EXAMPLE_KEY'], set_env }));
     const message = parsed.ok ? '' : parsed.error.message;
     expect(message).toContain('engines.0.set_env');
     expect(message).toContain(why);
@@ -105,12 +120,14 @@ describe('parseEngineFile', () => {
   });
 
   it('accepts a file that lists none', () => {
-    expect(parseEngineFile(fileOf())).toEqual({ ok: true, value: [] });
+    const nothing = { ok: true, value: { engines: [], setup: { allowHosts: [] } } };
+    expect(parseRunnerFile(fileOf())).toEqual(nothing);
+    expect(parseRunnerFile('{}')).toEqual(nothing);
   });
 
   it.each([
     ['text that is not JSON', `{"engines": ${misplaced}`, 'not valid JSON'],
-    ['no engines', '{}', 'engines is missing'],
+    ['engines that are no list', '{"engines": {}}', 'engines is missing'],
     ['an unknown field', fileOf({ ...altSim, env: { KEY: misplaced } }), 'not known'],
     ['a command that is text', fileOf({ ...altSim, command: misplaced }), 'engines.0.command'],
     ['an empty command', fileOf({ ...altSim, command: [] }), 'engines.0.command'],
@@ -133,7 +150,7 @@ describe('parseEngineFile', () => {
       'never gets those',
     ],
   ])('refuses %s, saying where and never what', (_what, text, where) => {
-    const parsed = parseEngineFile(text);
+    const parsed = parseRunnerFile(text);
     const message = parsed.ok ? '' : parsed.error.message;
     expect(message).toContain(where);
     expect(message).not.toContain(misplaced);
@@ -142,8 +159,8 @@ describe('parseEngineFile', () => {
   it('refuses more engines than a runner may report beside the simulated one', () => {
     const many = (count: number) =>
       fileOf(...Array.from({ length: count }, (_, n) => ({ ...altSim, name: `e${String(n)}` })));
-    expect(parseEngineFile(many(31)).ok).toBe(true);
-    expect(parseEngineFile(many(32)).ok).toBe(false);
+    expect(parseRunnerFile(many(31)).ok).toBe(true);
+    expect(parseRunnerFile(many(32)).ok).toBe(false);
   });
 });
 
@@ -168,9 +185,12 @@ describe('with files on disk', () => {
   it('reads the configured file, none without one, and refuses one that is missing', async () => {
     const path = join(folder, 'runner.json');
     await writeFile(path, fileOf(altSim));
-    expect(await readEngineFile(path)).toMatchObject({ ok: true, value: [{ name: 'alt-sim' }] });
-    expect(await readEngineFile(undefined)).toEqual({ ok: true, value: [] });
-    expect(await readEngineFile(join(folder, 'missing.json'))).toMatchObject({
+    expect(await readRunnerFile(path)).toMatchObject({
+      ok: true,
+      value: { engines: [{ name: 'alt-sim' }] },
+    });
+    expect(await readRunnerFile(undefined)).toMatchObject({ ok: true, value: { engines: [] } });
+    expect(await readRunnerFile(join(folder, 'missing.json'))).toMatchObject({
       ok: false,
       error: { message: 'The file cannot be read (ENOENT).' },
     });

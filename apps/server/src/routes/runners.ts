@@ -371,6 +371,8 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
                   lease_expires_at: isoTime(currentJob.leaseExpiresAtEpochMs),
                 },
           engines: [...runner.engines],
+          downloads_dependencies: runner.downloadsDependencies,
+          problem: runner.problem,
           last_seen_at: isoTime(runner.lastSeenAtEpochMs),
           paired_at: isoTime(runner.pairedAtEpochMs),
         })),

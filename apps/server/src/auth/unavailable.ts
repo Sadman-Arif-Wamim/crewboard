@@ -208,7 +208,7 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
   return {
     jobTraceparentIn: () => Promise.resolve(null),
     stageJobStoreIn: () => ({
-      recordEngines: unavailable,
+      recordReport: unavailable,
       agentProfile: unavailable,
       lockNextDue: unavailable,
       lock: unavailable,

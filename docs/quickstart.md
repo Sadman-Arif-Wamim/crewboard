@@ -41,7 +41,9 @@ To work on code you already have, make a git bundle of it:
 git bundle create project.bundle HEAD main
 ```
 
-Choose **Create project**, then **Import a repository**, and upload the file on the project's page. The branch `HEAD` is on becomes the project's `main`, with its history. Submodules and Git LFS files are not downloaded, and dependencies are not installed, so tests that need them fail for now.
+Choose **Create project**, then **Import a repository**, and upload the file on the project's page. The branch `HEAD` is on becomes the project's `main`, with its history. Submodules and Git LFS files are not downloaded.
+
+Runners install the project's dependencies, once their operator lists the registries they may download from, as `deploy/compose/README.md` describes. A project with a `package-lock.json` is set up with `npm ci`. For another command, name a [`setup_command`](reference/pipeline#setup-command) in the project's pipeline file.
 
 A public repository can also come straight from its `https` address, from hosts you allow. List them in `deploy/compose/.env`, then start the stack again:
 

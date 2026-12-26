@@ -8040,6 +8040,8 @@
                                           "empty_change",
                                           "tests_failed",
                                           "tests_timed_out",
+                                          "setup_failed",
+                                          "setup_failed_on_change",
                                           "engine_unavailable",
                                           "agent_failed",
                                           "agent_crashed",
@@ -8247,6 +8249,60 @@
                                   }
                                 ]
                               },
+                              "setup": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "status": {
+                                        "type": "string",
+                                        "enum": [
+                                          "passed",
+                                          "failed",
+                                          "timed_out"
+                                        ]
+                                      },
+                                      "exit_code": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "duration_ms": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      "output_tail": {
+                                        "type": "string"
+                                      },
+                                      "refused_addresses": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "status",
+                                      "exit_code",
+                                      "duration_ms",
+                                      "output_tail",
+                                      "refused_addresses"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "test": {
                                 "anyOf": [
                                   {
@@ -8371,6 +8427,7 @@
                               "permissions",
                               "limits",
                               "usage",
+                              "setup",
                               "test",
                               "first_test",
                               "leased_at",
@@ -9765,6 +9822,25 @@
                               "type": "string"
                             }
                           },
+                          "downloads_dependencies": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "problem": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "sandbox_outdated"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "last_seen_at": {
                             "type": "string"
                           },
@@ -9778,6 +9854,8 @@
                           "status",
                           "current_job",
                           "engines",
+                          "downloads_dependencies",
+                          "problem",
                           "last_seen_at",
                           "paired_at"
                         ],
@@ -9947,6 +10025,15 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "downloads_dependencies": {
+                    "type": "boolean"
+                  },
+                  "problem": {
+                    "type": "string",
+                    "enum": [
+                      "sandbox_outdated"
+                    ]
                   },
                   "beside_turn_ms": {
                     "type": "integer",
@@ -10796,6 +10883,109 @@
                           "tokens"
                         ]
                       },
+                      "setup": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "passed"
+                                ]
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "duration_ms"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "failed"
+                                ]
+                              },
+                              "exit_code": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "output_tail": {
+                                "type": "string",
+                                "maxLength": 16384
+                              },
+                              "refused_addresses": {
+                                "maxItems": 10,
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "exit_code",
+                              "duration_ms",
+                              "output_tail",
+                              "refused_addresses"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "timed_out"
+                                ]
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "output_tail": {
+                                "type": "string",
+                                "maxLength": 16384
+                              },
+                              "refused_addresses": {
+                                "maxItems": 10,
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "duration_ms",
+                              "output_tail",
+                              "refused_addresses"
+                            ]
+                          }
+                        ]
+                      },
                       "first_test": {
                         "oneOf": [
                           {
@@ -10891,6 +11081,8 @@
                           "empty_change",
                           "tests_failed",
                           "tests_timed_out",
+                          "setup_failed",
+                          "setup_failed_on_change",
                           "engine_unavailable",
                           "agent_failed",
                           "agent_crashed",
@@ -11163,6 +11355,109 @@
                           "steps",
                           "output_bytes",
                           "tokens"
+                        ]
+                      },
+                      "setup": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "passed"
+                                ]
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "duration_ms"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "failed"
+                                ]
+                              },
+                              "exit_code": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "output_tail": {
+                                "type": "string",
+                                "maxLength": 16384
+                              },
+                              "refused_addresses": {
+                                "maxItems": 10,
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "exit_code",
+                              "duration_ms",
+                              "output_tail",
+                              "refused_addresses"
+                            ]
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "timed_out"
+                                ]
+                              },
+                              "duration_ms": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "output_tail": {
+                                "type": "string",
+                                "maxLength": 16384
+                              },
+                              "refused_addresses": {
+                                "maxItems": 10,
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "duration_ms",
+                              "output_tail",
+                              "refused_addresses"
+                            ]
+                          }
                         ]
                       },
                       "first_test": {

@@ -11,6 +11,7 @@ import {
   type RawRunChange,
   type RawStageJobResult,
   type RunFailureReason,
+  type SetupRun,
   type RunUsage,
   type StageJobResult,
   type TestRun,
@@ -67,14 +68,27 @@ function usageJson({ turnMs, steps, outputBytes, tokens }: RunUsage): JsonValue 
   };
 }
 
+function setupJson(setup: SetupRun): JsonValue {
+  return setup.status === 'passed'
+    ? { status: setup.status, duration_ms: setup.durationMs }
+    : {
+        status: setup.status,
+        ...(setup.status === 'failed' ? { exit_code: setup.exitCode } : {}),
+        duration_ms: setup.durationMs,
+        output_tail: setup.outputTail,
+        refused_addresses: [...setup.refusedAddresses],
+      };
+}
+
 /** The JSON a result is stored as. */
 export function stageJobResultJson(result: StageJobResult): { [key: string]: JsonValue } {
-  const { permissions, usage, firstTest } = result;
+  const { permissions, usage, setup, firstTest } = result;
   const counts = {
     ...(permissions === undefined
       ? {}
       : { permissions: { allowed: permissions.allowed, refused: permissions.refused } }),
     ...(usage === undefined ? {} : { usage: usageJson(usage) }),
+    ...(setup === undefined ? {} : { setup: setupJson(setup) }),
     ...(firstTest === undefined ? {} : { first_test: testJson(firstTest) }),
   };
   return result.outcome === 'succeeded'
@@ -190,6 +204,35 @@ function usageFrom(value: unknown): RunUsage {
   };
 }
 
+function setupFrom(value: unknown): SetupRun {
+  const setup = objectOf(value);
+  const durationMs = numberOf(setup['duration_ms']);
+  if (setup['status'] === 'passed') {
+    return { status: 'passed', durationMs };
+  }
+  const addresses: unknown = setup['refused_addresses'];
+  if (!Array.isArray(addresses)) {
+    throw new NotAResult();
+  }
+  const ended = {
+    durationMs,
+    outputTail: stringOf(setup['output_tail']),
+    refusedAddresses: addresses.map(stringOf),
+  };
+  switch (setup['status']) {
+    case 'failed':
+      return {
+        status: 'failed',
+        exitCode: setup['exit_code'] === null ? null : numberOf(setup['exit_code']),
+        ...ended,
+      };
+    case 'timed_out':
+      return { status: 'timed_out', ...ended };
+    default:
+      throw new NotAResult();
+  }
+}
+
 function firstTestFrom(value: unknown): FailedTest | TimedOutTest {
   const test = testFrom(value);
   if (test.status !== 'failed' && test.status !== 'timed_out') {
@@ -199,11 +242,14 @@ function firstTestFrom(value: unknown): FailedTest | TimedOutTest {
 }
 
 /** What a result counts beside its outcome; each was added later, so an older result lacks it. */
-function countsFrom(result: Json): Pick<StageJobResult, 'permissions' | 'usage' | 'firstTest'> {
-  const { permissions, usage, first_test: firstTest } = result;
+function countsFrom(
+  result: Json,
+): Pick<StageJobResult, 'permissions' | 'usage' | 'setup' | 'firstTest'> {
+  const { permissions, usage, setup, first_test: firstTest } = result;
   return {
     ...(permissions === undefined ? {} : { permissions: permissionsFrom(permissions) }),
     ...(usage === undefined ? {} : { usage: usageFrom(usage) }),
+    ...(setup === undefined ? {} : { setup: setupFrom(setup) }),
     ...(firstTest === undefined ? {} : { firstTest: firstTestFrom(firstTest) }),
   };
 }

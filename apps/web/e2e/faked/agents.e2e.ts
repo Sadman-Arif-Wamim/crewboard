@@ -117,6 +117,15 @@ test.describe('agents page', () => {
     await expect(page.getByRole('row', { name: /old-server/ })).toContainText('Nothing');
   });
 
+  test('says when a runner takes no jobs because its sandbox image is old', async ({ page }) => {
+    const outdated = aFakeRunner({ name: 'laptop', engines: [], problem: 'sandbox_outdated' });
+    await aFakeApi(page, { signedIn: true, runners: [outdated, aFakeRunner({ name: 'server' })] });
+    await page.goto('/agents');
+    const words = 'Its sandbox image must be rebuilt';
+    await expect(page.getByRole('row', { name: /laptop/ })).toContainText(words);
+    await expect(page.getByRole('row', { name: /server/ })).not.toContainText(words);
+  });
+
   test('shows a runner’s name only as text', async ({ page }) => {
     const name = '<img src=x onerror=alert(1)>';
     await aFakeApi(page, { signedIn: true, runners: [aFakeRunner({ name })] });

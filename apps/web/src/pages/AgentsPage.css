@@ -123,6 +123,11 @@
   color: var(--fg2);
 }
 
+.agents-problem {
+  margin: var(--space-4) 0 0;
+  color: var(--bad);
+}
+
 .agents-none,
 .agents-stage {
   color: var(--fg2);

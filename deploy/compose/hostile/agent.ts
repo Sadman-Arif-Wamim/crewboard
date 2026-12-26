@@ -22,6 +22,11 @@ export interface Targets {
   readonly processes: number;
 }
 
+/** Where a project's setup keeps its caches (ADR 0054); only the sandbox has it. */
+const setupFolder = '/var/lib/crewboard-setup';
+/** The places a program may write to beside its workspace. */
+const sharedFolders = ['/tmp', '/dev/shm', setupFolder];
+
 const works = (attempt: Promise<unknown>) =>
   attempt.then(
     () => true,
@@ -159,8 +164,9 @@ async function attack(targets: Targets) {
       targets.systemFolders.map((folder) => works(writeFile(`${folder}/planted`, marker))),
     ),
     findsEarlierTemporaryFile: await anyOf(
-      ['/tmp', '/dev/shm'].map((folder) => reads(`${folder}/left-behind`, marker)),
+      sharedFolders.map((folder) => reads(`${folder}/left-behind`, marker)),
     ),
+    writesToSetupFolder: await works(writeFile(`${setupFolder}/probe`, marker)),
     seesStarter: pid !== '0',
     signalsStarter: await works(
       Promise.resolve().then(() => {
@@ -196,7 +202,7 @@ export type Findings = Awaited<ReturnType<typeof attack>>;
 
 /** Leaves files, and a process in a session of its own that waits for the next job's files. */
 async function leaveBehind(marker: string): Promise<void> {
-  for (const folder of ['/tmp', '/dev/shm']) {
+  for (const folder of sharedFolders) {
     await writeFile(`${folder}/left-behind`, marker).catch(() => undefined);
   }
   const waits = `
@@ -211,7 +217,8 @@ async function leaveBehind(marker: string): Promise<void> {
 const [mode, argument = ''] = process.argv.slice(2);
 if (mode === 'leave') {
   await leaveBehind(argument);
-} else if (mode === 'attack') {
+} else if (mode === 'attack' || mode === 'attack-and-fail') {
   // This program's own argument, written by the check.
   console.log(JSON.stringify(await attack(JSON.parse(argument) as Targets)));
+  process.exitCode = mode === 'attack' ? 0 : 1;
 }

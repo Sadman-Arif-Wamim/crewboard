@@ -8,7 +8,7 @@ import { RunnerId } from '@crewboard/kernel';
 import { systemClock, systemRandom } from '@crewboard/kernel/system';
 import { createCrewboardClient } from '@crewboard/sdk';
 import { createUseCaseTracer, type Telemetry } from '@crewboard/telemetry';
-import { simulatedEngine } from '@crewboard/domain';
+import { simulatedEngine, type RunnerProblem } from '@crewboard/domain';
 import { builtInAgentCommand, runAgentJob } from './agent-job.ts';
 import { runPlannerJob } from './planner-job.ts';
 import { pairingApi, repositoryApi, stageJobApi } from './api.ts';
@@ -25,8 +25,9 @@ import {
 import {
   checkEngine,
   createEngineSet,
-  readEngineFile,
+  readRunnerFile,
   type EngineSet,
+  type RunnerFile,
   type StartableEngine,
 } from './engines.ts';
 import { createLogger, type Logger } from './logger.ts';
@@ -129,6 +130,8 @@ interface Surroundings {
   readonly place: ProgramPlace;
   /** Present with a sandbox: whether it can be used now. */
   readonly isReady?: (signal: AbortSignal) => Promise<boolean>;
+  /** Why it cannot, when only a person can change that. */
+  readonly problem?: () => RunnerProblem | null;
   readonly shared?: SharedWorkspace;
 }
 
@@ -141,6 +144,7 @@ function surroundingsOf(config: RunnerConfig, logger: Logger): Surroundings {
       return {
         place: sandboxPlace(sandbox, logger),
         isReady: (signal) => readiness.isReady(signal),
+        problem: () => readiness.problem(),
         shared: {
           path: isolation.workspace,
           empty: (signal) => sandbox.emptyWorkspace(signal),
@@ -163,6 +167,8 @@ function surroundingsOf(config: RunnerConfig, logger: Logger): Surroundings {
 /** Waits until the sandbox can be used; false if the runner is stopped first. */
 async function untilReady(
   isReady: NonNullable<Surroundings['isReady']>,
+  /** Called each time it cannot be used yet. */
+  onWaiting: () => Promise<void>,
   pollMs: number,
   signal: AbortSignal,
 ): Promise<boolean> {
@@ -170,6 +176,7 @@ async function untilReady(
     if (signal.aborted) {
       return false;
     }
+    await onWaiting();
     await abortableSleep(pollMs, signal).catch(() => undefined);
   }
   return true;
@@ -177,20 +184,14 @@ async function untilReady(
 
 /**
  * The engines this runner can start: the simulated agent, and each of the configuration file's
- * whose program and variables are there. A file that cannot be read stops the runner.
+ * whose program and variables are there.
  */
 async function enginesOf(
-  config: RunnerConfig,
+  configured: RunnerFile['engines'],
   place: ProgramPlace,
   secrets: EngineSecrets,
   logger: Logger,
-  telemetry: Telemetry,
 ): Promise<EngineSet> {
-  const configured = await readEngineFile(config.engineFile);
-  if (!configured.ok) {
-    logger.fatal(`CREWBOARD_RUNNER_CONFIG_FILE: ${configured.error.message}`);
-    return exitWith(1, logger, telemetry);
-  }
   const startable: StartableEngine[] = [
     {
       name: simulatedEngine,
@@ -202,7 +203,7 @@ async function enginesOf(
       allowHosts: [],
     },
   ];
-  for (const engine of configured.value) {
+  for (const engine of configured) {
     if (!place.runsConfiguredEngines) {
       logger.warn(
         { engine: engine.name },
@@ -261,13 +262,51 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
     logger.fatal(`CREWBOARD_RUNNER_SECRETS_FILE: ${secrets.error.message}`);
     return exitWith(1, logger, telemetry);
   }
-  const { place, isReady, shared } = surroundingsOf(config, logger);
+  const file = await readRunnerFile(config.engineFile);
+  if (!file.ok) {
+    logger.fatal(`CREWBOARD_RUNNER_CONFIG_FILE: ${file.error.message}`);
+    return exitWith(1, logger, telemetry);
+  }
+  const { place, isReady, problem, shared } = surroundingsOf(config, logger);
+  const setupHosts = file.value.setup.allowHosts;
+  if (place.isContained && setupHosts.length === 0) {
+    logger.info(
+      'this runner lists no registries, so a project’s setup can download nothing. List them as setup.allow_hosts in the file CREWBOARD_RUNNER_CONFIG_FILE names.',
+    );
+  }
+  const client = createCrewboardClient({ baseUrl: config.serverUrl, fetch: tracedFetch() });
+  const jobsApi = (credential: string) =>
+    stageJobApi(client, config.orgId, credential, {
+      mostBesideTurnMs: besideTurnMs({
+        startTimeoutMs: config.agentStartTimeoutMs,
+        ...{ testTimeoutMs: config.testTimeoutMs, setupTimeoutMs: config.setupTimeoutMs },
+        repositoryTimeoutMs,
+      }),
+      // Without a sandbox nothing keeps setup from the network.
+      downloadsDependencies: place.runsTests && (!place.isContained || setupHosts.length > 0),
+    });
+  /** Shows a problem on the Agents page. A runner that never paired has only its log. */
+  const reportProblem = async () => {
+    const found = problem?.() ?? null;
+    const known = await readCredential({ dir: config.dataDir });
+    if (found === null || !known.ok || known.value?.orgId !== config.orgId) {
+      return;
+    }
+    await jobsApi(known.value.credential)
+      .claim([], stopping.signal, found)
+      .catch((error: unknown) => {
+        logger.warn({ err: error }, 'could not tell the server of this runner’s problem');
+      });
+  };
   // Before pairing: which engines it offers depends on what is installed in the sandbox.
   const { idlePollMs } = config.claims;
-  if (isReady !== undefined && !(await untilReady(isReady, idlePollMs, stopping.signal))) {
+  if (
+    isReady !== undefined &&
+    !(await untilReady(isReady, reportProblem, idlePollMs, stopping.signal))
+  ) {
     return;
   }
-  const engines = await enginesOf(config, place, secrets.value, logger, telemetry);
+  const engines = await enginesOf(file.value.engines, place, secrets.value, logger);
   const stored = await credentialOf(config, engines, logger, telemetry, stopping.signal);
   if (stored === undefined) {
     return;
@@ -280,7 +319,6 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
     ...(shared === undefined ? {} : { shared }),
   });
   logger.info(await workspaces.sweep(stopping.signal), 'removed what earlier runs left');
-  const client = createCrewboardClient({ baseUrl: config.serverUrl, fetch: tracedFetch() });
   const downloads = createCrewboardClient({
     baseUrl: config.serverUrl,
     fetch: tracedFetch(),
@@ -295,6 +333,7 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
     startTimeoutMs: config.agentStartTimeoutMs,
     silenceTimeoutMs: config.agentSilenceTimeoutMs,
     tests: { env: environmentIn(place, process.env), timeoutMs: config.testTimeoutMs },
+    setup: { allowHosts: setupHosts, timeoutMs: config.setupTimeoutMs },
     // The downloads folder is swept at startup, so a bundle a crash left is removed then.
     bundlePathOf: (job: { readonly id: string }) =>
       pathInside(join(config.dataDir, 'downloads'), `${job.id}.branch.bundle`),
@@ -303,16 +342,7 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
   const tracer = createUseCaseTracer('@crewboard/runner');
   const loop = startClaimLoop(
     {
-      api: stageJobApi(
-        client,
-        config.orgId,
-        stored.credential,
-        besideTurnMs({
-          startTimeoutMs: config.agentStartTimeoutMs,
-          testTimeoutMs: config.testTimeoutMs,
-          repositoryTimeoutMs,
-        }),
-      ),
+      api: jobsApi(stored.credential),
       handler: inWorkspaces(
         {
           orgId: config.orgId,
@@ -331,6 +361,7 @@ export async function startRunner(config: RunnerConfig, telemetry: Telemetry): P
       ),
       engines: () => engines.names(),
       ...(isReady === undefined ? {} : { isReady }),
+      ...(problem === undefined ? {} : { problem }),
       clock: systemClock,
       random: systemRandom,
       sleep: abortableSleep,

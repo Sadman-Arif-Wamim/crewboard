@@ -3,6 +3,7 @@
 import type {
   FailedTest,
   RunChange,
+  SetupRun,
   StageJobResult,
   TestRun,
   TimedOutTest,
@@ -49,8 +50,23 @@ function testJson(test: TestRun) {
   }
 }
 
-function countsJson({ permissions, usage, firstTest }: StageJobResult) {
+function setupJson(setup: SetupRun) {
+  const ran = { duration_ms: setup.durationMs };
+  if (setup.status === 'passed') {
+    return { status: setup.status, ...ran };
+  }
+  const ended = {
+    ...ran,
+    ...{ output_tail: setup.outputTail, refused_addresses: [...setup.refusedAddresses] },
+  };
+  return setup.status === 'failed'
+    ? { status: setup.status, exit_code: setup.exitCode, ...ended }
+    : { status: setup.status, ...ended };
+}
+
+function countsJson({ permissions, usage, firstTest, setup }: StageJobResult) {
   return {
+    ...(setup === undefined ? {} : { setup: setupJson(setup) }),
     ...(permissions === undefined ? {} : { permissions }),
     ...(usage === undefined
       ? {}

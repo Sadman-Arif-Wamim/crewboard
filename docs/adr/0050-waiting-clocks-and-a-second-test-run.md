@@ -43,7 +43,7 @@ The workspace is first put back to the commit, ignored files included. If it can
 - The wait is a little inexact. A job that a runner gave back counts from when it was first queued, so its first run is counted as waiting too. The overdue time of a job that is then abandoned is no longer counted.
 - A runner that hangs and renews is found out only after hours. One that dies is found out when its lease runs out, as before.
 - Tests that fail now and then can pass a stage. The run page says so, but nothing counts how often it happens.
-- The second run does not repeat an install that the agent made. A test command has to work from a clean checkout, as it does after a build.
+- The second run does not repeat an install that the agent made. A project's own setup command does run again ([ADR 0054](0054-installing-a-projects-dependencies.md)). A test command has to work from a clean checkout, as it does after a build.
 - The board learns that a job was claimed at its next read of the ticket, at most a minute later.
 - Someone who used `timeout_minutes` to end a long wait has to wait seven days now.
 

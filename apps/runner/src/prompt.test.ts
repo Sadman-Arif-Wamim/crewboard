@@ -24,6 +24,14 @@ describe('promptFor', () => {
     expect(prompt).not.toContain('{{id}}');
   });
 
+  it('says before the ticket that setup ran, and only then', () => {
+    const prompt = promptFor(builder, { ...ticket, notes: null }, id, true);
+    const told = prompt.indexOf('setup command ran already');
+    expect(told).toBeGreaterThan(-1);
+    expect(told).toBeLessThan(prompt.indexOf(`\n\n<ticket-${id}>\n`));
+    expect(promptFor(builder, { ...ticket, notes: null }, id)).not.toContain('setup command');
+  });
+
   it('holds the ticket and the last report in blocks of their own', () => {
     const prompt = promptFor(builder, { ...ticket, notes: 'not ok 1 - greets' }, id);
     expect(inBlock(prompt, 'ticket')).toBe(

@@ -1,8 +1,9 @@
 // What the launcher checks of its own container before it serves anyone (ADR 0045), so that a
 // Compose file edited by hand cannot quietly weaken the sandbox: exactly the capabilities it needs,
-// no way to gain more, Docker's seccomp filter, a read-only system, limits on memory and processes,
-// and no route out.
+// no way to gain more, Docker's seccomp filter, a read-only system, a volume for setup's files, limits
+// on memory and processes, and no route out.
 import { readFile } from 'node:fs/promises';
+import { setupFolder } from './protocol.ts';
 
 /** KILL, SETGID and SETUID, as the kernel's bit mask: to stop programs, and to run them as another user. */
 const neededCapabilities = 0xe0n;
@@ -62,6 +63,11 @@ export function cageProblems(facts: CageFacts): readonly string[] {
   check(
     root?.split(' ')[5]?.split(',').includes('ro') === true,
     'the system is writable (read_only)',
+  );
+  const setup = facts.mounts.split('\n').find((line) => line.split(' ')[4] === setupFolder);
+  check(
+    setup?.split(' ')[5]?.split(',').includes('rw') === true,
+    `${setupFolder} is not a volume it can write to (volumes)`,
   );
   check(isLimit(facts.memoryMax), 'memory has no limit (mem_limit), or cgroup v2 is missing');
   check(isLimit(facts.pidsMax), 'processes have no limit (pids_limit), or cgroup v2 is missing');

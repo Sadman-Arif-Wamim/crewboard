@@ -379,7 +379,7 @@ describe('runners', () => {
           name: 'build-box',
           status: 'idle',
           current_job: null,
-          engines: ['sim'],
+          ...{ engines: ['sim'], downloads_dependencies: null, problem: null },
           last_seen_at: at(0),
           paired_at: at(0),
         },

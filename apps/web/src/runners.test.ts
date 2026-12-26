@@ -3,6 +3,7 @@ import {
   checkPairingCode,
   lastSeen,
   normalizePairingCode,
+  problemLabel,
   refusalOfApprove,
   statusLabel,
   timeLeft,
@@ -11,6 +12,13 @@ import {
 
 const now = Date.parse('2027-01-15T08:00:00.000Z');
 const after = (ms: number) => new Date(now + ms).toISOString();
+
+describe('problemLabel', () => {
+  it('says what to do about a runner that takes no jobs, and nothing about one that does', () => {
+    expect(problemLabel('sandbox_outdated')).toBe('Its sandbox image must be rebuilt');
+    expect(problemLabel(null)).toBeUndefined();
+  });
+});
 
 describe('timeLeft', () => {
   it('rounds up to whole minutes', () => {

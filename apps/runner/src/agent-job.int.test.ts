@@ -44,8 +44,11 @@ const retry = {
   max_interval_seconds: 1,
 };
 
-/** A pipeline whose one agent stage runs `script` with Node as its test command. */
-function pipelineTesting(script: string, stage = 'build') {
+/**
+ * A pipeline whose one agent stage runs `script` with Node as its test command, and `setup`, if
+ * given, as its setup command.
+ */
+function pipelineTesting(script: string, stage = 'build', setup?: string) {
   return JSON.stringify({
     version: 1,
     stages: [
@@ -55,6 +58,7 @@ function pipelineTesting(script: string, stage = 'build') {
         timeout_minutes: 5,
         retry,
         test_command: [process.execPath, '-e', script],
+        ...(setup === undefined ? {} : { setup_command: [process.execPath, '-e', setup] }),
       },
       { name: 'review', kind: 'human', timeout_minutes: 60 },
       { name: 'merge', kind: 'merge', timeout_minutes: 5, retry },
@@ -162,6 +166,7 @@ function deps(
     startTimeoutMs: 20_000,
     silenceTimeoutMs: 20_000,
     tests: { env: allowlistedEnvironment(process.env), timeoutMs: 20_000 },
+    setup: { allowHosts: [], timeoutMs: 20_000 },
     bundlePathOf: () => join(root, 'branch.bundle'),
     log: { info: () => undefined, warn: () => undefined },
   };
@@ -312,6 +317,118 @@ describe('runAgentJob with the simulated agent', () => {
       const run = await check(1, false);
       expect(run).toMatchObject({ result: { reason: 'tests_failed', test: failure(1) } });
       expect(run).not.toHaveProperty('result.firstTest');
+    }, 60_000);
+  });
+
+  describe('with a setup command', () => {
+    /** Counts its runs beside the workspace, and fails from the run `failsFrom` on. */
+    const settingUp = (failsFrom = 99) =>
+      [
+        'const fs = require("node:fs"); fs.appendFileSync("../setups", "x");',
+        'const run = fs.readFileSync("../setups", "utf8").length;',
+        'fs.mkdirSync("node_modules"); fs.writeFileSync("node_modules/example", String(run));',
+        `if (run >= ${String(failsFrom)}) { console.log("no package"); process.exit(4); }`,
+      ].join(' ');
+    /** Passes only beside a fresh setup, whose number it prints. */
+    const testing =
+      'const fs = require("node:fs"); console.log(fs.readFileSync("node_modules/example", "utf8")); fs.writeFileSync("node_modules/left", ""); ';
+    const setups = () => readFile(join(root, 'setups'), 'utf8').then((text) => text.length);
+
+    it('sets up before the agent and again before the tests, and commits none of it', async () => {
+      workspace = await aWorkspace({
+        '.crewboard/pipeline.json': pipelineTesting(testing, 'build', settingUp()),
+      });
+      const run = await runAgentJob(deps(), aJob(), workspace, signal);
+      expect(run).toMatchObject({
+        result: {
+          ...{ outcome: 'succeeded', setup: { status: 'passed' } },
+          // The greeting alone, though nothing ignores node_modules.
+          change: { diff: { filesChanged: 1, insertions: 3, deletions: 0 } },
+          test: { status: 'passed', outputTail: '2\n' },
+        },
+      });
+      expect(await setups()).toBe(2);
+    }, 60_000);
+
+    it('starts no agent and asks for no token when the first setup fails', async () => {
+      workspace = await aWorkspace({
+        '.crewboard/pipeline.json': pipelineTesting(testing, 'build', settingUp(1)),
+      });
+      const never = () => Promise.reject(new Error('Nothing may be asked for.'));
+      const base = deps();
+      const api = { ...base.api, ticketOf: never, capabilityOf: never };
+      const run = await runAgentJob({ ...base, api }, aJob(), workspace, signal);
+      expect(run).toMatchObject({
+        kind: 'finished',
+        result: {
+          ...{ reason: 'setup_failed', change: null, test: null },
+          setup: { status: 'failed', exitCode: 4, outputTail: 'no package\n' },
+        },
+      });
+      expect(sentProgress).toEqual([]);
+    }, 60_000);
+
+    it('fails on the pushed change when that cannot be set up, running no test', async () => {
+      workspace = await aWorkspace({
+        '.crewboard/pipeline.json': pipelineTesting(testing, 'build', settingUp(2)),
+      });
+      const run = await runAgentJob(deps(), aJob(), workspace, signal);
+      expect(run).toMatchObject({
+        result: {
+          ...{ reason: 'setup_failed_on_change', change: { diff: { filesChanged: 1 } } },
+          ...{ test: null, setup: { status: 'failed', exitCode: 4 } },
+        },
+      });
+      expect(pushedBundles).toHaveLength(1);
+    }, 60_000);
+
+    const checking = async (failsFrom?: number) => {
+      workspace = await aWorkspace({
+        '.crewboard/pipeline.json': pipelineTesting(
+          `${testing} process.exit(fs.readFileSync("../setups", "utf8").length < 3 ? 3 : 0)`,
+          ...(['qa', settingUp(failsFrom)] as const),
+        ),
+        'src/greeting.js': 'export function greeting(name) {\n  return `Hello, ${name}!`;\n}\n',
+      });
+      const job = { ...aJob(), stage: 'qa', baseTestsPassed: true };
+      return runAgentJob(deps(), job, workspace, signal);
+    };
+
+    it('sets up once more for a check’s second run of its tests', async () => {
+      expect(await checking()).toMatchObject({
+        result: {
+          ...{ outcome: 'succeeded', change: null },
+          firstTest: { status: 'failed', exitCode: 3, outputTail: '2\n' },
+          test: { status: 'passed', outputTail: '3\n' },
+        },
+      });
+    }, 60_000);
+
+    it('keeps the first answer of the tests when that setup fails', async () => {
+      const run = await checking(3);
+      expect(run).toMatchObject({
+        result: {
+          ...{ reason: 'tests_failed', setup: { status: 'passed' } },
+          test: { exitCode: 3, outputTail: '2\n' },
+        },
+      });
+      expect(run).not.toHaveProperty('result.firstTest');
+    }, 60_000);
+
+    it('says the setup of a check that changed nothing failed on unchanged work', async () => {
+      expect(await checking(2)).toMatchObject({
+        result: { reason: 'setup_failed', change: null, test: null },
+      });
+    }, 60_000);
+
+    it('runs none on a runner with no sandbox', async () => {
+      workspace = await aWorkspace({
+        '.crewboard/pipeline.json': pipelineTesting(testing, 'build', settingUp()),
+      });
+      const place = machinePlace({ host: process.env, unsafe: false });
+      const run = await runAgentJob({ ...deps(), place }, aJob(), workspace, signal);
+      expect(run).toMatchObject({ result: { reason: 'engine_unavailable' } });
+      await expect(setups()).rejects.toThrow('ENOENT');
     }, 60_000);
   });
 
