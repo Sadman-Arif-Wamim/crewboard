@@ -19,3 +19,20 @@ describe('the output limit', () => {
     await expect(run).rejects.toMatchObject({ command: 'version', maxOutputBytes: 4 });
   });
 });
+
+describe('what a command reads', () => {
+  it('is its input to the last byte, and nothing without one', async () => {
+    const args = ['hash-object', '--stdin'];
+    const ofNothing = await git.run(args, { signal });
+    expect(ofNothing.trim()).toBe('e69de29bb2d1d6434b8b29ae775ad8c2e48c5391');
+    const input = Buffer.alloc(3_000_000, 'example\n');
+    const whole = await git.run(args, { signal, input });
+    expect(whole).not.toBe(await git.run(args, { signal, input: input.subarray(1) }));
+    expect(whole).toBe(await git.run(args, { signal, input }));
+  });
+
+  it('may be left unread', async () => {
+    const input = Buffer.alloc(3_000_000);
+    expect(await git.run(['version'], { signal, input })).toMatch(/^git version /);
+  });
+});

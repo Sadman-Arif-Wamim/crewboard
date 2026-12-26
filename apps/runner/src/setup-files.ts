@@ -2,8 +2,6 @@
 // says of it. Right after setup, while no agent has touched the workspace, the runner puts tracked
 // files back and notes every path that is left over. The change is then staged by name, without
 // those paths. Names are handled as bytes, since a file's name need not be text.
-import { rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { GitOutputTooLarge, maxRawDiffBytes, type Git, type GitRunOptions } from '@crewboard/git';
 import { removeNestedGit } from './nested-git.ts';
 
@@ -25,37 +23,33 @@ function optionsIn(checkout: Checkout, signal: AbortSignal): GitRunOptions {
 }
 
 /**
- * The names `git ls-files -z` prints that `keep` wants. Read as they come: an installed project has
- * hundreds of thousands of files, and only the few that are kept take memory.
+ * Hands `take` each value of what a git command prints with `-z`, as it is printed: an installed
+ * project has hundreds of thousands of files, and only what is kept takes memory. `take` answers how
+ * many bytes it kept.
  */
-async function listed(
+async function eachPrinted(
   git: Git,
   checkout: Checkout,
   args: readonly string[],
-  keep: (name: string) => boolean,
+  take: (value: string) => number,
   signal: AbortSignal,
-): Promise<ReadonlySet<string>> {
-  const names = new Set<string>();
+): Promise<void> {
   let bytes = 0;
   let rest = '';
-  await git.run(['ls-files', '-z', ...args], {
+  await git.run(args, {
     ...optionsIn(checkout, signal),
     onOutput: (chunk) => {
-      const parts = (rest + chunk.toString('latin1')).split('\0');
-      rest = parts.pop() ?? '';
-      for (const name of parts) {
-        if (keep(name) && !names.has(name)) {
-          names.add(name);
-          bytes += name.length + 1;
-        }
+      const values = (rest + chunk.toString('latin1')).split('\0');
+      rest = values.pop() ?? '';
+      for (const value of values) {
+        bytes += take(value);
       }
       return bytes <= maxRawDiffBytes;
     },
   });
   if (bytes > maxRawDiffBytes) {
-    throw new GitOutputTooLarge('ls-files', maxRawDiffBytes);
+    throw new GitOutputTooLarge(args[0] ?? '', maxRawDiffBytes);
   }
-  return names;
 }
 
 /** Puts every tracked file back to the run's branch, also in a workspace that was emptied. */
@@ -80,9 +74,13 @@ export async function settleSetup(
   await removeNestedGit(checkout.path);
   await putFilesBack(git, checkout, signal);
   // Ignored files too: what is ignored may change with the agent's work.
-  const args = ['--others', '--directory'];
-  const names = await listed(git, checkout, args, () => true, signal);
-  return new Set(Array.from(names, (name) => name.replace(/\/$/, '')));
+  const made = new Set<string>();
+  const keep = (name: string) => {
+    made.add(name.replace(/\/$/, ''));
+    return name.length + 1;
+  };
+  await eachPrinted(git, checkout, ['ls-files', '-z', '--others', '--directory'], keep, signal);
+  return made;
 }
 
 function isMadeBySetup(name: string, setupMade: SetupMade): boolean {
@@ -99,8 +97,8 @@ function isMadeBySetup(name: string, setupMade: SetupMade): boolean {
 
 /**
  * Stages everything that differs from the run's branch, as `git add --all` would, but nothing that
- * setup made. git reads the names from a file and takes each as it is: a file may be called `*`, or
- * `:(exclude)src`, which git would otherwise obey without a word.
+ * setup made. The index is told each name directly, not through `git add`, which reads some names
+ * as patterns, refuses files whose folder became a link, and is slow with thousands of names.
  */
 export async function stageWithoutSetup(
   git: Git,
@@ -108,27 +106,39 @@ export async function stageWithoutSetup(
   setupMade: SetupMade,
   signal: AbortSignal,
 ): Promise<void> {
-  const changed = await listed(
-    ...([git, checkout] as const),
-    ['--modified', '--deleted', '--others', '--exclude-standard'],
-    (name) => !isMadeBySetup(name, setupMade),
-    signal,
-  );
-  if (changed.size === 0) {
-    return;
-  }
-  // In the worktree's own git folder, which nothing that ran in the workspace can reach.
-  const list = join(checkout.gitDir, 'crewboard-staged-names');
-  try {
-    await writeFile(list, Array.from(changed, (name) => `${name}\0`).join(''), 'latin1');
-    await git.run(
-      [
-        ...['--literal-pathspecs', 'add', '--all'],
-        ...[`--pathspec-from-file=${list}`, '--pathspec-file-nul'],
-      ],
-      optionsIn(checkout, signal),
-    );
-  } finally {
-    await rm(list, { force: true });
-  }
+  const gone: string[] = [];
+  const present: string[] = [];
+  const keepIn = (names: string[], name: string) => {
+    if (isMadeBySetup(name, setupMade)) {
+      return 0;
+    }
+    names.push(name);
+    return name.length + 1;
+  };
+  // What `git add` asks too: a letter and then a name. A file whose folder is a link now is gone.
+  let letter: string | undefined;
+  const tracked = ['diff-files', '-z', '--name-status', '--no-renames'];
+  const takeTracked = (value: string) => {
+    if (letter === undefined) {
+      letter = value;
+      return 0;
+    }
+    const kept = keepIn(letter === 'D' ? gone : present, value);
+    letter = undefined;
+    return kept;
+  };
+  await eachPrinted(git, checkout, tracked, takeTracked, signal);
+  const untracked = ['ls-files', '-z', '--others', '--exclude-standard'];
+  await eachPrinted(git, checkout, untracked, (name) => keepIn(present, name), signal);
+
+  const update = async (options: readonly string[], names: readonly string[]) => {
+    if (names.length > 0) {
+      const input = Buffer.from(names.map((name) => `${name}\0`).join(''), 'latin1');
+      const args = ['update-index', ...options, '-z', '--stdin'];
+      await git.run(args, { ...optionsIn(checkout, signal), input });
+    }
+  };
+  // First, so a file can take the place of a folder, and a folder that of a file.
+  await update(['--force-remove'], gone);
+  await update(['--add', '--replace'], present);
 }
