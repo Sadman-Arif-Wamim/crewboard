@@ -46,7 +46,14 @@ function problemsOf(input: unknown): readonly PipelineProblem[] {
 describe('validatePipelineSpec', () => {
   it('reads a valid pipeline into the domain’s words', () => {
     const result = validatePipelineSpec(
-      aPipeline(anAgent('build', { test_command: ['node', '--test'] }), aHuman('review'), aMerge()),
+      aPipeline(
+        anAgent('build', {
+          setup_command: ['npm', 'ci', '--ignore-scripts'],
+          test_command: ['node', '--test'],
+        }),
+        aHuman('review'),
+        aMerge(),
+      ),
     );
     expect(result).toEqual({
       ok: true,
@@ -63,6 +70,7 @@ describe('validatePipelineSpec', () => {
               backoffCoefficient: 2,
               maxIntervalSeconds: 300,
             },
+            setupCommand: ['npm', 'ci', '--ignore-scripts'],
             testCommand: ['node', '--test'],
           },
           { kind: 'human', name: 'review', timeoutMinutes: 10_080 },
@@ -85,7 +93,7 @@ describe('validatePipelineSpec', () => {
   it('accepts an agent stage without a test command, and a pipeline without a merge stage', () => {
     const result = validatePipelineSpec(aPipeline(anAgent('build'), aHuman('review')));
     expect(result.ok && result.value.stages[0]).toEqual(
-      expect.objectContaining({ kind: 'agent', testCommand: undefined }),
+      expect.objectContaining({ kind: 'agent', setupCommand: undefined, testCommand: undefined }),
     );
   });
 
@@ -326,6 +334,23 @@ describe('validatePipelineSpec', () => {
         message: 'An argument must not contain a NUL character.',
       },
       { path: 'stages[0].test_command[4]', message: 'Each argument must be text.' },
+    ]);
+  });
+
+  it('limits the setup command as it does the test command, and names it', () => {
+    const at = (command: unknown) =>
+      problemsOf(aPipeline(anAgent('build', { setup_command: command }), aHuman('review')));
+    const path = 'stages[0].setup_command';
+    expect(at([])).toEqual([{ path, message: 'setup_command needs at least the program to run.' }]);
+    expect(at(Array.from({ length: maxTestCommandArguments + 1 }, () => 'x'))).toEqual([
+      { path, message: 'setup_command has at most 32 arguments.' },
+    ]);
+    expect(at('npm ci')).toEqual([{ path, message: 'setup_command must be a list of arguments.' }]);
+    expect(at(['npm', 'a\0b'])).toEqual([
+      { path: `${path}[1]`, message: 'An argument must not contain a NUL character.' },
+    ]);
+    expect(problemsOf(aPipeline(aHuman('review', { setup_command: ['npm', 'ci'] })))).toEqual([
+      { path, message: 'A pipeline file has no field named "setup_command".' },
     ]);
   });
 

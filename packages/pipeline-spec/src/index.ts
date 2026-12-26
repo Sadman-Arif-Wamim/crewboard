@@ -15,8 +15,8 @@ export {
   type PipelineSpec,
   type RetryPolicy,
   type Stage,
+  type StageCommand,
   type StageName,
-  type TestCommand,
 } from './spec.ts';
 export { qaStageName, stageRole, type StageRole } from './stage-roles.ts';
 export {

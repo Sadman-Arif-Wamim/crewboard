@@ -15,6 +15,7 @@ export const maxRetryAttempts = 10;
 export const maxInitialIntervalSeconds = 3_600;
 export const maxIntervalSecondsLimit = 86_400;
 export const maxBackoffCoefficient = 10;
+/** The same for a stage's test command and its setup command. */
 export const maxTestCommandArguments = 32;
 export const maxTestCommandArgumentLength = 1_024;
 
@@ -35,7 +36,7 @@ export interface RetryPolicy {
  * A program and its arguments, run without a shell: repository files are untrusted, so the
  * command is never parsed by one.
  */
-export type TestCommand = readonly [string, ...string[]];
+export type StageCommand = readonly [string, ...string[]];
 
 /** An agent works on the ticket, and the stage passes when its test command does. */
 export interface AgentStage {
@@ -43,7 +44,9 @@ export interface AgentStage {
   readonly name: StageName;
   readonly timeoutMinutes: number;
   readonly retry: RetryPolicy;
-  readonly testCommand: TestCommand | undefined;
+  /** Makes the workspace ready, such as by installing dependencies (ADR 0054). */
+  readonly setupCommand: StageCommand | undefined;
+  readonly testCommand: StageCommand | undefined;
 }
 
 /** A person decides. Their decision is never retried; the timeout is the deadline. */
@@ -110,7 +113,7 @@ const retry = z
     path: ['max_interval_seconds'],
   });
 
-const testArgument = z
+const commandArgument = z
   .string({ error: 'Each argument must be text.' })
   .min(1, { error: 'An argument must not be empty.' })
   .max(maxTestCommandArgumentLength, {
@@ -120,12 +123,13 @@ const testArgument = z
     error: 'An argument must not contain a NUL character.',
   });
 
-const testCommand = z
-  .array(testArgument, { error: 'test_command must be a list of arguments.' })
-  .min(1, { error: 'test_command needs at least the program to run.' })
-  .max(maxTestCommandArguments, {
-    error: `test_command has at most ${String(maxTestCommandArguments)} arguments.`,
-  });
+const stageCommand = (field: 'setup_command' | 'test_command') =>
+  z
+    .array(commandArgument, { error: `${field} must be a list of arguments.` })
+    .min(1, { error: `${field} needs at least the program to run.` })
+    .max(maxTestCommandArguments, {
+      error: `${field} has at most ${String(maxTestCommandArguments)} arguments.`,
+    });
 
 /** One stage as the file writes it. Strict: a mistyped field is a problem, not ignored. */
 const stageFile = z.discriminatedUnion(
@@ -136,7 +140,8 @@ const stageFile = z.discriminatedUnion(
       name: stageName,
       timeout_minutes: timeoutMinutes,
       retry,
-      test_command: testCommand.optional(),
+      setup_command: stageCommand('setup_command').optional(),
+      test_command: stageCommand('test_command').optional(),
     }),
     z.strictObject({
       kind: z.literal('human'),
@@ -185,21 +190,25 @@ function retryPolicyOf(policy: RetryFile): RetryPolicy {
   };
 }
 
+function commandOf(command: readonly string[] | undefined): StageCommand | undefined {
+  const [program, ...rest] = command ?? [];
+  return program === undefined ? undefined : [program, ...rest];
+}
+
 /** A stage the schema accepted, in the domain's own words. */
 export function stageOf(stage: StageFile): Stage {
   // Safe: the schema checked the name against the stage name pattern.
   const name = stage.name as StageName;
   switch (stage.kind) {
-    case 'agent': {
-      const [program, ...rest] = stage.test_command ?? [];
+    case 'agent':
       return {
         kind: 'agent',
         name,
         timeoutMinutes: stage.timeout_minutes,
         retry: retryPolicyOf(stage.retry),
-        testCommand: program === undefined ? undefined : [program, ...rest],
+        setupCommand: commandOf(stage.setup_command),
+        testCommand: commandOf(stage.test_command),
       };
-    }
     case 'human':
       return { kind: 'human', name, timeoutMinutes: stage.timeout_minutes };
     case 'merge':
