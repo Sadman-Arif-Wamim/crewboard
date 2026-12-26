@@ -284,6 +284,7 @@ describe('runTests', () => {
       backoffCoefficient: 1,
       maxIntervalSeconds: 1,
     },
+    setupCommand: undefined,
     testCommand,
   });
   const options = (timeoutMs = 20_000) => ({
