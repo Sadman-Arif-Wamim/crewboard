@@ -4,11 +4,21 @@
 // process left in the queue is never obeyed.
 import { z } from 'zod';
 
-/** Changes when either side would misread the other. */
-export const protocolVersion = 1;
+/**
+ * Changes when either side would misread the other, or needs something that an older image does not
+ * have. Version 2 has the folder for setup and a limit on the disk.
+ */
+export const protocolVersion = 2;
 
 /** The port the launcher listens on, inside the sandbox's own network. */
 export const launcherPort = 7070;
+
+/**
+ * Where a project's setup command keeps its caches and temporary files, inside the sandbox (ADR
+ * 0054): on disk, because a package manager needs more than fits in the memory behind /tmp. Emptied
+ * after every program.
+ */
+export const setupFolder = '/var/lib/crewboard-setup';
 
 const frameTypes = {
   hello: 1,
@@ -97,6 +107,9 @@ export function createFrameReader(): (chunk: Buffer) => readonly Frame[] {
     return frames;
   };
 }
+
+/** The part of the hello that every version has, read first to tell an older image from a fault. */
+export const helloVersionSchema = z.looseObject({ version: z.number().int() });
 
 /** What the launcher says first. */
 export const helloSchema = z.strictObject({

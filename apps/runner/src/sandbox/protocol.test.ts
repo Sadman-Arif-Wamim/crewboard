@@ -59,7 +59,7 @@ describe('parseJson', () => {
     ]) {
       expect(() => parseJson(orderSchema, frame(wrong))).toThrow(ProtocolError);
     }
-    expect(() => parseJson(helloSchema, frame('{"version":2,"instance":"i","nonce":"n"}'))).toThrow(
+    expect(() => parseJson(helloSchema, frame('{"version":1,"instance":"i","nonce":"n"}'))).toThrow(
       ProtocolError,
     );
   });

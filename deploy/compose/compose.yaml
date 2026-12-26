@@ -375,8 +375,14 @@ services:
     cpus: 2
     pids_limit: 512
     networks: [sandbox]
+    environment:
+      # What a job's files may take on disk before its program is stopped: 10 GiB.
+      CREWBOARD_SANDBOX_MAX_DISK_BYTES: ${CREWBOARD_SANDBOX_MAX_DISK_BYTES:-10737418240}
     volumes:
       - runner-workspace:/var/lib/crewboard-sandbox
+      # Where a project's setup command keeps its caches (ADR 0054). Emptied after every program, and
+      # mounted nowhere else.
+      - sandbox-setup:/var/lib/crewboard-setup
       - type: tmpfs
         target: /tmp
         tmpfs:
@@ -435,4 +441,5 @@ volumes:
   repositories:
   runner-data:
   runner-workspace:
+  sandbox-setup:
   ollama-models:

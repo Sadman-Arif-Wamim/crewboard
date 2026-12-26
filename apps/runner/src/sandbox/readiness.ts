@@ -4,9 +4,10 @@
 // outside. It runs once for each start of the launcher. Until it passes the runner claims nothing,
 // and says so once, not at every poll.
 import { lookup } from 'node:dns/promises';
+import type { RunnerProblem } from '@crewboard/domain';
 import { z } from 'zod';
 import { runToEnd } from '../programs.ts';
-import type { Sandbox, SandboxGreeting } from './client.ts';
+import { SandboxOutdated, type Sandbox, type SandboxGreeting } from './client.ts';
 
 /** A name every resolver that reaches the internet can look up; reserved for examples. */
 const outsideName = 'example.com';
@@ -48,6 +49,8 @@ export interface ReadinessLog {
 export interface SandboxReadiness {
   /** Whether jobs may be claimed now. Never throws. */
   isReady(signal: AbortSignal): Promise<boolean>;
+  /** What the last check found that only a person can put right; the Agents page shows it. */
+  problem(): RunnerProblem | null;
 }
 
 export interface ReadinessDeps {
@@ -93,10 +96,12 @@ async function wayOut(deps: ReadinessDeps, signal: AbortSignal): Promise<string 
 export function createReadiness(deps: ReadinessDeps): SandboxReadiness {
   let passed: SandboxGreeting['instance'] | undefined;
   let lastProblem: string | undefined;
+  let isOutdated = false;
 
-  async function problem(signal: AbortSignal): Promise<string | undefined> {
+  async function check(signal: AbortSignal): Promise<string | undefined> {
     try {
       const { instance } = await deps.sandbox.greet(signal);
+      isOutdated = false;
       if (instance === passed) {
         return undefined;
       }
@@ -106,13 +111,14 @@ export function createReadiness(deps: ReadinessDeps): SandboxReadiness {
       }
       return found;
     } catch (error) {
+      isOutdated = error instanceof SandboxOutdated;
       return error instanceof Error ? error.message : 'the check failed';
     }
   }
 
   return {
     isReady: async (signal) => {
-      const found = await problem(signal);
+      const found = await check(signal);
       if (signal.aborted) {
         return false;
       }
@@ -127,5 +133,6 @@ export function createReadiness(deps: ReadinessDeps): SandboxReadiness {
       lastProblem = found;
       return found === undefined;
     },
+    problem: () => (isOutdated ? 'sandbox_outdated' : null),
   };
 }

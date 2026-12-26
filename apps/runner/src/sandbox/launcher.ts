@@ -36,6 +36,11 @@ export interface LauncherDeps {
   find(program: string): Promise<string | undefined>;
   /** Kills every process in the sandbox but the launcher. */
   killAll(): void;
+  /**
+   * Watches what the job puts on disk while a program runs, and calls `stop` with the reason once it
+   * is too much. The returned function ends the watch.
+   */
+  watchDisk(stop: (why: string) => void): () => void;
   /** Resolves once nothing is left of the last program: no process, and no temporary file. */
   settle(): Promise<void>;
   emptyWorkspace(): Promise<void>;
@@ -77,6 +82,16 @@ export function createLauncher(deps: LauncherDeps): Server {
         }
       });
     }
+    const unwatch = deps.watchDisk((why) => {
+      deps.log.warn({ reason: why }, 'stopped a program because of the disk');
+      if (!socket.destroyed) {
+        // Its output is all the runner and a person see of it, so the reason goes there.
+        for (const frame of encodeStream('stderr', Buffer.from(`\n${why}\n`))) {
+          socket.write(frame);
+        }
+      }
+      deps.killAll();
+    });
     let answer: Answer;
     try {
       const exit = await program.exited;
@@ -86,6 +101,8 @@ export function createLauncher(deps: LauncherDeps): Server {
         throw error;
       }
       answer = { kind: 'not-started', message: error.message };
+    } finally {
+      unwatch();
     }
     await deps.settle();
     return answer;

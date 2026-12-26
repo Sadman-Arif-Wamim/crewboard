@@ -18,8 +18,10 @@ import {
   encodeJson,
   encodeStream,
   helloSchema,
+  helloVersionSchema,
   parseJson,
   ProtocolError,
+  protocolVersion,
   type Answer,
   type Frame,
   type Hello,
@@ -28,7 +30,24 @@ import {
 
 /** The launcher cannot be reached, or broke off: a fault of the runner's machine, not of the job. */
 export class SandboxUnavailable extends Error {
-  override readonly name = 'SandboxUnavailable';
+  override readonly name: string = 'SandboxUnavailable';
+}
+
+/** The sandbox runs an older version than this runner needs. Only its operator can change that. */
+export class SandboxOutdated extends SandboxUnavailable {
+  override readonly name = 'SandboxOutdated';
+}
+
+function checkVersion(frame: Frame): void {
+  const { version } = parseJson(helloVersionSchema, frame);
+  if (version < protocolVersion) {
+    throw new SandboxOutdated(
+      'The sandbox image is older than this runner. Rebuild it, and update its service in the Compose file.',
+    );
+  }
+  if (version > protocolVersion) {
+    throw new SandboxUnavailable('The sandbox image is newer than this runner. Update the runner.');
+  }
 }
 
 /** Where the launcher is, and the runner's own address on the network they share. */
@@ -111,6 +130,7 @@ export function createSandbox(options: SandboxOptions): Sandbox {
         if (frame.type !== 'hello') {
           throw new ProtocolError('The sandbox did not say hello first.');
         }
+        checkVersion(frame);
         const hello = parseJson(helloSchema, frame);
         greeted = true;
         clearTimeout(timer);

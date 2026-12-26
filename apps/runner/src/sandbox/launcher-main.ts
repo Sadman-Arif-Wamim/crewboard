@@ -2,19 +2,25 @@
 // one if anything is missing. It kills every other process it can see, so it must never run outside
 // that container: the check is what makes sure of it.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, statfs } from 'node:fs/promises';
+import { performance } from 'node:perf_hooks';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { findProgram } from '../find-program.ts';
 import { createLogger } from '../logger.ts';
-import { runToEnd, startProgram } from '../programs.ts';
+import { OutputTail, runToEnd, startProgram } from '../programs.ts';
 import { cageProblems, readCage } from './cage-check.ts';
+import { parseMaxDiskBytes, totalOfDu, watchDisk } from './disk-watch.ts';
 import { createLauncher } from './launcher.ts';
-import { launcherPort } from './protocol.ts';
+import { launcherPort, setupFolder } from './protocol.ts';
 
 /** The image's `node` user, which owns the workspace here as it does in the runner's container. */
 const user = { uid: 1000, gid: 1000 };
 const workspace = '/var/lib/crewboard-sandbox/job';
 /** Every place but the workspace that a program can write to. */
-const temporaryFolders = ['/tmp', '/dev/shm', '/dev/mqueue'];
+const temporaryFolders = ['/tmp', '/dev/shm', '/dev/mqueue', setupFolder];
+/** The places it can write to that are on disk; the others are in memory, which has its own limit. */
+const diskFolders = [workspace, setupFolder] as const;
+const measuringTimeoutMs = 60_000;
 const cleaningTimeoutMs = 60_000;
 /** How long killed processes get to disappear. */
 const deathTimeoutMs = 10_000;
@@ -96,11 +102,50 @@ async function openWorkspace(): Promise<void> {
   }
 }
 
+/**
+ * What the job's folders hold, by the blocks they really use. As the programs' user, who may enter
+ * what it closed to others. The exit code says nothing: files come and go while it counts.
+ */
+async function measureDisk(): Promise<number | undefined> {
+  const program = startProgram({
+    command: ['du', '--summarize', '--total', '--block-size=1', ...diskFolders],
+    ...{ cwd: '/', env, user },
+  });
+  program.stdin.end();
+  program.stderr.resume();
+  const tail = new OutputTail(4096);
+  program.stdout.on('data', (chunk: Buffer) => {
+    tail.push(chunk);
+  });
+  const timer = setTimeout(() => void program.stop(0), measuringTimeoutMs);
+  try {
+    await program.exited;
+    return totalOfDu(tail.text(4096, (text) => text));
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function freeDisk(): Promise<number> {
+  const disks = await Promise.all(diskFolders.map((folder) => statfs(folder)));
+  return Math.min(...disks.map((disk) => disk.bavail * disk.bsize));
+}
+
+const maxDiskBytes = parseMaxDiskBytes(process.env['CREWBOARD_SANDBOX_MAX_DISK_BYTES']);
+if (maxDiskBytes === undefined) {
+  logger.fatal({}, 'CREWBOARD_SANDBOX_MAX_DISK_BYTES must be a whole number of bytes above 0');
+  process.exit(1);
+}
 const problems = cageProblems(await readCage());
 if (problems.length > 0) {
   logger.fatal({ problems }, 'this container is not a sandbox, so nothing will be started in it');
   process.exit(1);
 }
+
+// A volume outlives its container, so what a run left here when it was cut off is still there.
+await empty([setupFolder]);
 
 const launcher = createLauncher({
   instance: randomUUID(),
@@ -115,6 +160,15 @@ const launcher = createLauncher({
     }),
   find: (program) => findProgram(program, env.PATH),
   killAll,
+  watchDisk: (stop) =>
+    watchDisk(
+      {
+        ...{ measure: measureDisk, free: freeDisk, nowMs: () => performance.now() },
+        wait: (ms, signal) => sleep(ms, undefined, { signal }).catch(() => undefined),
+      },
+      maxDiskBytes,
+      stop,
+    ),
   settle: async () => {
     await endEveryProgram();
     await empty(temporaryFolders);

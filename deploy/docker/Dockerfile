@@ -142,8 +142,10 @@ COPY --from=runner-deps /app/apps/runner /app/apps/runner
 # with only the capabilities to start programs as node and to end them, and it refuses to run in a
 # container set up any other way than compose.yaml does. It has the reference agent (ADR 0047) in a
 # folder of its own, with only the packages that agent needs; the runner's image does not. To run
-# other agents, build an image from this one that has their programs.
+# other agents, build an image from this one that has their programs. The folder for a project's setup
+# (ADR 0054) belongs to node, and Docker copies that into an empty named volume mounted there.
 FROM runner-files AS sandbox
+RUN mkdir -p /var/lib/crewboard-setup && chown node:node /var/lib/crewboard-setup
 COPY --from=agent-deps /app/package.json /opt/crewboard-agent/package.json
 COPY --from=agent-deps /app/node_modules /opt/crewboard-agent/node_modules
 COPY --from=agent-deps /app/packages/kernel /opt/crewboard-agent/packages/kernel

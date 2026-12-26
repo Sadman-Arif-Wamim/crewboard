@@ -3,7 +3,7 @@
 import { createServer, type AddressInfo, type Server } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { allowlistedEnvironment, startProgram, type StartProgram } from '../programs.ts';
-import { SandboxUnavailable, type Sandbox } from './client.ts';
+import { SandboxOutdated, SandboxUnavailable, type Sandbox } from './client.ts';
 import { createReadiness } from './readiness.ts';
 
 const signal = new AbortController().signal;
@@ -97,6 +97,28 @@ describe('createReadiness', () => {
     expect(await readiness.isReady(signal)).toBe(true);
     expect(probes).toBe(2);
     expect(logged).toEqual([]);
+  }, 40_000);
+
+  it('has a problem for a person only while the sandbox image is too old', async () => {
+    let failure: Error | undefined = new SandboxOutdated('Example: rebuild it.');
+    const sandbox: Sandbox = {
+      ...sandboxPrinting(shut),
+      greet: () =>
+        failure === undefined
+          ? Promise.resolve({ instance, runnerAddress: '127.0.0.1' })
+          : Promise.reject(failure),
+    };
+    const readiness = createReadiness({ sandbox, serverUrl, log });
+    expect(readiness.problem()).toBeNull();
+    expect(await readiness.isReady(signal)).toBe(false);
+    expect(readiness.problem()).toBe('sandbox_outdated');
+    expect(logged).toEqual(['Example: rebuild it.']);
+    failure = new SandboxUnavailable('Example: down.');
+    expect(await readiness.isReady(signal)).toBe(false);
+    expect(readiness.problem()).toBeNull();
+    failure = undefined;
+    expect(await readiness.isReady(signal)).toBe(true);
+    expect(readiness.problem()).toBeNull();
   }, 40_000);
 
   it('says once that the sandbox is gone, however often it is asked, and once that it is back', async () => {
