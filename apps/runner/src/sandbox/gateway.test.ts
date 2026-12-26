@@ -35,9 +35,12 @@ beforeEach(async () => {
   port = (outside.address() as AddressInfo).port;
   gateway = await openGateway({
     address: '127.0.0.1',
-    toolsUrl: `http://127.0.0.1:${String(port)}/v1/orgs/example/mcp`,
+    tools: {
+      url: `http://127.0.0.1:${String(port)}/v1/orgs/example/mcp`,
+      redact: (text) => text.replaceAll(key, '[redacted]'),
+    },
     allowHosts: [`127.0.0.1:${String(port)}`],
-    redact: (text) => text.replaceAll(key, '[redacted]'),
+    listedIn: 'an example setting',
     log: { info: (details) => refused.push(details) },
   });
 });
@@ -190,6 +193,8 @@ describe('the engine’s addresses', () => {
     }
     expect(seen).toEqual([]);
     expect(refused).toContainEqual({ address: `127.0.0.1:${other}` });
+    // Only what is an address, and each once.
+    expect(gateway.refusedAddresses()).toEqual([`127.0.0.1:${other}`, `localhost:${String(port)}`]);
   });
 
   it('cannot be left through a path that looks like another address', async () => {
@@ -210,6 +215,25 @@ describe('the engine’s addresses', () => {
     const answer = await ask('http://example.com/', { host: `127.0.0.1:${String(port)}` });
     expect(answer.status).toBe(403);
   });
+});
+
+it('names at most ten of the addresses it refused', async () => {
+  for (let host = 0; host < 12; host += 1) {
+    await tunnel(`host-${String(host)}.example.com:443`);
+  }
+  expect(gateway.refusedAddresses()).toHaveLength(10);
+  expect(refused).toHaveLength(12);
+});
+
+it('leads to its addresses and nothing else without the board’s tools', async () => {
+  await gateway.close();
+  gateway = await openGateway({
+    ...{ address: '127.0.0.1', allowHosts: [`127.0.0.1:${String(port)}`] },
+    ...{ listedIn: 'an example setting', log: { info: () => undefined } },
+  });
+  expect((await ask('/mcp')).status).toBe(404);
+  expect(seen).toEqual([]);
+  expect((await ask(`http://127.0.0.1:${String(port)}/package`)).status).toBe(201);
 });
 
 it('closes every connection when the run ends', async () => {

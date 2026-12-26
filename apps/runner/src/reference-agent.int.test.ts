@@ -198,7 +198,8 @@ const place: ProgramPlace = {
     const log = { info: (details: object) => sent.push(JSON.stringify(details)) };
     const { allowHosts } = engine;
     const gateway = await openGateway({
-      ...{ address: '127.0.0.1', toolsUrl: url, allowHosts, redact, log },
+      ...{ address: '127.0.0.1', tools: { url, redact }, allowHosts, log },
+      listedIn: 'the engine’s allow_hosts',
     });
     // The model is on this machine too, so only the gateway itself is reached directly.
     const direct = new URL(gateway.toolsUrl).host;
@@ -260,6 +261,7 @@ async function runJob(workspace: AgentWorkspace, options: JobOptions) {
     ]),
     ...{ startTimeoutMs: 20_000, silenceTimeoutMs: options.silenceTimeoutMs ?? 20_000 },
     tests: { env: allowlistedEnvironment(process.env), timeoutMs: 20_000 },
+    ...{ setup: { allowHosts: [], timeoutMs: 20_000 } },
     bundlePathOf: () => join(root, 'branch.bundle'),
     log: { info: log, warn: log },
   };

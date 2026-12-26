@@ -3,7 +3,8 @@
 // and passes on two things: calls to the board's tools, to exactly this organization's MCP address,
 // and connections to the addresses the operator listed for the run's engine. It decides by the
 // address as the operator wrote it and looks the name up itself, so nothing the agent does to names
-// inside the sandbox matters.
+// inside the sandbox matters. A project's setup command gets a gateway of its own (ADR 0054), which
+// leads to the addresses listed for setup and not to the board's tools.
 //
 // What an agent sends to the board's tools is stored and shown, and does not pass through the rest
 // of the runner, so its secrets are taken out here (ADR 0046). An engine that runs without a
@@ -18,6 +19,7 @@ import {
 import { request as httpsRequest } from 'node:https';
 import { connect, isIPv6, type AddressInfo, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
+import { isRefusedAddress, maxRefusedAddresses } from '@crewboard/domain';
 
 /** Bounds what a hostile agent can make the runner hold open. */
 const maxConnections = 64;
@@ -31,20 +33,27 @@ const maxArrivingBytes = 4 * maxToolsBodyBytes;
 export interface GatewayOptions {
   /** The runner's own address on the sandbox's network: it listens nowhere else. */
   readonly address: string;
-  /** Where the organization's agents reach the board's tools. */
-  readonly toolsUrl: string;
-  /** The engine's addresses, each `host:port` in lower case. */
+  /** The way to the board's tools. Without it there is none. */
+  readonly tools?: {
+    /** Where the organization's agents reach them. */
+    readonly url: string;
+    /** Takes the run's token and the engine's secrets out of what is sent to them. */
+    readonly redact: (text: string) => string;
+  };
+  /** The addresses it leads to, each `host:port` in lower case. */
   readonly allowHosts: readonly string[];
-  /** Takes the run's token and the engine's secrets out of what is sent to the board's tools. */
-  readonly redact: (text: string) => string;
+  /** The setting that holds them, as the log names it. */
+  readonly listedIn: string;
   readonly log: { info(details: Record<string, unknown>, message: string): void };
 }
 
 export interface Gateway {
-  /** What the agent is given as the address of the board's tools. */
+  /** What the agent is given as the address of the board's tools. It leads nowhere without them. */
   readonly toolsUrl: string;
   /** The variables that send an engine's other connections here. */
   readonly env: Readonly<Record<string, string>>;
+  /** The addresses it refused so far, each once, and at most as many as a run's result names. */
+  refusedAddresses(): readonly string[];
   /** Stops listening and breaks every connection. */
   close(): Promise<void>;
 }
@@ -212,7 +221,9 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
   const allowed = new Map(
     options.allowHosts.map((address) => [address, destinationOf(address)] as const),
   );
-  const tools = toolsAt(options.toolsUrl);
+  const tools =
+    options.tools === undefined ? undefined : { ...options.tools, at: toolsAt(options.tools.url) };
+  const refused = new Set<string>();
   const tunnels = new Set<Duplex>();
   let arrivingBytes = 0;
 
@@ -250,7 +261,11 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
     });
 
   /** Passes a call of the board's tools on, once it has been read whole and redacted. */
-  const relayToTools = async (request: IncomingMessage, response: ServerResponse) => {
+  const relayToTools = async (
+    { at, redact }: NonNullable<typeof tools>,
+    request: IncomingMessage,
+    response: ServerResponse,
+  ) => {
     if ((request.headers['content-encoding'] ?? 'identity') !== 'identity') {
       refuse(response, 415, 'Send the message without compression.');
       return;
@@ -263,13 +278,13 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
       refuse(response, 413, 'The message is too large.');
       return;
     }
-    const body = redactBody(sent, options.redact);
+    const body = redactBody(sent, redact);
     if (body === undefined) {
       refuse(response, 400, 'The message is not JSON.');
       return;
     }
-    const headers = redactHeaders(passedOn(request.headers), options.redact);
-    relay(request, response, tools, tools.path, { headers, body });
+    const headers = redactHeaders(passedOn(request.headers), redact);
+    relay(request, response, at, at.path, { headers, body });
   };
 
   /**
@@ -281,16 +296,23 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
     if (entry === undefined) {
       options.log.info(
         { address: address ?? 'not an address' },
-        'refused a connection out of the sandbox: the engine’s allow_hosts does not list it',
+        `refused a connection out of the sandbox: ${options.listedIn} does not list it`,
       );
+      if (
+        address !== undefined &&
+        isRefusedAddress(address) &&
+        refused.size < maxRefusedAddresses
+      ) {
+        refused.add(address);
+      }
     }
     return entry;
   };
 
   const server = createServer({ maxHeaderSize: 16 * 1024 }, (request, response) => {
     const url = request.url ?? '';
-    if (url === '/mcp') {
-      void relayToTools(request, response);
+    if (url === '/mcp' && tools !== undefined) {
+      void relayToTools(tools, request, response);
       return;
     }
     // A proxy's request for plain http names the whole address.
@@ -301,7 +323,7 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
     }
     const to = listed(addressOf(`${target.hostname}:${target.port === '' ? '80' : target.port}`));
     if (to === undefined) {
-      refuse(response, 403, 'This address is not listed for this engine.');
+      refuse(response, 403, 'This runner does not list this address.');
       return;
     }
     const hostHeader = to.port === 80 ? to.hostname : `${to.hostname}:${String(to.port)}`;
@@ -344,6 +366,7 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
   const direct = `${options.address},localhost,127.0.0.1,::1`;
   return {
     toolsUrl: `${base}/mcp`,
+    refusedAddresses: () => [...refused],
     env: {
       // Programs disagree on the case. Node.js reads these only when told to.
       ...{ HTTP_PROXY: base, HTTPS_PROXY: base, NO_PROXY: direct },
