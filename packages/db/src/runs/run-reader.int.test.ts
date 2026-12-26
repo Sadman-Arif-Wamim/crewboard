@@ -138,7 +138,11 @@ describe('createRunReader', () => {
     await anAgentProfile(postgres.owner, { orgId, updatedBy: userId, builder: ['alt-sim'] });
     expect(await waitingFor()).toEqual(['alt-sim']);
     const both = parsed(parseRunnerEngines(['sim', 'alt-sim']));
-    await inOrg(orgId, (deps) => deps.store.recordEngines(runnerId, both));
+    await inOrg(orgId, (deps) =>
+      deps.store.recordReport(runnerId, {
+        ...{ engines: both, downloadsDependencies: null, problem: null },
+      }),
+    );
     expect(await waitingFor()).toBeNull();
   });
 

@@ -54,7 +54,7 @@ import {
   type RepositoryBundler,
 } from '../repositories/bundles.ts';
 import { eventSeqHeader } from './projects.ts';
-import { reportedEngines } from './runner-contract.ts';
+import { reportedEngines, reportedProblem } from './runner-contract.ts';
 import { runLimitsSchema } from './run-limits-body.ts';
 import { completionBody, rawResultOf } from './run-result-body.ts';
 import { registerRunRoutes } from './stage-job-runs.ts';
@@ -251,13 +251,24 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
     body: z
       .object({
         engines: reportedEngines.optional(),
+        downloads_dependencies: z
+          .boolean()
+          .optional()
+          .describe(
+            'Whether a project’s setup can download dependencies on the runner (ADR 0054). Never send which addresses it lists.',
+          ),
+        problem: reportedProblem
+          .optional()
+          .describe(
+            'What keeps the runner from working. It is shown on the Agents page, and the runner is given no job. Left out when nothing does.',
+          ),
         beside_turn_ms: z
           .number()
           .int()
           .min(0)
           .optional()
           .describe(
-            'The most time the runner’s settings allow a run beside its agent’s turn: fetching, starting, pushing and two test runs. The server takes the job back only after the turn’s limit and this. Without it, 52 hours, which is also the most.',
+            'The most time the runner’s settings allow a run beside its agent’s turn: fetching, starting, pushing, three setups and two test runs. The server takes the job back only after the turn’s limit and this. Without it, 58 hours, which is also the most.',
           ),
       })
       .nullish(),
@@ -279,6 +290,10 @@ export function registerStageJobRoutes(app: FastifyInstance, deps: StageJobRoute
       const claimed = await claimNextJob(useCaseDeps(transaction), {
         runnerId: context.principal.runnerId,
         engines: engines.value,
+        ...(body?.downloads_dependencies === undefined
+          ? {}
+          : { downloadsDependencies: body.downloads_dependencies }),
+        ...(body?.problem === undefined ? {} : { problem: body.problem }),
         ...(body?.beside_turn_ms === undefined ? {} : { besideTurnMs: body.beside_turn_ms }),
         traceId: deps.traceId(),
       });

@@ -415,6 +415,31 @@ describe('claiming by role and engine', () => {
     expect(await storedJob(job)).toMatchObject({ status: 'abandoned', fencing_token: 1 });
   });
 
+  it('keeps whether the runner downloads dependencies, and its problem until that is gone', async () => {
+    const org = await anOrganizationWithRunners();
+    const reported = async () =>
+      (
+        await postgres.owner.query<{ downloads_dependencies: boolean | null; problem: string }>(
+          'SELECT downloads_dependencies, problem FROM runners WHERE id = $1',
+          [org.bob],
+        )
+      ).rows[0];
+    const said = (report: { downloadsDependencies?: boolean; problem?: 'sandbox_outdated' }) =>
+      inOrg(org.orgId, (deps) =>
+        claimNextJob(deps, {
+          ...{ runnerId: org.bob, engines: defaultRunnerEngines, traceId },
+          ...report,
+        }),
+      );
+    expect(await reported()).toEqual({ downloads_dependencies: null, problem: null });
+    await said({ downloadsDependencies: true, problem: 'sandbox_outdated' });
+    expect(await reported()).toEqual({
+      ...{ downloads_dependencies: true, problem: 'sandbox_outdated' },
+    });
+    await said({ downloadsDependencies: false });
+    expect(await reported()).toEqual({ downloads_dependencies: false, problem: null });
+  });
+
   it('keeps what the runner said last: a claim naming no engines is the simulated agent', async () => {
     const org = await anOrganizationWithRunners();
     expect(await enginesOf(org.bob)).toEqual(['sim']);

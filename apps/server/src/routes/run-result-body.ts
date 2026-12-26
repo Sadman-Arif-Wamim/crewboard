@@ -1,12 +1,15 @@
 // The body of a runner's completion (P1-26): the outcome and what the run produced, in the API's
 // snake case, turned into the domain's result, whose parser checks the rules a result keeps.
 import {
+  maxRefusedAddresses,
   maxRunFailureMessageLength,
+  maxSetupOutputTailLength,
   maxTestOutputTailLength,
   runFailureReasons,
   type FailedTest,
   type RawRunChange,
   type RawStageJobResult,
+  type SetupRun,
   type TestRun,
   type TimedOutTest,
 } from '@crewboard/domain';
@@ -66,8 +69,44 @@ const firstTest = z
     'The first run of the tests, when they failed on work that they had passed on before and were run once more (ADR 0050). `test` is then the second run.',
   );
 
+const endedSetup = {
+  duration_ms: count,
+  output_tail: z
+    .string()
+    .max(maxSetupOutputTailLength)
+    .describe('The last part of its output, without control characters but \\n and \\t.'),
+  refused_addresses: z
+    .array(z.string())
+    .max(maxRefusedAddresses)
+    .describe(
+      'The addresses it tried to reach that the runner does not list, each host:port once, the first tried first.',
+    ),
+};
+
+const setup = z
+  .discriminatedUnion('status', [
+    z.object({ status: z.literal('passed'), duration_ms: count }),
+    z.object({
+      status: z.literal('failed'),
+      exit_code: z
+        .number()
+        .int()
+        .nullable()
+        .describe('Null when a signal ended the command, or it could not start.'),
+      ...endedSetup,
+    }),
+    z.object({ status: z.literal('timed_out'), ...endedSetup }),
+  ])
+  .optional()
+  .describe(
+    'The last setup the run made, before the agent or before the tests (ADR 0054). Left out when it made none. One that did not pass goes with setup_failed, or with setup_failed_on_change when the run had pushed a change.',
+  );
+
 /** What a run counted, whatever its outcome. */
-const counts = { permissions, usage: reportedUsageSchema.optional(), first_test: firstTest };
+const counts = {
+  ...{ permissions, usage: reportedUsageSchema.optional(), setup },
+  first_test: firstTest,
+};
 
 /** A completion's body: an outcome, and the result that goes with it. */
 export const completionBody = z.discriminatedUnion('outcome', [
@@ -131,10 +170,25 @@ function rawTest(test: TestBody): TestRun {
   }
 }
 
-function rawCounts({ permissions, usage, first_test }: CompletionBody) {
+function rawSetup(setup: NonNullable<CompletionBody['setup']>): SetupRun {
+  if (setup.status === 'passed') {
+    return { status: setup.status, durationMs: setup.duration_ms };
+  }
+  const ended = {
+    durationMs: setup.duration_ms,
+    outputTail: setup.output_tail,
+    refusedAddresses: setup.refused_addresses,
+  };
+  return setup.status === 'failed'
+    ? { status: setup.status, exitCode: setup.exit_code, ...ended }
+    : { status: setup.status, ...ended };
+}
+
+function rawCounts({ permissions, usage, setup, first_test }: CompletionBody) {
   return {
     ...(permissions === undefined ? {} : { permissions }),
     ...(usage === undefined ? {} : { usage: reportedUsageOf(usage) }),
+    ...(setup === undefined ? {} : { setup: rawSetup(setup) }),
     ...(first_test === undefined ? {} : { firstTest: rawTest(first_test) }),
   };
 }

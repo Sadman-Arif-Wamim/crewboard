@@ -1,8 +1,10 @@
 import {
   parseRunnerName,
+  runnerProblems,
   type Runner,
   type RunnerCurrentJob,
   type RunnerPairing,
+  type RunnerProblem,
 } from '@crewboard/domain';
 import {
   OrgId,
@@ -17,12 +19,14 @@ import { enginesField } from '../agent-profiles/agent-profile-rows.ts';
 import {
   dateField,
   integerField,
+  nullableBooleanField,
   nullableDateField,
   nullableStringField,
   stringField,
 } from '../rows.ts';
 
-export const runnerColumns = 'id, org_id, name, approved_by, paired_at, last_seen_at, engines';
+export const runnerColumns =
+  'id, org_id, name, approved_by, paired_at, last_seen_at, engines, downloads_dependencies, problem';
 
 export const pairingColumns =
   'id, org_id, name, engines, requested_at, expires_at, failed_code_attempts, approved_by, approved_at, claimed_at, runner_id';
@@ -34,6 +38,15 @@ function parsed<T>(result: { readonly ok: true; readonly value: T } | { readonly
   return result.value;
 }
 
+function problemField(row: unknown): RunnerProblem | null {
+  const stored = nullableStringField(row, 'problem');
+  const problem = runnerProblems.find((known) => known === stored);
+  if (stored !== null && problem === undefined) {
+    throw new Error('A stored runner’s problem does not parse.');
+  }
+  return problem ?? null;
+}
+
 export function runnerFrom(row: unknown): Runner {
   return {
     id: parsed(RunnerId.parse(stringField(row, 'id'))),
@@ -43,6 +56,8 @@ export function runnerFrom(row: unknown): Runner {
     pairedAtEpochMs: dateField(row, 'paired_at').getTime(),
     lastSeenAtEpochMs: dateField(row, 'last_seen_at').getTime(),
     engines: enginesField(row),
+    downloadsDependencies: nullableBooleanField(row, 'downloads_dependencies'),
+    problem: problemField(row),
   };
 }
 

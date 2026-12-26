@@ -8,6 +8,7 @@ import {
   type RawRunChange,
   type RawStageJobResult,
 } from './run-result.ts';
+import type { FailedSetup } from './run-setup.ts';
 
 const commit = 'c0ffee'.padEnd(40, '0');
 const change: RawRunChange = { commit, diff: { filesChanged: 1, insertions: 3, deletions: 0 } };
@@ -154,6 +155,46 @@ describe('parseStageJobResult', () => {
     ).toMatchObject({
       error: { message: 'first_test.duration_ms must be a whole number, 0 or more.' },
     });
+  });
+
+  it('keeps how the setup went', () => {
+    const setup = { status: 'passed', durationMs: 4_000 } as const;
+    expect(
+      parseStageJobResult({ outcome: 'succeeded', change, test: passed, setup }),
+    ).toMatchObject({ ok: true, value: { setup } });
+    expect(failed({ setup })).toMatchObject({ ok: true, value: { setup } });
+    expect(failed({ setup: { ...setup, durationMs: -1 } })).toMatchObject({
+      error: { message: 'setup.duration_ms must be a whole number, 0 or more.' },
+    });
+  });
+
+  it('lets a setup that failed end a run, on its own change or before it had one', () => {
+    const setup: FailedSetup = {
+      ...{ status: 'failed', exitCode: 1, durationMs: 900, outputTail: 'npm error\n' },
+      refusedAddresses: ['registry.example.com:443'],
+    };
+    const before = { reason: 'setup_failed', change: null, test: null, setup } as const;
+    const after = { reason: 'setup_failed_on_change', change, test: null, setup } as const;
+    expect(failed(before)).toMatchObject({ ok: true, value: before });
+    expect(failed(after)).toMatchObject({ ok: true, value: after });
+
+    const other = 'A setup that failed goes with a setup failure, and no other setup does.';
+    expect(failed({ setup })).toMatchObject({ error: { message: other } });
+    expect(
+      parseStageJobResult({ outcome: 'succeeded', change, test: passed, setup }),
+    ).toMatchObject({ error: { message: other } });
+    expect(failed({ ...before, setup: { status: 'passed', durationMs: 1 } })).toMatchObject({
+      error: { message: other },
+    });
+    expect(failed({ reason: 'setup_failed', change: null, test: null })).toMatchObject({
+      error: { message: other },
+    });
+    expect(failed({ ...before, test: passed })).toMatchObject({
+      error: { message: 'No test runs after a setup that failed.' },
+    });
+    const whose = 'A setup_failed_on_change failure has a change, and a setup_failed one has none.';
+    expect(failed({ ...before, change })).toMatchObject({ error: { message: whose } });
+    expect(failed({ ...after, change: null })).toMatchObject({ error: { message: whose } });
   });
 
   it('accepts a failure before any change or test', () => {

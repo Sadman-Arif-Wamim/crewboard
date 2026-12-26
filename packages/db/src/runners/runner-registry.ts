@@ -39,7 +39,7 @@ RETURNING ${pairingColumns}`;
  * runner the page starts after, or null for the first page.
  */
 export const listRunnersSql = `SELECT r.id, r.org_id, r.name, r.approved_by, r.paired_at, r.last_seen_at,
-  r.engines,
+  r.engines, r.downloads_dependencies, r.problem,
   j.id AS job_id, j.project_id AS job_project_id, j.ticket_id AS job_ticket_id,
   j.stage AS job_stage, j.lease_expires_at AS job_lease_expires_at, t.title AS job_ticket_title
 FROM runners r

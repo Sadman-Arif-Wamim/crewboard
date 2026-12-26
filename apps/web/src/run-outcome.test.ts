@@ -18,7 +18,10 @@ const base = {
   trace_url: null,
 };
 const leasedAt = '2026-12-19T10:00:05.000Z';
-const noCounts = { limits: null, failure: null, usage: null, test: null, first_test: null };
+const noCounts = {
+  ...{ limits: null, failure: null, usage: null, setup: null, test: null },
+  first_test: null,
+};
 const completedJob = {
   status: 'completed',
   ...base,

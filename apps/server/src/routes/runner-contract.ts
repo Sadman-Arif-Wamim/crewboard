@@ -3,6 +3,7 @@ import type { OrgTransaction } from '@crewboard/db';
 import {
   maxRunnerEngines,
   maxRunnerNameLength,
+  runnerProblems,
   type OrganizationNotFound,
   type PairingNotFound,
 } from '@crewboard/domain';
@@ -65,6 +66,11 @@ export const reportedEngines = z
     'The names of the engines the runner can start now: lowercase letters, digits and hyphens. Left out, the simulated agent alone, sim. Never send what an engine starts.',
   );
 
+/** What a runner sends about whether it can work (ADR 0054). */
+export const reportedProblem = z
+  .enum(runnerProblems)
+  .describe('sandbox_outdated: the sandbox’s image is older than the runner, and must be rebuilt.');
+
 export const pendingPairingSchema = z.object({
   id: z.string(),
   name: runnerName,
@@ -94,6 +100,15 @@ export const runnerSchema = z.object({
   engines: z
     .array(z.string())
     .describe('The engines it said it can start when it last asked for a job, by name.'),
+  downloads_dependencies: z
+    .boolean()
+    .nullable()
+    .describe(
+      'Whether a project’s setup can download dependencies there, as it last said: its operator listed a registry, or it has no sandbox. Null if it never said.',
+    ),
+  problem: reportedProblem
+    .nullable()
+    .describe('What keeps it from working, as it last said; null while it can.'),
   last_seen_at: z.string().describe('UTC, ISO 8601. Recorded at most every 30 seconds.'),
   paired_at: z.string().describe('UTC, ISO 8601.'),
 });
