@@ -16,11 +16,11 @@ const status = (changes: Record<string, string> = {}) =>
     .join('\n');
 
 const header = 'Iface\tDestination\tGateway\tFlags';
+const setupVolume = '614 612 8:1 /volumes/setup /var/lib/crewboard-setup rw - ext4 /dev/sda1 rw';
 const caged: CageFacts = {
   pid: 7,
   status: status(),
-  mounts:
-    '612 480 0:51 / / ro,relatime master:1 - overlay overlay ro\n613 612 0:55 / /tmp rw - tmpfs tmpfs rw',
+  mounts: `612 480 0:51 / / ro,relatime master:1 - overlay overlay ro\n613 612 0:55 / /tmp rw - tmpfs tmpfs rw\n${setupVolume}`,
   routes: `${header}\neth0\t000012AC\t00000000\t0001\n`,
   routes6: `${'0'.repeat(32)} 00 ${'0'.repeat(32)} 00 ${'0'.repeat(32)} ffffffff 1 0 200200 lo\n`,
   memoryMax: '2147483648\n',
@@ -38,7 +38,16 @@ describe('cageProblems', () => {
     ['a way to gain privileges', { status: status({ NoNewPrivs: '0' }) }, 'no-new-privileges'],
     ['no seccomp filter', { status: status({ Seccomp: '0' }) }, 'seccomp'],
     ['another user', { status: status({ Uid: '1000\t1000' }) }, 'not root'],
-    ['a writable system', { mounts: '612 480 0:51 / / rw - overlay overlay rw' }, 'read_only'],
+    [
+      'a writable system',
+      { mounts: `612 480 0:51 / / rw - overlay overlay rw\n${setupVolume}` },
+      'read_only',
+    ],
+    [
+      'no volume for setup',
+      { mounts: '612 480 0:51 / / ro - overlay overlay ro' },
+      '/var/lib/crewboard-setup',
+    ],
     ['unlimited memory', { memoryMax: 'max\n' }, 'mem_limit'],
     ['unlimited processes', { pidsMax: 'max\n' }, 'pids_limit'],
     ['a route out', { routes: `${header}\neth0\t00000000\t010012AC\t0003\n` }, 'route out'],
