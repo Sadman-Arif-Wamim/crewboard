@@ -1,27 +1,12 @@
 // Against the real stack: a repository made here goes in as a bundle through the project page, and
 // comes out again the same (ADRs 0051 and 0052). Nothing is fetched from the internet.
-import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { expect, test } from '../support/test.ts';
-import { signUp } from './gate-support.ts';
+import { exampleGit as git, signUp } from './gate-support.ts';
 
-const execute = promisify(execFile);
 let folder: string;
-
-/** git with nothing of this machine's configuration, and an example identity. */
-async function git(cwd: string, ...args: readonly string[]): Promise<string> {
-  const identity = ['-c', 'user.name=Example', '-c', 'user.email=example@example.invalid'];
-  const { stdout } = await execute('git', [...identity, ...args], {
-    ...{ cwd, timeout: 30_000 },
-    env: {
-      ...{ PATH: process.env['PATH'], GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
-    },
-  });
-  return stdout.trim();
-}
 
 test.beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), 'crewboard-import-'));

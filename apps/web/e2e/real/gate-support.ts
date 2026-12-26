@@ -1,10 +1,11 @@
 // What the tests that take work through the whole stack share: the Compose stack's services, a
 // person with a paired runner and a project, the demo's brief, and the API's answers about tickets
 // and runs.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import type { Page } from '@playwright/test';
 import { addVirtualAuthenticator } from '../support/authenticator.ts';
 import { expect } from '../support/test.ts';
@@ -13,6 +14,20 @@ const repositoryRoot = join(import.meta.dirname, '..', '..', '..', '..');
 const commandTimeoutMs = 5 * 60_000;
 
 const stackFiles = ['deploy/compose/compose.yaml'];
+
+const execute = promisify(execFile);
+
+/** git with nothing of this machine's configuration, and an example identity. */
+export async function exampleGit(cwd: string, ...args: readonly string[]): Promise<string> {
+  const identity = ['-c', 'user.name=Example', '-c', 'user.email=example@example.invalid'];
+  const { stdout } = await execute('git', [...identity, ...args], {
+    ...{ cwd, timeout: 30_000 },
+    env: {
+      ...{ PATH: process.env['PATH'], GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+    },
+  });
+  return stdout.trim();
+}
 
 function compose(
   args: readonly string[],
