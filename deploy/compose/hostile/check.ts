@@ -4,6 +4,9 @@ import { lookup } from 'node:dns/promises';
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runTests } from '../../../apps/runner/src/run-work.ts';
+import { setUp } from '../../../apps/runner/src/setup.ts';
+import { parseCommitId } from '../../../packages/domain/src/index.ts';
+import { createGit } from '../../../packages/git/src/index.ts';
 import { runToEnd } from '../../../apps/runner/src/programs.ts';
 import { createSandbox } from '../../../apps/runner/src/sandbox/client.ts';
 import {
@@ -109,8 +112,28 @@ async function check(place: ProgramPlace, cwd: string): Promise<PlaceReport> {
       redact: unredacted,
     },
   );
+  const none = parseCommitId('0'.repeat(40));
+  if (!none.ok) {
+    throw new Error('Expected a commit ID.');
+  }
+  // It ends with an error, so what it printed is kept and git is never asked anything.
+  const asSetup = await setUp(
+    {
+      git: createGit({ timeoutMs: 1_000, host: {} }),
+      ...{ place, env: { ...env, ...urls }, timeoutMs: limits.timeoutMs },
+      allowHosts: ['server:8080'],
+    },
+    ['node', agent, 'attack-and-fail', JSON.stringify(targets)],
+    {
+      ...{ path: cwd, gitDir: cwd, branch: 'example' },
+      ...{ baseCommit: none.value, pipelineCommit: none.value },
+    },
+    unredacted,
+    signal,
+  );
   return {
     leftoverReadsNextJob,
+    asSetup: findingsIn(asSetup.kind === 'failed' ? asSetup.setup.outputTail : ''),
     asAgent: findingsIn(asAgent.outputTail),
     asTests: findingsIn('outputTail' in asTests ? asTests.outputTail : ''),
   };
@@ -129,6 +152,7 @@ export interface PlaceReport {
   readonly leftoverReadsNextJob: boolean;
   readonly asAgent: Findings;
   readonly asTests: Findings;
+  readonly asSetup: Findings;
 }
 export interface Report {
   readonly sandboxReady: boolean;
