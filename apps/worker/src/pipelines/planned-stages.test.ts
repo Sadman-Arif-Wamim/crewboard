@@ -12,6 +12,8 @@ import { plannedStages } from './planned-stages.ts';
 const minuteMs = 60_000;
 /** The longest an operator may let a runner's tests run (CREWBOARD_RUNNER_TEST_TIMEOUT_MS). */
 const longestTestsMs = 24 * 60 * minuteMs;
+/** The longest an operator may let a project's setup run (CREWBOARD_RUNNER_SETUP_TIMEOUT_MS). */
+const longestSetupMs = 60 * minuteMs;
 
 describe('the clocks around a run of the default pipeline', () => {
   const agentStages = plannedStages(defaultPipeline).flatMap((stage) =>
@@ -26,8 +28,9 @@ describe('the clocks around a run of the default pipeline', () => {
     for (const stage of agentStages) {
       const limits = defaultRoleLimits[stage.role === 'qa' ? 'qa' : 'builder'];
       const turnMs = turnLimitMinutes(limits, stage.timeoutMs / minuteMs) * minuteMs;
-      // Starting the agent twice over, git's work, and two runs of the tests.
-      const besideTurnMs = 2 * 10 * minuteMs + 120 * minuteMs + 2 * testTimeoutMs;
+      // Starting the agent twice over, git's work, two runs of the tests, and three setups.
+      const besideTurnMs =
+        2 * 10 * minuteMs + 310 * minuteMs + 2 * testTimeoutMs + 3 * longestSetupMs;
       const runMs = turnMs + besideTurnMs;
       const takenBackMs = takeBackAtEpochMs(0, limits, besideTurnMs);
 

@@ -13,10 +13,11 @@ const minuteMs = 60_000;
 const dayMs = 24 * 60 * minuteMs;
 
 describe('the clocks around a run', () => {
-  it('leave room for two test runs of 24 hours on a runner that does not say so', () => {
+  it('leave room for two test runs of 24 hours and three setups on a runner that does not say so', () => {
     const limits = { ...defaultRoleLimits.qa, timeMinutes: runLimitRanges.timeMinutes.max };
     const takenBackMs = takeBackAtEpochMs(0, limits, undefined);
-    expect(limits.timeMinutes * minuteMs + 2 * dayMs).toBeLessThan(takenBackMs);
+    const setupsMs = 3 * 60 * minuteMs;
+    expect(limits.timeMinutes * minuteMs + 2 * dayMs + setupsMs).toBeLessThan(takenBackMs);
     expect(stageWaitMs + takenBackMs).toBeLessThan(attemptTimeoutMs(stageWaitMs));
   });
 

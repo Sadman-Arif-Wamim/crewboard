@@ -7,11 +7,11 @@ const minuteMs = 60_000;
 const hourMs = 60 * minuteMs;
 
 /**
- * The most time a run may take beside its agent's turn: fetching, starting, pushing, and two runs of
- * the tests, each of up to the 24 hours an operator may allow. A runner says how long its own
- * settings allow; one that does not is given all of this.
+ * The most time a run may take beside its agent's turn: fetching, starting, pushing, two runs of the
+ * tests, each of up to the 24 hours an operator may allow, and three setups of up to an hour (ADR
+ * 0054). A runner says how long its own settings allow; one that does not is given all of this.
  */
-export const maxBesideTurnMs = 52 * hourMs;
+export const maxBesideTurnMs = 58 * hourMs;
 
 /** The agent's turn: the role's limit, or the stage's timeout if that is shorter. */
 export function turnLimitMinutes(limits: RunLimits, stageTimeoutMinutes: number): number {
