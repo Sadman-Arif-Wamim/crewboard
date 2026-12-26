@@ -27,6 +27,7 @@ import {
   type PipelineSpec,
 } from '@crewboard/pipeline-spec';
 import { ProgramNotStarted, runToEnd, type StartProgram } from './programs.ts';
+import { stageWithoutSetup, type SetupMade } from './setup-files.ts';
 
 /** A job's checkout as the runner commits it. */
 export interface RunCheckout {
@@ -53,7 +54,35 @@ function inCheckout(checkout: RunCheckout) {
   return { GIT_DIR: checkout.gitDir, GIT_WORK_TREE: checkout.path };
 }
 
-/** The job's stage as the ticket's pipeline has it, or why it cannot run here. */
+/** What makes a project ready that has no pipeline file and locks its dependencies with npm. */
+const npmLockfile = 'package-lock.json';
+const npmSetup = ['npm', 'ci'] as const;
+
+/** Whether the commit the pipeline is read at has this file. */
+async function hasFile(
+  git: Git,
+  checkout: RunCheckout,
+  path: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  try {
+    await git.run(['cat-file', '-e', `${checkout.pipelineCommit}:${path}`], {
+      signal,
+      env: inCheckout(checkout),
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof GitFailed) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/**
+ * The job's stage as the ticket's pipeline has it, or why it cannot run here. The default pipeline
+ * runs npm's tests, so with it a project that has npm's lockfile is set up with `npm ci`.
+ */
 export async function stageAtBase(
   git: Git,
   checkout: RunCheckout,
@@ -87,6 +116,9 @@ export async function stageAtBase(
   if (stage?.kind !== 'agent') {
     return { ok: false, message: `The pipeline has no agent stage named ${stageName}.` };
   }
+  if (text === undefined && (await hasFile(git, checkout, npmLockfile, signal))) {
+    return { ok: true, stage: { ...stage, setupCommand: npmSetup } };
+  }
   return { ok: true, stage };
 }
 
@@ -114,8 +146,8 @@ export type CommittedWork =
   | { readonly kind: 'committed'; readonly commit: CommitId; readonly diff: DiffStats };
 
 /**
- * Commits everything in the workspace on the run's branch, as crewboard. Answers `empty` when the
- * agent changed nothing, or only what .gitignore leaves out. Nested repositories must be gone from
+ * Commits everything in the workspace on the run's branch, as crewboard, but not what setup made.
+ * Answers `empty` when the agent changed nothing else, or only what .gitignore leaves out. Nested repositories must be gone from
  * the workspace first (nested-git.ts): `git add` would run what their configuration names.
  */
 export async function commitWork(
@@ -123,9 +155,14 @@ export async function commitWork(
   checkout: RunCheckout,
   message: string,
   signal: AbortSignal,
+  setupMade: SetupMade = new Set(),
 ): Promise<CommittedWork> {
   const env = inCheckout(checkout);
-  await git.run(['add', '--all'], { signal, env, cwd: checkout.path });
+  if (setupMade.size === 0) {
+    await git.run(['add', '--all'], { signal, env, cwd: checkout.path });
+  } else {
+    await stageWithoutSetup(git, checkout, setupMade, signal);
+  }
   const staged = await git.run(['diff', '--cached', ...rawDiffArguments], {
     signal,
     env,
