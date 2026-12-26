@@ -68,7 +68,7 @@ test.describe('projects', () => {
     await expect(panel).toContainText('git bundle create project.bundle HEAD main');
     // The operator allows no host, so there is no address to give.
     await expect(panel.getByRole('textbox')).toHaveCount(0);
-    await expect(panel).toContainText('dependencies are not installed');
+    await expect(panel).toContainText('Runners that are set up for it install dependencies');
     await panel.getByRole('button', { name: 'Import' }).click();
     await expect(panel.getByRole('alert')).toHaveText('Choose the bundle file.');
     await expect(panel.getByLabel('Bundle file')).toBeFocused();

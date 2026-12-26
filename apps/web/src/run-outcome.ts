@@ -92,6 +92,33 @@ function tokenWords(tokens: Tokens): string {
   return `${parts.join(', ')}. Reported by the engine.`;
 }
 
+export type SetupRun = NonNullable<CompletedJob['setup']>;
+
+/** How the job's setup command went; undefined when it ran none, or has not ended. */
+export function setupRun(job: RunJob): SetupRun | undefined {
+  return job.status === 'completed' ? (job.setup ?? undefined) : undefined;
+}
+
+/** How the setup command ended. */
+export function setupWords(setup: SetupRun): string {
+  const took = durationWords(setup.duration_ms);
+  switch (setup.status) {
+    case 'passed':
+      return `Ran in ${took}`;
+    case 'timed_out':
+      return `Stopped after ${took}, at the timeout`;
+    case 'failed':
+      return `Failed in ${took}${setup.exit_code === null ? '' : ` with exit code ${String(setup.exit_code)}`}`;
+  }
+}
+
+/** One sentence for each address the setup command was refused; the addresses are untrusted. */
+export function refusedAddressWords(setup: SetupRun): readonly string[] {
+  return setup.refused_addresses.map(
+    (address) => `Setup tried to reach ${visibleText(address)}, which this runner does not list.`,
+  );
+}
+
 export type TestRun = NonNullable<CompletedJob['test']>;
 
 /** How a run of the stage's tests ended. */

@@ -8,7 +8,16 @@ import {
   safeTraceUrl,
 } from '../run-view.ts';
 import { visibleText } from '../review.ts';
-import { failureWords, rerunWords, testRuns, testWords, usageWords } from '../run-outcome.ts';
+import {
+  failureWords,
+  refusedAddressWords,
+  rerunWords,
+  setupRun,
+  setupWords,
+  testRuns,
+  testWords,
+  usageWords,
+} from '../run-outcome.ts';
 import { useNow } from './use-live-reads.ts';
 import './Runs.css';
 
@@ -60,6 +69,37 @@ export function JobFacts({ job }: { readonly job: RunJob }) {
         )}
       </dd>
     </dl>
+  );
+}
+
+/** How the setup command went, and what it was refused; nothing when none ran. */
+export function JobSetup({ job }: { readonly job: RunJob }) {
+  const setup = setupRun(job);
+  if (setup === undefined) {
+    return null;
+  }
+  const refused = refusedAddressWords(setup);
+  return (
+    <section className="run-section" aria-labelledby="setup-title">
+      <h2 id="setup-title" className="run-title">
+        Setup
+      </h2>
+      <p>{setupWords(setup)}</p>
+      {refused.length === 0 ? null : (
+        <ul className="run-refused">
+          {refused.map((words) => (
+            <li key={words}>{words}</li>
+          ))}
+        </ul>
+      )}
+      {setup.status === 'passed' ? null : setup.output_tail === '' ? (
+        <p className="run-none">It printed nothing.</p>
+      ) : (
+        <pre className="run-output" tabIndex={0} role="region" aria-label="Setup output">
+          {visibleText(setup.output_tail)}
+        </pre>
+      )}
+    </section>
   );
 }
 

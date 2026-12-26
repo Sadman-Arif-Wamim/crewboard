@@ -83,6 +83,15 @@ export function statusLabel(status: Runner['status']): string {
   return statusLabels[status];
 }
 
+const problemLabels = {
+  sandbox_outdated: 'Its sandbox image must be rebuilt',
+} as const satisfies Record<NonNullable<Runner['problem']>, string>;
+
+/** Why a runner takes no jobs, as it said itself; undefined when it said nothing is wrong. */
+export function problemLabel(problem: Runner['problem']): string | undefined {
+  return problem === null ? undefined : problemLabels[problem];
+}
+
 // The server's rules for a code, repeated so most typing mistakes show before sending.
 const codeAlphabet = /^[ABCDEFGHJKMNPQRSTVWXYZ2-9]{8}$/;
 

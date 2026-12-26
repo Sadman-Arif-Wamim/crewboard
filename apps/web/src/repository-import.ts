@@ -1,8 +1,28 @@
-import type { ImportAttempt, Project, Refusal } from './api.ts';
+import type { ImportAttempt, Project, Refusal, Runner } from './api.ts';
 
-/** What crewboard leaves out of every imported repository. */
-export const importNotice =
-  'Submodules and Git LFS files are kept as they are and are not downloaded. This project’s dependencies are not installed, so tests that need them will fail.';
+const leftOut = 'Submodules and Git LFS files are kept as they are and are not downloaded.';
+const installed =
+  'install dependencies before the agent and the tests, if the project has a package-lock.json or its pipeline file has a setup_command.';
+
+/**
+ * What crewboard leaves out of an imported repository, and whether its dependencies are installed.
+ * That depends on the organization's runners (ADR 0054); `runners` is undefined until they are read.
+ */
+export function importNotice(
+  runners: readonly Pick<Runner, 'downloads_dependencies'>[] | undefined,
+): string {
+  if (runners === undefined || runners.length === 0) {
+    return `${leftOut} Runners that are set up for it ${installed}`;
+  }
+  // A runner too old to say cannot do it either.
+  const able = runners.filter((runner) => runner.downloads_dependencies === true).length;
+  if (able === 0) {
+    return `${leftOut} None of your runners can download dependencies, so tests that need them will fail.`;
+  }
+  return able === runners.length
+    ? `${leftOut} Your runners ${installed}`
+    : `${leftOut} Some of your runners ${installed} The others cannot download them, so tests that need them will fail there.`;
+}
 
 /** The command that makes the file to upload. */
 export const bundleCommand = 'git bundle create project.bundle HEAD main';
