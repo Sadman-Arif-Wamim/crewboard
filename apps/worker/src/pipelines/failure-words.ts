@@ -7,6 +7,8 @@ const because: Record<StageFailureReason, string> = {
   empty_change: 'its agent finished without changing any file',
   tests_failed: 'its tests failed',
   tests_timed_out: 'its tests ran past their timeout',
+  setup_failed: 'the project’s setup command failed on files the run had not changed',
+  setup_failed_on_change: 'the project’s setup command failed on its change',
   engine_unavailable: 'the runner could not start the engine it needs',
   agent_failed: 'its agent could not do the work',
   agent_crashed: 'its agent’s program ended before the work was done',

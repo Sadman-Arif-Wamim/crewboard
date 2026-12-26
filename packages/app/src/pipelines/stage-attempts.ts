@@ -62,6 +62,13 @@ function failed(reason: StageFailureReason): StageVerdict {
  */
 export type StageRole = 'build' | 'qa' | 'plan';
 
+/** What QA's run can find wrong with the work, rather than with the run itself. */
+const workFailures: ReadonlySet<RunFailureReason> = new Set([
+  'tests_failed',
+  'tests_timed_out',
+  'setup_failed_on_change',
+]);
+
 function verdictOfResult(result: StageJobResult, role: StageRole): StageVerdict {
   if (result.outcome === 'succeeded') {
     // A build that changed nothing built nothing, whatever its runner called it.
@@ -69,8 +76,9 @@ function verdictOfResult(result: StageJobResult, role: StageRole): StageVerdict 
       ? failed('empty_change')
       : { kind: 'passed', commit: result.change?.commit ?? null };
   }
-  const testsFailed = result.reason === 'tests_failed' || result.reason === 'tests_timed_out';
-  return role === 'qa' && testsFailed ? { kind: 'returned' } : failed(result.reason);
+  return role === 'qa' && workFailures.has(result.reason)
+    ? { kind: 'returned' }
+    : failed(result.reason);
 }
 
 /** What a job means for its ticket or brief; undefined while it is still open. */
@@ -93,8 +101,15 @@ export function stageNotes(job: StageJob): string | null {
   if (job.status !== 'completed' || job.result?.outcome !== 'failed') {
     return null;
   }
-  const { message, test } = job.result;
-  const output = test === null || test.status === 'not_configured' ? '' : test.outputTail.trim();
+  const { message, setup, test } = job.result;
+  // At most one of the two has output: no test runs after a setup that failed.
+  const printed =
+    setup !== undefined && setup.status !== 'passed'
+      ? setup.outputTail
+      : test === null || test.status === 'not_configured'
+        ? ''
+        : test.outputTail;
+  const output = printed.trim();
   return output === '' ? message : `${message}\n\n${output}`;
 }
 
@@ -110,6 +125,8 @@ const cutMark = '\n[cut]\n';
 const tellingFailures: ReadonlySet<StageFailureReason> = new Set([
   'tests_failed',
   'tests_timed_out',
+  // Not `setup_failed`: that was on files the run had not changed.
+  'setup_failed_on_change',
   'empty_change',
   'secret_in_change',
   'agent_failed',
@@ -233,11 +250,11 @@ export type SentBack =
   | { readonly kind: 'review'; readonly reviewId: ReviewId };
 
 const correctionsHeading =
-  'A check of this work corrected it, and then the tests failed. Its corrections were discarded:';
+  'A check of this work corrected it, and then its setup or its tests failed. Its corrections were discarded:';
 
 /**
  * What a check that failed says to the build it goes back to. That build starts from the work as it
- * was before the check, so it is told when the tests failed on the check's own corrections.
+ * was before the check, so it is told when what failed was the check's own corrections.
  */
 export function checkNotes(job: StageJob): string | null {
   const notes = stageNotes(job);

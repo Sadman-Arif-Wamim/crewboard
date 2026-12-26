@@ -4,7 +4,6 @@ import type {
   AgentRole,
   CommitId,
   CompletedStageJob,
-  EngineName,
   FencingToken,
   Lane,
   LeaseClaim,
@@ -12,6 +11,7 @@ import type {
   ProgressEntry,
   ProgressTotals,
   QueuedStageJob,
+  RunnerReport,
   StageJob,
   StageJobAbandoned,
   StageJobClaimed,
@@ -56,8 +56,8 @@ export interface StageJobReader {
  * the job is locked, so a mismatch means a bug, never a race.
  */
 export interface StageJobStore {
-  /** Stores the engines the runner says it has now; writes nothing when they are as stored. */
-  recordEngines(runnerId: RunnerId, engines: readonly EngineName[]): Promise<void>;
+  /** Stores what the runner says of itself now; writes nothing when it is as stored. */
+  recordReport(runnerId: RunnerId, report: RunnerReport): Promise<void>;
   /** The organization's agent profile, the default one until an admin edits it (ADR 0043). */
   agentProfile(): Promise<AgentProfile>;
   /**

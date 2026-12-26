@@ -4064,7 +4064,7 @@ export interface paths {
                                 outcome: "succeeded" | "failed";
                                 failure: {
                                     /** @enum {string} */
-                                    reason: "empty_change" | "tests_failed" | "tests_timed_out" | "engine_unavailable" | "agent_failed" | "agent_crashed" | "agent_silent" | "agent_message_too_large" | "agent_timed_out" | "time_limit_reached" | "step_limit_reached" | "output_limit_reached" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "secret_in_change" | "branch_too_large" | "invalid_job";
+                                    reason: "empty_change" | "tests_failed" | "tests_timed_out" | "setup_failed" | "setup_failed_on_change" | "engine_unavailable" | "agent_failed" | "agent_crashed" | "agent_silent" | "agent_message_too_large" | "agent_timed_out" | "time_limit_reached" | "step_limit_reached" | "output_limit_reached" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "secret_in_change" | "branch_too_large" | "invalid_job";
                                     message: string;
                                 } | null;
                                 permissions: {
@@ -4087,6 +4087,14 @@ export interface paths {
                                         cached_write: number | null;
                                         output: number | null;
                                     } | null;
+                                } | null;
+                                setup: {
+                                    /** @enum {string} */
+                                    status: "passed" | "failed" | "timed_out";
+                                    exit_code: number | null;
+                                    duration_ms: number;
+                                    output_tail: string;
+                                    refused_addresses: string[];
                                 } | null;
                                 test: {
                                     /** @enum {string} */
@@ -4911,6 +4919,8 @@ export interface paths {
                                     lease_expires_at: string;
                                 } | null;
                                 engines: string[];
+                                downloads_dependencies: boolean | null;
+                                problem: "sandbox_outdated" | null;
                                 last_seen_at: string;
                                 paired_at: string;
                             }[];
@@ -5073,6 +5083,9 @@ export interface paths {
                 content: {
                     "application/json": {
                         engines?: string[];
+                        downloads_dependencies?: boolean;
+                        /** @enum {string} */
+                        problem?: "sandbox_outdated";
                         beside_turn_ms?: number;
                     };
                 };
@@ -5518,6 +5531,24 @@ export interface paths {
                                 output: number | null;
                             } | null;
                         };
+                        setup?: {
+                            /** @enum {string} */
+                            status: "passed";
+                            duration_ms: number;
+                        } | {
+                            /** @enum {string} */
+                            status: "failed";
+                            exit_code: number | null;
+                            duration_ms: number;
+                            output_tail: string;
+                            refused_addresses: string[];
+                        } | {
+                            /** @enum {string} */
+                            status: "timed_out";
+                            duration_ms: number;
+                            output_tail: string;
+                            refused_addresses: string[];
+                        };
                         first_test?: {
                             /** @enum {string} */
                             status: "timed_out";
@@ -5535,7 +5566,7 @@ export interface paths {
                         /** @enum {string} */
                         outcome: "failed";
                         /** @enum {string} */
-                        reason: "empty_change" | "tests_failed" | "tests_timed_out" | "engine_unavailable" | "agent_failed" | "agent_crashed" | "agent_silent" | "agent_message_too_large" | "agent_timed_out" | "time_limit_reached" | "step_limit_reached" | "output_limit_reached" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "secret_in_change" | "branch_too_large" | "invalid_job";
+                        reason: "empty_change" | "tests_failed" | "tests_timed_out" | "setup_failed" | "setup_failed_on_change" | "engine_unavailable" | "agent_failed" | "agent_crashed" | "agent_silent" | "agent_message_too_large" | "agent_timed_out" | "time_limit_reached" | "step_limit_reached" | "output_limit_reached" | "agent_stopped" | "stage_not_runnable" | "repository_unavailable" | "repository_too_large" | "secret_in_change" | "branch_too_large" | "invalid_job";
                         message: string;
                         change: {
                             commit: string;
@@ -5580,6 +5611,24 @@ export interface paths {
                                 cached_write: number | null;
                                 output: number | null;
                             } | null;
+                        };
+                        setup?: {
+                            /** @enum {string} */
+                            status: "passed";
+                            duration_ms: number;
+                        } | {
+                            /** @enum {string} */
+                            status: "failed";
+                            exit_code: number | null;
+                            duration_ms: number;
+                            output_tail: string;
+                            refused_addresses: string[];
+                        } | {
+                            /** @enum {string} */
+                            status: "timed_out";
+                            duration_ms: number;
+                            output_tail: string;
+                            refused_addresses: string[];
                         };
                         first_test?: {
                             /** @enum {string} */

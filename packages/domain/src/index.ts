@@ -231,12 +231,15 @@ export {
   runnerActivityIntervalMs,
   runnerCredentialLength,
   runnerOfflineAfterMs,
+  runnerProblems,
   runnerStatus,
   type AuthenticatedRunner,
   type Runner,
   type RunnerCredential,
   type RunnerPaired,
   type RunnerPairedDecision,
+  type RunnerProblem,
+  type RunnerReport,
   type RunnerRevoked,
   type RunnerStatus,
 } from './runner/runner.ts';
@@ -304,7 +307,6 @@ export {
   type DiffStats,
   type FailedRun,
   type FailedTest,
-  type InvalidRunResult,
   type NotConfiguredTest,
   type PermissionTotals,
   type PassedTest,
@@ -317,6 +319,7 @@ export {
   type TestRun,
   type TimedOutTest,
 } from './stage-job/run-result.ts';
+export type { InvalidRunResult } from './stage-job/result-checks.ts';
 export {
   attemptTimeoutMs,
   maxBesideTurnMs,
@@ -332,6 +335,15 @@ export {
   type RunUsage,
   type TokenTotals,
 } from './stage-job/run-usage.ts';
+export {
+  isRefusedAddress,
+  maxRefusedAddresses,
+  maxSetupOutputTailLength,
+  type FailedSetup,
+  type PassedSetup,
+  type SetupRun,
+  type TimedOutSetup,
+} from './stage-job/run-setup.ts';
 export {
   abandonStageJob,
   checkStageJobWrite,

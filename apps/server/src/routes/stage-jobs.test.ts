@@ -270,7 +270,7 @@ async function aStageJobServer(requestTimeoutMs = 10_000): Promise<StageJobServe
           approvedBy: UserId.generate(ids),
           pairedAtEpochMs: clock.nowEpochMs(),
           lastSeenAtEpochMs: clock.nowEpochMs(),
-          engines: defaultRunnerEngines,
+          ...{ engines: defaultRunnerEngines, downloadsDependencies: null, problem: null },
         },
         credential,
       );
@@ -427,6 +427,18 @@ describe('POST /v1/orgs/{org_id}/stage-jobs/claim', () => {
     });
   });
 
+  it('gives no job to a runner that says it has a problem', async () => {
+    const job = aJob();
+    const claim = (more: object) => runnerWrite(alice, 'claim', { engines: ['sim'], ...more });
+    const said = { downloads_dependencies: true, problem: 'sandbox_outdated' };
+    expect((await claim(said)).statusCode).toBe(204);
+    expect(setup.jobs.job(job.id)?.status).toBe('queued');
+    expect((await claim({ problem: 'something else' })).statusCode).toBe(400);
+    expect((await claim({ downloads_dependencies: true })).json()).toMatchObject({
+      job: { id: job.id },
+    });
+  });
+
   it('refuses an engine name that is not one, claiming nothing', async () => {
     aJob();
     const refused = await runnerWrite(alice, 'claim', { engines: ['/usr/bin/agent --key=1'] });
@@ -536,6 +548,30 @@ describe('the writes on a claimed job', () => {
       result: {
         usage: { turnMs: 1_500, steps: 7, outputBytes: 2_048, tokens: { total: 12, input: 10 } },
         firstTest: { status: 'failed', exitCode: 1, outputTail: 'not ok 1' },
+      },
+    });
+  });
+
+  it('keep how the setup went, and refuse one that failed in a run that passed', async () => {
+    const job = await aClaimedJob();
+    const setupRun = {
+      ...{ status: 'failed', exit_code: 1, duration_ms: 900, output_tail: 'npm error 403\n' },
+      refused_addresses: ['registry.example.com:443'],
+    };
+    const passed = { status: 'passed', duration_ms: 90, output_tail: 'ok 1' };
+    const wrong = await runnerWrite(alice, `${job.id}/complete`, {
+      ...{ fencing_token: 1, outcome: 'succeeded', change: null, test: passed, setup: setupRun },
+    });
+    expect(wrong.json()).toMatchObject({ status: 422, code: 'InvalidRunResult' });
+
+    const response = await runnerWrite(alice, `${job.id}/complete`, {
+      ...{ ...failedCompletion, reason: 'setup_failed', setup: setupRun },
+    });
+    expect(response.statusCode).toBe(204);
+    expect(setup.jobs.job(job.id)).toMatchObject({
+      result: {
+        reason: 'setup_failed',
+        setup: { status: 'failed', refusedAddresses: ['registry.example.com:443'] },
       },
     });
   });

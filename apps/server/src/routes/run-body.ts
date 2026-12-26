@@ -3,6 +3,7 @@ import {
   progressEntryJsonSchema,
   runFailureReasons,
   runLimitsJson,
+  type SetupRun,
   type StageJobResult,
   type TestRun,
 } from '@crewboard/domain';
@@ -57,6 +58,24 @@ const testRun = z
     output_tail: z
       .string()
       .describe('The last part of the output. Untrusted: show it only as text.'),
+  })
+  .nullable();
+
+const setupRun = z
+  .object({
+    status: z.enum(['passed', 'failed', 'timed_out']),
+    exit_code: z.number().int().nullable().describe('Null unless the command exited and failed.'),
+    duration_ms: z.number().int(),
+    output_tail: z
+      .string()
+      .describe(
+        'The last part of its output; empty when it passed. Untrusted: show it only as text.',
+      ),
+    refused_addresses: z
+      .array(z.string())
+      .describe(
+        'The addresses it tried to reach that the runner does not list, each once; empty when it passed. Untrusted: show them only as text.',
+      ),
   })
   .nullable();
 
@@ -125,6 +144,9 @@ export const runJobSchema = z.discriminatedUnion('status', [
       permissions,
       limits,
       usage: runUsageSchema,
+      setup: setupRun.describe(
+        'The last setup it made, before the agent or before the tests (ADR 0054); null when it made none.',
+      ),
       test: testRun.describe('The stage’s tests; null when none ran.'),
       first_test: testRun.describe(
         'The tests’ first run, when they failed on work that they had passed on before and were run once more; `test` is then the second run (ADR 0050).',
@@ -202,6 +224,18 @@ function testRunBody(test: TestRun | null | undefined): z.infer<typeof testRun> 
       };
 }
 
+function setupRunBody(setup: SetupRun | undefined): z.infer<typeof setupRun> {
+  return setup === undefined
+    ? null
+    : {
+        status: setup.status,
+        exit_code: setup.status === 'failed' ? setup.exitCode : null,
+        duration_ms: setup.durationMs,
+        output_tail: setup.status === 'passed' ? '' : setup.outputTail,
+        refused_addresses: setup.status === 'passed' ? [] : [...setup.refusedAddresses],
+      };
+}
+
 /** What the run came to; each null for a job completed before results were stored. */
 function resultBody(result: StageJobResult | null) {
   return {
@@ -209,6 +243,7 @@ function resultBody(result: StageJobResult | null) {
       result?.outcome === 'failed' ? { reason: result.reason, message: result.message } : null,
     permissions: result?.permissions ?? null,
     usage: runUsageBody(result?.usage),
+    setup: setupRunBody(result?.setup),
     test: testRunBody(result?.test),
     first_test: testRunBody(result?.firstTest),
   };

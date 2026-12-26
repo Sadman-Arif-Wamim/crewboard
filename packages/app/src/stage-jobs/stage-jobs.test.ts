@@ -280,9 +280,29 @@ describe('claiming by role and engine', () => {
   it('records what the runner has now, even when it claims nothing', async () => {
     const setup = aSetup();
     await claimWith(setup, setup.alice, 'sim', 'alt-sim');
-    expect(setup.jobs.enginesOf(setup.alice)).toEqual(['alt-sim', 'sim']);
+    const unsaid = { downloadsDependencies: null, problem: null };
+    expect(setup.jobs.reportOf(setup.alice)).toEqual({ engines: ['alt-sim', 'sim'], ...unsaid });
     await claimWith(setup, setup.alice);
-    expect(setup.jobs.enginesOf(setup.alice)).toEqual([]);
+    expect(setup.jobs.reportOf(setup.alice)).toEqual({ engines: [], ...unsaid });
+  });
+
+  it('gives no job to a runner with a problem, and records the problem until it is gone', async () => {
+    const setup = aSetup();
+    const job = setup.aJob();
+    const claim = (problem?: 'sandbox_outdated') =>
+      claimNextJob(setup.deps, {
+        ...{ runnerId: setup.alice, engines: defaultRunnerEngines, traceId },
+        ...(problem === undefined ? {} : { problem }),
+        downloadsDependencies: true,
+      });
+    expect(await claim('sandbox_outdated')).toEqual({ kind: 'none' });
+    expect(setup.jobs.job(job.id)?.status).toBe('queued');
+    expect(setup.jobs.reportOf(setup.alice)).toEqual({
+      ...{ engines: [], downloadsDependencies: true, problem: 'sandbox_outdated' },
+    });
+
+    expect((await claim()).kind).toBe('claimed');
+    expect(setup.jobs.reportOf(setup.alice)).toMatchObject({ engines: ['sim'], problem: null });
   });
 });
 

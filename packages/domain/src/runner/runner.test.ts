@@ -63,6 +63,8 @@ describe('decideRunnerPaired', () => {
         pairedAtEpochMs: claimedAtEpochMs,
         lastSeenAtEpochMs: claimedAtEpochMs,
         engines: ['sim'],
+        downloadsDependencies: null,
+        problem: null,
       },
       event: {
         type: 'RunnerPaired',

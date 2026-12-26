@@ -154,11 +154,13 @@ export function stageJobStoreIn(
   };
 
   return {
-    recordEngines: async (runnerId, engines) => {
+    recordReport: async (runnerId, { engines, downloadsDependencies, problem }) => {
       await runner.query(
-        `UPDATE runners SET engines = $3
-         WHERE org_id = $1 AND id = $2 AND engines IS DISTINCT FROM $3::text[]`,
-        [orgId, runnerId, engines],
+        `UPDATE runners SET engines = $3, downloads_dependencies = $4, problem = $5
+         WHERE org_id = $1 AND id = $2
+           AND (engines, downloads_dependencies, problem)
+             IS DISTINCT FROM ($3::text[], $4::boolean, $5::text)`,
+        [orgId, runnerId, engines, downloadsDependencies, problem],
       );
     },
 

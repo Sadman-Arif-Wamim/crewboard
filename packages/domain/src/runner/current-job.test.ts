@@ -28,7 +28,7 @@ function aRunner(): Runner {
     approvedBy: UserId.generate(ids),
     pairedAtEpochMs: lastSeenAtEpochMs,
     lastSeenAtEpochMs,
-    engines: defaultRunnerEngines,
+    ...{ engines: defaultRunnerEngines, downloadsDependencies: null, problem: null },
   };
 }
 

@@ -10,9 +10,9 @@ import {
   parseTicketTitle,
   type AgentProfile,
   type CommitId,
-  type EngineName,
   type LeaseClaim,
   type ProgressEntry,
+  type RunnerReport,
   type StageJob,
 } from '@crewboard/domain';
 import type { OrgId, RunnerId, StageJobId } from '@crewboard/kernel';
@@ -59,8 +59,8 @@ export interface InMemoryStageJobs {
     orgId: OrgId,
     profile: Omit<AgentProfile, 'limits'> & Partial<Pick<AgentProfile, 'limits'>>,
   ): void;
-  /** The engines the runner reported with its last claim. */
-  enginesOf(id: RunnerId): readonly EngineName[] | undefined;
+  /** What the runner reported with its last claim. */
+  reportOf(id: RunnerId): RunnerReport | undefined;
   /** Records that the planner's run of the job proposed a plan. */
   propose(id: StageJobId): void;
   /** Types of the events appended, in order. */
@@ -82,7 +82,7 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
   const progress = new Map<StageJobId, ProgressEntry[]>();
   const proposedBy = new Set<StageJobId>();
   const profiles = new Map<OrgId, AgentProfile>();
-  const engines = new Map<RunnerId, readonly EngineName[]>();
+  const reports = new Map<RunnerId, RunnerReport>();
   const events: string[] = [];
 
   const save = (job: StageJob, matches: boolean, eventType?: string) => {
@@ -104,8 +104,8 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
         return job?.orgId === orgId ? job : undefined;
       };
       return {
-        recordEngines: (runnerId, reported) => {
-          engines.set(runnerId, reported);
+        recordReport: (runnerId, report) => {
+          reports.set(runnerId, report);
           return Promise.resolve();
         },
         agentProfile: () => Promise.resolve(profiles.get(orgId) ?? defaultAgentProfile),
@@ -207,7 +207,7 @@ export function createInMemoryStageJobs(): InMemoryStageJobs {
     setProfile: (orgId, profile) => {
       profiles.set(orgId, { limits: defaultRoleLimits, ...profile });
     },
-    enginesOf: (id) => engines.get(id),
+    reportOf: (id) => reports.get(id),
     propose: (id) => {
       proposedBy.add(id);
     },

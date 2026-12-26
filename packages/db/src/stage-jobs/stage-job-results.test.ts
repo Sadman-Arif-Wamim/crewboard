@@ -48,6 +48,31 @@ const results: readonly StageJobResult[] = [
       tokens: { total: 12, input: 10, cachedInput: null, cachedWrite: 0, output: 2 },
     },
   },
+  {
+    outcome: 'succeeded',
+    change: null,
+    test: { status: 'not_configured' },
+    setup: { status: 'passed', durationMs: 4_000 },
+  },
+  {
+    outcome: 'failed',
+    reason: 'setup_failed',
+    message: 'The setup command failed.',
+    change: null,
+    test: null,
+    setup: {
+      ...{ status: 'failed', exitCode: null, durationMs: 900, outputTail: 'npm error\n' },
+      refusedAddresses: ['registry.example.com:443'],
+    },
+  },
+  {
+    outcome: 'failed',
+    reason: 'setup_failed_on_change',
+    message: 'The setup command ran too long.',
+    change: { commit, diff: { filesChanged: 2, insertions: 7, deletions: 1 } },
+    test: null,
+    setup: { status: 'timed_out', durationMs: 600_000, outputTail: '', refusedAddresses: [] },
+  },
 ];
 
 describe('stored stage job results', () => {

@@ -79,7 +79,7 @@ async function aClaimedJob(baseRunId: RunId | null, notes: string | null) {
       ...{ id: RunnerId.generate(ids), orgId, name: parsed(parseRunnerName('runner-1')) },
       ...{ approvedBy: UserId.generate(ids), pairedAtEpochMs: clock.nowEpochMs() },
       lastSeenAtEpochMs: clock.nowEpochMs(),
-      engines: defaultRunnerEngines,
+      ...{ engines: defaultRunnerEngines, downloadsDependencies: null, problem: null },
     },
     credential,
   );

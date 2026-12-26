@@ -402,7 +402,7 @@ describe('startStageAttempt', () => {
     const returnedBy = { kind: 'job', jobId: corrected.jobId } as const;
     const next = parsed(await setup.start(runOf(rebuild), 'build', { base, returnedBy }));
     expect(setup.attachments.get(next.jobId)?.notes).toBe(
-      'A check of this work corrected it, and then the tests failed. Its corrections were discarded:\n\nThe test command exited with code 1.\n\nnot ok 1 - greets',
+      'A check of this work corrected it, and then its setup or its tests failed. Its corrections were discarded:\n\nThe test command exited with code 1.\n\nnot ok 1 - greets',
     );
   });
 
@@ -463,6 +463,14 @@ describe('what a job means for its ticket', () => {
   const failedFor = (reason: RunFailureReason): StageJobResult => ({
     ...{ outcome: 'failed', reason, message: 'Example.', change: null, test: null },
   });
+  const setupFailed = (reason: 'setup_failed' | 'setup_failed_on_change'): StageJobResult => ({
+    ...{ outcome: 'failed', reason, message: 'The setup command failed.', test: null },
+    change: reason === 'setup_failed' ? null : change,
+    setup: {
+      ...{ status: 'failed', exitCode: 1, durationMs: 900, outputTail: 'npm error EUSAGE\n' },
+      refusedAddresses: [],
+    },
+  });
   const timedOut: StageJobResult = {
     ...{ outcome: 'failed', reason: 'tests_timed_out', message: 'Too long.', change: null },
     test: { status: 'timed_out', durationMs: 600_000, outputTail: '' },
@@ -477,12 +485,19 @@ describe('what a job means for its ticket', () => {
     });
   });
 
-  it('sends work back only when QA’s tests failed or ran too long', async () => {
+  it('sends work back only when QA’s tests, or the setup of its change, failed', async () => {
     for (const result of [testsFailed, timedOut]) {
       const job = await aFinishedJob(result);
       expect(stageVerdict(job, 'qa')).toEqual({ kind: 'returned' });
       expect(stageVerdict(job, 'build')).toMatchObject({ kind: 'failed', retryable: true });
     }
+    // A check's own change that cannot be set up is its doing; files it was given are not.
+    const onChange = await aFinishedJob(setupFailed('setup_failed_on_change'));
+    expect(stageVerdict(onChange, 'qa')).toEqual({ kind: 'returned' });
+    expect(stageVerdict(onChange, 'build')).toMatchObject({ kind: 'failed', retryable: true });
+    expect(stageVerdict(await aFinishedJob(setupFailed('setup_failed')), 'qa')).toEqual({
+      ...{ kind: 'failed', reason: 'setup_failed', retryable: true },
+    });
     expect(stageVerdict(await aFinishedJob(failedFor('agent_failed')), 'qa')).toEqual({
       ...{ kind: 'failed', reason: 'agent_failed', retryable: true },
     });
@@ -529,6 +544,10 @@ describe('what a job means for its ticket', () => {
         expect(buildNotes(null, job), reason).toBe(`${heading}Example.`);
       }
       expect(buildNotes(null, await aFinishedJob(timedOut))).toBe(`${heading}Too long.`);
+      expect(buildNotes(null, await aFinishedJob(setupFailed('setup_failed_on_change')))).toBe(
+        `${heading}The setup command failed.\n\nnpm error EUSAGE`,
+      );
+      expect(buildNotes(null, await aFinishedJob(setupFailed('setup_failed')))).toBeNull();
       for (const reason of ['engine_unavailable', 'agent_crashed', 'agent_silent'] as const) {
         expect(buildNotes(null, await aFinishedJob(failedFor(reason))), reason).toBeNull();
       }

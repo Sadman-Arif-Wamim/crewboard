@@ -2,15 +2,10 @@
 // and how the stage's test command went; or, for a failed run, why it failed. A run never passes
 // with a failed test. Only a stage that checks work may pass without a change: the pipeline knows
 // which stage that is, so it refuses a build that passed with none.
-import {
-  err,
-  ok,
-  type DomainError,
-  type Result,
-  type RunId,
-  type TicketId,
-} from '@crewboard/kernel';
+import { err, ok, type Result, type RunId, type TicketId } from '@crewboard/kernel';
 import { parseCommitId, type CommitId } from '../project/repository.ts';
+import { hasControlCharacters, isCount, type InvalidRunResult } from './result-checks.ts';
+import { checkSetup, type SetupRun } from './run-setup.ts';
 import { tokenTotalsOf, type RunUsage } from './run-usage.ts';
 
 /**
@@ -29,6 +24,10 @@ export const runFailureReasons = [
   'tests_failed',
   /** The stage's test command ran past its timeout and was stopped. */
   'tests_timed_out',
+  /** The setup command failed on files the run had not changed (ADR 0054). */
+  'setup_failed',
+  /** The setup command failed on the run's own change. */
+  'setup_failed_on_change',
   /** The runner could not start the engine it claimed the job with (ADR 0043). */
   'engine_unavailable',
   /** The agent broke the protocol, answered an error, or did not produce what its role must. */
@@ -121,6 +120,8 @@ interface RunCounts {
   readonly permissions?: PermissionTotals;
   /** What the run used (ADR 0049). Left out when no turn began, or by an older runner. */
   readonly usage?: RunUsage;
+  /** The last setup the run made (ADR 0054). Left out when it made none, or by an older runner. */
+  readonly setup?: SetupRun;
   /**
    * The first run of the tests, when they failed on work that they had passed on before and were run
    * once more (ADR 0050); `test` is then the second run.
@@ -172,26 +173,8 @@ export interface RawRunChange {
   readonly diff: DiffStats;
 }
 
-/** A run result that breaks one of the rules above; `message` says which. */
-export type InvalidRunResult = DomainError<'InvalidRunResult'>;
-
 function invalid(message: string): Result<never, InvalidRunResult> {
   return err({ code: 'InvalidRunResult', message });
-}
-
-/** Whether `text` holds a control character other than a line break or a tab. */
-function hasControlCharacters(text: string): boolean {
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    if ((code < 0x20 && char !== '\n' && char !== '\t') || (code >= 0x7f && code <= 0x9f)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function isCount(value: number): boolean {
-  return Number.isSafeInteger(value) && value >= 0;
 }
 
 function checkChange(raw: RawRunChange | null): Result<RunChange | null, InvalidRunResult> {
@@ -239,14 +222,43 @@ const requiredTest: Partial<Record<RunFailureReason, TestRun['status']>> = {
   tests_timed_out: 'timed_out',
 };
 
+/** A setup that failed ends its run, for a reason that says on whose files it failed. */
+function checkSetupOutcome(raw: RawStageJobResult): Result<undefined, InvalidRunResult> {
+  const reason = raw.outcome === 'failed' ? raw.reason : undefined;
+  const isSetupReason = reason === 'setup_failed' || reason === 'setup_failed_on_change';
+  const hasFailed = raw.setup !== undefined && raw.setup.status !== 'passed';
+  if (isSetupReason !== hasFailed) {
+    return invalid('A setup that failed goes with a setup failure, and no other setup does.');
+  }
+  if (isSetupReason && raw.test !== null) {
+    return invalid('No test runs after a setup that failed.');
+  }
+  if (isSetupReason && (reason === 'setup_failed_on_change') !== (raw.change !== null)) {
+    return invalid(
+      'A setup_failed_on_change failure has a change, and a setup_failed one has none.',
+    );
+  }
+  return ok(undefined);
+}
+
 /** The run's counts as they are stored: what an engine says of its tokens is checked, not refused. */
 function checkCounts(raw: RawStageJobResult): Result<RunCounts, InvalidRunResult> {
-  const { permissions, usage, firstTest } = raw;
+  const { permissions, usage, setup, firstTest } = raw;
   if (permissions !== undefined && ![permissions.allowed, permissions.refused].every(isCount)) {
     return invalid('permissions counts must be whole numbers, 0 or more.');
   }
   if (usage !== undefined && ![usage.turnMs, usage.steps, usage.outputBytes].every(isCount)) {
     return invalid('usage counts must be whole numbers, 0 or more.');
+  }
+  if (setup !== undefined) {
+    const checked = checkSetup(setup);
+    if (!checked.ok) {
+      return checked;
+    }
+  }
+  const outcome = checkSetupOutcome(raw);
+  if (!outcome.ok) {
+    return outcome;
   }
   if (firstTest !== undefined) {
     const checked = checkTest(firstTest);
@@ -264,6 +276,7 @@ function checkCounts(raw: RawStageJobResult): Result<RunCounts, InvalidRunResult
       : {
           usage: { ...usage, tokens: usage.tokens === null ? null : tokenTotalsOf(usage.tokens) },
         }),
+    ...(setup === undefined ? {} : { setup }),
     ...(firstTest === undefined ? {} : { firstTest }),
   });
 }
