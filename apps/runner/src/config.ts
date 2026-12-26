@@ -46,8 +46,9 @@ export interface RunnerConfig {
     readonly maxBackoffMs: number;
   };
   /**
-   * The file that lists the engines this runner can start (ADR 0043), an absolute path. Undefined
-   * when not set: the runner then offers its built-in simulated agent alone.
+   * The file that lists the engines this runner can start (ADR 0043) and the registries its projects'
+   * setup may reach (ADR 0054), an absolute path. Undefined when not set: the runner then offers its
+   * built-in simulated agent alone.
    */
   readonly engineFile: string | undefined;
   /**
@@ -65,6 +66,8 @@ export interface RunnerConfig {
   readonly agentSilenceTimeoutMs: number;
   /** How long a stage's test command may run. */
   readonly testTimeoutMs: number;
+  /** How long a project's setup command may run, each time (ADR 0054). */
+  readonly setupTimeoutMs: number;
 }
 
 const logLevels = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
@@ -169,6 +172,12 @@ const environmentSchema = z.object({
     .min(1_000)
     .max(86_400_000)
     .default(600_000),
+  CREWBOARD_RUNNER_SETUP_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .max(3_600_000)
+    .default(600_000),
 });
 
 function invalidConfig(issues: readonly ConfigIssue[]): InvalidConfig {
@@ -238,5 +247,6 @@ export function parseConfig(
     agentStartTimeoutMs: values.CREWBOARD_RUNNER_AGENT_START_TIMEOUT_MS,
     agentSilenceTimeoutMs: values.CREWBOARD_RUNNER_AGENT_SILENCE_TIMEOUT_MS,
     testTimeoutMs: values.CREWBOARD_RUNNER_TEST_TIMEOUT_MS,
+    setupTimeoutMs: values.CREWBOARD_RUNNER_SETUP_TIMEOUT_MS,
   });
 }

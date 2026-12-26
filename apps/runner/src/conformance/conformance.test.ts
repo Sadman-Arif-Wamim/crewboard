@@ -466,6 +466,7 @@ describe('the job of an agent that misbehaves', () => {
       place: machinePlace({ host: process.env, unsafe: true }),
       ...{ startTimeoutMs: 20_000, silenceTimeoutMs: 500 },
       tests: { env: {}, timeoutMs: 1_000 },
+      setup: { allowHosts: [], timeoutMs: 1_000 },
       bundlePathOf: () => join(root, 'unused.bundle'),
       log,
     };

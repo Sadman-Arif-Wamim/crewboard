@@ -66,11 +66,12 @@ describe('besideTurnMs', () => {
     const most = besideTurnMs({
       startTimeoutMs: 600_000,
       testTimeoutMs: 24 * 3_600_000,
+      setupTimeoutMs: 3_600_000,
       repositoryTimeoutMs: 600_000,
     });
     expect(most).toBeLessThanOrEqual(maxBesideTurnMs);
-    // Room for every part of it: two starts and two runs of the tests, and git's work.
-    expect(most).toBeGreaterThan(2 * 600_000 + 48 * 3_600_000 + 3 * 3_600_000);
+    // Room for every part of it: two starts, two runs of the tests, three setups, and git's work.
+    expect(most).toBeGreaterThan(2 * 600_000 + 48 * 3_600_000 + 3 * 3_600_000 + 4 * 3_600_000);
   });
 
   it('is well within the longest turn’s token life with the default settings', () => {

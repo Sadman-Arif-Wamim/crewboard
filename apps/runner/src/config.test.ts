@@ -31,6 +31,7 @@ describe('parseConfig', () => {
         agentStartTimeoutMs: 30_000,
         agentSilenceTimeoutMs: 600_000,
         testTimeoutMs: 600_000,
+        setupTimeoutMs: 600_000,
       },
     });
   });
@@ -53,6 +54,7 @@ describe('parseConfig', () => {
         CREWBOARD_RUNNER_AGENT_START_TIMEOUT_MS: '5000',
         CREWBOARD_RUNNER_AGENT_SILENCE_TIMEOUT_MS: '900000',
         CREWBOARD_RUNNER_TEST_TIMEOUT_MS: '120000',
+        CREWBOARD_RUNNER_SETUP_TIMEOUT_MS: '300000',
         HOSTNAME: 'ignored',
       }),
     ).toEqual({
@@ -71,6 +73,7 @@ describe('parseConfig', () => {
         agentStartTimeoutMs: 5_000,
         agentSilenceTimeoutMs: 900_000,
         testTimeoutMs: 120_000,
+        setupTimeoutMs: 300_000,
       },
     });
   });
