@@ -1,5 +1,5 @@
 // What a setup command makes stays out of the run's change, against real git in a real worktree.
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseCommitId } from '@crewboard/domain';
@@ -102,7 +102,6 @@ describe('the change of a run whose setup made files', () => {
       'A src/new folder/née.js',
       'D src/old.js',
     ]);
-    expect(await readdir(checkout.gitDir)).not.toContain('crewboard-staged-names');
   });
 
   it('holds a file that became a folder, and a folder that became a file', async () => {
@@ -115,6 +114,19 @@ describe('the change of a run whose setup made files', () => {
     expect((await committed(setupMade)).toSorted()).toEqual([
       ...['A package.json/inside.txt', 'A src'],
       ...['D package.json', 'D src/index.js', 'D src/old.js'],
+    ]);
+  });
+
+  it.skipIf(isWindows)('holds a folder that became a link to another', async () => {
+    await write('node_modules/example/index.js');
+    const setupMade = await settleSetup(git, checkout, signal);
+    await remove('src');
+    // The same name is behind the link, with the same text, so it seems to be there still.
+    await write('packages/a/old.js', 'old\n');
+    await symlink('packages/a', join(checkout.path, 'src'));
+    expect((await committed(setupMade)).toSorted()).toEqual([
+      ...['A packages/a/old.js', 'A src'],
+      ...['D src/index.js', 'D src/old.js'],
     ]);
   });
 

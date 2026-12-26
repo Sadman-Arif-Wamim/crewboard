@@ -24,7 +24,7 @@ It gets no key, no token and no way to the board's tools. The first setup runs b
 
 **Setup is never skipped.** With no address listed it runs without a way out. A project with nothing to install passes. When it fails, the message says that the runner lists no registries and which setting to change.
 
-**What setup makes stays out of the change,** whatever `.gitignore` says. After setup the runner puts tracked files back and notes every path that is left. A folder with no tracked file in it counts as a whole, so what a tool writes into `node_modules/.vite` later stays out too. The change is then staged by name, from a list separated by NUL with `--literal-pathspecs`: without that, a file named `:(exclude)new.js` makes git leave out `new.js` without an error.
+**What setup makes stays out of the change,** whatever `.gitignore` says. After setup the runner puts tracked files back and notes every path that is left. A folder with no tracked file in it counts as a whole, so what a tool writes into `node_modules/.vite` later stays out too. The change is then staged by name, with `git update-index` and not `git add`. `git add` takes a file named `:(exclude)new.js` for a pattern and leaves out `new.js` without an error, refuses files whose folder an agent replaced with a link, and took 19 seconds for 30,000 names, against 0.2.
 
 **Its caches are in a folder that only the sandbox has,** `/var/lib/crewboard-setup`, which is its `HOME` and `TMPDIR`. The launcher empties it after each program and when it starts, so no run reads what another left. It is a volume, since `/tmp` is memory.
 
