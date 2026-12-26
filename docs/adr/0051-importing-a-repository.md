@@ -35,7 +35,7 @@ A project could start only empty or from a seed. People want crewboard to work o
 
 None of the three is about a path, a `.git` name, a symlink or `.gitmodules`. Those checks protect whoever checks the files out, and stay strict.
 
-**Submodules and Git LFS files stay as they are.** Nothing is fetched for them, and the project's dependencies are not installed. The page says both.
+**Submodules and Git LFS files stay as they are.** Nothing is fetched for them, and the project's dependencies are not installed. The page says both. Since [ADR 0054](0054-installing-a-projects-dependencies.md), runners install them.
 
 **Limits.** `CREWBOARD_IMPORT_MAX_BYTES` (512 MiB, at most 768 MiB) limits the upload, and the repository on disk. It is below the 1 GiB a runner fetches. `CREWBOARD_IMPORT_TIMEOUT_MS` (10 minutes) limits the worker's preparation. An organization uploads one repository at a time and a server takes two, a project has one import at a time, and a worker prepares two. An upload that sends nothing for a minute is ended.
 

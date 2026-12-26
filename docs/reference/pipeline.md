@@ -57,7 +57,7 @@ Every stage has these fields:
 
 Each kind adds its own:
 
-- **`agent`**: an agent works on the ticket. It needs a `retry` policy, and may have a `test_command`. When it has one, the stage passes only if the command succeeds. Its timeout covers the agent's turn in one attempt, and nothing else: the wait for a runner, the setup and the tests have [ends of their own](#how-long-an-agent-stage-takes). An agent stage named `qa` [checks the work](#the-qa-stage) instead of building it.
+- **`agent`**: an agent works on the ticket. It needs a `retry` policy, and may have a `setup_command` and a `test_command`. When it has a `test_command`, the stage passes only if the command succeeds. Its timeout covers the agent's turn in one attempt, and nothing else: the wait for a runner, the setup and the tests have [ends of their own](#how-long-an-agent-stage-takes). An agent stage named `qa` [checks the work](#the-qa-stage) instead of building it.
 - **`human`**: a person decides. It has no `retry`: a person's decision is not tried again, and its timeout is the deadline for it. When the deadline passes, the ticket is blocked.
 - **`merge`**: the ticket's work is merged. It needs a `retry` policy. Its timeout covers one attempt, including the wait for other merges into the same repository. See [the merge stage](#the-merge-stage).
 
@@ -74,6 +74,17 @@ How a failed attempt is tried again. Each wait is `backoff_coefficient` times th
 | `backoff_coefficient`      | 1 to 10. A coefficient of 1 waits the same time on each retry. |
 | `max_interval_seconds`     | The longest wait: 1 to 86400, and at least the first wait.     |
 
+### `setup_command`
+
+What makes the project ready to work on, such as `["npm", "ci"]`, written like a `test_command`. It runs in the runner's sandbox before the agent, and again from clean files before the tests ([ADR 0054](../adr/0054-installing-a-projects-dependencies)).
+
+- It can download only from the addresses that the runner's operator lists. The agent and the tests cannot download at all.
+- What it makes, such as `node_modules`, never becomes part of the change. Neither does a file that is put into a folder it made.
+- It cannot use a registry that needs a login, and nothing it downloads is kept for the next run.
+- If it fails, the attempt fails, and the run's page shows its output and the addresses it was refused.
+
+Every agent stage needs its own. A project without a pipeline file that has a `package-lock.json` gets `npm ci`. Add the field only once every server, worker and runner runs a release that knows it: an older one refuses the file.
+
 ### `test_command`
 
 The program to run and its arguments, as a list: `["npm", "test"]`, not `"npm test"`. It runs without a shell, so quotes, pipes and `&&` mean nothing special. To run several commands, put them in a script in the repository and run that.
@@ -81,6 +92,7 @@ The program to run and its arguments, as a list: `["npm", "test"]`, not `"npm te
 ### How long an agent stage takes
 
 - **The agent** gets `timeout_minutes`, or its role's time limit if that is shorter. The role's limit is 60 minutes unless an admin changes it on the Agents page, so a longer timeout here needs a higher limit there too. An agent is also stopped at its role's limits for steps and output ([ADR 0049](../adr/0049-run-limits-and-usage)).
+- **The setup** gets the runner's own timeout for it, 10 minutes each time unless its operator changes it.
 - **The tests** get the runner's own timeout for them, on top.
 - **The wait for a runner** does not count. A stage may wait seven days in all, over all its attempts. Then the ticket is blocked ([ADR 0050](../adr/0050-waiting-clocks-and-a-second-test-run)).
 
@@ -115,14 +127,14 @@ crewboard merges exactly the commit the person approved into `main`, as one merg
 
 ## Limits
 
-| What                          | Limit                                       |
-| ----------------------------- | ------------------------------------------- |
-| The file                      | 64 KiB, refused before it is read as JSON   |
-| Stages                        | 20                                          |
-| Arguments in a `test_command` | 1 to 32                                     |
-| Each argument                 | 1 to 1024 characters, with no NUL character |
-| `timeout_minutes`             | 1 to 43200                                  |
-| `retry` fields                | as in the [`retry` table](#retry)           |
+| What                   | Limit                                       |
+| ---------------------- | ------------------------------------------- |
+| The file               | 64 KiB, refused before it is read as JSON   |
+| Stages                 | 20                                          |
+| Arguments in a command | 1 to 32                                     |
+| Each argument          | 1 to 1024 characters, with no NUL character |
+| `timeout_minutes`      | 1 to 43200                                  |
+| `retry` fields         | as in the [`retry` table](#retry)           |
 
 ## Problems
 
@@ -130,6 +142,6 @@ When the file breaks any rule, crewboard reports every problem, not only the fir
 
 ## The default pipeline
 
-An agent builds the change and the tests run. Another agent checks the result, and the tests run again, since it may have corrected something. A person reviews it for up to a week, and then it is merged:
+An agent builds the change and the tests run. Another agent checks the result, and the tests run again, since it may have corrected something. A person reviews it for up to a week, and then it is merged. With a `package-lock.json` in the project, both agent stages also get the `setup_command` `npm ci`:
 
 <<< ../../packages/pipeline-spec/src/default-pipeline.json

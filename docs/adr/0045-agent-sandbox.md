@@ -62,7 +62,7 @@ Both settings together are refused. The Compose runner always has its sandbox.
 - **Sending things to an allowed address.** An agent can send the project's code, and any variable in its `pass_env`, to any address its engine may reach. List few, and give it a key that can be revoked and has a spending limit.
 - **Bad work.** An agent can still write harmful code into the branch. Review is what answers that, and tests passing in the sandbox say nothing about what merged code does elsewhere.
 - **Reading its own run's token.** The agent needs it for the board's tools. It is limited to its ticket and expires (ADR 0011).
-- **Using up the workspace's disk.** The volume has no size limit.
+- **Using up the workspace's disk.** The volume has no size limit. Since [ADR 0054](0054-installing-a-projects-dependencies.md) the launcher measures the job's files and stops a program above 10 GiB.
 - **Slowing the machine** within 2 GiB, 2 processors and 512 processes.
 - **Anything, with the unsafe setting.**
 
@@ -75,7 +75,7 @@ A hostile agent runs in CI on amd64 and arm64. Each attack must succeed beside t
 - An agent must honour `HTTP_PROXY` and `HTTPS_PROXY` to reach its model.
 - The workspace has no git history the agent can use: its `.git` names a folder only the runner has. P2-11 decides how agents see history.
 - One sandbox serves one runner, which runs one job at a time.
-- Follow-up (P2-09): tests cannot install an imported project's dependencies. That needs a setup step of its own, with a list of registries it may reach.
+- Follow-up (P2-09): tests cannot install an imported project's dependencies. That needs a setup step of its own, with a list of registries it may reach. Done in [ADR 0054](0054-installing-a-projects-dependencies.md).
 - Follow-up (P2-05): what a program prints may hold the operator's keys, and the runner redacts only values it knows.
 
 ## Alternatives

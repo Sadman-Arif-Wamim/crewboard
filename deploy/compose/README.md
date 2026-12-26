@@ -160,7 +160,23 @@ crewboard's own agent plans, builds and checks tickets with a model you run your
 
 The stack has an Ollama of its own, which starts only with `--profile ollama`, publishes no port and has Ollama's cloud models turned off. [`ollama/compose.yaml`](ollama/compose.yaml) gives the runner the file above, and [Use a local model](../../docs/local-models.md) has the steps for it and for an Ollama installed on Windows. **Never name a cloud model**, one that ends in `:cloud` or `-cloud`: it runs on Ollama's servers, not on your machine.
 
-A project's tests have no network at all, except to servers they start themselves on `localhost`, so they cannot install dependencies.
+#### A project's dependencies
+
+A project's setup command, such as `npm ci`, runs in the sandbox before the agent and again before the tests ([ADR 0054](../../docs/adr/0054-installing-a-projects-dependencies.md)). It can download only from the registries you list in the runner's file, beside `engines`:
+
+```json
+{
+  "setup": { "allow_hosts": ["registry.npmjs.org:443"] }
+}
+```
+
+The list is empty by default. Setup then still runs, but can download nothing. Some packages download files from other hosts: a run's page names each address setup was refused, so you can decide whether to list it. Setup gets no key, so registries that need a login do not work. It has 10 minutes each time, which `CREWBOARD_RUNNER_SETUP_TIMEOUT_MS` on the `runner` service changes.
+
+A project's tests have no network at all, except to servers they start themselves on `localhost`.
+
+The files of one job may take 10 GiB on the sandbox's disk, which `CREWBOARD_SANDBOX_MAX_DISK_BYTES` in `.env` changes. A program is stopped above that, and when less than 2 GiB is free.
+
+**When you upgrade the runner, rebuild the sandbox's image too,** and any image you built from it. If the sandbox is older than its runner, the runner takes no jobs, and its log and the Agents page say so. Add `setup` to the runner's file only after that: an older runner refuses it.
 
 If the sandbox is unreachable, or a program in it can get out, the runner claims no job until that is fixed, and its log says why. One sandbox serves one runner: a second runner needs a sandbox, a network and a workspace volume of its own.
 
@@ -172,6 +188,6 @@ The server and the worker send OpenTelemetry traces to this stack's Jaeger with 
 
 ## Tests
 
-`CREWBOARD_SANDBOX_TEST=true pnpm exec vitest run --project integration deploy/compose/sandbox.int.test.ts` runs a hostile agent in the sandbox, and beside the runner to show its attacks are real. It needs the stack running and the `runner` and `sandbox` images built, and CI runs it too.
+`CREWBOARD_SANDBOX_TEST=true pnpm exec vitest run --project integration deploy/compose/sandbox.int.test.ts` runs a hostile agent in the sandbox, and beside the runner to show its attacks are real. It needs the stack running and the `runner` and `sandbox` images built, and CI runs it too. `deploy/compose/dependencies.int.test.ts`, run the same way, installs a project's dependency from a registry it starts itself.
 
 With the stack running, `pnpm test:integration` checks that every service answers on its port. The worker's integration tests that run an outbox dispatcher start a Postgres of their own with Testcontainers, so they also need Docker, and use the stack's Temporal: the stack's worker delivers every event in the stack's database, and would take theirs. `pnpm --filter @crewboard/web run test:e2e:real` starts the stack itself, then checks in Chromium that the worker and server are healthy and that a person can sign up and sign in with a virtual passkey and see the empty board. It also has an engine print a made-up key everywhere it can, and searches the databases, logs, traces and API for it, and has the reference agent take a brief from its plan to a merged change with a fake model whose replies were written by hand. A smoke test with a real model is skipped unless `CREWBOARD_MODEL_SMOKE=true`. Those two tests and the phase 1 gate replace the stack's runner. CI runs the stack and both test suites on amd64 and arm64 for every pull request.
