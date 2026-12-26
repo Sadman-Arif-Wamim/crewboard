@@ -234,6 +234,12 @@ jobs:
         env:
           CREWBOARD_SANDBOX_TEST: 'true'
         run: pnpm exec vitest run --project integration deploy/compose/sandbox.int.test.ts
+      # A project's dependencies are installed in the sandbox (ADR 0054), from a registry that the
+      # test starts itself: nothing is downloaded from the internet.
+      - name: Check a project's setup in the sandbox
+        env:
+          CREWBOARD_SANDBOX_TEST: 'true'
+        run: pnpm exec vitest run --project integration deploy/compose/dependencies.int.test.ts
       # The stack's migrate job has applied the migrations. The database package's own tests
       # start their Postgres with Testcontainers.
       - run: pnpm test:integration
