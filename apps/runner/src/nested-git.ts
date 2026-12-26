@@ -22,6 +22,13 @@ async function entriesOf(folder: string) {
   }
 }
 
+/** Empties a folder on this machine, opening what is closed. The folder itself stays. */
+export async function emptyFolder(folder: string): Promise<void> {
+  for (const entry of await entriesOf(folder)) {
+    await remove(join(folder, entry.name), entry.isDirectory());
+  }
+}
+
 /** Opens every folder under `root`, so that all of it can be removed. */
 async function openFolders(root: string): Promise<void> {
   const folders = [root];
