@@ -73,6 +73,7 @@ export interface GitRunOptions {
   /**
    * Reads what the command prints as it prints it, for output too large to hold. `run` then keeps
    * none of it and answers an empty string. Returning false stops the command, which is no failure.
+   * Between two chunks, the process's other work gets a turn.
    */
   readonly onOutput?: (chunk: Buffer) => boolean;
   /** What the command reads, such as a list of names. It reads nothing without it. */
@@ -219,7 +220,14 @@ export function createGit(options: {
         if (onOutput !== undefined) {
           if (!onOutput(chunk)) {
             stop('enough');
+            return;
           }
+          // Long output often arrives faster than it is read, chunk after chunk in one go. The rest
+          // of the process gets a turn after each.
+          group.stdout.pause();
+          setImmediate(() => {
+            group.stdout.resume();
+          });
           return;
         }
         printedBytes += chunk.length;
