@@ -217,6 +217,25 @@ describe('the engine’s addresses', () => {
   });
 });
 
+it('names in the log what keeps it from a listed address', async () => {
+  // A port that was free a moment ago, so nothing answers there.
+  const free = createServer();
+  await new Promise<void>((resolve) => free.listen(0, '127.0.0.1', resolve));
+  const closed = `127.0.0.1:${String((free.address() as AddressInfo).port)}`;
+  await new Promise((resolve) => free.close(resolve));
+  await gateway.close();
+  const logged: unknown[] = [];
+  gateway = await openGateway({
+    ...{ address: '127.0.0.1', allowHosts: [closed], listedIn: 'an example setting' },
+    log: { info: (details) => logged.push(details) },
+  });
+  expect((await ask(`http://${closed}/`)).status).toBe(502);
+  await tunnel(closed);
+  const why = { address: closed, reason: 'ECONNREFUSED' };
+  expect(logged).toEqual([why, why]);
+  expect(gateway.refusedAddresses()).toEqual([]);
+});
+
 it('names at most ten of the addresses it refused', async () => {
   for (let host = 0; host < 12; host += 1) {
     await tunnel(`host-${String(host)}.example.com:443`);

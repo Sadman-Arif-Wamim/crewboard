@@ -103,13 +103,14 @@ interface Rewritten {
 
 /**
  * Sends the request on to `to`, asking it for `path`, and its answer back, streaming both, unless
- * the request was read and `rewritten` already.
+ * the request was read and `rewritten` already. `failed` is told why, if the connection fails.
  */
 function relay(
   incoming: IncomingMessage,
   response: ServerResponse,
   to: Destination & { readonly secure: boolean; readonly hostHeader: string },
   path: string,
+  failed: (error: Error) => void,
   rewritten?: Rewritten,
 ): void {
   const outgoing = (to.secure ? httpsRequest : httpRequest)({
@@ -131,10 +132,14 @@ function relay(
     answer.pipe(response);
     answer.on('error', () => response.destroy());
   });
-  outgoing.on('error', () => {
+  outgoing.on('error', (error) => {
     if (response.headersSent) {
       response.destroy();
     } else {
+      // Breaking off because the program has gone away is no failure.
+      if (!response.destroyed) {
+        failed(error);
+      }
       refuse(response, 502, 'The address could not be reached.');
     }
   });
@@ -227,6 +232,15 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
   const tunnels = new Set<Duplex>();
   let arrivingBytes = 0;
 
+  /** A program sees only that it failed. The reason, such as a name that has no address, is here. */
+  const couldNotReach =
+    ({ hostname, port }: Destination) =>
+    (error: Error) => {
+      const reason = 'code' in error ? error.code : error.message;
+      const address = `${hostname}:${String(port)}`;
+      options.log.info({ address, reason }, 'could not reach an address for the sandbox');
+    };
+
   /** The whole body; undefined if the agent went away, or if it is too much. */
   const bodyOf = (incoming: IncomingMessage) =>
     new Promise<Buffer | 'too-large' | undefined>((resolve) => {
@@ -284,7 +298,7 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
       return;
     }
     const headers = redactHeaders(passedOn(request.headers), redact);
-    relay(request, response, at, at.path, { headers, body });
+    relay(request, response, at, at.path, couldNotReach(at), { headers, body });
   };
 
   /**
@@ -328,7 +342,7 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
     }
     const hostHeader = to.port === 80 ? to.hostname : `${to.hostname}:${String(to.port)}`;
     const path = `${target.pathname}${target.search}`;
-    relay(request, response, { ...to, secure: false, hostHeader }, path);
+    relay(request, response, { ...to, secure: false, hostHeader }, path, couldNotReach(to));
   });
   server.maxConnections = maxConnections;
 
@@ -342,14 +356,17 @@ export async function openGateway(options: GatewayOptions): Promise<Gateway> {
       return;
     }
     const out: Socket = connect({ host: to.hostname, port: to.port });
-    out.setTimeout(connectTimeoutMs, () => out.destroy());
+    out.setTimeout(connectTimeoutMs, () => out.destroy(new Error('it did not answer in time')));
+    const notReached = couldNotReach(to);
     out.once('connect', () => {
       out.setTimeout(0);
+      out.off('error', notReached);
       socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       out.write(head);
       out.pipe(socket);
       socket.pipe(out);
     });
+    out.on('error', notReached);
     out.on('error', () => out.destroy());
     out.on('close', () => socket.destroy());
     socket.on('close', () => out.destroy());

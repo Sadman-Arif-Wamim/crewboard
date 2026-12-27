@@ -54,11 +54,15 @@ describe.runIf(process.env['CREWBOARD_SANDBOX_TEST'] === 'true')('a project’s 
   }, 9 * 60_000);
 
   afterAll(async () => {
+    // It says when the sandbox stopped a program or started afresh, which the report cannot.
+    process.stdout.write(await compose('logs', '--no-color', 'sandbox', 'registry'));
     await compose('rm', '--stop', '--force', 'registry', 'sandbox');
   }, 60_000);
 
   it('installs a dependency for the tests, before and after the run’s commit', () => {
     expect(report.sandboxReady).toBe(true);
+    // First, so that a failure says what npm printed and what the runner logged.
+    expect(report.whyAgainFailed).toEqual([]);
     expect(report.setups).toEqual(['ready', 'ready']);
     expect(report.tests).toEqual(['passed', 'passed']);
   });
