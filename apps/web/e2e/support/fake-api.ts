@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { Page, Request, Route } from '@playwright/test';
+import type { ProjectSummary } from '../../src/api.ts';
 import { answerPlans, isPlanPath, noFakePlans, type FakePlans } from './fake-plans.ts';
 
 // Answers the board's API requests inside the browser, following the server's contract
@@ -165,6 +166,8 @@ interface FakeState {
   passkeyAlreadyRegistered: boolean;
   /** The projects of every organization the person belongs to, in creation order. */
   projects: FakeProject[];
+  /** Projects' summaries by project ID; one without has not been read yet. */
+  readonly summaries: Map<string, ProjectSummary>;
   readonly seeds: readonly FakeSeed[];
   /** The tickets of every project, in creation order. */
   tickets: FakeTicket[];
@@ -299,6 +302,25 @@ export function aFakeProject(overrides: Partial<FakeProject> = {}): FakeProject 
     repository_status: 'setting_up',
     import: null,
     ...overrides,
+  };
+}
+
+/** What the API says of a project whose Makefile the default pipeline does not run. */
+export function aFakeSummary(changes: Partial<ProjectSummary> = {}): ProjectSummary {
+  return {
+    summary: {
+      ...{ commit: 'c0ffee'.padEnd(40, '0'), files: 12, is_partial: false },
+      folders: [{ path: 'src/', files: 9, hidden: 0 }],
+      ...{ hidden_folders: 0, unnamed_folders: 0, found_install: null, readme: null },
+      languages: [{ name: 'Go', percent: 100 }],
+      found_test: { command: ['make', 'test'], told_by: 'Makefile' },
+      pipeline: { source: 'default', test_commands: [['npm', 'test']], is_cut: false },
+    },
+    test_advice: {
+      kind: 'add_pipeline',
+      pipeline_file: { path: '.crewboard/pipeline.json', text: '{\n  "version": 1\n}\n' },
+    },
+    ...changes,
   };
 }
 
@@ -511,6 +533,7 @@ function answerRunners(
 
 const projectsPath = /^\/v1\/orgs\/([^/]+)\/projects$/;
 const importPath = /^\/v1\/orgs\/[^/]+\/projects\/([^/]+)\/imports\/(bundle|url)$/;
+const summaryPath = /^\/v1\/orgs\/[^/]+\/projects\/([^/]+)\/summary$/;
 const ticketsPath = /^\/v1\/orgs\/([^/]+)\/projects\/([^/]+)\/tickets(?:\/([^/]+)(\/events)?)?$/;
 
 /** A ticket, its history a page at a time, or the project's tickets, as the path asks. */
@@ -684,6 +707,11 @@ function answer(api: FakeApi, request: Request): FakeAnswer {
     return state.signedIn
       ? startImport(api, request, started)
       : problem(401, 'Unauthenticated', 'Nobody is signed in.');
+  }
+  const summary = request.method() === 'GET' ? summaryPath.exec(path) : null;
+  if (summary !== null) {
+    const unread = { summary: null, test_advice: { kind: 'none', pipeline_file: null } };
+    return json(200, state.summaries.get(summary[1] ?? '') ?? unread);
   }
   const tickets = request.method() === 'GET' ? ticketsPath.exec(path) : null;
   if (tickets !== null) {
@@ -863,6 +891,7 @@ export async function aFakeApi(
       knownCredentials: new Set(),
       passkeyAlreadyRegistered: false,
       projects: [],
+      summaries: new Map(),
       seeds: exampleSeeds,
       tickets: [],
       events: [],

@@ -8,6 +8,7 @@ import { RepositoryLine } from '../components/RepositoryLine.tsx';
 import { Skeleton } from '../components/Skeleton.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
 import { BoardIcon } from '../components/icons.tsx';
+import { TestAdvice } from '../components/TestAdvice.tsx';
 import { TopBar } from '../components/TopBar.tsx';
 import { isSettingUp, projectsQuery } from '../projects.ts';
 
@@ -76,6 +77,7 @@ export function ProjectPage() {
       {isSettingUp(project) ? null : (
         <>
           <RepositoryLine organizationId={organization.id} project={project} />
+          <TestAdvice organizationId={organization.id} projectId={projectId} />
           <BriefsSection organizationId={organization.id} projectId={projectId} />
           <Board
             organizationId={organization.id}

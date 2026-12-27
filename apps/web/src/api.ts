@@ -25,6 +25,9 @@ export type Project = JsonOf<
 >['items'][number];
 export type ProjectImport = NonNullable<Project['import']>;
 export type ImportAttempt = NonNullable<ProjectImport['attempt']>;
+export type ProjectSummary = JsonOf<
+  paths['/v1/orgs/{org_id}/projects/{project_id}/summary']['get']['responses'][200]
+>;
 export type Seed = JsonOf<paths['/v1/seeds']['get']['responses'][200]>['items'][number];
 export type Ticket = JsonOf<
   paths['/v1/orgs/{org_id}/projects/{project_id}/tickets']['get']['responses'][200]
@@ -271,6 +274,17 @@ export function createApi(client: CrewboardClient) {
         cursor = result.data.next_cursor ?? undefined;
       } while (cursor !== undefined);
       return projects;
+    },
+
+    /** What a project's main holds, and whether crewboard's pipeline runs its tests. */
+    async projectSummary(organizationId: string, projectId: string): Promise<ProjectSummary> {
+      const result = await client.GET('/v1/orgs/{org_id}/projects/{project_id}/summary', {
+        params: { path: { org_id: organizationId, project_id: projectId } },
+      });
+      if (result.data === undefined) {
+        throw new UnexpectedResponseError('Reading a project’s summary', result.response.status);
+      }
+      return result.data;
     },
 
     /**

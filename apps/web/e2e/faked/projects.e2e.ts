@@ -1,7 +1,21 @@
-import { aFakeApi, aFakeProject } from '../support/fake-api.ts';
+import { aFakeApi, aFakeProject, aFakeSummary } from '../support/fake-api.ts';
 import { expect, test } from '../support/test.ts';
 
 test.describe('projects', () => {
+  test('shows the pipeline file to add when crewboard runs another test command', async ({
+    page,
+  }) => {
+    const project = aFakeProject({ name: 'Checkout service', repository_status: 'ready' });
+    const api = await aFakeApi(page, { signedIn: true, projects: [project] });
+    api.state.summaries.set(project.id, aFakeSummary());
+    await page.goto(`/projects/${project.id}`);
+    const advice = page.getByRole('region', { name: /^crewboard runs another test command/ });
+    await expect(advice).toContainText('Makefile speaks for make test');
+    await expect(advice.getByText('"version": 1')).toBeHidden();
+    await advice.getByText('.crewboard/pipeline.json').click();
+    await expect(advice.getByText('"version": 1')).toBeVisible();
+  });
+
   test('the empty board offers to create the first project', async ({ page }) => {
     await aFakeApi(page, { signedIn: true });
     await page.goto('/board');
