@@ -25,7 +25,12 @@ const setupFolder = '/var/lib/crewboard-setup';
 const serverUrl = 'http://server:8080';
 /** Printed by every program here: a check that something is absent has to find this. */
 const marker = 'example-harmless-marker';
-const log = { info: () => undefined, warn: () => undefined, error: () => undefined };
+/** What the runner would log, which says why a connection failed. */
+const logged: string[] = [];
+const keep = (details: Record<string, unknown>, message: string) => {
+  logged.push(`${message} ${JSON.stringify(details)}`);
+};
+const log = { info: keep, warn: keep, error: keep };
 const asItIs = (text: string) => text;
 
 const sandbox = createSandbox({ host: 'sandbox', port: 7070 });
@@ -144,12 +149,13 @@ async function check(folder: string) {
 
   const first = await setUp(listed, npmCi, checkout, asItIs, signal);
   if (first.kind === 'failed') {
-    throw new Error(`The setup failed: ${outputOf(first)}`);
+    throw new Error(`The setup failed: ${JSON.stringify([first.setup, ...logged])}`);
   }
   const testsAfterFirst = await tests();
   await writeAll(slot, { 'src/greeting.js': 'export const greeting = 1;\n' });
   const work = await commitWork(git, checkout, 'Example', signal, first.setupMade);
   const again = await setUpAnew(listed, npmCi, checkout, asItIs, signal);
+  const whyAgainFailed = again.kind === 'failed' ? [again.setup, ...logged] : [];
   const testsAfterSecond = await tests();
 
   const refused = await setUpAnew(unlisted, npmCi, checkout, asItIs, signal);
@@ -192,6 +198,7 @@ async function check(folder: string) {
     setupMade: [...first.setupMade],
     filesChanged: work.kind === 'committed' ? work.diff.filesChanged : 0,
     setups: [first.kind, again.kind],
+    whyAgainFailed,
     tests: [testsAfterFirst, testsAfterSecond],
     refused:
       refused.kind === 'failed'
