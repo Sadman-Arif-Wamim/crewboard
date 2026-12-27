@@ -2,18 +2,19 @@
 // keeps the guarantees of the Postgres one that the use cases rely on: challenges are taken once,
 // credential IDs are unique, revoked sessions are never found, and removing a passkey revokes
 // the sessions it signed in. Also a tracer that records the spans use cases start.
-import type {
-  Challenge,
-  DraftTicket,
-  MembershipRole,
-  Project,
-  ProjectRepository,
-  OrganizationName,
-  Passkey,
-  RepositoryImport,
-  Session,
-  SignUpDecision,
-  StartedSession,
+import {
+  summaryFormat,
+  type Challenge,
+  type DraftTicket,
+  type MembershipRole,
+  type Project,
+  type ProjectRepository,
+  type OrganizationName,
+  type Passkey,
+  type RepositoryImport,
+  type Session,
+  type SignUpDecision,
+  type StartedSession,
 } from '@crewboard/domain';
 import {
   err,
@@ -36,6 +37,11 @@ import {
   type RepositoryReader,
   type RepositoryStore,
 } from './projects/repository-ports.ts';
+import type {
+  MadeSummary,
+  ProjectSummaryReader,
+  ProjectSummaryStore,
+} from './projects/summary-ports.ts';
 import {
   ticketNotFound,
   type BlockerStore,
@@ -292,6 +298,36 @@ export function createInMemoryProjectReader(store: InMemoryProjectStore): Projec
           ),
           eventSeq: store.events.get(orgId)?.length ?? 0,
         };
+      }),
+  };
+}
+
+/** Projects' summaries in memory; it reads those that `projects` holds. */
+export interface InMemorySummaries extends ProjectSummaryStore, ProjectSummaryReader {
+  readonly summaries: Map<ProjectId, MadeSummary & { readonly format: number }>;
+}
+
+export function createInMemorySummaries(projects: InMemoryProjectStore): InMemorySummaries {
+  const summaries: InMemorySummaries['summaries'] = new Map();
+  return {
+    summaries,
+    versionOf: (_orgId, projectId, signal) => unlessAborted(signal, () => summaries.get(projectId)),
+    save: ({ projectId, commit, format, summary }, replaced, signal) =>
+      unlessAborted(signal, () => {
+        const stored = summaries.get(projectId);
+        if (stored?.commit !== replaced?.commit || stored?.format !== replaced?.format) {
+          return false;
+        }
+        summaries.set(projectId, { commit, format, summary });
+        return true;
+      }),
+    summaryOf: (orgId, projectId, signal) =>
+      unlessAborted(signal, () => {
+        if (!projects.projects.some(({ id, orgId: org }) => id === projectId && org === orgId)) {
+          return err(projectNotFound);
+        }
+        const stored = summaries.get(projectId);
+        return ok(stored?.format === summaryFormat ? stored : undefined);
       }),
   };
 }

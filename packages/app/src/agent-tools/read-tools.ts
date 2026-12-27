@@ -2,6 +2,7 @@
 import {
   ticketIdOf,
   type AgentTool,
+  type CommitId,
   type LeasedStageJob,
   type ToolCallRefusal,
 } from '@crewboard/domain';
@@ -13,6 +14,7 @@ import {
   type TicketId,
 } from '@crewboard/kernel';
 import type { ProjectNotFound } from '../projects/repository-ports.ts';
+import type { MadeSummary, ProjectSummaryReader } from '../projects/summary-ports.ts';
 import type { StageJobReader } from '../stage-jobs/ports.ts';
 import type { FoundTicket, TicketNotFound, TicketReader } from '../tickets/ports.ts';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
@@ -35,7 +37,7 @@ export type AgentReadFailure = ToolCallRefusal | ProjectNotFound | TicketNotFoun
 type AgentRead = AgentCall & { readonly ticketId: TicketId | undefined };
 
 async function authorized(
-  deps: AgentReadDeps,
+  deps: Pick<AgentReadDeps, 'clock' | 'jobs' | 'log'>,
   tool: AgentTool,
   read: AgentRead,
   signal: CancellationSignal,
@@ -75,5 +77,34 @@ export function listAgentDependencies(
     return ok(
       await deps.dependencies.dependenciesOf(orgId, projectId, ticketIdOf(job.value), signal),
     );
+  });
+}
+
+export type AgentSummaryDeps = Pick<AgentReadDeps, 'clock' | 'jobs' | 'log' | 'tracer'> & {
+  readonly summaries: ProjectSummaryReader;
+};
+
+export interface AgentSummary {
+  /** Undefined while the project has none. */
+  readonly made: MadeSummary | undefined;
+  /** The commit the run starts from, which may be another one than the summary's. */
+  readonly runBaseCommit: CommitId;
+}
+
+/** The summary of the run's own project, for its agent. There is no other project to ask for. */
+export function readAgentProjectSummary(
+  deps: AgentSummaryDeps,
+  call: AgentCall,
+  signal: CancellationSignal,
+): Promise<Result<AgentSummary, ToolCallRefusal | ProjectNotFound>> {
+  return inUseCaseSpan(deps.tracer, 'readAgentProjectSummary', async () => {
+    const read = { ...call, ticketId: undefined };
+    const job = await authorized(deps, 'get_project_summary', read, signal);
+    if (!job.ok) {
+      return job;
+    }
+    const { orgId, projectId, baseCommit } = job.value;
+    const found = await deps.summaries.summaryOf(orgId, projectId, signal);
+    return found.ok ? ok({ made: found.value, runBaseCommit: baseCommit }) : found;
   });
 }
