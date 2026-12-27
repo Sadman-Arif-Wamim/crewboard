@@ -22,7 +22,7 @@ export async function appendAgentEvent(
   const { payload } = event;
   const appended = await eventStore.append(transaction, {
     type: event.type,
-    version: event.type === 'tool_call.decided' ? 2 : 1,
+    version: event.type === 'tool_call.decided' ? 3 : 1,
     actor: { kind: 'agent', runId: payload.runId },
     traceId: event.traceId,
     payload: {

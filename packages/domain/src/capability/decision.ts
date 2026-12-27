@@ -39,7 +39,7 @@ export interface AgentEventPayload {
 /** Recorded for every tool call the policy decided. The ticket or brief is the run's own. */
 export interface ToolCallDecided {
   readonly type: 'ToolCallDecided';
-  readonly version: 2;
+  readonly version: 3;
   readonly occurredAtEpochMs: number;
   readonly payload: AgentEventPayload & { readonly tool: AgentTool } & (
       | { readonly decision: 'allowed'; readonly reason: null }
@@ -73,7 +73,7 @@ export function toolCallDecided(
 ): ToolCallDecided {
   return {
     type: 'ToolCallDecided',
-    version: 2,
+    version: 3,
     occurredAtEpochMs: clock.nowEpochMs(),
     payload: {
       orgId: capability.orgId,

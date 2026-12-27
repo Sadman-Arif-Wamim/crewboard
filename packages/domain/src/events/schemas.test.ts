@@ -357,6 +357,16 @@ describe('the catalogue event types', () => {
     expect(upcast).toMatchObject({ ok: false, error: { path: 'payload.tool' } });
   });
 
+  it('refuse the summary tool at version 2 of tool_call.decided, and read the rest as it was', () => {
+    const decidedEvent = eventCatalogue['tool_call.decided'];
+
+    expect(decidedEvent.readVersion(2, { ...decided, tool: 'get_project_summary' })).toMatchObject({
+      ok: false,
+      error: { path: 'payload.tool' },
+    });
+    expect(decidedEvent.readVersion(2, decided)).toEqual({ ok: true, value: decided });
+  });
+
   it('read a claim from before engines were recorded as one without an engine', () => {
     const { ok, value } = eventCatalogue['stage_job.claimed'].readVersion(2, stageJob) as {
       ok: boolean;
@@ -366,18 +376,17 @@ describe('the catalogue event types', () => {
     expect([ok, value]).toEqual([true, { ...stageJob, engine: null }]);
   });
 
-  it('have version 2 only for jobs, which may be a brief’s, and profiles, and 3 for claims', () => {
+  it('have version 2 only for jobs and profiles, and 3 only for claims and tool calls', () => {
     const second = [
       'stage_job.queued',
-      'stage_job.claimed',
       'stage_job.released',
       'stage_job.completed',
       'stage_job.abandoned',
-      'tool_call.decided',
       'agent_profile.updated',
     ];
+    const third = ['stage_job.claimed', 'tool_call.decided'];
     for (const [type, versions] of Object.entries(eventCatalogue)) {
-      const latest = type === 'stage_job.claimed' ? 3 : second.includes(type) ? 2 : 1;
+      const latest = third.includes(type) ? 3 : second.includes(type) ? 2 : 1;
       expect(versions.latestVersion, type).toBe(latest);
     }
   });

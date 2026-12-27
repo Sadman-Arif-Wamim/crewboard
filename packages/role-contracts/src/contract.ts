@@ -18,6 +18,7 @@ export const boardTools = [
   'request_review',
   'ask_human',
   'propose_plan',
+  'get_project_summary',
 ] as const;
 export type BoardTool = (typeof boardTools)[number];
 
