@@ -1,0 +1,39 @@
+/* The note above a board when crewboard's pipeline does not run the project's tests. */
+.test-advice {
+  margin: var(--space-16) var(--space-24) 0;
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.test-advice h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.test-advice p {
+  margin: 0;
+  color: var(--fg2);
+  overflow-wrap: anywhere;
+}
+
+.test-advice summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+}
+
+/* Wrapped, so there is no scrolling box that a keyboard could not reach. */
+.test-advice pre {
+  margin: var(--space-8) 0 0;
+  padding: var(--space-8) var(--space-10);
+  border-radius: var(--radius-control);
+  background: var(--sunken);
+  font-family: var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

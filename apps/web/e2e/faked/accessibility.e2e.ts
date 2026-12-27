@@ -6,6 +6,7 @@ import {
   aFakePairing,
   aFakeProject,
   aFakeRunner,
+  aFakeSummary,
   aFakeTicket,
   exampleOrganizations,
 } from '../support/fake-api.ts';
@@ -130,6 +131,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await dialog.getByRole('button', { name: 'Create project' }).click();
       await expect(dialog.getByLabel('Name')).toHaveAttribute('aria-invalid', 'true');
+      await expectNoAxeViolations(page);
+    });
+
+    test('a project whose tests crewboard does not run', async ({ page }) => {
+      const project = aFakeProject({ name: 'Checkout service', repository_status: 'ready' });
+      const api = await aFakeApi(page, { signedIn: true, projects: [project] });
+      api.state.summaries.set(project.id, aFakeSummary());
+      await page.goto(`/projects/${project.id}`);
+      const advice = page.getByRole('region', { name: /^crewboard runs another test command/ });
+      await advice.getByText('.crewboard/pipeline.json').click();
+      await expect(advice.getByText('"version": 1')).toBeVisible();
       await expectNoAxeViolations(page);
     });
 
