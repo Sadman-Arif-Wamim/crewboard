@@ -89,6 +89,8 @@ Every agent stage needs its own. A project without a pipeline file that has a `p
 
 The program to run and its arguments, as a list: `["npm", "test"]`, not `"npm test"`. It runs without a shell, so quotes, pipes and `&&` mean nothing special. To run several commands, put them in a script in the repository and run that.
 
+crewboard also looks at the files at the top of `main` for the command they speak for, such as `make test` for a `Makefile` with a `test` target. That is a hint and never changes what runs. When a project has no pipeline file and the hint is not `npm test`, the project's page shows a whole file to add ([ADR 0055](../adr/0055-telling-agents-about-a-project)). The program must be in the runners' sandbox image.
+
 ### How long an agent stage takes
 
 - **The agent** gets `timeout_minutes`, or its role's time limit if that is shorter. The role's limit is 60 minutes unless an admin changes it on the Agents page, so a longer timeout here needs a higher limit there too. An agent is also stopped at its role's limits for steps and output ([ADR 0049](../adr/0049-run-limits-and-usage)).

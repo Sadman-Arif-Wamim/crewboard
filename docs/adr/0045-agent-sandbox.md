@@ -73,7 +73,7 @@ A hostile agent runs in CI on amd64 and arm64. Each attack must succeed beside t
 - Real agents are installed in an image built from the sandbox's, not the runner's.
 - Docker Engine 28 or later is required, for the isolated gateway mode.
 - An agent must honour `HTTP_PROXY` and `HTTPS_PROXY` to reach its model.
-- The workspace has no git history the agent can use: its `.git` names a folder only the runner has. P2-11 decides how agents see history.
+- The workspace has no git history the agent can use: its `.git` names a folder only the runner has. [ADR 0055](0055-telling-agents-about-a-project.md) decides that agents see no history for now.
 - One sandbox serves one runner, which runs one job at a time.
 - Follow-up (P2-09): tests cannot install an imported project's dependencies. That needs a setup step of its own, with a list of registries it may reach. Done in [ADR 0054](0054-installing-a-projects-dependencies.md).
 - Follow-up (P2-05): what a program prints may hold the operator's keys, and the runner redacts only values it knows.

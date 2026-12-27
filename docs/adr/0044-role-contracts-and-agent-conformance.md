@@ -53,6 +53,7 @@ These rules answer an agent that asks. Nothing makes an agent ask. It is a progr
 - What a configured engine wrote before it crashed stays in the runner's log, as ADR 0043 decided. The result has its exit status.
 - An agent that never says what kind of call it asks about is refused each time. That is a fault in the agent, and the progress shows it.
 - The server is upgraded before the runners. An older runner ignores the contract and uses its own instructions, although the job records a version. A newer runner cannot read an older server's claims.
+- [ADR 0055](0055-telling-agents-about-a-project.md) releases version 2 of all three contracts.
 
 ## Alternatives
 
