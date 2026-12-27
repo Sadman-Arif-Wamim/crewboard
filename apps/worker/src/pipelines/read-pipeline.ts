@@ -11,6 +11,7 @@ import {
   parsePipelineFile,
   pipelineSpecPath,
   type PipelineProblem,
+  type PipelineSpec,
 } from '@crewboard/pipeline-spec';
 import { plannedStages, type PlannedStage } from './planned-stages.ts';
 
@@ -60,31 +61,54 @@ export async function readMainCommit(
   return main.value;
 }
 
+/** The pipeline at a commit: the project's own file, or the default one when there is none. */
+export type PipelineAt =
+  | { readonly kind: 'default' | 'file'; readonly pipeline: PipelineSpec }
+  /** The file breaks the rules. */
+  | { readonly kind: 'invalid'; readonly problems: readonly PipelineProblem[] };
+
+const refused = (message: string): PipelineAt => ({
+  kind: 'invalid',
+  problems: [{ path: '', message }],
+});
+
+/** Reads the pipeline at `commit`. Throws when git cannot read the repository. */
+export async function readPipelineAt(
+  deps: { readonly git: Git; readonly reposDir: string },
+  request: PipelineRequest,
+  commit: CommitId,
+  signal: AbortSignal,
+): Promise<PipelineAt> {
+  const gitDir = repositoryPath(deps.reposDir, request.orgId, request.projectId);
+  const run = (...args: readonly string[]) =>
+    deps.git.run([`--git-dir=${gitDir}`, ...args], { signal });
+  // "<mode> <type> <object> <size>\t<path>", or nothing when the commit has no such file.
+  const entry = (await run('ls-tree', '--long', commit, '--', pipelineSpecPath)).trim();
+  if (entry === '') {
+    return { kind: 'default', pipeline: defaultPipeline };
+  }
+  const [mode = '', , object = '', size = ''] = entry.split(/\s+/);
+  if (!mode.startsWith('100')) {
+    return refused('It must be a file, not a folder or a link.');
+  }
+  if (Number(size) > maxPipelineFileBytes) {
+    return refused(`A pipeline file must be at most ${String(maxPipelineFileBytes / 1024)} KiB.`);
+  }
+  const pipeline = parsePipelineFile(await run('cat-file', 'blob', object));
+  return pipeline.ok
+    ? { kind: 'file', pipeline: pipeline.value }
+    : { kind: 'invalid', problems: pipeline.error };
+}
+
 /** Throws when git cannot read the repository, for Temporal to try again. */
 export async function readPipeline(
   deps: { readonly git: Git; readonly reposDir: string },
   request: PipelineRequest,
   signal: AbortSignal,
 ): Promise<PreparedPipeline> {
-  const gitDir = repositoryPath(deps.reposDir, request.orgId, request.projectId);
-  const run = (...args: readonly string[]) =>
-    deps.git.run([`--git-dir=${gitDir}`, ...args], { signal });
   const baseCommit = await readMainCommit(deps, request, signal);
-  // "<mode> <type> <object> <size>\t<path>", or nothing when the commit has no such file.
-  const entry = (await run('ls-tree', '--long', baseCommit, '--', pipelineSpecPath)).trim();
-  if (entry === '') {
-    return { kind: 'ready', baseCommit, stages: plannedStages(defaultPipeline) };
-  }
-  const [mode = '', , object = '', size = ''] = entry.split(/\s+/);
-  if (!mode.startsWith('100')) {
-    return invalid([{ path: '', message: 'It must be a file, not a folder or a link.' }]);
-  }
-  if (Number(size) > maxPipelineFileBytes) {
-    const limit = `A pipeline file must be at most ${String(maxPipelineFileBytes / 1024)} KiB.`;
-    return invalid([{ path: '', message: limit }]);
-  }
-  const pipeline = parsePipelineFile(await run('cat-file', 'blob', object));
-  return pipeline.ok
-    ? { kind: 'ready', baseCommit, stages: plannedStages(pipeline.value) }
-    : invalid(pipeline.error);
+  const at = await readPipelineAt(deps, request, baseCommit, signal);
+  return at.kind === 'invalid'
+    ? invalid(at.problems)
+    : { kind: 'ready', baseCommit, stages: plannedStages(at.pipeline) };
 }
