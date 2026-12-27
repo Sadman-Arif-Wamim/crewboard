@@ -10,6 +10,7 @@ import { createLogger } from '../logger.ts';
 import { OutputTail, runToEnd, startProgram } from '../programs.ts';
 import { cageProblems, readCage } from './cage-check.ts';
 import { parseMaxDiskBytes, totalOfDu, watchDisk } from './disk-watch.ts';
+import { killAll } from './kill-all.ts';
 import { createLauncher } from './launcher.ts';
 import { launcherPort, setupFolder } from './protocol.ts';
 
@@ -32,17 +33,6 @@ const env = {
   LANG: 'C.UTF-8',
 };
 const logger = createLogger({ level: 'info' });
-
-function killAll(): void {
-  try {
-    // Every process but this one and the container's first, in one call that no fork can outrun.
-    process.kill(-1, 'SIGKILL');
-  } catch (error) {
-    if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) {
-      throw error;
-    }
-  }
-}
 
 /** How many processes of the programs' user are alive; a dead one waiting to be reaped is not. */
 async function alive(): Promise<number> {
