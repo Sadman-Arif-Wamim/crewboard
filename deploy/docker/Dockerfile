@@ -73,6 +73,7 @@ COPY --from=server-deps /app/packages/app /app/packages/app
 COPY --from=server-deps /app/packages/db /app/packages/db
 COPY --from=server-deps /app/packages/telemetry /app/packages/telemetry
 COPY --from=server-deps /app/packages/git /app/packages/git
+COPY --from=server-deps /app/packages/pipeline-spec /app/packages/pipeline-spec
 COPY --from=server-deps /app/apps/server /app/apps/server
 COPY --from=web-build /app/apps/web/dist /app/apps/web/dist
 ENV CREWBOARD_WEB_ROOT=/app/apps/web/dist \

@@ -16,6 +16,7 @@ import {
   deleteExpiredIdempotencyRecords,
   pingDatabase,
   createProjectReader,
+  createProjectSummaryStore,
   createRunnerRegistry,
   createStageJobReader,
   createToolCallLog,
@@ -180,6 +181,7 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
         agentTools: {
           log: createToolCallLog({ pool: lazyPool, eventStore }),
           dependencyReader: createDependencyReader({ pool: lazyPool }),
+          summaryReader: createProjectSummaryStore({ pool: lazyPool }),
           logIn: (transaction) => toolCallLogIn(transaction, eventStore),
           artifactStoreIn: (transaction) => agentArtifactStoreIn(transaction, eventStore),
           reviewStoreIn: (transaction) => agentReviewStoreIn(transaction, eventStore),

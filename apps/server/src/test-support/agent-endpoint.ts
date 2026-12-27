@@ -7,6 +7,7 @@ import {
   type AgentReviewStore,
   type DependencyReader,
   type ProgressStore,
+  type ProjectSummaryReader,
   type StageJobReader,
   type StageJobStore,
   type TicketReader,
@@ -81,6 +82,7 @@ export interface AgentEndpointParts {
     };
     readonly tickets: TicketReader;
     readonly dependencies: DependencyReader;
+    readonly summaries: ProjectSummaryReader;
   };
   /** Replaces the run's own log of reads. */
   readonly log?: ToolCallLog;
@@ -144,6 +146,7 @@ export async function anAgentEndpoint(parts: AgentEndpointParts) {
         agentTools: {
           log: parts.log ?? run.tools.log,
           dependencyReader: run.dependencies,
+          summaryReader: run.summaries,
           logIn: () => run.tools.log,
           artifactStoreIn: () => run.tools.artifacts,
           reviewStoreIn: () => run.tools.reviews,
