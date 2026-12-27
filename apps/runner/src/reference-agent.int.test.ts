@@ -43,8 +43,10 @@ const modelName = 'example-model:7b';
 
 let root: string;
 let path: string;
-/** All that reached the server or the runner's log, but the pushed commit. */
+/** All that reached the server or the runner's log, but the pushed commit and `gatewayLog`. */
 let sent: string[];
+/** What the gateway logged. Only it may name an address: the operator needs it, the server does not. */
+let gatewayLog: string[];
 let toolCalls: { readonly name: string; readonly arguments: unknown }[];
 let toolsUrl: string;
 const closers: (() => Promise<unknown>)[] = [];
@@ -129,6 +131,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'crewboard-reference-int-'));
   path = join(root, 'workspace');
   sent = [];
+  gatewayLog = [];
   toolCalls = [];
   toolsUrl = `http://127.0.0.1:${String(portOf(await listening(aBoard())))}/mcp`;
 });
@@ -195,7 +198,7 @@ async function aProject(
 const place: ProgramPlace = {
   ...machinePlace({ host: process.env, unsafe: true }),
   openRun: async (engine, url, redact) => {
-    const log = { info: (details: object) => sent.push(JSON.stringify(details)) };
+    const log = { info: (details: object) => gatewayLog.push(JSON.stringify(details)) };
     const { allowHosts } = engine;
     const gateway = await openGateway({
       ...{ address: '127.0.0.1', tools: { url, redact }, allowHosts, log },
@@ -394,12 +397,12 @@ describe('a builder job of the reference agent', () => {
   }, 60_000);
 
   it.each([
-    ['answers an error', 'status-500', 'agent_failed', 'The model server answered 500.'],
-    ['closes the connection', 'closed', 'agent_failed', 'The model server'],
-    ['never answers', 'silence', 'agent_silent', 'The agent sent nothing for 3000 ms.'],
+    ['answers an error', 'status-500', 'agent_failed', 'The model server answered 500.', []],
+    ['closes the connection', 'closed', 'agent_failed', 'The model server', ['ECONNRESET']],
+    ['never answers', 'silence', 'agent_silent', 'The agent sent nothing for 3000 ms.', []],
   ])(
     'fails when the model’s server %s',
-    async (_what, fault, reason, message) => {
+    async (_what, fault, reason, message, logged) => {
       const model = await aModel('unusable', '--fault', fault);
       const options = { ...ollama(model), silenceTimeoutMs: 3_000 };
       const ended = await runJob(await aProject(helloProject, passes), options);
@@ -407,6 +410,10 @@ describe('a builder job of the reference agent', () => {
         result: { outcome: 'failed', reason, message: expect.stringContaining(message) as string },
       });
       expect(sent.join('\n')).not.toContain(model.host);
+      // The runner's own log says which address failed, and why.
+      expect(gatewayLog).toEqual(
+        logged.map((why) => JSON.stringify({ address: model.host, reason: why })),
+      );
     },
     60_000,
   );
@@ -416,7 +423,7 @@ describe('a builder job of the reference agent', () => {
     const ended = await runJob(await aProject(helloProject, passes), { allowHosts: [], env });
     expect(ended).toMatchObject({ result: { reason: 'engine_unavailable' } });
     expect(sent.join('\n')).toContain('MODEL_URL must be');
-    expect(sent.join('\n')).not.toContain('example-client-secret');
+    expect([...sent, ...gatewayLog].join('\n')).not.toContain('example-client-secret');
   }, 60_000);
 });
 
