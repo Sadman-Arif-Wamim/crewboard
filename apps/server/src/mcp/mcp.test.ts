@@ -41,10 +41,11 @@ describe('the MCP endpoint', () => {
   it.each([
     ['2026-07-28', { pin: '2026-07-28' }],
     ['an older revision', 'legacy'],
-  ] as const)('offers a client of %s the five tools and answers its calls', async (_name, mode) => {
+  ] as const)('offers a client of %s the six tools and answers its calls', async (_name, mode) => {
     const { connect, run, token } = await aSetup();
     const client = await connect(token, mode);
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
+      'get_project_summary',
       'get_ticket',
       'list_dependencies',
       'post_progress',

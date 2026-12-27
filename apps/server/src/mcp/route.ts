@@ -8,6 +8,7 @@ import { httpProblem, sendProblem, serverProblem } from '../http/problems.ts';
 import type { RateLimiter } from '../http/rate-limit.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
 import { registerAgentToolHandler } from '../http/write-registry.ts';
+import { registerProjectTool } from './project-tool.ts';
 import { registerReadTools } from './read-tools.ts';
 import { tokenRedactor } from './redact.ts';
 import { registerRefusedTools } from './refused-tools.ts';
@@ -64,6 +65,7 @@ function serveMcp(
   const handler = createMcpHandler(
     () => {
       const server = new McpServer({ name: 'crewboard', version: '0.0.0' });
+      registerProjectTool(server, deps, caller);
       registerReadTools(server, deps, caller);
       registerWriteTools(server, deps, caller);
       registerRefusedTools(server, deps, caller, request.body);
