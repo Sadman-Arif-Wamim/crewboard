@@ -40,6 +40,7 @@ ADR 0005 gives agents the board's tools over MCP, and ADR 0011 gives each run a 
 - The sender chooses the trace ID on an event, so it groups work and is no evidence of who did it. The actor is.
 - An agent that restarts its session within a lease, and repeats the same call with the same request ID and arguments, gets the first answer.
 - With several servers, a run's limit is per server.
+- Since [ADR 0055](0055-telling-agents-about-a-project.md) there is one more tool, `get_project_summary`.
 
 ## Alternatives considered
 
