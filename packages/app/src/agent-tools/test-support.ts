@@ -31,6 +31,7 @@ import { claimNextJob } from '../stage-jobs/stage-jobs.ts';
 import {
   createInMemoryProjectStore,
   createInMemoryStageJobs,
+  createInMemorySummaries,
   createInMemoryTicketReader,
   createInMemoryTickets,
   createRecordingTracer,
@@ -238,6 +239,7 @@ export async function anAgentRun(deps: {
     blocker,
     jobs,
     tools,
+    summaries: createInMemorySummaries(projects),
     tickets: createInMemoryTicketReader(projects, tickets),
     dependencies: createInMemoryDependencyReader(tickets),
   };

@@ -9,9 +9,12 @@ export type {
 } from './agent-tools/ports.ts';
 export {
   listAgentDependencies,
+  readAgentProjectSummary,
   readAgentTicket,
   type AgentReadDeps,
   type AgentReadFailure,
+  type AgentSummary,
+  type AgentSummaryDeps,
 } from './agent-tools/read-tools.ts';
 export { refuseAgentTool } from './agent-tools/refuse-tool.ts';
 export {
@@ -217,6 +220,12 @@ export {
   type RecordedProject,
 } from './projects/ports.ts';
 export {
+  readProjectSummary,
+  updateProjectSummary,
+  type UpdatedSummary,
+  type UpdateSummaryDeps,
+} from './projects/project-summary.ts';
+export {
   recordRepositoryReady,
   type RecordRepositoryReadyDeps,
   type RecordRepositoryReadyFailure,
@@ -229,6 +238,12 @@ export {
   type RecordedRepository,
   type RepositoryStore,
 } from './projects/repository-ports.ts';
+export type {
+  MadeSummary,
+  ProjectSummaryReader,
+  ProjectSummaryStore,
+  SummaryVersion,
+} from './projects/summary-ports.ts';
 export {
   approveRunnerPairing,
   claimRunnerPairing,
