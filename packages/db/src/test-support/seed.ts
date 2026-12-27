@@ -3,8 +3,10 @@
 import { createHash } from 'node:crypto';
 import {
   progressEntryBytes,
+  summaryFormat,
   type ImportFailureReason,
   type ProgressEntry,
+  type ProjectSummary,
 } from '@crewboard/domain';
 import {
   ArtifactId,
@@ -72,6 +74,7 @@ export async function aPopulatedOrganization(
     'INSERT INTO project_repositories (project_id, org_id, initial_commit, ready_at) VALUES ($1, $2, $3, now())',
     [projectId, orgId, '3b18e512dba79e4c8300dd08aeb37f8e728b8dad'],
   );
+  await aProjectSummary(owner, { orgId, projectId });
   // A project crewboard filled has no attempts; one is enough to show who may read them.
   await anImport(owner, ids, { orgId, projectId, requestedBy: userId, reason: 'damaged' });
   const [ticketId, blockerId] = [TicketId.generate(ids), TicketId.generate(ids)];
@@ -267,6 +270,59 @@ export async function aReadyProject(
     [projectId, orgId, exampleBaseCommit],
   );
   return projectId;
+}
+
+/** The project's summary; of the commit its repository began with, unless told otherwise. */
+export async function aProjectSummary(
+  owner: DatabasePool,
+  made: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly commit?: string;
+    readonly format?: number;
+  },
+): Promise<void> {
+  const summary: ProjectSummary = {
+    tree: { files: 1, folders: [], hidden: 0, unnamed: 0, isPartial: false },
+    ...{ languages: [], test: null, install: null, readme: null },
+    pipeline: { source: 'default', testCommands: [['npm', 'test']], isCut: false },
+  };
+  await owner.query(
+    `INSERT INTO project_summaries (org_id, project_id, commit, format, summary, made_at)
+     VALUES ($1, $2, $3, $4, $5, now())`,
+    [
+      ...[made.orgId, made.projectId, made.commit ?? exampleBaseCommit],
+      ...[made.format ?? summaryFormat, JSON.stringify(summary)],
+    ],
+  );
+}
+
+/** A decided merge of the ticket: into `mergeCommit`, or in conflict without one. */
+export async function aTicketMerge(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  merge: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly ticketId: TicketId;
+    readonly mergeCommit: string | null;
+    readonly decidedAtEpochMs: number;
+  },
+): Promise<void> {
+  await owner.query(
+    `INSERT INTO ticket_merges (
+       org_id, project_id, ticket_id, run_id, approved_commit, outcome, merge_commit, main_commit,
+       conflict_summary, decided_at
+     )
+     VALUES (
+       $1, $2, $3, $4, $5, CASE WHEN $6::text IS NULL THEN 'conflicted' ELSE 'merged' END, $6,
+       CASE WHEN $6::text IS NULL THEN $5 END, CASE WHEN $6::text IS NULL THEN 'Example.' END, $7
+     )`,
+    [
+      ...[merge.orgId, merge.projectId, merge.ticketId, RunId.generate(ids), exampleBaseCommit],
+      ...[merge.mergeCommit, new Date(merge.decidedAtEpochMs)],
+    ],
+  );
 }
 
 /** A draft ticket of the project, in the backend lane. */

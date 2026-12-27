@@ -102,6 +102,7 @@ describe('migrate against Postgres', () => {
       'plan_proposals',
       'project_imports',
       'project_repositories',
+      'project_summaries',
       'projects',
       'runner_pairings',
       'runners',
