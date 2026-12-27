@@ -224,6 +224,7 @@ describe('worker process', () => {
               'review-signaller',
               'planner-starter',
               'import-starter',
+              'summary-starter',
             ],
           },
         );

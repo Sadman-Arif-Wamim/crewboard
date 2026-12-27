@@ -8,10 +8,12 @@ import {
   createEventStore,
   createListenConnection,
   createPool,
+  createProjectSummaryStore,
   deliverOutboxBatch,
   outboxBacklog,
   outboxLagSeconds,
   runningImportIds,
+  staleProjectSummaries,
   startOutboxNotifications,
   waitForSafeDatabaseRole,
   type OutboxConsumer,
@@ -42,6 +44,7 @@ import {
   createRepositoryActivities,
   recordRepositoryInPostgres,
 } from './activities/repository-activities.ts';
+import { createSummaryActivities } from './activities/summary-activities.ts';
 import type { WorkerConfig } from './config.ts';
 import { startHealthServer, type HealthServer } from './health.ts';
 import { createLimiter } from './limiter.ts';
@@ -71,7 +74,9 @@ import { sweepImportFiles } from './repositories/import-sweep.ts';
 import { projectMain } from './repositories/merge-commit.ts';
 import { createGit } from '@crewboard/git';
 import { checkRepositoriesDir } from './repositories/repos-dir.ts';
+import { readSummary } from './repositories/read-summary.ts';
 import { repositoryProvisioner } from './repositories/repository-provisioner.ts';
+import { requestSummary, summaryStarter, sweepSummaries } from './repositories/summary-starter.ts';
 import { tracingClientInterceptors, workerTracing } from './tracing.ts';
 import { workflowSource } from './workflow-source.ts';
 
@@ -80,6 +85,11 @@ const closeMarginMs = 5_000;
 
 /** How many imports one worker prepares at once: each may use a core and disk for minutes. */
 const maxConcurrentImports = 2;
+
+/** How many summaries one worker makes at once. */
+const maxConcurrentSummaries = 2;
+/** For each git command of a summary: listing the largest repository allowed can take a while. */
+const summaryGitTimeoutMs = 120_000;
 
 const hourMs = 60 * 60 * 1_000;
 
@@ -267,6 +277,7 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     reviewSignaller({ client }),
     plannerStarter({ client, taskQueue }),
     importStarter({ client, taskQueue }),
+    summaryStarter({ client, taskQueue }),
   ];
   const dispatcherRuns = outboxConsumers.length > 0;
 
@@ -275,6 +286,11 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     reposDir: repositories.dir,
     maxBytes: imports.maxBytes,
     clone: { allowedHosts: imports.allowedHosts, network: internet },
+  };
+
+  const summaryDeps = {
+    git: createGit({ timeoutMs: summaryGitTimeoutMs, host: process.env }),
+    reposDir: repositories.dir,
   };
 
   let worker: Worker;
@@ -321,6 +337,14 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
           steps: importStepsInPostgres({ pool, eventStore, clock: systemClock, tracer }),
           limiter: createLimiter(maxConcurrentImports),
           timeoutMs: imports.timeoutMs,
+        }),
+        ...createSummaryActivities({
+          clock: systemClock,
+          tracer,
+          store: createProjectSummaryStore({ pool }),
+          readMain: (request, signal) => readMainCommit(summaryDeps, request, signal),
+          summarize: (request, commit, signal) => readSummary(summaryDeps, request, commit, signal),
+          limiter: createLimiter(maxConcurrentSummaries),
         }),
         ...createRepositoryActivities({
           createRepository: (request, signal) =>
@@ -448,6 +472,35 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     { name: 'import sweep', intervalMs: hourMs },
   );
 
+  // Every worker instance runs it; two that ask for the same summary only look at main once more.
+  const summarySweep = startPeriodic(
+    {
+      run: async (signal) => {
+        const asked = await sweepSummaries(
+          {
+            stalePage: (afterId, stop) =>
+              staleProjectSummaries(
+                pool,
+                { afterId, limit: 100 },
+                AbortSignal.any([stop, AbortSignal.timeout(30_000)]),
+              ),
+            makeOne: (project, stop) =>
+              client.withAbortSignal(stop, async () => {
+                await (await requestSummary({ client, taskQueue }, project)).result();
+              }),
+          },
+          signal,
+        );
+        if (asked > 0) {
+          logger.info({ projects: asked }, 'made missing and old repository summaries again');
+        }
+      },
+      sleep: (durationMs, signal) => sleep(durationMs, undefined, { signal }),
+      log: logger,
+    },
+    { name: 'summary sweep', intervalMs: hourMs },
+  );
+
   let shutdown: Promise<ShutdownOutcome> | undefined;
 
   function onSignal(signal: NodeJS.Signals): void {
@@ -457,7 +510,8 @@ export async function startWorker(config: WorkerConfig, telemetry: Telemetry): P
     logger.info({ signal }, 'shutting down');
     shutdown = shutDown(
       {
-        stopCleanups: () => Promise.all([progressRetention.stop(), importSweep.stop()]),
+        stopCleanups: () =>
+          Promise.all([progressRetention.stop(), importSweep.stop(), summarySweep.stop()]),
         stopNotifications: () => notifications?.stop() ?? Promise.resolve(),
         stopDispatcher: () => dispatcher?.stop() ?? Promise.resolve(),
         closeClient: () => clientConnection.close(),
