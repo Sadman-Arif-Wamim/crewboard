@@ -417,6 +417,40 @@ export {
   type ProjectKey,
   type ProjectName,
 } from './project/project.ts';
+export { randomBytes } from './identity/random-bytes.ts';
+export {
+  folderTreeDrawer,
+  type FolderTree,
+  type FolderTreeDrawer,
+  type ShownFolder,
+} from './project/folder-tree.ts';
+export { languageMeter, type LanguageMeter, type LanguageShare } from './project/languages.ts';
+export {
+  chooseReadme,
+  maxReadmeBytes,
+  maxSummaryBytes,
+  parseProjectSummary,
+  readmeStart,
+  summaryFormat,
+  summaryPipeline,
+  type ProjectSummary,
+  type SummaryPipeline,
+  type SummaryReadme,
+} from './project/project-summary.ts';
+export { testAdvice, type TestAdvice } from './project/test-advice.ts';
+export {
+  findInstallTool,
+  findTestCommand,
+  installCommands,
+  testCommandFiles,
+  testCommandTexts,
+  testCommands,
+  testTools,
+  type FoundTestCommand,
+  type InstallTool,
+  type TestTool,
+  type TopFiles,
+} from './project/test-command.ts';
 export {
   decideRepositoryReady,
   parseCommitId,
