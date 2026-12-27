@@ -10,6 +10,7 @@ import stageJobCompletedV1 from './golden-examples/stage_job.completed/v1.json' 
 import stageJobQueuedV1 from './golden-examples/stage_job.queued/v1.json' with { type: 'json' };
 import stageJobReleasedV1 from './golden-examples/stage_job.released/v1.json' with { type: 'json' };
 import toolCallDecidedV1 from './golden-examples/tool_call.decided/v1.json' with { type: 'json' };
+import toolCallDecidedV2 from './golden-examples/tool_call.decided/v2.json' with { type: 'json' };
 import { eventCatalogue } from './schemas.ts';
 import { exampleCatalogue } from './test-support.ts';
 
@@ -26,7 +27,7 @@ const catalogueFixtures: GoldenFixtures = {
   'stage_job.released': { 1: stageJobReleasedV1 },
   'stage_job.completed': { 1: stageJobCompletedV1 },
   'stage_job.abandoned': { 1: stageJobAbandonedV1 },
-  'tool_call.decided': { 1: toolCallDecidedV1 },
+  'tool_call.decided': { 1: toolCallDecidedV1, 2: toolCallDecidedV2 },
 };
 const exampleFixtures: GoldenFixtures = {
   'example.member_joined': { 1: exampleV1, 2: exampleV2 },

@@ -30,7 +30,7 @@ describe('toolCallDecided', () => {
     const { capability, clock, runIds } = aCapability();
     expect(toolCallDecided(capability, 'get_ticket', ok('anything'), clock)).toEqual({
       type: 'ToolCallDecided',
-      version: 2,
+      version: 3,
       occurredAtEpochMs: clock.nowEpochMs(),
       payload: { ...runIds, tool: 'get_ticket', decision: 'allowed', reason: null },
     });

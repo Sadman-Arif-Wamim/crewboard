@@ -149,26 +149,23 @@ const abandonedFields = {
   fencing_token: z.number().int().min(0),
   reason: z.enum(stageJobAbandonReasons),
 };
-const toolCallFields = {
-  tool: z.enum(agentTools),
+const decisionFields = {
   decision: z.enum(toolCallDecisions),
   reason: z.enum(toolCallRefusalReasons).nullable(),
 };
 /**
- * Version 1 of `tool_call.decided` knew only a ticket's tools, as they were then. Written out, not
- * read from a contract, so a new contract never changes what a stored event may hold.
+ * The tools that `tool_call.decided` could name in its versions 1 and 2. Written out, not read from
+ * the list of today's tools, so a new tool never changes what a stored event may hold.
  */
-const toolCallFieldsV1 = {
-  ...toolCallFields,
-  tool: z.enum([
-    'get_ticket',
-    'list_dependencies',
-    'post_progress',
-    'attach_artifact',
-    'request_review',
-    'ask_human',
-  ]),
-};
+const toolsV1 = [
+  'get_ticket',
+  'list_dependencies',
+  'post_progress',
+  'attach_artifact',
+  'request_review',
+  'ask_human',
+] as const;
+const toolsV2 = [...toolsV1, 'propose_plan'] as const;
 
 // `owner` is what sign-up stored before roles were admin and member (ADR 0041); those events stay.
 const membershipRole = z.enum(['owner', 'admin', 'member']);
@@ -312,11 +309,16 @@ export const eventCatalogue = {
     z.strictObject({ ...stageAttemptFields, ...abandonedFields }),
   ).next(ofTicketOrBrief({ ...attemptFields, ...abandonedFields }), (v1) => v1),
   // `reason` says why a refused call was refused, and is null for an allowed one. Version 2: a
-  // planner's run calls with a brief's IDs, and its tool may be `propose_plan`.
-  'tool_call.decided': eventType(z.strictObject({ ...agentFields, ...toolCallFieldsV1 })).next(
-    ofTicketOrBrief({ ...runFields, ...toolCallFields }),
-    (v1) => v1,
-  ),
+  // planner's run calls with a brief's IDs, and its tool may be `propose_plan`. Version 3: the tool
+  // may be `get_project_summary` (ADR 0055). The next new tool needs a version 4.
+  'tool_call.decided': eventType(
+    z.strictObject({ ...agentFields, ...decisionFields, tool: z.enum(toolsV1) }),
+  )
+    .next(ofTicketOrBrief({ ...runFields, ...decisionFields, tool: z.enum(toolsV2) }), (v1) => v1)
+    .next(
+      ofTicketOrBrief({ ...runFields, ...decisionFields, tool: z.enum(agentTools) }),
+      (v2) => v2,
+    ),
   'artifact.attached': eventType(z.strictObject({ ...agentFields, artifact_id: id(ArtifactId) })),
   'review.requested': eventType(z.strictObject(agentFields)),
   // A brief's words and its plans stay in their rows; events hold IDs only (ADR 0037).
