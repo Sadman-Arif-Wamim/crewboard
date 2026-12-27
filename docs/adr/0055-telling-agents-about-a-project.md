@@ -31,7 +31,7 @@ Everything there is to tell comes from the repository. It is untrusted, and may 
 
 Folders are chosen level by level, and parents take turns, so one folder with thousands of subfolders leaves room for the others. Folders that hold only one more, such as `src/main/java`, are shown as one.
 
-**Untrusted text stays marked.** A folder whose name holds a line break, a control character or bytes that are not UTF-8 is counted and never named. Links are not followed. The README loses its control characters and text-direction marks.
+**Untrusted text stays marked.** A folder whose name holds a line break, a control character or bytes that are not UTF-8 is counted and never named. Links are not followed. The README loses what a person does not see where it is shown: control and text-direction marks, hidden characters such as tag letters, and HTML comments. A model reads all of those, so they are a way to give agents instructions that no reviewer notices. The file in the run's folder still has them.
 
 **The test command is one of ours.** The files at the top of the project choose from a fixed list, such as `pnpm test` or `cargo test`. No text of a script is passed on. It is a hint: the pipeline decides what runs.
 

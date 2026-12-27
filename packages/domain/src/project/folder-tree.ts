@@ -12,8 +12,11 @@ export const maxShownSubfolders = 50;
 export const maxTreeDepth = 12;
 const maxNameBytes = 255;
 
-/** Control and formatting characters, and what bytes that are not UTF-8 are read as. */
-const unusual = /[\p{C}\p{Zl}\p{Zp}\uFFFD]/u;
+/**
+ * Control, formatting and hidden characters, and what bytes that are not UTF-8 are read as. The two
+ * selectors that emoji are written with are not hidden.
+ */
+const unusual = /[\p{C}\p{Zl}\p{Zp}\uFFFD]|(?!\ufe0e|\ufe0f)\p{Default_Ignorable_Code_Point}/u;
 
 export interface ShownFolder {
   /** From the project's top, with forward slashes and without one at its end. */

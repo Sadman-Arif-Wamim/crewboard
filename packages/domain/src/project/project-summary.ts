@@ -81,8 +81,29 @@ export function parseProjectSummary(input: unknown): ProjectSummary | undefined 
   return summarySchema.safeParse(input).data;
 }
 
-/** Characters that a terminal or a reader would act on rather than show; tabs and lines stay. */
-const invisible = /(?![\n\t])\p{Cc}|[\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+/**
+ * Characters that a person does not see: controls, text direction marks, and those that Unicode has
+ * programs ignore. A model reads them all the same, and some spell out whole sentences. Lines and
+ * tabs stay, and so do the joiners and the two selectors that emoji and some scripts are written with.
+ */
+const invisible =
+  /(?![\n\t])\p{Cc}|(?!\u200c|\u200d|\ufe0e|\ufe0f)\p{Default_Ignorable_Code_Point}|[\ufff9-\ufffb]/gu;
+
+/** The text without its HTML comments, which nobody sees where a README is shown. */
+function withoutComments(text: string): string {
+  let shown = '';
+  let from = 0;
+  for (let at = text.indexOf('<!--'); at !== -1; at = text.indexOf('<!--', from)) {
+    shown += text.slice(from, at);
+    const end = text.indexOf('-->', at + 4);
+    if (end === -1) {
+      // It hides the rest of the page.
+      return shown;
+    }
+    from = end + 3;
+  }
+  return shown + text.slice(from);
+}
 
 /** The pipeline's test commands, each once, as far as there is room for them. */
 export function summaryPipeline(
@@ -140,8 +161,7 @@ export function readmeStart(file: string, text: string | undefined): SummaryRead
   if (text.startsWith('version https://git-lfs.github.com/spec/')) {
     return { kind: 'omitted', file, reason: 'git_lfs' };
   }
-  const plain = text
-    .replace(/^\uFEFF/, '')
+  const plain = withoutComments(text)
     .replaceAll(/\r\n?|[\u2028\u2029]/g, '\n')
     .replaceAll(invisible, '')
     .trim();

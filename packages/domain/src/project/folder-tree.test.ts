@@ -97,6 +97,7 @@ describe('folderTreeDrawer', () => {
     ['a control character', 'bad\u001b[2J'],
     ['a text direction mark', 'bad\u202egnp'],
     ['a line separator', 'bad\u2028name'],
+    ['a hidden character', 'bad\u{e0100}name'],
     ['bytes that are not UTF-8', 'bad\uFFFD'],
     ['a very long name', 'x'.repeat(256)],
   ])('counts a folder with %s, and never names it', (_what, name) => {
