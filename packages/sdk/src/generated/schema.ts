@@ -1373,6 +1373,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/orgs/{org_id}/projects/{project_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describes what the project’s main holds, and whether its pipeline runs its tests
+         * @description crewboard reads main after each change, so for a moment this may describe the commit before.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: {
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            summary: {
+                                files: number;
+                                is_partial: boolean;
+                                folders: {
+                                    path: string;
+                                    files: number;
+                                    hidden: number;
+                                }[];
+                                hidden_folders: number;
+                                unnamed_folders: number;
+                                languages: {
+                                    name: string;
+                                    percent: number;
+                                }[];
+                                found_test: {
+                                    command: string[];
+                                    told_by: string;
+                                } | null;
+                                found_install: string[] | null;
+                                pipeline: {
+                                    /** @enum {string} */
+                                    source: "default" | "file" | "invalid";
+                                    test_commands: string[][];
+                                    is_cut: boolean;
+                                };
+                                readme: {
+                                    file: string;
+                                    text: string | null;
+                                    is_cut: boolean;
+                                    left_out: ("link" | "git_lfs" | "not_text" | "too_large" | "empty") | null;
+                                } | null;
+                                commit: string;
+                            } | null;
+                            test_advice: {
+                                /** @enum {string} */
+                                kind: "none" | "add_pipeline" | "pipeline_differs" | "no_tests_found" | "invalid_pipeline";
+                                pipeline_file: {
+                                    path: string;
+                                    text: string;
+                                } | null;
+                            };
+                        };
+                    };
+                };
+                /** @description Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the organization */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no project with that ID */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/orgs/{org_id}/projects/{project_id}/imports/bundle": {
         parameters: {
             query?: never;

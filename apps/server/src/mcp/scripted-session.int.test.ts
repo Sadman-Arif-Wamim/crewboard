@@ -8,6 +8,7 @@ import {
   agentArtifactStoreIn,
   agentReviewStoreIn,
   createDependencyReader,
+  createProjectSummaryStore,
   createEventStore,
   createIdempotentWrites,
   createIdentityStore,
@@ -129,6 +130,7 @@ beforeAll(async () => {
         agentTools: {
           log: createToolCallLog({ pool: app, eventStore }),
           dependencyReader: createDependencyReader({ pool: app }),
+          summaryReader: createProjectSummaryStore({ pool: app }),
           logIn: (transaction) => toolCallLogIn(transaction, eventStore),
           artifactStoreIn: (transaction) => agentArtifactStoreIn(transaction, eventStore),
           reviewStoreIn: (transaction) => agentReviewStoreIn(transaction, eventStore),

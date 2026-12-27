@@ -126,6 +126,9 @@ importers:
       '@crewboard/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@crewboard/pipeline-spec':
+        specifier: workspace:*
+        version: link:../../packages/pipeline-spec
       '@crewboard/role-contracts':
         specifier: workspace:*
         version: link:../../packages/role-contracts

@@ -230,6 +230,7 @@ export function unavailableStageJobDeps(): StageJobRouteConfig {
     agentTools: {
       log: { record: unavailable },
       dependencyReader: { dependenciesOf: unavailable },
+      summaryReader: { summaryOf: unavailable },
       logIn: () => ({ record: unavailable }),
       artifactStoreIn: () => ({ countOf: unavailable, add: unavailable }),
       reviewStoreIn: () => ({ isRequested: unavailable, add: unavailable }),

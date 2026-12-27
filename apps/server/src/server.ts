@@ -32,6 +32,7 @@ import { registerReviewRoutes } from './routes/reviews.ts';
 import { registerRunnerRoutes, type RunnerDeps } from './routes/runners.ts';
 import { registerRunRoutes } from './routes/runs.ts';
 import { registerStageJobRoutes, type StageJobRouteConfig } from './routes/stage-jobs.ts';
+import { registerProjectSummaryRoute } from './routes/project-summary.ts';
 import { registerSeedRoutes } from './routes/seeds.ts';
 import { registerTicketBlockerRoutes } from './routes/ticket-blockers.ts';
 import { registerTicketHistoryRoutes } from './routes/ticket-history.ts';
@@ -147,6 +148,10 @@ export async function buildServer(
     traceId: deps.auth.traceId,
   };
   registerProjectRoutes(app, { ...deps.projects, ...routeDeps });
+  registerProjectSummaryRoute(app, {
+    ...routeDeps,
+    summaryReader: deps.stageJobs.agentTools.summaryReader,
+  });
   await registerImportRoutes(app, { ...deps.projects, ...routeDeps });
   registerExportRoutes(app, {
     ...deps.projects,
@@ -182,6 +187,7 @@ export async function buildServer(
   registerMcpRoute(app, {
     ...deps.stageJobs.agentTools,
     ...routeDeps,
+    random: deps.auth.random,
     idempotentWrites: deps.auth.idempotentWrites,
     ticketReader: deps.tickets.ticketReader,
     stageJobReader: deps.stageJobs.stageJobReader,

@@ -6,6 +6,7 @@ import type {
   BriefStore,
   DependencyReader,
   ProgressStore,
+  ProjectSummaryReader,
   StageJobReader,
   StageJobStore,
   TicketReader,
@@ -14,7 +15,7 @@ import type {
 } from '@crewboard/app';
 import type { IdempotentWrites, OrgTransaction } from '@crewboard/db';
 import type { AgentTool, RunCapability } from '@crewboard/domain';
-import type { Clock, DomainError, IdGenerator, Result } from '@crewboard/kernel';
+import type { Clock, DomainError, IdGenerator, Random, Result } from '@crewboard/kernel';
 import { createUseCaseTracer, inRemoteTrace } from '@crewboard/telemetry';
 import type { CallToolResult, ServerContext } from '@modelcontextprotocol/server';
 
@@ -23,6 +24,7 @@ export interface AgentToolConfig {
   /** Records the decision on a call that only reads, in a transaction of its own. */
   readonly log: ToolCallLog;
   readonly dependencyReader: DependencyReader;
+  readonly summaryReader: ProjectSummaryReader;
   readonly logIn: (transaction: OrgTransaction) => ToolCallLog;
   readonly artifactStoreIn: (transaction: OrgTransaction) => AgentArtifactStore;
   readonly reviewStoreIn: (transaction: OrgTransaction) => AgentReviewStore;
@@ -33,6 +35,7 @@ export interface AgentToolConfig {
 export interface AgentToolDeps extends AgentToolConfig {
   readonly clock: Clock;
   readonly ids: IdGenerator;
+  readonly random: Random;
   readonly tracer: Tracer;
   /** The trace ID to record on events, read inside the call's trace. */
   readonly traceId: () => string;
