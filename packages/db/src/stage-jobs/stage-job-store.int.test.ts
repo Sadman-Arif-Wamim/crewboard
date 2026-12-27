@@ -194,7 +194,7 @@ describe('claiming', () => {
       oldest,
       signal,
     );
-    expect(stored).toMatchObject({ contractVersion: 1 });
+    expect(stored).toMatchObject({ contractVersion: 2 });
     const [event] = await eventsOf(org.orgId);
     expect(event).toMatchObject({
       type: 'stage_job.claimed',
@@ -383,7 +383,7 @@ describe('claiming by role and engine', () => {
     expect(await claim(org.orgId, org.alice)).toEqual({ kind: 'none' });
     expect(await claim(org.orgId, org.bob, bothEngines)).toMatchObject({
       engine: 'alt-sim',
-      job: { id: build, role: 'builder', engine: 'alt-sim', contractVersion: 1 },
+      job: { id: build, role: 'builder', engine: 'alt-sim', contractVersion: 2 },
     });
     expect((await eventsOf(org.orgId)).at(-1)).toMatchObject({
       type: 'stage_job.claimed',

@@ -379,7 +379,7 @@ describe('POST /v1/orgs/{org_id}/stage-jobs/claim', () => {
         attempt: 1,
         engine: 'sim',
         contract: {
-          version: 1,
+          version: 2,
           instructions: currentContract('builder').instructions,
           permissions: { change_files: true, run_commands: false, use_network: false },
         },

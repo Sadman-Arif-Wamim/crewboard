@@ -240,7 +240,7 @@ describe('GET /v1/orgs/{org_id}/runs/{run_id}', () => {
           trace_url: `http://localhost:16686/trace/${traceId}`,
           runner: { id: runnerId, name: '<b>runner</b>' },
           engine: 'sim',
-          contract_version: 1,
+          contract_version: 2,
           limits: { time_minutes: 60, steps: 300, output_mib: 64 },
           leased_at: new Date(clock.nowEpochMs()).toISOString(),
           lease_expires_at: new Date(leased.lease.expiresAtEpochMs).toISOString(),
