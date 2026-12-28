@@ -94,6 +94,7 @@ describe('findTestCommand', () => {
     ['composer', 'composer.json', '{"scripts":{"test":"example"}}'],
     ['composer', 'composer.json', '{"scripts":{"test":["@clear","example"]}}'],
     ['phpunit', 'phpunit.xml', ''],
+    ['phpunit', 'phpunit.dist.xml', ''],
     ['phpunit', 'phpunit.xml.dist', ''],
   ])('finds %s by %s', (tool, file, text) => {
     expect(found({ [file]: text })).toEqual({ tool, file });
