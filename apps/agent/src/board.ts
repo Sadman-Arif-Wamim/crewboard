@@ -9,13 +9,16 @@ type HttpMcpServer = Extract<McpServer, { type: 'http' }>;
 const callTimeoutMs = 30_000;
 
 export type ToolAnswer =
-  | { readonly kind: 'done' }
+  /** `content` is the tool's structured answer, if it gives one. */
+  | { readonly kind: 'done'; readonly content: unknown }
   /** The board's own words, which start with a code, such as `InvalidPlan: …`. */
   | { readonly kind: 'refused'; readonly text: string }
   /** The board does not list the tool for this run. */
   | { readonly kind: 'missing' };
 
 export interface Board {
+  /** Whether the board lists the tool for this run. */
+  offers(tool: string, signal: AbortSignal): Promise<boolean>;
   call(
     tool: string,
     args: Readonly<Record<string, unknown>>,
@@ -43,7 +46,7 @@ export function traceMetaOf(
   );
 }
 
-/** Connects at the first call, and keeps the connection. */
+/** Connects when it is first needed, and keeps the connection. After a failure the next call tries again. */
 export function createBoard(
   server: HttpMcpServer,
   info: { readonly name: string; readonly version: string },
@@ -54,22 +57,30 @@ export function createBoard(
   async function connect(signal: AbortSignal) {
     const client = new Client({ ...info }, { versionNegotiation: { mode: 'auto' } });
     const options = { signal, timeout: callTimeoutMs };
-    await client.connect(
-      new StreamableHTTPClientTransport(new URL(server.url), {
-        requestInit: {
-          headers: Object.fromEntries(server.headers.map(({ name, value }) => [name, value])),
-        },
-      }),
-      options,
-    );
-    const { tools } = await client.listTools({ _meta: { ...meta } }, options);
-    return { client, tools: new Set(tools.map(({ name }) => name)) };
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(server.url), {
+          requestInit: {
+            headers: Object.fromEntries(server.headers.map(({ name, value }) => [name, value])),
+          },
+        }),
+        options,
+      );
+      const { tools } = await client.listTools({ _meta: { ...meta } }, options);
+      return { client, tools: new Set(tools.map(({ name }) => name)) };
+    } catch (error) {
+      connected = undefined;
+      await client.close().catch(() => undefined);
+      throw error;
+    }
   }
 
+  const connection = (signal: AbortSignal) => (connected ??= connect(signal));
+
   return {
+    offers: async (tool, signal) => (await connection(signal)).tools.has(tool),
     call: async (tool, args, signal) => {
-      connected ??= connect(signal);
-      const { client, tools } = await connected;
+      const { client, tools } = await connection(signal);
       if (!tools.has(tool)) {
         return { kind: 'missing' };
       }
@@ -78,7 +89,7 @@ export function createBoard(
         { signal, timeout: callTimeoutMs },
       );
       if (result.isError !== true) {
-        return { kind: 'done' };
+        return { kind: 'done', content: result.structuredContent };
       }
       const text = result.content
         .flatMap((block) => (block.type === 'text' ? [block.text] : []))
