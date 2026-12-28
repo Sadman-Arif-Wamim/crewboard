@@ -45,8 +45,12 @@ function shownFolders(
   return new Map(shown.sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
-/** A folder as the list has it, also when the model left out the slash at its end. */
-const withSlash = (folder: string) => (folder.endsWith('/') ? folder : `${folder}/`);
+/** A folder as the list has it, also when the model copied its number or left out the last slash. */
+function folderOf(reply: string): string {
+  // Only behind a slash, since a folder's own name may end like that too.
+  const folder = reply.replace(/(?<=\/) \(\d+\)$/, '');
+  return folder.endsWith('/') ? folder : `${folder}/`;
+}
 
 /**
  * Has the model pick the folders to list files from. None when there is no summary, nothing to pick
@@ -78,12 +82,12 @@ export async function chooseFolders(
     ...{ name: 'choose_folders', title: 'Choose the folders to look in', schema: foldersSchema },
     text: textWith([...shown.values()]),
     check: ({ folders }) => {
-      const at = folders.findIndex((folder) => !shown.has(withSlash(folder)));
+      const at = folders.findIndex((folder) => !shown.has(folderOf(folder)));
       return at === -1 ? undefined : `"folders.${String(at)}" is not a folder from the list.`;
     },
   });
   if (chosen.ok) {
-    return ok([...new Set(chosen.value.folders.map(withSlash))]);
+    return ok([...new Set(chosen.value.folders.map(folderOf))]);
   }
   // The question is there to help. A model that cannot answer it still gets the usual one.
   return chosen.error.code === 'InvalidReply' ? ok([]) : chosen;

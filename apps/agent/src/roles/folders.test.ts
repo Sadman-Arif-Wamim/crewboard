@@ -74,6 +74,17 @@ describe('choosing files in a project with more than can be listed', () => {
     expect(questions[3]?.text).toContain('src/a.js');
   });
 
+  it('takes a folder with the number that the list has behind it', async () => {
+    const some = { 'src (2)/a.js': 'a\n', 'src/b.js': 'b\n' };
+    const { deps, questions } = aRun(
+      [{ folders: ['src/ (1)', 'src (2)'] }, { files: ['src/b.js'] }],
+      aWorkspace(some, [], listed),
+      { folders: [folder('src/'), folder('src (2)/')] },
+    );
+    expect(await chooseFiles(deps, 'to plan')).toEqual(ok(['src/b.js']));
+    expect(questions[1]?.text).toContain(block('files', 'src/b.js\nsrc (2)/a.js'));
+  });
+
   it.each([
     ['picks no folder', [{ folders: [] }]],
     ['gives no usable reply', [null, null, null]],
