@@ -442,6 +442,7 @@ export {
   findInstallTool,
   findTestCommand,
   installCommands,
+  testCommandFileOf,
   testCommandFiles,
   testCommandTexts,
   testCommands,
