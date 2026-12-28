@@ -84,6 +84,8 @@ Use the same PowerShell window: the two variables set above say which model the 
 
 You approve the plan and each change, as always. [ADR 0048](adr/0048-planner-and-qa-with-small-models) says what the QA role's check is worth with a small model, which is less than a person's review.
 
+In a project with more than 400 files, the model first picks the folders to look in. A ticket or brief that names its files or folders makes that easier for a small model.
+
 To use another model, pull it, change `MODEL_NAME` in `deploy/compose/ollama/engines.ollama.json` or `engines.host.docker.internal.json`, and run `docker compose --profile runner restart runner`. The other settings are in `deploy/compose/README.md`.
 
 To stop, and to delete the models that Compose holds:
