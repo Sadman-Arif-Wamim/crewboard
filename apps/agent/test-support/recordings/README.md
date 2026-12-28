@@ -5,6 +5,7 @@ Each file holds the requests that one run of the reference agent sends to its mo
 | File                 | Origin      | What it is for                                                                     |
 | -------------------- | ----------- | ---------------------------------------------------------------------------------- |
 | `brief.json`         | handwritten | Plans a brief, builds its ticket and corrects the build, also in the Compose stack |
+| `many-files.json`    | handwritten | Finds, builds and checks a file in a project with more files than can be listed    |
 | `misled.json`        | handwritten | A model that obeys a hostile project                                               |
 | `plan-misled.json`   | handwritten | A planner that obeys a hostile project                                             |
 | `plan-retries.json`  | handwritten | Plans that break the board's rules, then one that is fine                          |
