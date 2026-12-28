@@ -3,6 +3,7 @@ import {
   findInstallTool,
   findTestCommand,
   installCommands,
+  testCommandFileOf,
   testCommandFiles,
   testCommands,
   testTools,
@@ -12,7 +13,10 @@ const marker = 'example-marker-in-a-script';
 
 /** The files at a project's top, each with its text. */
 const found = (files: Readonly<Record<string, string>>) =>
-  findTestCommand({ names: new Set(Object.keys(files)), texts: new Map(Object.entries(files)) });
+  findTestCommand({
+    names: new Set(Object.keys(files).map((name) => testCommandFileOf(name) ?? name)),
+    texts: new Map(Object.entries(files)),
+  });
 
 const aPackage = (test: unknown, more: object = {}) =>
   JSON.stringify({ name: 'example', scripts: { build: 'x', test }, ...more });
@@ -87,6 +91,10 @@ describe('findTestCommand', () => {
     ['pytest', 'tox.ini', '[pytest]'],
     ['maven', 'pom.xml', ''],
     ['gradle', 'gradlew', ''],
+    ['composer', 'composer.json', '{"scripts":{"test":"example"}}'],
+    ['composer', 'composer.json', '{"scripts":{"test":["@clear","example"]}}'],
+    ['phpunit', 'phpunit.xml', ''],
+    ['phpunit', 'phpunit.xml.dist', ''],
   ])('finds %s by %s', (tool, file, text) => {
     expect(found({ [file]: text })).toEqual({ tool, file });
     expect(testCommandFiles.has(file)).toBe(true);
@@ -97,6 +105,49 @@ describe('findTestCommand', () => {
       found({ 'pyproject.toml': '[project]\nname = "pytest"', 'tox.ini': '' }),
     ).toBeUndefined();
     expect(found({})).toBeUndefined();
+  });
+
+  it.each([
+    ['Example.sln', '*.sln'],
+    ['Example.slnx', '*.slnx'],
+    ['Example.App.csproj', '*.csproj'],
+    ['Example.fsproj', '*.fsproj'],
+  ])('finds dotnet by %s, and does not pass its name on', (name, file) => {
+    expect(found({ [name]: '' })).toEqual({ tool: 'dotnet', file });
+    expect(testCommandFiles.has(file)).toBe(true);
+  });
+
+  it('takes only .NET’s own endings for .NET, and not an ending alone', () => {
+    for (const name of [
+      '.sln',
+      'sln',
+      'Example.sln.md',
+      'Example.vcxproj',
+      'Example.csproj.user',
+    ]) {
+      expect(testCommandFileOf(name)).toBeUndefined();
+    }
+    expect(found({ '.csproj': '', 'Example.slnf': '' })).toBeUndefined();
+  });
+
+  it.each([
+    ['no scripts', '{"require":{}}'],
+    ['an empty script', '{"scripts":{"test":" "}}'],
+    ['an empty list', '{"scripts":{"test":[]}}'],
+    ['a script that is no text', '{"scripts":{"test":{"run":"x"}}}'],
+    ['a file that is not JSON', '{"scripts":'],
+  ])('goes by PHPUnit’s settings after a composer.json with %s', (_what, text) => {
+    expect(found({ 'composer.json': text })).toBeUndefined();
+    const file = 'phpunit.xml.dist';
+    expect(found({ 'composer.json': text, [file]: '' })).toEqual({ tool: 'phpunit', file });
+  });
+
+  it('prefers Composer’s script to PHPUnit, and phpunit.xml to what it overrides', () => {
+    const files = { 'phpunit.xml.dist': '', 'phpunit.xml': '' };
+    expect(found(files)?.file).toBe('phpunit.xml');
+    const script = JSON.stringify({ scripts: { test: marker } });
+    const answer = found({ ...files, 'composer.json': script });
+    expect(answer).toEqual({ tool: 'composer', file: 'composer.json' });
   });
 
   it('prefers a script to a Makefile, and a Makefile to the rest', () => {
@@ -112,7 +163,7 @@ describe('findTestCommand', () => {
   });
 
   it('names programs that a runner finds by name', () => {
-    expect(testTools).toHaveLength(10);
+    expect(testTools).toHaveLength(13);
     for (const [program] of [...Object.values(testCommands), ...Object.values(installCommands)]) {
       expect(program).toMatch(/^[a-z]+$/);
     }
