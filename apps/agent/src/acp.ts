@@ -25,9 +25,10 @@ import { runBuilder } from './roles/builder.ts';
 import { runPlanner, type Proposed } from './roles/planner.ts';
 import { runQa } from './roles/qa.ts';
 import type { TicketDeps } from './roles/role.ts';
+import { summaryFolders, summaryTool } from './summary.ts';
 import { openWorkspace, type AcpFiles } from './workspace.ts';
 
-export const agentInfo = { name: 'crewboard-agent', version: '0.2.0' } as const;
+export const agentInfo = { name: 'crewboard-agent', version: '0.3.0' } as const;
 
 /** How often a reply that is still arriving is shown, so that the runner sees a live agent. */
 const beatMs = 30_000;
@@ -201,6 +202,19 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
         async () => board?.call(tool, args, signal),
         (answer) => answer?.kind === 'done',
       );
+    /** What `work` with the board comes to, or `otherwise` when the board could not be reached. */
+    async function reached<T>(work: () => Promise<T>, otherwise: T): Promise<T> {
+      try {
+        return await work();
+      } catch (error) {
+        signal.throwIfAborted();
+        // The run's own step limit, which ends it here as anywhere.
+        if (error instanceof RequestError) {
+          throw error;
+        }
+        return otherwise;
+      }
+    }
     try {
       const shared = {
         ...{ prompt, markerId: newMarkerId(), limits },
@@ -210,23 +224,25 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
           begin: (title) => begin(title, 'think'),
         }),
         workspace: await openWorkspace(session.cwd, files, limits),
+        summaryFolders: () =>
+          reached(async () => {
+            // Not even shown as a step to a run whose contract is older than the tool.
+            if ((await board?.offers(summaryTool, signal)) !== true) {
+              return undefined;
+            }
+            const answer = await callBoard(summaryTool, {});
+            return answer?.kind === 'done' ? summaryFolders(answer.content) : undefined;
+          }, undefined),
         say: (text: string) =>
           update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }),
       };
       if (stage === 'plan') {
         return await runPlanner({
           ...shared,
-          propose: async (plan) => {
-            try {
-              return proposedOf(await callBoard('propose_plan', plan));
-            } catch (error) {
-              signal.throwIfAborted();
-              if (error instanceof RequestError) {
-                throw error;
-              }
-              return { kind: 'failed', message: 'The board could not be reached with the plan.' };
-            }
-          },
+          propose: (plan) =>
+            reached<Proposed>(async () => proposedOf(await callBoard('propose_plan', plan)), {
+              ...{ kind: 'failed', message: 'The board could not be reached with the plan.' },
+            }),
         });
       }
       const deps: TicketDeps = {
@@ -236,18 +252,11 @@ export function createReferenceAgent(options: ReferenceAgentOptions): AgentApp {
             sessionUpdate: 'plan',
             entries: entries.map((entry) => ({ ...entry, priority: 'medium' })),
           }),
-        callTool: async (tool, args) => {
-          try {
+        // These tools only tell people about the work, so the work goes on without them.
+        callTool: (tool, args) =>
+          reached(async () => {
             await callBoard(tool, args);
-          } catch (error) {
-            signal.throwIfAborted();
-            // The run's own step limit, which ends it here as anywhere.
-            if (error instanceof RequestError) {
-              throw error;
-            }
-            // These tools only tell people about the work, so the work goes on without them.
-          }
-        },
+          }, undefined),
       };
       if (stage === 'build') {
         return await runBuilder(deps);

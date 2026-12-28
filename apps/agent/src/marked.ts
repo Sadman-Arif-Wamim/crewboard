@@ -8,6 +8,10 @@ export function newMarkerId(): string {
   return randomBytes(16).toString('hex');
 }
 
-export function marked(tag: 'files' | 'file' | 'plan', id: string, text: string): string {
+export function marked(
+  tag: 'folders' | 'files' | 'file' | 'plan',
+  id: string,
+  text: string,
+): string {
   return `<${tag}-${id}>\n${text}\n</${tag}-${id}>`;
 }

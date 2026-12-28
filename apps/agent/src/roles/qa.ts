@@ -23,8 +23,9 @@ export async function runQa(deps: QaDeps): Promise<Result<void, RunFailure>> {
     }
     names = chosen.value;
   } else {
-    // Only what this run listed itself: the names are the work's, and so not to be trusted.
-    names = changed.names.filter((name) => workspace.names.includes(name));
+    // Only what is a file of the workspace's own: the names are the work's, and not to be trusted.
+    // Each one read is a step, and the other half of them is for the check and its corrections.
+    names = (await workspace.admit(changed.names)).slice(0, Math.floor(limits.calls / 2));
   }
   const text = [
     deps.prompt,
