@@ -128,6 +128,29 @@ describe('readSummary', { timeout: 20_000 }, () => {
     expect((await summaryOf({ 'README.md': module })).readme).toBeNull();
   });
 
+  it('tells .NET by the ending of a file, and does not repeat its name', async () => {
+    const link = { mode: '120000', text: 'elsewhere' } as const;
+    const dotnet = await summaryOf({
+      'A.csproj': link,
+      'Example-marker.csproj': '',
+      'Z.csproj': link,
+    });
+    expect(dotnet.test).toEqual({ tool: 'dotnet', file: '*.csproj' });
+    expect(JSON.stringify(dotnet)).not.toContain('marker');
+  });
+
+  it('tells PHP by Composer’s script, and else by PHPUnit’s settings', async () => {
+    expect((await summaryOf({ 'phpunit.xml.dist': '' })).test?.tool).toBe('phpunit');
+    const php = await summaryOf({ 'composer.json': testScript });
+    expect(php.test).toEqual({ tool: 'composer', file: 'composer.json' });
+    expect(JSON.stringify(php)).not.toContain('example-marker');
+  });
+
+  it('finds no .NET in a link', async () => {
+    const link = { mode: '120000', text: 'elsewhere' } as const;
+    expect((await summaryOf({ 'Example.sln': link })).test).toBeNull();
+  });
+
   it('shows no README that is large, or no text', async () => {
     const reasonOf = async (text: string | Buffer) => (await summaryOf({ README: text })).readme;
     expect(await reasonOf('x'.repeat(1024 * 1024 + 1))).toMatchObject({ reason: 'too_large' });
