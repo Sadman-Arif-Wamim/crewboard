@@ -13,7 +13,7 @@ import { installTools, testTools } from './test-command.ts';
  * either: the worker then makes every project's summary again, and until then no reader takes an
  * older one for a new one.
  */
-export const summaryFormat = 1;
+export const summaryFormat = 2;
 
 /** The most a summary may take as JSON. The parts below keep it under this. */
 export const maxSummaryBytes = 16 * 1024;

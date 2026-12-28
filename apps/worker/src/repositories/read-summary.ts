@@ -9,7 +9,7 @@ import {
   languageMeter,
   readmeStart,
   summaryPipeline,
-  testCommandFiles,
+  testCommandFileOf,
   testCommandTexts,
   type CommitId,
   type ProjectSummary,
@@ -40,7 +40,7 @@ const maxEntryBytes = 8 * 1024;
 const maxReadmeFileBytes = 1024 * 1024;
 const maxOtherFileBytes = 256 * 1024;
 
-/** A file at the project's top. */
+/** A file at the project's top, kept under its name or, for .NET's files, under `*.sln` and such. */
 interface TopFile {
   readonly mode: string;
   readonly object: string;
@@ -80,8 +80,13 @@ async function readListing(
     if (mode.startsWith('100')) {
       languages.add(path, bytes);
     }
-    if (!path.includes('/') && (testCommandFiles.has(path) || looksLikeReadme(path))) {
-      top.set(path, { mode, object, bytes });
+    const name = path.includes('/')
+      ? undefined
+      : (testCommandFileOf(path) ?? (looksLikeReadme(path) ? path : undefined));
+    // Files of .NET share a name here, and a link among them hides none that is a file.
+    const other = name === undefined ? undefined : top.get(name);
+    if (name !== undefined && (other === undefined || !isRegular(other))) {
+      top.set(name, { mode, object, bytes });
     }
   });
   await git.run([`--git-dir=${gitDir}`, 'ls-tree', '-r', '-l', '-z', commit], {
