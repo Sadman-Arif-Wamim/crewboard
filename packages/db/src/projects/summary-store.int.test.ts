@@ -102,7 +102,9 @@ describe('createProjectSummaryStore', () => {
     // Each of these saw something else than what is there.
     expect(await store.save(made(project, second), undefined, signal)).toBe(false);
     expect(await store.save(made(project, second), version(second), signal)).toBe(false);
-    expect(await store.save(made(project, second), version(first, 2), signal)).toBe(false);
+    expect(await store.save(made(project, second), version(first, summaryFormat + 1), signal)).toBe(
+      false,
+    );
     expect(await store.save(made(project, second), version(first), signal)).toBe(true);
     expect(await store.save(made(project, first), version(first), signal)).toBe(false);
     expect((await store.versionOf(project.orgId, project.projectId, signal))?.commit).toBe(second);
@@ -157,19 +159,16 @@ describe('staleProjectSummaries', () => {
     const wrong = await aProject();
     await aProjectSummary(postgres.owner, { ...current, commit: exampleBaseCommit });
     await aProjectSummary(postgres.owner, { ...wrong, commit: first });
-    // 1 is the first format, so an older one can only be had by raising the current one.
-    await aProjectSummary(postgres.owner, { ...newFormat, commit: first, format: 9 });
-    await aProjectSummary(postgres.owner, oldFormat);
+    // A newer release wrote this one, so it is not for this release to replace.
+    const newer = { commit: first, format: summaryFormat + 1 };
+    await aProjectSummary(postgres.owner, { ...newFormat, ...newer });
+    await aProjectSummary(postgres.owner, { ...oldFormat, format: summaryFormat - 1 });
     const found = await stale(1);
     expect(found).toContain(missing.projectId);
     expect(found).toContain(wrong.projectId);
     expect(found).not.toContain(current.projectId);
     expect(found).not.toContain(newFormat.projectId);
-    const inNextRelease = await postgres.worker.query<{ project_id: string }>(
-      'SELECT project_id FROM public.crewboard_stale_project_summaries($1, NULL, 1000)',
-      [summaryFormat + 1],
-    );
-    expect(inNextRelease.rows.map((row) => row.project_id)).toContain(oldFormat.projectId);
+    expect(found).toContain(oldFormat.projectId);
   });
 
   it('goes by the last merge of the project, and not by a conflict', async () => {
