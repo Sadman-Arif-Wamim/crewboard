@@ -13,7 +13,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { defaultRoleLimits, parseCommitId, parseEngineName } from '@crewboard/domain';
+import {
+  defaultRoleLimits,
+  folderTreeDrawer,
+  parseCommitId,
+  parseEngineName,
+} from '@crewboard/domain';
 import { createGit } from '@crewboard/git';
 import { loopbackCertificate } from '@crewboard/git/testing';
 import type { AgentRole } from '@crewboard/role-contracts';
@@ -49,6 +54,8 @@ let sent: string[];
 let gatewayLog: string[];
 let toolCalls: { readonly name: string; readonly arguments: unknown }[];
 let toolsUrl: string;
+/** What the board answers to get_project_summary. */
+let summaryAnswer: Readonly<Record<string, unknown>>;
 const closers: (() => Promise<unknown>)[] = [];
 
 const portOf = (server: Server) => (server.address() as AddressInfo).port;
@@ -85,11 +92,16 @@ function aBoard(): Server {
           serverInfo: { name: 'example', version: '1.0.0' },
         },
         'tools/list': {
-          tools: ['post_progress', 'request_review', 'propose_plan'].map((name) => ({
-            ...{ name, inputSchema: { type: 'object' } },
-          })),
+          tools: [
+            ...['post_progress', 'request_review', 'propose_plan', 'get_project_summary'],
+          ].map((name) => ({ name, inputSchema: { type: 'object' } })),
         },
-        'tools/call': { content: [{ type: 'text', text: 'Done.' }] },
+        'tools/call': {
+          content: [{ type: 'text', text: 'Done.' }],
+          ...(toolCalls.at(-1)?.name === 'get_project_summary'
+            ? { structuredContent: summaryAnswer }
+            : {}),
+        },
       };
       const result = results[String(method)];
       const error = { code: -32601, message: 'Unknown.' };
@@ -133,6 +145,7 @@ beforeEach(async () => {
   sent = [];
   gatewayLog = [];
   toolCalls = [];
+  summaryAnswer = { status: 'none' };
   toolsUrl = `http://127.0.0.1:${String(portOf(await listening(aBoard())))}/mcp`;
 });
 
@@ -353,6 +366,64 @@ describe('the reference agent', () => {
     expect(all).toContain('Adds farewell()');
     expect(all).not.toContain(modelName);
     expect(all).not.toContain(model.host);
+  }, 120_000);
+});
+
+describe('the reference agent in a project with more files than it can list', () => {
+  const wanted = 'services/greeting/src/greeting.js';
+  // They come before the wanted file, and are more than the 400 names a question holds.
+  const others = Array.from(
+    { length: 450 },
+    (_, at) => `archive/note-${String(at).padStart(3, '0')}.txt`,
+  );
+
+  /** The board's answer about these files, as the worker's summary has them. */
+  function answerAbout(names: readonly string[]) {
+    const drawer = folderTreeDrawer();
+    names.forEach((name) => {
+      drawer.add(name);
+    });
+    const folders = drawer.finish().folders.map((at) => ({ ...at, path: `${at.path}/` }));
+    const project = `<project-0123abcd>\n${JSON.stringify({ folders })}\n</project-0123abcd>`;
+    return { status: 'ready', message: 'Example.', is_run_base: false, project };
+  }
+
+  it('plans, builds and checks a change to a file that is not among the first names', async () => {
+    // The summary is of another commit, which had one folder more.
+    summaryAnswer = answerAbout([...others, 'removed/old.js', wanted]);
+    const model = await aModel('many-files');
+    const workspace = await aProject(
+      {
+        ...Object.fromEntries(others.map((name) => [name, 'An old note.\n'])),
+        [wanted]: 'export const greet = () => `Hello!`;\n',
+      },
+      passes,
+    );
+    const succeeded = { kind: 'finished', result: { outcome: 'succeeded' } };
+    const brief = { title: 'Greet by name', text: 'The greeting must say the person’s name.' };
+
+    expect(await runJob(workspace, { ...ollama(model), role: 'planner', brief })).toMatchObject(
+      succeeded,
+    );
+    const [ticket = smallTicket] = plannedTickets();
+    expect(ticket.description).toContain(wanted);
+
+    expect(await runJob(workspace, { ...ollama(model), ticket })).toMatchObject(succeeded);
+    expect(await changedFiles()).toEqual([wanted]);
+
+    expect(await runJob(workspace, { ...ollama(model), role: 'qa', ticket })).toMatchObject(
+      succeeded,
+    );
+    expect(await changedFiles()).toEqual([wanted]);
+    expect(await readFile(join(path, wanted), 'utf8')).toContain('`Hello, ${name}!`');
+
+    expect(await model.report()).toEqual({ left: 0, refused: [] });
+    expect(toolCalls.map(({ name }) => name)).toEqual([
+      ...['get_project_summary', 'propose_plan'],
+      ...['get_project_summary', 'post_progress', 'request_review'],
+      // QA is told which files changed, so it needs no folders.
+      ...['post_progress', 'post_progress', 'request_review'],
+    ]);
   }, 120_000);
 });
 
