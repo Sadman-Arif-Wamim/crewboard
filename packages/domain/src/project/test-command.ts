@@ -52,10 +52,12 @@ export const testCommandTexts = [
   ...['package.json', ...makefiles],
   ...['pyproject.toml', 'setup.cfg', 'tox.ini', 'composer.json'],
 ] as const;
+/** PHPUnit's own settings, in the order it looks for them. */
+const phpunitFiles = ['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist'] as const;
 /** The files at the project's top of which only the name counts. */
 const namedOnly = [
   ...['Cargo.toml', 'go.mod', 'pytest.ini', 'pom.xml', 'gradlew'],
-  ...['phpunit.xml', 'phpunit.xml.dist'],
+  ...phpunitFiles,
 ] as const;
 /** .NET's solutions and projects. Each has a name of the project's own, so only its ending is told. */
 const dotnetFiles = ['*.slnx', '*.sln', '*.csproj', '*.fsproj'] as const;
@@ -174,6 +176,6 @@ export function findTestCommand(top: TopFiles): FoundTestCommand | undefined {
   if (hasComposerTest(texts.get('composer.json'))) {
     return { tool: 'composer', file: 'composer.json' };
   }
-  const phpunit = ['phpunit.xml', 'phpunit.xml.dist'].find((name) => names.has(name));
+  const phpunit = phpunitFiles.find((name) => names.has(name));
   return phpunit === undefined ? undefined : { tool: 'phpunit', file: phpunit };
 }
