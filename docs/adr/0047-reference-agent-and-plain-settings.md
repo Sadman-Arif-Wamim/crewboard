@@ -5,6 +5,7 @@
 - Amends: [ADR 0043](0043-engines-and-agent-profiles.md), [ADR 0046](0046-runner-secrets-and-redaction.md)
 - Amended by: [ADR 0048](0048-planner-and-qa-with-small-models.md), the agent plans and checks too, and the stack has an Ollama of its own
 - Amended by: [ADR 0049](0049-run-limits-and-usage.md), the agent keeps inside the limits its runner tells it, and reports its tokens
+- Amended by: [ADR 0056](0056-finding-files-in-a-large-project.md), in a project with more files than it can list, the model picks folders first
 
 ## Context
 

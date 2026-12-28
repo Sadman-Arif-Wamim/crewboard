@@ -33,7 +33,7 @@ Folders are chosen level by level, and parents take turns, so one folder with th
 
 **Untrusted text stays marked.** A folder whose name holds a line break, a control character or bytes that are not UTF-8 is counted and never named. Links are not followed. The README loses what a person does not see where it is shown: control and text-direction marks, hidden characters such as tag letters, and HTML comments. A model reads all of those, so they are a way to give agents instructions that no reviewer notices. The file in the run's folder still has them.
 
-**The test command is one of ours.** The files at the top of the project choose from a fixed list, such as `pnpm test` or `cargo test`. No text of a script is passed on. It is a hint: the pipeline decides what runs.
+**The test command is one of ours.** The files at the top of the project choose from a fixed list, such as `pnpm test` or `cargo test`. No text of a script is passed on, and .NET's solution and project files are told by their ending alone, such as `*.csproj`. It is a hint: the pipeline decides what runs.
 
 **Agents get it through a tool,** `get_project_summary`, which takes no arguments: it answers for the run's own project. crewboard's own words are fields. Everything from the repository is one string between `<project-ID>` tags, with a new random ID in each answer. The answer names its commit, and says whether the run started from it. Version 2 of the planner's, the builder's and the QA role's contracts gives them the tool and says how to read it.
 
@@ -69,11 +69,24 @@ An import arrives packed. Our own part takes about half a second of processor ti
 
 Going back to an older server fails the jobs that were claimed with version 2 of a contract. Let running jobs end first.
 
+**When the summary's format is raised,** the worker and the server may be of different releases for a while. Neither takes a summary of the other's format for its own:
+
+| Who                      | What it does                                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| An older server          | Treats a newer summary as none, without an error. Agents get `status: "none"`, and the project page shows no advice    |
+| An older worker          | Leaves a newer summary alone, and does not update it                                                                   |
+| A newer server or worker | Treats an older summary as none. The worker’s sweep makes them all again when it starts, one project at a time         |
+| Both, after going back   | Every project that has a newer summary has none until the newer release is back. Agents and pipelines work without one |
+
+Format 2 came with the test commands of .NET and PHP.
+
 ## Consequences
 
 - For a moment after a merge, the summary describes the commit before.
 - A project with many files in few folders is told well; one with thousands of equal folders is only counted.
 - A command found by its files may still not be in the runners' sandbox image. The page says so.
+- With several solutions or projects at the top, `dotnet test` asks which one is meant. The pipeline file must then name it.
+- `php vendor/bin/phpunit` needs the project's packages. The file that the page shows has a `setup_command` for JavaScript lockfiles only, so for PHP a person adds `composer install`.
 - Loose objects make a summary slow, not wrong: past 2 minutes the try fails, and the last summary stays.
 
 ## Alternatives
