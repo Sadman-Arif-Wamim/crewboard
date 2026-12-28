@@ -97,6 +97,33 @@ describe('the QA role', () => {
     expect(JSON.stringify(calls)).toContain('model: 1 of 212.');
   });
 
+  it('shows changed files that are not among those listed, and corrects them', async () => {
+    const project = aWorkspace(files, [], ['README.md']);
+    const replies = [correct('b.js'), { content: 'fixed' }];
+    const { deps, questions } = aRun(replies, project);
+    const run = await runQa({ ...deps, changed: { names: ['b.js'], total: 1 } });
+    expect(run).toEqual(ok(undefined));
+    expect(questions[0]?.text).toContain(block('file', 'Name: b.js\n\nb\n'));
+    expect(project.texts.get('b.js')).toBe('fixed\n');
+  });
+
+  it('reads no more changed files than leave steps for the check', async () => {
+    const names = Array.from({ length: 20 }, (_, at) => `${String(at)}.js`);
+    const project = aWorkspace(Object.fromEntries(names.map((name) => [name, 'x\n'])));
+    const { deps, calls } = aRun([nothing], project, { limits: { calls: 10 } });
+    const read: string[] = [];
+    const workspace = {
+      ...project.workspace,
+      read: (name: string) => {
+        read.push(name);
+        return project.workspace.read(name);
+      },
+    };
+    await runQa({ ...deps, workspace, changed: { names, total: 20 } });
+    expect(read).toEqual(names.slice(0, 5));
+    expect(JSON.stringify(calls)).toContain('model: 5 of 20.');
+  });
+
   it('fails when it can show none of the change, instead of passing unseen work', async () => {
     const { run, questions, calls } = await check([nothing], { names: ['large.bin'], total: 1 });
     expect(run).toMatchObject({ error: { code: 'WorkspaceFailed' } });

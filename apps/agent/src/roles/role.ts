@@ -3,8 +3,11 @@ import { ok, type Result } from '@crewboard/kernel';
 import { z } from 'zod';
 import type { Asker } from '../ask.ts';
 import type { RunFailure, RunLimits } from '../limits.ts';
+import type { Listing } from '../listing.ts';
 import { marked } from '../marked.ts';
+import type { SummaryFolder } from '../summary.ts';
 import type { Workspace } from '../workspace.ts';
+import { chooseFolders } from './folders.ts';
 
 const maxChosenFiles = 12;
 
@@ -14,7 +17,9 @@ export interface ReadingDeps {
   /** The random ID of this run's tags. */
   readonly markerId: string;
   readonly asker: Asker;
-  readonly workspace: Pick<Workspace, 'names' | 'cut' | 'read'>;
+  readonly workspace: Pick<Workspace, 'names' | 'cut' | 'read' | 'foldersHere' | 'listBelow'>;
+  /** The folders in the board's summary of the project; undefined if it has none for this run. */
+  readonly summaryFolders: () => Promise<readonly SummaryFolder[] | undefined>;
 }
 
 export interface PlanEntry {
@@ -64,25 +69,40 @@ export async function withFiles(
   return { text: text + blocks.join(''), shown };
 }
 
-/** Has the model name the files it wants to read `for` its work, such as `to make the change`. */
+/**
+ * Has the model name the files it wants to read `for` its work, such as `to make the change`. In a
+ * project with more files than can be listed, it first picks the folders to look in.
+ */
 export async function chooseFiles(
   deps: ReadingDeps,
   purpose: string,
 ): Promise<Result<readonly string[], RunFailure>> {
   const { asker, workspace } = deps;
-  if (workspace.names.length === 0) {
+  const folders = workspace.cut ? await chooseFolders(deps, purpose) : ok([]);
+  if (!folders.ok) {
+    return folders;
+  }
+  const textWith = (which: string, { names, cut }: Listing) =>
+    [
+      deps.prompt,
+      `These are ${which}${cut ? ', though not all of them: there are more than can be listed' : ''}.`,
+      marked('files', deps.markerId, names.join('\n')),
+      `Which of them must you read ${purpose}? Give at most ${String(maxChosenFiles)} names, exactly as listed, the most important first. Reply {"files": ["…"]}.`,
+    ].join('\n\n');
+  const picked = 'the files at the project’s top and in the folders you picked';
+  // Names deeper down are longer, so this list may need more room than the one it replaces.
+  const room = asker.roomBeside(textWith(picked, { names: [], cut: true }));
+  const below =
+    folders.value.length === 0 ? undefined : await workspace.listBelow(folders.value, room);
+  const listing = below ?? workspace;
+  if (listing.names.length === 0) {
     return ok([]);
   }
   const chosen = await asker.ask({
     ...{ name: 'choose_files', title: 'Choose the files to read', schema: filesSchema },
-    text: [
-      deps.prompt,
-      `These are the project’s files${workspace.cut ? ', though not all of them: there are more than can be listed' : ''}.`,
-      marked('files', deps.markerId, workspace.names.join('\n')),
-      `Which of them must you read ${purpose}? Give at most ${String(maxChosenFiles)} names, exactly as listed, the most important first. Reply {"files": ["…"]}.`,
-    ].join('\n\n'),
+    text: textWith(below === undefined ? 'the project’s files' : picked, listing),
     check: ({ files }) => {
-      const at = files.findIndex((name) => !workspace.names.includes(name));
+      const at = files.findIndex((name) => !listing.names.includes(name));
       return at === -1 ? undefined : `"files.${String(at)}" is not a name from the list.`;
     },
   });

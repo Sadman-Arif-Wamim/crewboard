@@ -1,6 +1,6 @@
 // Whole sessions of the agent over ACP, with a real folder, a model that answers from a list, and a
 // small MCP server that answers by hand.
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -16,7 +16,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createReferenceAgent } from './acp.ts';
 import { defaultLimits } from './limits.ts';
+import { maxListedNames } from './listing.ts';
 import type { ModelProvider } from './model/provider.ts';
+import { summaryTool } from './summary.ts';
 
 const traceparent = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01';
 const summary = 'Adds a farewell.';
@@ -39,21 +41,44 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+const summaryOutput = {
+  type: 'object',
+  properties: { status: { enum: ['ready', 'none'] }, project: { type: 'string' } },
+  required: ['status'],
+};
+
 const messageSchema = z.object({
   id: z.union([z.string(), z.number()]).optional(),
   method: z.string(),
   params: z.record(z.string(), z.unknown()).optional(),
 });
 
+interface BoardOptions {
+  readonly refusal?: string;
+  /** The structured answer of get_project_summary. */
+  readonly summary?: unknown;
+  /** How many requests it fails before it works. */
+  readonly failing?: number;
+}
+
 /** A board that lists `tools`, and answers every call well unless it is given a refusal. */
-async function aBoard(tools: readonly string[], refusal?: string) {
+async function aBoard(
+  tools: readonly string[],
+  { refusal, summary: structuredContent, failing = 0 }: BoardOptions = {},
+) {
   const calls: unknown[] = [];
+  let toFail = failing;
   const server = createServer((request, response) => {
     let body = '';
     request.on('data', (chunk: Buffer) => (body += chunk.toString()));
     request.on('end', () => {
       if (request.method !== 'POST') {
         response.writeHead(405).end();
+        return;
+      }
+      if (toFail > 0) {
+        toFail -= 1;
+        response.writeHead(503).end();
         return;
       }
       const { id, method, params } = messageSchema.parse(JSON.parse(body));
@@ -63,11 +88,16 @@ async function aBoard(tools: readonly string[], refusal?: string) {
           serverInfo: { name: 'example', version: '1.0.0' },
         },
         'tools/list': {
-          tools: tools.map((name) => ({ name, inputSchema: { type: 'object' } })),
+          tools: tools.map((name) => ({
+            ...{ name, inputSchema: { type: 'object' } },
+            // As the server does it, so that the client checks the answer.
+            ...(name === summaryTool ? { outputSchema: summaryOutput } : {}),
+          })),
         },
         'tools/call': {
           content: [{ type: 'text', text: refusal ?? 'Done.' }],
           isError: refusal !== undefined,
+          ...(params?.['name'] === summaryTool ? { structuredContent } : {}),
         },
       };
       if (method === 'tools/call') {
@@ -295,7 +325,7 @@ describe('a session of the reference agent', () => {
       'problems. tickets: ',
     ],
   ])('fails a planner whose board %s', async (_what, refusal, why) => {
-    const { board } = await aBoard(['propose_plan'], refusal);
+    const { board } = await aBoard(['propose_plan'], { refusal });
     const { ended } = await runSession({
       ...{ ...planning, mcpServers: [board] },
       model: modelThatReplies([{ files: [] }, { tickets }, { tickets }, { tickets }]),
@@ -307,6 +337,63 @@ describe('a session of the reference agent', () => {
     const model = modelThatReplies([{ files: [] }, { tickets }]);
     const { ended } = await runSession({ ...planning, model });
     expect(ended).toBe('The board does not let this run propose a plan.');
+  });
+
+  describe('in a project with more files than can be listed', () => {
+    const id = '0af7651916cd43dd8448eb211c80319c';
+    const folders = [
+      { path: 'gone/', files: 9, hidden: 0 },
+      { path: 'z/', files: 1, hidden: 0 },
+    ];
+    const project = `<project-${id}>\n${JSON.stringify({ folders })}\n</project-${id}>`;
+    const plan = { summary, steps: [{ path: 'z/b.js', change: 'Change it.' }] };
+    const written = { content: 'export const b = 2;\n' };
+    const tools = ['post_progress', 'request_review', summaryTool];
+
+    beforeEach(async () => {
+      await mkdir(join(root, 'early'));
+      await mkdir(join(root, 'z'));
+      const early = Array.from({ length: maxListedNames }, (_, at) => `early/${String(at)}.js`);
+      await Promise.all(
+        [...early, 'z/b.js'].map((name) => writeFile(join(root, name), 'export const b = 1;\n')),
+      );
+    });
+
+    it('finds and changes a file by the folders of the board’s summary', async () => {
+      const { board, calls } = await aBoard(tools, { summary: { status: 'ready', project } });
+      const { ended, updates } = await runSession({
+        mcpServers: [board],
+        model: modelThatReplies([{ folders: ['z/'] }, { files: ['z/b.js'] }, plan, written]),
+      });
+      expect(ended).toBe('end_turn');
+      expect(await readFile(join(root, 'z/b.js'), 'utf8')).toBe(written.content);
+      expect(calls[0]).toMatchObject({ name: summaryTool, arguments: {} });
+      expect(toolCalls(updates).slice(0, 4)).toEqual([
+        ['Call get_project_summary', 'completed'],
+        ['Choose the folders to look in', 'completed'],
+        ['Choose the files to read', 'completed'],
+        ['Read z/b.js', 'completed'],
+      ]);
+    });
+
+    it.each([
+      ['the contract is older than the tool', tools.slice(0, 2), {}, []],
+      ['there is no summary yet', tools, { summary: { status: 'none' } }, ['completed']],
+      ['the board refuses', tools, { refusal: 'ToolCallFailed: Example.' }, ['failed']],
+      ['the answer is not what it says', tools, { summary: { status: 'other' } }, ['failed']],
+      ['the board cannot be reached at first', tools, { failing: 1 }, []],
+    ])('lists what it did before when %s', async (_what, offered, options, shown) => {
+      const { board, calls } = await aBoard(offered, options);
+      const { ended, updates } = await runSession({ mcpServers: [board] });
+      expect(ended).toBe('end_turn');
+      const done = toolCalls(updates);
+      expect(done.filter(([title]) => title === 'Call get_project_summary')).toEqual(
+        shown.map((status) => ['Call get_project_summary', status]),
+      );
+      expect(done.map(([title]) => title)).not.toContain('Choose the folders to look in');
+      // Whatever became of the summary, the board is told of the work.
+      expect(calls).toContainEqual(expect.objectContaining({ name: 'request_review' }));
+    });
   });
 
   it('checks the files the runner names, and corrects them', async () => {

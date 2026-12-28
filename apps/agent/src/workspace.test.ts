@@ -137,6 +137,47 @@ describe('the workspace', () => {
     expect(await workspace.refusalOf('src/new.js')).toBeUndefined();
   });
 
+  it('lets the files below picked folders be read and changed, which it did not list', async () => {
+    const early = Array.from({ length: maxListedNames }, (_, at) => `a/${String(at)}.js`);
+    await put(Object.fromEntries(early.map((name) => [name, ''])));
+    await put({ 'z/wanted.js': 'old\n', 'z/more/b.js': 'b\n' });
+    const workspace = await openWorkspace(root, acpFiles().files, limits);
+    expect(workspace.names).not.toContain('z/wanted.js');
+    expect(await workspace.read('z/wanted.js')).toBeUndefined();
+    expect(await workspace.refusalOf('z/wanted.js')).toContain('there already');
+
+    const below = await workspace.listBelow(['z/', 'gone/'], maxListedBytes);
+    expect(below).toEqual({ names: ['z/wanted.js', 'z/more/b.js'], cut: false });
+    expect(await workspace.read('z/wanted.js')).toBe('old\n');
+    expect(await workspace.refusalOf('z/wanted.js')).toBeUndefined();
+    // What was listed first can still be used.
+    expect(await workspace.refusalOf('a/0.js')).toBeUndefined();
+    expect(await workspace.listBelow(['gone/'], maxListedBytes)).toBeUndefined();
+  });
+
+  it('lets a changed file be read and changed that it did not list, but none behind a link', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'crewboard-outside-'));
+    try {
+      await put({ 'a.js': 'a\n' });
+      const { files, reads } = acpFiles();
+      const workspace = await openWorkspace(root, files, limits);
+      await put({ 'later/b.js': 'b\n', '.git/config': 'x', 'odd\u{e0100}.js': '' });
+      await writeFile(join(outside, 'secret.txt'), 'secret');
+      await symlink(outside, join(root, 'link'), 'junction');
+      const wrong = ['link/secret.txt', '../a.js', '.git/config', 'later', 'gone.js', 'a\nb.js'];
+      const names = [...wrong, 'odd\u{e0100}.js', 'later/b.js', 'a.js', 'a.js'];
+      expect(await workspace.admit(names)).toEqual(['later/b.js', 'a.js']);
+      expect(await workspace.read('later/b.js')).toBe('b\n');
+      expect(await workspace.refusalOf('later/b.js')).toBeUndefined();
+      for (const name of wrong) {
+        expect(await workspace.read(name)).toBeUndefined();
+      }
+      expect(reads).toEqual([join(root, 'later/b.js')]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
   it('keeps a file’s line ends, unless they are mixed', async () => {
     await put({ 'crlf.txt': 'a\r\nb\r\n', 'mixed.txt': 'a\r\nb\n' });
     const workspace = await openWorkspace(root, acpFiles().files, limits);

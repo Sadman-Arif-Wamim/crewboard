@@ -1,10 +1,17 @@
 // The project's files as the run sees them. Their text comes and goes over ACP only, so the runner
-// decides on every read and write. Only a file that was listed is read, and only a small one is
-// taken; what was read is kept, with the run's own changes in it.
+// decides on every read and write. Only a file that was listed, or that the work changed, is read,
+// and only a small one is taken; what was read is kept, with the run's own changes in it.
 import { join } from 'node:path';
 import { err, ok, type Result } from '@crewboard/kernel';
 import type { RunFailure } from './limits.ts';
-import { listFiles, nameExists } from './listing.ts';
+import {
+  foldersHere,
+  isFileInside,
+  listBelow,
+  listFiles,
+  nameExists,
+  type Listing,
+} from './listing.ts';
 
 /** A larger file is named to the model but neither shown nor changed. */
 export const maxFileBytes = 16 * 1024;
@@ -20,6 +27,18 @@ export interface Workspace {
   readonly names: readonly string[];
   /** Whether there are more files than `names` lists. */
   readonly cut: boolean;
+  /** The folders of `known` that are here, and those at the top that it lacks. */
+  foldersHere(known: readonly string[]): Promise<readonly string[]>;
+  /**
+   * Lists the files at the top and below these folders, which can then be read and changed like
+   * those of `names`. Undefined if there is none below them. The list takes at most `mostBytes`.
+   */
+  listBelow(folders: readonly string[], mostBytes: number): Promise<Listing | undefined>;
+  /**
+   * The ones of `names` that are files of the workspace's own, which can then be read and changed
+   * too. The names are not to be trusted: whoever did the work chose them.
+   */
+  admit(names: readonly string[]): Promise<readonly string[]>;
   /** A listed file's text with LF line ends; undefined if it cannot be used. */
   read(name: string): Promise<string | undefined>;
   /** Why the run may not write a file by this name; undefined if it may. */
@@ -79,6 +98,26 @@ export async function openWorkspace(
   return {
     names,
     cut,
+    foldersHere: (known) => foldersHere(root, known),
+    listBelow: async (folders, mostBytes) => {
+      const below = await listBelow(root, folders, mostBytes);
+      below?.names.forEach((name) => listed.add(name));
+      return below;
+    },
+    admit: async (some) => {
+      const admitted: string[] = [];
+      for (const name of new Set(some)) {
+        // By the rules for writing, so that whatever is shown can also be corrected.
+        if (
+          listed.has(name) ||
+          (pathProblem(name) === undefined && (await isFileInside(root, name)))
+        ) {
+          listed.add(name);
+          admitted.push(name);
+        }
+      }
+      return admitted;
+    },
     read,
     refusalOf: async (name) => {
       const problem = pathProblem(name);
