@@ -17,8 +17,11 @@ const readInput = z.strictObject({
     .describe('Defaults to the ticket you are working on, the only one you may read.'),
 });
 
+const keyField = z.string().describe('What people call the ticket, such as DEMO-12.');
+
 const ticketOutput = z.object({
   id: z.string(),
+  key: keyField,
   title: z.string(),
   description: z.string(),
   lane: z.string(),
@@ -28,7 +31,13 @@ const ticketOutput = z.object({
 
 const dependenciesOutput = z.object({
   dependencies: z.array(
-    z.object({ id: z.string(), title: z.string(), lane: z.string(), status: z.string() }),
+    z.object({
+      id: z.string(),
+      key: keyField,
+      title: z.string(),
+      lane: z.string(),
+      status: z.string(),
+    }),
   ),
 });
 
@@ -77,6 +86,7 @@ export function registerReadTools(
           () => readAgentTicket(readDeps, readOf(input), caller.signal),
           ({ ticket, blockerIds }): z.input<typeof ticketOutput> => ({
             id: ticket.id,
+            key: ticket.key,
             title: ticket.title,
             description: ticket.description,
             lane: ticket.lane,
@@ -105,8 +115,9 @@ export function registerReadTools(
           context,
           () => listAgentDependencies(readDeps, readOf(input), caller.signal),
           (dependencies): z.input<typeof dependenciesOutput> => ({
-            dependencies: dependencies.map(({ id, title, lane, status }) => ({
+            dependencies: dependencies.map(({ id, key, title, lane, status }) => ({
               id,
+              key,
               title,
               lane,
               status: apiTicketStatus[status],

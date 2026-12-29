@@ -138,6 +138,7 @@ describe('the tools that read', () => {
     });
     expect(ticket.structuredContent).toEqual({
       id: run.ticket.id,
+      key: run.ticket.key,
       title: 'Add a greeting',
       description: 'Greet people by name.',
       lane: 'backend',
@@ -147,7 +148,10 @@ describe('the tools that read', () => {
     const listed = await client.callTool({ name: 'list_dependencies', arguments: {} });
     expect(listed.structuredContent).toEqual({
       dependencies: [
-        { id: run.blocker.id, title: 'Set up the project', lane: 'backend', status: 'draft' },
+        {
+          ...{ id: run.blocker.id, key: run.blocker.key, title: 'Set up the project' },
+          ...{ lane: 'backend', status: 'draft' },
+        },
       ],
     });
     expect(decisions()).toEqual([
