@@ -41,7 +41,7 @@ test.describe('the board', () => {
     await expect(column(page, 'Done')).toContainText('Create the repository');
   });
 
-  test('shows each card’s title, lane, open blockers and active run', async ({ page }) => {
+  test('shows each card’s key, title, lane, open blockers and active run', async ({ page }) => {
     const done = aFakeTicket(project, 'done', { title: 'Create the repository' });
     const building = aFakeTicket(project, 'in_progress', {
       title: 'Add a health endpoint',
@@ -69,11 +69,14 @@ test.describe('the board', () => {
     await page.goto(`/projects/${project.id}`);
 
     const built = card(page, 'Add a health endpoint');
+    await expect(built).toContainText(building.key);
     await expect(built).toContainText('frontend');
     await expect(built).toContainText('Build run · feedbeef');
     // The link names the card by its title alone and describes it with the rest.
     const link = page.getByRole('link', { name: 'Add a health endpoint', exact: true });
-    await expect(link).toHaveAccessibleDescription(/Lane: frontend.*Build run · feedbeef/);
+    await expect(link).toHaveAccessibleDescription(
+      new RegExp(`^${building.key} .*Lane: frontend.*Build run · feedbeef`),
+    );
     await expect(card(page, 'Log each request')).toContainText('QA run · 0c0ffee0');
 
     // Two of its three blockers are not done yet.
