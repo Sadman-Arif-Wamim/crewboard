@@ -262,7 +262,8 @@ describe('createTicketReader', () => {
   });
 
   it('prints the plans of its queries, for the pull request, and uses the indexes', async () => {
-    // Enough tickets in two organizations, ten projects each, that the planner prefers an index.
+    // Two organizations of ten projects each, with enough tickets in a project that the planner
+    // reads a page in the index's order. It reads all of a small project and sorts it instead.
     const orgs = [await anOrganizationWithAProject(), await anOrganizationWithAProject()];
     for (const { orgId } of orgs) {
       const projectIds = Array.from({ length: 10 }, () => ProjectId.generate(ids));
@@ -272,7 +273,7 @@ describe('createTicketReader', () => {
          FROM unnest($2::uuid[]) WITH ORDINALITY AS seeded (id, ordinality)`,
         [orgId, projectIds],
       );
-      const ticketIds = Array.from({ length: 1_000 }, () => TicketId.generate(ids));
+      const ticketIds = Array.from({ length: 5_000 }, () => TicketId.generate(ids));
       await postgres.owner.query(
         `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at)
          SELECT id, $1, ($2::uuid[])[1 + ordinality % 10], 'Example ticket', '', 'backend', now()
