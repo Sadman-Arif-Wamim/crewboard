@@ -178,12 +178,14 @@ describe('briefStoreIn', () => {
     if (!approved.ok) {
       throw new Error(approved.error.message);
     }
-    const { ticketIds } = approved.value;
+    const { ticketIds, ticketKeys } = approved.value;
     expect(ticketIds).toHaveLength(1);
+    // The seed made the project's first two tickets.
+    expect([...ticketKeys.values()]).toEqual(['EXAMPLE-3']);
 
     const reader = createBriefReader({ pool: postgres.app, eventStore });
     const read = await reader.read(brief.orgId, brief.projectId, brief.briefId, signal);
-    expect(read).toMatchObject({ ok: true, value: { brief: { ticketIds } } });
+    expect(read).toMatchObject({ ok: true, value: { brief: { ticketIds }, ticketKeys } });
     const listed = await reader.list(
       brief.orgId,
       brief.projectId,
@@ -193,7 +195,10 @@ describe('briefStoreIn', () => {
     expect(listed.ok && listed.value.briefs).toContainEqual(
       expect.objectContaining({ id: brief.briefId, ticketIds }),
     );
-    expect(await approve()).toMatchObject({ ok: true, value: { brief: { ticketIds } } });
+    expect(listed.ok && listed.value.ticketKeys).toEqual(ticketKeys);
+    expect(await approve()).toMatchObject({
+      ...{ ok: true, value: { brief: { ticketIds }, ticketKeys } },
+    });
 
     // Events of other kinds, so the planner has a reason to choose the partial index.
     await withOrgTransaction(

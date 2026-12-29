@@ -308,6 +308,7 @@ export {
   type CreateTicketFailure,
   type CreatedTicket,
 } from './tickets/create-ticket.ts';
+export type { TicketKeys, TicketName } from './tickets/ticket-name.ts';
 export {
   missingTicket,
   ticketNotFound,

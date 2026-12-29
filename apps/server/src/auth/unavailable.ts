@@ -120,6 +120,7 @@ export function unavailableBriefDeps(): BriefDeps {
       saveApproval: unavailable,
       saveRejection: unavailable,
       saveFailedPlanning: unavailable,
+      ticketKeysOf: unavailable,
       latestEventSeq: unavailable,
     }),
     briefReader: { read: unavailable, list: unavailable, findJobWithBrief: unavailable },

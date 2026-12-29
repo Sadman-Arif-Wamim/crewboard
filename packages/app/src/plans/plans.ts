@@ -53,6 +53,7 @@ import {
   type JobBrief,
   type PlannerStore,
 } from './ports.ts';
+import type { TicketKeys } from '../tickets/ticket-name.ts';
 
 /** The stage every planner's job runs. Pipeline files never name it for a ticket's stage. */
 export const plannerStage = 'plan';
@@ -128,6 +129,8 @@ export interface DecidedPlan {
   readonly brief: Brief;
   /** The tickets an approval made, in the order of the plan; none for a rejection. */
   readonly ticketIds: readonly TicketId[];
+  /** The keys of the approved brief's tickets, a repeated approval's too. */
+  readonly ticketKeys: TicketKeys;
   readonly eventSeq: number;
 }
 
@@ -169,8 +172,11 @@ export function approveBriefPlan(
       return locked;
     }
     const { brief, proposal } = locked.value;
-    if (decidedAlready(brief, input, 'approved')) {
-      return ok({ brief, ticketIds: [], eventSeq: await deps.store.latestEventSeq() });
+    if (brief.status === 'approved' && decidedAlready(brief, input, 'approved')) {
+      return ok({
+        ...{ brief, ticketIds: [], ticketKeys: await deps.store.ticketKeysOf(brief.ticketIds) },
+        eventSeq: await deps.store.latestEventSeq(),
+      });
     }
     const graph = graphFromEdges(edges.value);
     if (!graph.ok) {
@@ -185,9 +191,10 @@ export function approveBriefPlan(
       return approval;
     }
     const recorded = await deps.store.saveApproval(approval.value, input.traceId);
+    const { brief: approved } = approval.value;
+    const { ticketIds } = approved;
     return ok({
-      brief: approval.value.brief,
-      ticketIds: approval.value.tickets.map((ticket) => ticket.id),
+      ...{ brief: approved, ticketIds, ticketKeys: await deps.store.ticketKeysOf(ticketIds) },
       eventSeq: recorded.eventSeq,
     });
   });
@@ -208,8 +215,9 @@ export function rejectBriefPlan(
       return locked;
     }
     const { brief, proposal } = locked.value;
+    const none = { ticketIds: [], ticketKeys: new Map() };
     if (decidedAlready(brief, input, 'rejected')) {
-      return ok({ brief, ticketIds: [], eventSeq: await deps.store.latestEventSeq() });
+      return ok({ brief, ...none, eventSeq: await deps.store.latestEventSeq() });
     }
     const rejected = rejectPlan(deps, brief, proposal, {
       rejectedBy: input.decidedBy,
@@ -223,7 +231,7 @@ export function rejectBriefPlan(
       rejected.value.event,
       input.traceId,
     );
-    return ok({ brief: rejected.value.brief, ticketIds: [], eventSeq: recorded.eventSeq });
+    return ok({ brief: rejected.value.brief, ...none, eventSeq: recorded.eventSeq });
   });
 }
 
@@ -241,6 +249,8 @@ export function readPlanBrief(
 /** One page of a project's briefs, newest first. */
 export interface BriefPage {
   readonly briefs: readonly Brief[];
+  /** The keys of the tickets their approvals made. */
+  readonly ticketKeys: TicketKeys;
   /** The ID the next, older page starts before; absent on the last page. */
   readonly nextBeforeId?: BriefId;
   /** The organization's event log position the page was read at. */
@@ -272,6 +282,7 @@ export function listPlanBriefs(
     const { items, nextAfterId } = pageOf(read.value.briefs, input.limit);
     return ok({
       briefs: items,
+      ticketKeys: read.value.ticketKeys,
       ...(nextAfterId === undefined ? {} : { nextBeforeId: nextAfterId }),
       eventSeq: read.value.eventSeq,
     });
