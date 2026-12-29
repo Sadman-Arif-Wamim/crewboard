@@ -40,9 +40,9 @@ test.describe('the ticket panel', () => {
 
     await expect(page).toHaveURL(panelUrl(ticket.id));
     await expect(panel(page)).toBeVisible();
-    await expect(
-      panel(page).getByRole('heading', { name: `${ticket.key} ${ticket.title}` }),
-    ).toBeFocused();
+    await expect(panel(page)).toHaveAccessibleName(`${ticket.key} ${ticket.title}`);
+    await expect(panel(page).getByRole('heading', { name: ticket.title })).toBeFocused();
+    await expect(panel(page).getByText(ticket.key, { exact: true })).toBeVisible();
     await expect(panel(page)).toContainText('Answer GET /healthz with 200.');
     await expect(panel(page)).toContainText('Ready');
 
