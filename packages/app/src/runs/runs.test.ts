@@ -17,6 +17,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
 import { createRecordingTracer } from '../testing.ts';
+import { exampleJobTicket } from '../stage-jobs/test-support.ts';
 import {
   runJobNotFound,
   runNotFound,
@@ -61,6 +62,7 @@ const snapshot: RunSnapshot = {
   runId,
   projectId,
   subject,
+  ticket: { key: exampleJobTicket.key, title: exampleJobTicket.title },
   jobs: [
     {
       job,

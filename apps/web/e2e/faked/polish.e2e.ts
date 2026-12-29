@@ -77,7 +77,9 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     const card = page.getByRole('link', { name: ticket.title });
     await card.focus();
 
-    api.state.tickets = [aFakeTicket(project, 'in_qa', { id: ticket.id, title: ticket.title })];
+    api.state.tickets = [
+      aFakeTicket(project, 'in_qa', { id: ticket.id, key: ticket.key, title: ticket.title }),
+    ];
     api.state.events.push(aFakeEvent(ticket, 'ticket.submitted_for_qa'));
 
     await expect(page.getByRole('region', { name: /^In QA 1 ticket$/ })).toContainText(
@@ -141,6 +143,7 @@ test('sums up a brief once all its tickets are done', async ({ page }) => {
     decided_by: 'user-example-1',
     decided_at: '2027-01-15T09:00:00.000Z',
     ticket_ids: [done.id],
+    tickets: [{ id: done.id, key: done.key }],
   });
   api.plans.briefs.push(brief);
   const summary = 'The ticket is done (1 backend), 2 h 5 min after approval.';

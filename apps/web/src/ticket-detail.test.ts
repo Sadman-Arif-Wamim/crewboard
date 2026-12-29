@@ -19,6 +19,7 @@ function aTicket(id: string, blockerIds: string[] = [], title = `Ticket ${id}`):
   return {
     status: 'draft',
     id,
+    key: `DEMO-${id}`,
     project_id: 'project-1',
     title,
     description: '',
@@ -102,13 +103,19 @@ describe('actorName', () => {
 });
 
 describe('eventWords', () => {
-  const titles: Record<string, string> = { b: 'Log each request' };
-  const titleOf = (id: string) => titles[id];
+  const named: Record<string, { key: string; title: string }> = {
+    b: { key: 'DEMO-3', title: 'Log each request' },
+  };
+  const ticketOf = (id: string) => named[id];
 
   it.each([
     ['ticket.created', {}, 'Created'],
-    ['ticket.blocker_added', { blocker_id: 'b' }, 'Now waits for “Log each request”'],
-    ['ticket.blocker_removed', { blocker_id: 'b' }, 'No longer waits for “Log each request”'],
+    ['ticket.blocker_added', { blocker_id: 'b' }, 'Now waits for DEMO-3 “Log each request”'],
+    [
+      'ticket.blocker_removed',
+      { blocker_id: 'b' },
+      'No longer waits for DEMO-3 “Log each request”',
+    ],
     ['ticket.blocker_added', { blocker_id: 'gone' }, 'Now waits for a ticket not on this board'],
     ['ticket.blocker_removed', {}, 'No longer waits for a ticket'],
     ['stage_job.claimed', { stage: 'build' }, 'Picked up for the build stage'],
@@ -166,7 +173,7 @@ describe('eventWords', () => {
     ],
     ['example.unknown', {}, 'example.unknown'],
   ])('says %s with %o as “%s”', (type, payload, words) => {
-    expect(eventWords(anEvent(type, payload), titleOf)).toBe(words);
+    expect(eventWords(anEvent(type, payload), ticketOf)).toBe(words);
   });
 });
 
@@ -201,6 +208,7 @@ describe('runsOf', () => {
 describe('milestonesOf', () => {
   const base = {
     id: 'ticket-1',
+    key: 'DEMO-1',
     project_id: 'project-1',
     title: 'A ticket',
     description: '',

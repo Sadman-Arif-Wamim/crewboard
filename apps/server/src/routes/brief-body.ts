@@ -1,4 +1,4 @@
-import type { BriefSnapshot } from '@crewboard/app';
+import type { BriefSnapshot, TicketKeys } from '@crewboard/app';
 import { lanes, type Brief, type PlanProposal } from '@crewboard/domain';
 import { assertNever } from '@crewboard/kernel';
 import { z } from 'zod';
@@ -41,6 +41,14 @@ export const briefSchema = z.discriminatedUnion('status', [
       ticket_ids: z
         .array(z.string())
         .describe('The tickets the approval created, in the plan’s order.'),
+      tickets: z
+        .array(
+          z.object({
+            id: z.string(),
+            key: z.string().describe('What people call the ticket, such as DEMO-12.'),
+          }),
+        )
+        .describe('The same tickets with their keys, in the same order.'),
     })
     .describe('A person approved the plan; its tickets exist and are Ready.'),
   z
@@ -83,7 +91,8 @@ export const briefSnapshotSchema = z.object({
     .describe('The planner’s run, to watch its progress; null until its first job is queued.'),
 });
 
-export function briefBody(brief: Brief): z.infer<typeof briefSchema> {
+/** The API's view of a brief. `ticketKeys` holds those of the tickets its approval made. */
+export function briefBody(brief: Brief, ticketKeys: TicketKeys): z.infer<typeof briefSchema> {
   const common = {
     id: brief.id,
     project_id: brief.projectId,
@@ -104,6 +113,13 @@ export function briefBody(brief: Brief): z.infer<typeof briefSchema> {
         ...{ proposal_id: brief.proposalId, decided_by: brief.decidedBy },
         decided_at: iso(brief.decidedAtEpochMs),
         ticket_ids: [...brief.ticketIds],
+        tickets: brief.ticketIds.map((id) => {
+          const key = ticketKeys.get(id);
+          if (key === undefined) {
+            throw new Error('An approved brief’s ticket was not read with it.');
+          }
+          return { id, key };
+        }),
       };
     case 'rejected':
       return {
@@ -138,7 +154,7 @@ export function proposalBody(proposal: PlanProposal): z.infer<typeof proposalSch
 
 export function briefSnapshotBody(snapshot: BriefSnapshot): z.infer<typeof briefSnapshotSchema> {
   return {
-    brief: briefBody(snapshot.brief),
+    brief: briefBody(snapshot.brief, snapshot.ticketKeys),
     latest_proposal:
       snapshot.latestProposal === undefined ? null : proposalBody(snapshot.latestProposal),
     planner_run_id: snapshot.plannerRunId ?? null,

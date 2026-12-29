@@ -14,6 +14,7 @@ import type { EventStore } from '../events/event-store.ts';
 import { nullableStringField } from '../rows.ts';
 import { stageJobColumns, stageJobFrom } from '../stage-jobs/stage-job-rows.ts';
 import { oneTicketSql } from '../tickets/ticket-reader.ts';
+import { ticketKeyFrom } from '../tickets/ticket-refs.ts';
 import {
   queryRunnerOf,
   withOrgTransaction,
@@ -76,7 +77,7 @@ export function createReviewReader(deps: {
         access: 'snapshot',
       }),
     );
-  /** Whether the project and the ticket exist, told apart. */
+  /** The ticket's key, or which of the project and the ticket does not exist. */
   const ticketCheck = async (transaction: OrgTransaction, projectId: string, ticketId: string) => {
     const found = await queryRunnerOf(transaction).query(oneTicketSql, [
       transaction.orgId,
@@ -87,7 +88,7 @@ export function createReviewReader(deps: {
     if (row === undefined) {
       return err(projectNotFound);
     }
-    return nullableStringField(row, 'id') === null ? err(ticketNotFound) : ok(undefined);
+    return nullableStringField(row, 'id') === null ? err(ticketNotFound) : ok(ticketKeyFrom(row));
   };
   const oneReview = async (
     transaction: OrgTransaction,
@@ -126,6 +127,7 @@ export function createReviewReader(deps: {
         const [authorRow] = author;
         return ok({
           review,
+          ticketKey: checked.value,
           author: authorRow === undefined ? null : reviewedRunFrom(authorRow),
           checks: checks.map(reviewedRunFrom),
           eventSeq,

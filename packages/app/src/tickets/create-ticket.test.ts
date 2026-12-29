@@ -64,11 +64,12 @@ function create(
 }
 
 describe('createTicket', () => {
-  it('stores a draft with its title, description and lane, and returns its event seq', async () => {
+  it('stores a draft with its title, description and lane, and returns its key and event seq', async () => {
     const created = await create({ title: ' Add a health endpoint ', lane: 'infra' });
     const ticket = {
       status: 'Draft',
       id: created.ok ? created.value.ticket.id : undefined,
+      key: 'CREW-1',
       projectId,
       title: 'Add a health endpoint',
       description: 'Answer GET /healthz with 200 while the server runs.',

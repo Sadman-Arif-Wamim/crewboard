@@ -126,7 +126,10 @@ async function lockMerge(
   return ok({
     kind: 'undecided',
     ticket,
-    work: { orgId, projectId, ticketId, runId: approved.runId, commit: approved.commit },
+    work: {
+      ...{ orgId, projectId, ticketId, runId: approved.runId, commit: approved.commit },
+      ticketName: { key: ticket.key, title: ticket.title },
+    },
   });
 }
 

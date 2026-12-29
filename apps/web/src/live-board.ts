@@ -45,6 +45,7 @@ export function withTickets(
 
 /** A card that changed column. */
 export interface Move {
+  readonly key: string;
   readonly title: string;
   readonly to: TicketStatus;
 }
@@ -56,7 +57,7 @@ export function movesBetween(before: readonly Ticket[], after: readonly Ticket[]
     const was = statusBefore.get(ticket.id);
     return was === undefined || was === ticket.status
       ? []
-      : [{ title: ticket.title, to: ticket.status }];
+      : [{ key: ticket.key, title: ticket.title, to: ticket.status }];
   });
 }
 
@@ -77,5 +78,7 @@ export function describeMoves(
   if (moves.length > maxMovesNamed) {
     return `${String(moves.length)} tickets moved.`;
   }
-  return moves.map((move) => `“${move.title}” moved to ${columnName(move.to)}.`).join(' ');
+  return moves
+    .map((move) => `${move.key} “${move.title}” moved to ${columnName(move.to)}.`)
+    .join(' ');
 }

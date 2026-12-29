@@ -41,7 +41,9 @@ function move(
   ticket: FakeTicket,
   status: Parameters<typeof aFakeTicket>[1],
 ): FakeTicket {
-  const moved = aFakeTicket(project, status, { id: ticket.id, title: ticket.title });
+  const moved = aFakeTicket(project, status, {
+    ...{ id: ticket.id, key: ticket.key, title: ticket.title },
+  });
   api.state.tickets = api.state.tickets.map((candidate) =>
     candidate.id === ticket.id ? moved : candidate,
   );
@@ -74,7 +76,7 @@ test.describe('the live board', () => {
     await expect(column(page, 'In QA')).toContainText('Add a health endpoint');
     await expect(column(page, 'In progress')).toContainText('No tickets');
     await expect(page.locator('p[aria-live="polite"]')).toHaveText(
-      '“Add a health endpoint” moved to In QA.',
+      `${ticket.key} “Add a health endpoint” moved to In QA.`,
     );
 
     // Each stream the fake ends is resumed after the last event it delivered. ADR 0023 allows
@@ -123,7 +125,7 @@ test.describe('the live board', () => {
       .find((request) => request.search === `?after=${String(latest)}`);
     expect(reopened?.headers['last-event-id']).toBeUndefined();
     await expect(page.locator('p[aria-live="polite"]')).toHaveText(
-      '“Log each request” moved to Done.',
+      `${ticket.key} “Log each request” moved to Done.`,
     );
   });
 

@@ -4,6 +4,7 @@
 // the sessions it signed in. Also a tracer that records the spans use cases start.
 import {
   summaryFormat,
+  ticketKey,
   type Challenge,
   type DraftTicket,
   type MembershipRole,
@@ -517,15 +518,20 @@ export function createInMemoryTickets(projects: InMemoryProjectStore): InMemoryT
     storeIn: (orgId) => ({
       create: (decision, traceId) => {
         const { ticket } = decision;
-        if (!hasProject(orgId, ticket.projectId)) {
+        const project = projects.projects.find(
+          (candidate) => candidate.orgId === orgId && candidate.id === ticket.projectId,
+        );
+        if (project === undefined) {
           return Promise.resolve(err(projectNotFound));
         }
-        tickets.push(ticket);
+        const before = tickets.filter((other) => other.projectId === project.id).length;
+        const key = ticketKey(project.key, before + 1);
+        tickets.push({ ...ticket, key });
         let recorded = { eventSeq: projects.events.get(orgId)?.length ?? 0 };
         for (const event of decision.events) {
           recorded = append(orgId, event.type, traceId);
         }
-        return Promise.resolve(ok(recorded));
+        return Promise.resolve(ok({ key, ...recorded }));
       },
     }),
   };
@@ -677,6 +683,7 @@ export {
 } from './agent-profiles/test-support.ts';
 export { createInMemoryBriefs, type InMemoryBriefs } from './plans/test-support.ts';
 export { createInMemoryPipelines, type InMemoryPipelines } from './pipelines/test-support.ts';
+export { exampleTicketKey } from './tickets/test-support.ts';
 export { createInMemoryRunners, type InMemoryRunners } from './runners/test-support.ts';
 export {
   createInMemoryRunBranches,

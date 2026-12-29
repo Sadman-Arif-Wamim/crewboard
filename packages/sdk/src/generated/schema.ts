@@ -2732,6 +2732,7 @@ export interface paths {
                             review: {
                                 id: string;
                                 ticket_id: string;
+                                ticket_key: string;
                                 stage: string;
                                 /** @enum {string} */
                                 status: "open" | "decided" | "closed";
@@ -3017,6 +3018,7 @@ export interface paths {
                             review: {
                                 id: string;
                                 ticket_id: string;
+                                ticket_key: string;
                                 stage: string;
                                 /** @enum {string} */
                                 status: "open" | "decided" | "closed";
@@ -3163,6 +3165,7 @@ export interface paths {
                             review: {
                                 id: string;
                                 ticket_id: string;
+                                ticket_key: string;
                                 stage: string;
                                 /** @enum {string} */
                                 status: "open" | "decided" | "closed";
@@ -3326,6 +3329,10 @@ export interface paths {
                                 decided_by: string;
                                 decided_at: string;
                                 ticket_ids: string[];
+                                tickets: {
+                                    id: string;
+                                    key: string;
+                                }[];
                             } | {
                                 /** @enum {string} */
                                 status: "rejected";
@@ -3475,6 +3482,10 @@ export interface paths {
                             decided_by: string;
                             decided_at: string;
                             ticket_ids: string[];
+                            tickets: {
+                                id: string;
+                                key: string;
+                            }[];
                         } | {
                             /** @enum {string} */
                             status: "rejected";
@@ -3646,6 +3657,10 @@ export interface paths {
                                 decided_by: string;
                                 decided_at: string;
                                 ticket_ids: string[];
+                                tickets: {
+                                    id: string;
+                                    key: string;
+                                }[];
                             } | {
                                 /** @enum {string} */
                                 status: "rejected";
@@ -3826,6 +3841,10 @@ export interface paths {
                                 decided_by: string;
                                 decided_at: string;
                                 ticket_ids: string[];
+                                tickets: {
+                                    id: string;
+                                    key: string;
+                                }[];
                             } | {
                                 /** @enum {string} */
                                 status: "rejected";
@@ -4009,6 +4028,10 @@ export interface paths {
                                 decided_by: string;
                                 decided_at: string;
                                 ticket_ids: string[];
+                                tickets: {
+                                    id: string;
+                                    key: string;
+                                }[];
                             } | {
                                 /** @enum {string} */
                                 status: "rejected";
@@ -4155,6 +4178,8 @@ export interface paths {
                                 /** @enum {string} */
                                 kind: "ticket";
                                 ticket_id: string;
+                                ticket_key: string;
+                                ticket_title: string;
                             } | {
                                 /** @enum {string} */
                                 kind: "brief";
@@ -5054,6 +5079,7 @@ export interface paths {
                                     id: string;
                                     project_id: string;
                                     ticket_id: string;
+                                    ticket_key: string;
                                     ticket_title: string;
                                     stage: string;
                                     lease_expires_at: string;
@@ -6003,6 +6029,7 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            key: string;
                             title: string;
                             description: string;
                             lane: string;
@@ -7102,6 +7129,8 @@ export interface components {
             /** @enum {string} */
             status: "draft";
             id: string;
+            /** @description What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id. */
+            key: string;
             project_id: string;
             title: string;
             /** @description May be empty. */
@@ -7119,6 +7148,8 @@ export interface components {
             /** @enum {string} */
             status: "ready";
             id: string;
+            /** @description What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id. */
+            key: string;
             project_id: string;
             title: string;
             /** @description May be empty. */
@@ -7138,6 +7169,8 @@ export interface components {
             /** @enum {string} */
             status: "in_progress";
             id: string;
+            /** @description What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id. */
+            key: string;
             project_id: string;
             title: string;
             /** @description May be empty. */
@@ -7164,6 +7197,8 @@ export interface components {
             /** @enum {string} */
             status: "in_qa";
             id: string;
+            /** @description What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id. */
+            key: string;
             project_id: string;
             title: string;
             /** @description May be empty. */
@@ -7190,6 +7225,8 @@ export interface components {
             /** @enum {string} */
             status: "in_review";
             id: string;
+            /** @description What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id. */
+            key: string;
             project_id: string;
             title: string;
             /** @description May be empty. */
@@ -7209,6 +7246,8 @@ export interface components {
             /** @enum {string} */
             status: "done";
             id: string;
+            /** @description What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id. */
+            key: string;
             project_id: string;
             title: string;
             /** @description May be empty. */
@@ -7230,6 +7269,8 @@ export interface components {
             /** @enum {string} */
             status: "blocked";
             id: string;
+            /** @description What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id. */
+            key: string;
             project_id: string;
             title: string;
             /** @description May be empty. */

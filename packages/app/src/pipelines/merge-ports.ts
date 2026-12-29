@@ -7,6 +7,7 @@ import type {
   RunId,
   TicketId,
 } from '@crewboard/kernel';
+import type { TicketName } from '../tickets/ticket-name.ts';
 
 /** The longest conflict summary kept, which the next build's agent is given. */
 export const maxConflictSummaryLength = 16_000;
@@ -22,6 +23,8 @@ export interface MergeWork extends ApprovedCommit {
   readonly orgId: OrgId;
   readonly projectId: ProjectId;
   readonly ticketId: TicketId;
+  /** What the merge commit calls the ticket. */
+  readonly ticketName: TicketName;
 }
 
 /** What merging a commit into the project's `main` came to. */

@@ -12,6 +12,7 @@ import {
   stringField,
 } from '../rows.ts';
 import { limitsFrom, stageJobColumns, stageJobFrom } from '../stage-jobs/stage-job-rows.ts';
+import { ticketNamesOf } from '../tickets/ticket-refs.ts';
 import {
   queryRunnerOf,
   withOrgTransaction,
@@ -128,10 +129,13 @@ export function createRunReader(deps: {
         const runnerNames = new Map(
           names.map((row) => [runnerIdFrom(stringField(row, 'id')), stringField(row, 'name')]),
         );
+        const { projectId, subject } = first.job;
+        const ticket =
+          subject.kind === 'ticket'
+            ? (await ticketNamesOf(runner, orgId, [subject.ticketId])).get(subject.ticketId)
+            : undefined;
         return ok({
-          runId,
-          projectId: first.job.projectId,
-          subject: first.job.subject,
+          ...{ runId, projectId, subject, ticket },
           jobs,
           runnerNames,
           eventSeq,

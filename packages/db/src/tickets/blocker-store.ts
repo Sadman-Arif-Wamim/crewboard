@@ -3,7 +3,7 @@ import type { BlockerChange } from '@crewboard/domain';
 import { err, ok, type TicketId } from '@crewboard/kernel';
 import type { EventStore } from '../events/event-store.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
-import { ticketColumns, ticketFrom, ticketIdField } from './ticket-reader.ts';
+import { ticketColumnsOf, ticketFrom, ticketIdField } from './ticket-reader.ts';
 
 // org_id is named in every statement as well as left to row-level security.
 
@@ -18,7 +18,7 @@ const lockProjectSql = 'SELECT id FROM projects WHERE org_id = $1 AND id = $2 FO
 export const projectEdgesSql = `SELECT ticket_id, blocker_id FROM ticket_blockers
 WHERE org_id = $1 AND project_id = $2`;
 
-const someTicketsSql = `SELECT ${ticketColumns} FROM tickets
+const someTicketsSql = `SELECT ${ticketColumnsOf('tickets')} FROM tickets
 WHERE org_id = $1 AND project_id = $2 AND id = ANY($3::uuid[])`;
 
 const insertSql = `INSERT INTO ticket_blockers (org_id, project_id, ticket_id, blocker_id, created_at)

@@ -29,6 +29,7 @@ function aTicket(
   count += 1;
   const base = {
     id: overrides.id ?? `ticket-${String(count)}`,
+    key: `DEMO-${String(count)}`,
     project_id: 'project-1',
     title: overrides.title ?? `Ticket ${String(count)}`,
     description: '',
@@ -64,6 +65,7 @@ function columnsOf(...counts: number[]): readonly BoardColumn[] {
     tone: 'muted',
     cards: Array.from({ length: cards }, (_, card) => ({
       id: `card-${String(column)}-${String(card)}`,
+      key: `DEMO-${String(card + 1)}`,
       title: 'A card',
       lane: 'backend',
       openBlockers: 0,
@@ -134,12 +136,13 @@ describe('boardColumns', () => {
     });
   });
 
-  it('gives each card its ticket’s id, title and lane', () => {
+  it('gives each card its ticket’s id, key, title and lane', () => {
     const ticket = { ...aTicket('draft', { id: 'ticket-a', title: 'Add a health endpoint' }) };
     const [draft] = boardColumns([{ ...ticket, lane: 'docs' }]);
     expect(draft?.cards).toEqual([
       {
         id: 'ticket-a',
+        key: ticket.key,
         title: 'Add a health endpoint',
         lane: 'docs',
         openBlockers: 0,

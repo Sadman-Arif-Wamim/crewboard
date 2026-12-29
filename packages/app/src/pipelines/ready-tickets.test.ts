@@ -7,6 +7,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
 import { createRecordingTracer } from '../testing.ts';
+import { exampleTicketKey } from '../tickets/test-support.ts';
 import { startableTickets, type ReadinessChange, type ReadinessReader } from './ready-tickets.ts';
 
 function parsed<T>(result: Result<T, unknown>): T {
@@ -43,11 +44,12 @@ function aProject() {
   const userId = UserId.generate(deps.ids);
   /** A ticket that waits for `blockers`. */
   const add = (status: 'Draft' | 'Ready' | 'Done', ...blockers: readonly TicketId[]): TicketId => {
-    const { ticket: draft } = parsed(
+    const { ticket: created } = parsed(
       createTicket(deps, {
         ...{ projectId, createdBy: userId, title: 'Example', description: '', lane: 'backend' },
       }),
     );
+    const draft = { ...created, key: exampleTicketKey(tickets.size + 1) };
     const ready = parsed(markReady(deps, draft)).ticket;
     const done: Ticket = {
       ...ready,

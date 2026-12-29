@@ -56,6 +56,7 @@ describe('confirmedWords', () => {
   const open: Review = {
     id: 'r',
     ticket_id: 't',
+    ticket_key: 'DEMO-1',
     stage: 'review',
     status: 'open',
     run_id: null,

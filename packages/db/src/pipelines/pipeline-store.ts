@@ -14,7 +14,7 @@ import { stageWaitOf } from '../runs/waiting.ts';
 import { bytesField } from '../rows.ts';
 import { stageJobColumns, stageJobFrom } from '../stage-jobs/stage-job-rows.ts';
 import { insertQueuedJob, stageJobStoreIn } from '../stage-jobs/stage-job-store.ts';
-import { ticketColumns, ticketFrom, ticketIdField } from '../tickets/ticket-reader.ts';
+import { ticketColumnsOf, ticketFrom, ticketIdField } from '../tickets/ticket-reader.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
 
 // Every statement names the organization as well as leaving it to row-level security.
@@ -154,7 +154,7 @@ export function pipelineStoreIn(
     ...reviewStoreIn(transaction, eventStore),
     lockTicket: async (projectId, ticketId) => {
       const found = await runner.query(
-        `SELECT ${ticketColumns} FROM tickets
+        `SELECT ${ticketColumnsOf('tickets')} FROM tickets
          WHERE org_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE`,
         [orgId, projectId, ticketId],
       );

@@ -30,6 +30,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
 import { createRecordingTracer } from '../testing.ts';
+import { exampleTicketKey } from '../tickets/test-support.ts';
 import {
   blockTicket,
   enterStage,
@@ -84,7 +85,9 @@ function aSetup() {
       description: '',
       lane: 'backend',
     });
-    const { ticket } = parsed(markReady(deps, parsed(draft).ticket));
+    const { ticket } = parsed(
+      markReady(deps, { ...parsed(draft).ticket, key: exampleTicketKey() }),
+    );
     pipelines.tickets.set(ticket.id, ticket);
     return ticket;
   };

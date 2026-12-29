@@ -24,6 +24,7 @@ import {
   nullableStringField,
   stringField,
 } from '../rows.ts';
+import { ticketKeyFrom } from '../tickets/ticket-refs.ts';
 
 export const runnerColumns =
   'id, org_id, name, approved_by, paired_at, last_seen_at, engines, downloads_dependencies, problem';
@@ -77,6 +78,7 @@ export function runnerRowFrom(row: unknown): {
             jobId: parsed(StageJobId.parse(jobId)),
             projectId: parsed(ProjectId.parse(stringField(row, 'job_project_id'))),
             ticketId: parsed(TicketId.parse(stringField(row, 'job_ticket_id'))),
+            ticketKey: ticketKeyFrom(row),
             ticketTitle: stringField(row, 'job_ticket_title'),
             stage: stringField(row, 'job_stage'),
             leaseExpiresAtEpochMs: expiresAt.getTime(),

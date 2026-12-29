@@ -188,7 +188,12 @@ describe('the tools that read', () => {
     );
     expect(await listAgentDependencies(readDeps(), own, signal)).toEqual({
       ok: true,
-      value: [{ id: run.blockerId, title: 'Set up the project', lane: 'infra', status: 'Draft' }],
+      value: [
+        {
+          ...{ id: run.blockerId, key: 'EXAMPLE-2', title: 'Set up the project' },
+          ...{ lane: 'infra', status: 'Draft' },
+        },
+      ],
     });
     const refused = { ...run.call, ticketId: run.blockerId };
     expect(await readAgentTicket(readDeps(), refused, signal)).toMatchObject({

@@ -2,10 +2,11 @@ import type {
   BlockerAdded,
   BlockerRemoved,
   DependencyEdges,
-  DraftTicket,
   EngineName,
+  NewDraftTicket,
   Ticket,
   TicketDecision,
+  TicketKey,
 } from '@crewboard/domain';
 import type {
   CancellationSignal,
@@ -37,8 +38,11 @@ export function missingTicket(ticketId: TicketId): TicketNotFound {
 /** The tickets each ticket waits for, in id order. A ticket that waits for none is absent. */
 export type BlockerLists = ReadonlyMap<TicketId, readonly TicketId[]>;
 
-/** Where the ticket's event landed in the organization's log: its consistency token. */
+/** What storing a new ticket decided. */
 export interface RecordedTicket {
+  /** Its key, made from the number it got in its project (ADR 0057). */
+  readonly key: TicketKey;
+  /** Where its event landed in the organization's log: its consistency token. */
   readonly eventSeq: number;
 }
 
@@ -49,12 +53,13 @@ export interface RecordedTicket {
  */
 export interface TicketStore {
   /**
-   * Adds a new draft and appends its event, unless the organization has no project with the
-   * ticket's project ID: then writes nothing and leaves the transaction usable. Only a draft is
-   * accepted, because a ticket's status changes only through transitions (architecture rule 1).
+   * Adds a new draft with the project's next number and appends its event, unless the organization
+   * has no project with the ticket's project ID: then writes nothing and leaves the transaction
+   * usable. Only a draft is accepted, because a ticket's status changes only through transitions
+   * (architecture rule 1).
    */
   create(
-    decision: TicketDecision<DraftTicket>,
+    decision: TicketDecision<NewDraftTicket>,
     traceId: string,
   ): Promise<Result<RecordedTicket, ProjectNotFound>>;
 }

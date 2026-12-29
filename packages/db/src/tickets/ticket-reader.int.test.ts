@@ -71,13 +71,16 @@ async function someTickets(
     if (!decision.ok) {
       throw new Error('Expected a valid ticket.');
     }
-    await withOrgTransaction(
+    const recorded = await withOrgTransaction(
       postgres.app,
       orgId,
       (transaction) => ticketStoreIn(transaction, eventStore).create(decision.value, traceId),
       { signal: signal() },
     );
-    created.push(decision.value.ticket);
+    if (!recorded.ok) {
+      throw new Error(recorded.error.message);
+    }
+    created.push({ ...decision.value.ticket, key: recorded.value.key });
   }
   return created;
 }
@@ -95,6 +98,7 @@ describe('createTicketReader', () => {
       [waitingId, blockerId, ...created.map((ticket) => ticket.id)].sort(),
     );
     expect(all.value.tickets).toEqual(expect.arrayContaining([...created]));
+    expect(created.map((ticket) => ticket.key)).toEqual(['EXAMPLE-3', 'EXAMPLE-4', 'EXAMPLE-5']);
     expect(all.value.blockers).toEqual(new Map([[waitingId, [blockerId]]]));
   });
 
@@ -197,6 +201,8 @@ describe('createTicketReader', () => {
     const [runId, since] = [RunId.generate(ids), new Date(clock.nowEpochMs())];
     const at = since.getTime();
     const none = { runId: null, approvedBy: null, reason: null };
+    // The seed made the project's first two tickets.
+    let number = 2;
     for (const [stored, state] of [
       [{ ...none, status: 'Ready' }, { readyAtEpochMs: at }],
       [
@@ -218,6 +224,7 @@ describe('createTicketReader', () => {
       ],
     ] as const) {
       const id = TicketId.generate(ids);
+      number += 1;
       await postgres.owner.query(
         `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at,
            status, status_since, run_id, approved_by, block_reason)
@@ -230,6 +237,7 @@ describe('createTicketReader', () => {
       const found = await reader.get(orgId, projectId, id, signal());
       expect(found.ok && found.value.ticket, stored.status).toEqual({
         id,
+        key: `EXAMPLE-${String(number)}`,
         projectId,
         title: 'Example ticket',
         description: 'Some work.',

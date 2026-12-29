@@ -7,6 +7,7 @@ const createdAt = '2027-01-15T08:00:00.000Z';
 function aTicket(id: string, status: 'draft' | 'ready' | 'done', title = `Ticket ${id}`): Ticket {
   const base = {
     id,
+    key: `DEMO-${id.slice(1)}`,
     project_id: 'project-1',
     title,
     description: '',
@@ -64,7 +65,9 @@ describe('movesBetween', () => {
   it('lists the tickets whose state changed, with their new state', () => {
     const before = [aTicket('t1', 'draft', 'Add login'), aTicket('t2', 'draft')];
     const after = [aTicket('t1', 'ready', 'Add login'), aTicket('t2', 'draft')];
-    expect(movesBetween(before, after)).toEqual([{ title: 'Add login', to: 'ready' }]);
+    expect(movesBetween(before, after)).toEqual([
+      { key: 'DEMO-1', title: 'Add login', to: 'ready' },
+    ]);
   });
 
   it('does not count a new or removed ticket as a move', () => {
@@ -81,16 +84,17 @@ describe('describeMoves', () => {
     expect(
       describeMoves(
         [
-          { title: 'Add login', to: 'ready' },
-          { title: 'Log requests', to: 'done' },
+          { key: 'DEMO-1', title: 'Add login', to: 'ready' },
+          { key: 'DEMO-2', title: 'Log requests', to: 'done' },
         ],
         columnName,
       ),
-    ).toBe('“Add login” moved to column ready. “Log requests” moved to column done.');
+    ).toBe('DEMO-1 “Add login” moved to column ready. DEMO-2 “Log requests” moved to column done.');
   });
 
   it(`counts more than ${String(maxMovesNamed)} moves instead of naming them`, () => {
     const moves = Array.from({ length: maxMovesNamed + 1 }, (_, index) => ({
+      key: `DEMO-${String(index)}`,
       title: `Ticket ${String(index)}`,
       to: 'done' as const,
     }));

@@ -262,6 +262,7 @@ describe('ticket reviews', () => {
 
     const snapshot = parsed(await reader.latest(orgId, projectId, ticketId, signal()));
     expect(snapshot.review).toMatchObject({ id: reviewId, status: 'open', baseCommit });
+    expect(snapshot.ticketKey).toMatch(/^EXAMPLE-\d+$/);
     expect(snapshot.author).toMatchObject({
       jobId: buildJob,
       stage: 'build',

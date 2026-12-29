@@ -59,8 +59,9 @@ export function actorName(actor: TicketEvent['actor'], myUserId: string): string
   return actor.user_id === myUserId ? 'You' : 'Another member';
 }
 
-function quoted(title: string | undefined): string {
-  return title === undefined ? 'a ticket not on this board' : `“${title}”`;
+/** How the history names a ticket the board has, such as DEMO-3 “Set up the database”. */
+function nameWords(ticket: Pick<Ticket, 'key' | 'title'> | undefined): string {
+  return ticket === undefined ? 'a ticket not on this board' : `${ticket.key} “${ticket.title}”`;
 }
 
 /** The pipeline stage a stage-job event is about, as words. */
@@ -82,12 +83,15 @@ function toolOf(event: TicketEvent): string {
 }
 
 /**
- * What an event did, in words, by its stored type. Blockers are named by their titles when the
- * board has them. A type this version doesn't know is shown by its name.
+ * What an event did, in words, by its stored type. Blockers are named by their keys and titles
+ * when the board has them. A type this version doesn't know is shown by its name.
  */
-export function eventWords(event: TicketEvent, titleOf: (ticketId: string) => string | undefined) {
+export function eventWords(
+  event: TicketEvent,
+  ticketOf: (ticketId: string) => Pick<Ticket, 'key' | 'title'> | undefined,
+) {
   const blockerId = event.payload['blocker_id'];
-  const blocker = typeof blockerId === 'string' ? quoted(titleOf(blockerId)) : 'a ticket';
+  const blocker = typeof blockerId === 'string' ? nameWords(ticketOf(blockerId)) : 'a ticket';
   switch (event.type) {
     case 'ticket.created':
       return 'Created';

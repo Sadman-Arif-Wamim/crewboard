@@ -152,6 +152,7 @@ describe('createRunReader', () => {
     const read = parsed(await reader().read(orgId, runId, signal));
 
     expect(read).toMatchObject({ runId, projectId, subject: { kind: 'ticket', ticketId } });
+    expect(read.ticket).toEqual({ key: 'PLAN-1', title: 'An example ticket' });
     expect(read.jobs).toHaveLength(1);
     expect(read.jobs[0]).toMatchObject({
       job: { id: jobId, status: 'queued', stage: 'build', attempt: 1 },

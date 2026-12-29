@@ -111,7 +111,7 @@ test('a brief becomes merged commits, built by simulated agents and approved by 
     repository,
   );
   expect(merges.trim().split('\n').sort()).toEqual(
-    tickets.map((ticket) => `Merge ticket ${ticket.id}`).sort(),
+    tickets.map((ticket) => `${ticket.key}: ${ticket.title}`).sort(),
   );
   const tests = await inRunner(
     'git clone --quiet "$1" "$2/work" && cd "$2/work" && node --test --test-reporter=tap && rm -rf "$2"',

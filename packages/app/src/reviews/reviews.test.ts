@@ -28,6 +28,7 @@ import { blockTicket } from '../pipelines/move-ticket.ts';
 import { startStageAttempt } from '../pipelines/stage-attempts.ts';
 import { createInMemoryPipelines } from '../pipelines/test-support.ts';
 import { createRecordingTracer } from '../testing.ts';
+import { exampleTicketKey } from '../tickets/test-support.ts';
 import { decideTicketReview, openTicketReview, reviewNotes } from './reviews.ts';
 
 const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
@@ -60,7 +61,7 @@ function aReview() {
       lane: 'backend',
     }),
   ).ticket;
-  const ready = parsed(markReady(deps, draft)).ticket;
+  const ready = parsed(markReady(deps, { ...draft, key: exampleTicketKey() })).ticket;
   const started = parsed(startWork(deps, ready, { unfinishedBlockerIds: [] })).ticket;
   const runId = 'runId' in started ? started.runId : RunId.generate(ids);
   const ticket: Ticket = parsed(submitForReview(deps, started)).ticket;

@@ -492,7 +492,7 @@ describe('GET …/runs/{run_id}/bundle', () => {
     const facts = { leasedAtEpochMs: null, progressPrunedAtEpochMs: null, traceId: null };
     const limits = { timeMinutes: 60, steps: 300, outputMib: 64 };
     return {
-      ...{ ...work, runnerNames: new Map(), eventSeq: 1 },
+      ...{ ...work, ticket: undefined, runnerNames: new Map(), eventSeq: 1 },
       jobs: [{ job, ...facts, waitingFor: null, limits }],
     };
   }

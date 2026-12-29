@@ -14,12 +14,17 @@ const brief: Brief = {
   decided_by: 'user-1',
   decided_at: '2026-12-19T10:00:00.000Z',
   ticket_ids: ['api', 'page'],
+  tickets: [
+    { id: 'api', key: 'DEMO-1' },
+    { id: 'page', key: 'DEMO-2' },
+  ],
 };
 
 function done(id: string, lane: Ticket['lane'], doneAt: string): Ticket {
   return {
     status: 'done',
     id,
+    key: id === 'api' ? 'DEMO-1' : 'DEMO-2',
     project_id: 'project-1',
     title: id,
     description: '',

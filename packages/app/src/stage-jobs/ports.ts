@@ -19,12 +19,15 @@ import type {
   StageJobReleased,
   StageJobWork,
   TicketDescription,
+  TicketKey,
   TicketTitle,
 } from '@crewboard/domain';
 import type { CancellationSignal, OrgId, RunnerId, StageJobId } from '@crewboard/kernel';
 
 /** What a runner is told of a job's ticket: the text its agent works from. */
 export interface JobTicket {
+  /** Names the ticket in the run's commit. Not for the agent. */
+  readonly key: TicketKey;
   readonly title: TicketTitle;
   readonly description: TicketDescription;
   readonly lane: Lane;

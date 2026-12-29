@@ -12,6 +12,7 @@ import {
   type ReviewClosed,
   type ReviewCommitMismatch,
   type ReviewVerdict,
+  type TicketKey,
 } from '@crewboard/domain';
 import {
   err,
@@ -124,6 +125,7 @@ export type DecideReviewFailure =
 /** The decided review, and where its event, or the latest one, is in the log. */
 export interface DecidedReviewResult extends RecordedDecision {
   readonly review: Review;
+  readonly ticketKey: TicketKey;
 }
 
 /**
@@ -150,7 +152,8 @@ export function decideTicketReview(
       review.decision.kind === input.verdict.kind &&
       review.decision.decidedBy === input.decidedBy
     ) {
-      return ok({ review, eventSeq: await deps.store.latestEventSeq() });
+      const eventSeq = await deps.store.latestEventSeq();
+      return ok({ review, ticketKey: ticket.key, eventSeq });
     }
     if (review.status === 'open' && ticket.status !== TicketStatus.InReview) {
       return err({
@@ -171,7 +174,11 @@ export function decideTicketReview(
       decided.value.event,
       input.traceId,
     );
-    return ok({ review: decided.value.review, eventSeq: recorded.eventSeq });
+    return ok({
+      review: decided.value.review,
+      ticketKey: ticket.key,
+      eventSeq: recorded.eventSeq,
+    });
   });
 }
 

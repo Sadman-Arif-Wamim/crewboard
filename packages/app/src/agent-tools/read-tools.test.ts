@@ -110,10 +110,10 @@ describe('readAgentTicket', () => {
 describe('listAgentDependencies', () => {
   it('answers the tickets the run’s ticket waits for, with their status', async () => {
     const { run, deps, call, decisions, tracer } = await aSetup();
-    const { id, title, lane, status } = run.blocker;
+    const { id, key, title, lane, status } = run.blocker;
     expect(await listAgentDependencies(deps, call(), signal)).toEqual({
       ok: true,
-      value: [{ id, title, lane, status }],
+      value: [{ id, key, title, lane, status }],
     });
     expect(decisions()).toMatchObject([{ tool: 'list_dependencies', decision: 'allowed' }]);
     expect(tracer.spans.map((span) => span.name)).toEqual(['app.listAgentDependencies']);

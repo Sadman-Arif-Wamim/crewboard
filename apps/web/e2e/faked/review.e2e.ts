@@ -13,6 +13,7 @@ function anOpenReview(): FakeReview {
   return {
     id: '0193a000-0000-7000-8000-0000000e0001',
     ticket_id: waiting.id,
+    ticket_key: waiting.key,
     stage: 'review',
     status: 'open',
     run_id: null,

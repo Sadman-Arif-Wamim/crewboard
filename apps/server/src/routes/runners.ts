@@ -366,6 +366,7 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
                   id: currentJob.jobId,
                   project_id: currentJob.projectId,
                   ticket_id: currentJob.ticketId,
+                  ticket_key: currentJob.ticketKey,
                   ticket_title: currentJob.ticketTitle,
                   stage: currentJob.stage,
                   lease_expires_at: isoTime(currentJob.leaseExpiresAtEpochMs),

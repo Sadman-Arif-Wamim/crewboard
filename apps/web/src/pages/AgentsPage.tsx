@@ -214,6 +214,7 @@ export function AgentsPage() {
                                 ticketId: runner.current_job.ticket_id,
                               }}
                             >
+                              <span className="mono">{runner.current_job.ticket_key}</span>{' '}
                               {runner.current_job.ticket_title}
                             </Link>
                             <span className="agents-stage"> · {runner.current_job.stage}</span>

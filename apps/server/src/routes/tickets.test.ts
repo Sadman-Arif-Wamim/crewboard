@@ -157,6 +157,7 @@ describe('POST /v1/orgs/{org_id}/projects/{project_id}/tickets', () => {
     expect(response.json()).toStrictEqual({
       status: 'draft',
       id: ticket?.id,
+      key: 'CREW-1',
       project_id: member.projectId,
       title: 'Add a health endpoint',
       description: 'Answer GET /healthz with 200.',

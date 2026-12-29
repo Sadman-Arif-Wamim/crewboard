@@ -24,6 +24,7 @@ import type {
   StageJobReader,
   StageJobStore,
 } from './ports.ts';
+import { exampleTicketKey } from '../tickets/test-support.ts';
 
 function parsedOrThrow<T>(
   result: { readonly ok: true; readonly value: T } | { readonly ok: false },
@@ -36,6 +37,7 @@ function parsedOrThrow<T>(
 
 /** The ticket every job added without one gets: its description names a simulated agent's script. */
 export const exampleJobTicket: JobTicket = {
+  key: exampleTicketKey(),
   title: parsedOrThrow(parseTicketTitle('Add a greeting')),
   description: parsedOrThrow(parseTicketDescription('script: add-greeting')),
   lane: parsedOrThrow(parseLane('backend')),

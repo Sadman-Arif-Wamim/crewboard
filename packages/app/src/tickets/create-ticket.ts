@@ -56,6 +56,7 @@ export function createTicket(
     if (!recorded.ok) {
       return recorded;
     }
-    return ok({ ticket: decision.value.ticket, eventSeq: recorded.value.eventSeq });
+    const { key, eventSeq } = recorded.value;
+    return ok({ ticket: { ...decision.value.ticket, key }, eventSeq });
   });
 }

@@ -36,10 +36,26 @@ import {
   type OrgTransaction,
   type TransactionPool,
 } from '../transaction.ts';
+import { ticketKeyFrom } from './ticket-refs.ts';
 
-/** The columns `ticketFrom` reads. */
-export const ticketColumns =
-  'id, project_id, title, description, lane, status, created_at, run_id, status_since, approved_by, block_reason';
+const storedColumns = [
+  ...['id', 'project_id', 'number', 'title', 'description', 'lane', 'status', 'created_at'],
+  ...['run_id', 'status_since', 'approved_by', 'block_reason'],
+];
+
+/**
+ * The columns `ticketFrom` reads, of the tickets a statement calls `tickets`. The project's key is
+ * looked up in the select list, by primary key, so a statement that locks the ticket locks no
+ * project.
+ */
+export function ticketColumnsOf(tickets: string): string {
+  return [
+    ...storedColumns.map((column) => `${tickets}.${column}`),
+    `(SELECT own.key FROM projects AS own
+      WHERE own.org_id = ${tickets}.org_id AND own.id = ${tickets}.project_id) AS project_key`,
+  ].join(', ');
+}
+const ticketColumns = ticketColumnsOf('tickets');
 
 // org_id is named as well as left to row-level security, so tenancy holds twice. Two statements
 // rather than `$3 IS NULL OR id > $3`: each is one range of the (org_id, project_id, id) index.
@@ -69,10 +85,7 @@ WHERE status = 'queued'`;
  * and a row whose ticket columns are null means the project lacks the ticket.
  */
 export const oneTicketSql = `SELECT
-  ${ticketColumns
-    .split(', ')
-    .map((column) => `t.${column}`)
-    .join(', ')}
+  ${ticketColumnsOf('t')}
 FROM projects AS p
 LEFT JOIN tickets AS t ON t.org_id = p.org_id AND t.project_id = p.id AND t.id = $3
 WHERE p.org_id = $1 AND p.id = $2`;
@@ -104,6 +117,7 @@ export function ticketFrom(row: unknown): Ticket {
   }
   const base = {
     id: parsed(TicketId.parse(stringField(row, 'id'))),
+    key: ticketKeyFrom(row),
     projectId: parsed(ProjectId.parse(stringField(row, 'project_id'))),
     title: parsed(parseTicketTitle(stringField(row, 'title'))),
     description: parsed(parseTicketDescription(stringField(row, 'description'))),

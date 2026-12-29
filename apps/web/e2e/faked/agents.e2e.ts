@@ -98,6 +98,7 @@ test.describe('agents page', () => {
             id: '0193a000-0000-7000-d000-000000000001',
             project_id: 'project-example-1',
             ticket_id: 'ticket-example-1',
+            ticket_key: 'DEMO-1',
             ticket_title: 'Add a health endpoint',
             stage: 'build',
             lease_expires_at: new Date(Date.now() + 30_000).toISOString(),
@@ -109,10 +110,9 @@ test.describe('agents page', () => {
     await page.goto('/agents');
     const working = page.getByRole('row', { name: /laptop/ });
     await expect(working).toContainText('Working');
-    await expect(working.getByRole('link', { name: 'Add a health endpoint' })).toHaveAttribute(
-      'href',
-      '/projects/project-example-1/tickets/ticket-example-1',
-    );
+    await expect(
+      working.getByRole('link', { name: 'DEMO-1 Add a health endpoint' }),
+    ).toHaveAttribute('href', '/projects/project-example-1/tickets/ticket-example-1');
     await expect(working).toContainText('build');
     await expect(page.getByRole('row', { name: /old-server/ })).toContainText('Nothing');
   });

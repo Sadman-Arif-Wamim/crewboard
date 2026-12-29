@@ -417,6 +417,7 @@ describe('the runner registry and store', () => {
         jobId,
         projectId,
         ticketId,
+        ticketKey: 'EXAMPLE-1',
         ticketTitle: 'Add a health endpoint',
         stage: 'build',
         leaseExpiresAtEpochMs: expiresAtEpochMs,

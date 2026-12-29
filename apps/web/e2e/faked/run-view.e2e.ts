@@ -13,7 +13,10 @@ function aRun(): FakeRun {
   return {
     id: runId,
     project_id: project.id,
-    subject: { kind: 'ticket', ticket_id: building.id },
+    subject: {
+      ...{ kind: 'ticket', ticket_id: building.id },
+      ...{ ticket_key: building.key, ticket_title: building.title },
+    },
     jobs: [job],
   };
 }
@@ -39,6 +42,9 @@ test.describe('the run view', () => {
 
     await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`));
     await expect(page.getByRole('heading', { name: `Run ${runId.slice(-8)}` })).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: `Open the ticket ${building.key}: ${building.title}` }),
+    ).toHaveAttribute('href', `/projects/${project.id}/tickets/${building.id}`);
   });
 
   test('shows the stage, the runner, the time since its lease and a safe link to the trace', async ({

@@ -195,6 +195,25 @@ export function planLanes(proposal: PlanProposal): readonly PlanLane[] {
     .filter((group) => group.tickets.length > 0);
 }
 
+/**
+ * The ticket made from each of the plan's, by the name it has within the plan; empty until that
+ * plan is approved. An approval lists its tickets in the plan's order.
+ */
+export function madeTickets(
+  brief: Brief,
+  proposal: PlanProposal,
+): ReadonlyMap<string, { readonly id: string; readonly key: string }> {
+  if (brief.status !== 'approved' || brief.proposal_id !== proposal.id) {
+    return new Map();
+  }
+  return new Map(
+    proposal.tickets.flatMap((planned, index) => {
+      const made = brief.tickets[index];
+      return made === undefined ? [] : [[planned.key, made] as const];
+    }),
+  );
+}
+
 /** The titles of the plan's tickets `ticket` waits for, in its blockers' order. */
 export function waitsForTitles(ticket: PlannedTicket, proposal: PlanProposal): readonly string[] {
   const titleByKey = new Map(proposal.tickets.map((planned) => [planned.key, planned.title]));

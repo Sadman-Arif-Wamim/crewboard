@@ -16,6 +16,7 @@ import {
 import { defaultRunnerEngines, type RequestedPairing } from '@crewboard/domain';
 import { describe, expect, it } from 'vitest';
 import { createRecordingTracer } from '../testing.ts';
+import { exampleTicketKey } from '../tickets/test-support.ts';
 import { approveRunnerPairing, claimRunnerPairing, requestRunnerPairing } from './pairing.ts';
 import {
   authenticateRunnerRequest,
@@ -287,6 +288,7 @@ describe('listRunners', () => {
       jobId: StageJobId.generate(setup.ids),
       projectId: ProjectId.generate(setup.ids),
       ticketId: TicketId.generate(setup.ids),
+      ticketKey: exampleTicketKey(),
       ticketTitle: 'Add a health endpoint',
       stage: 'build',
       leaseExpiresAtEpochMs: setup.clock.nowEpochMs() + 30_000,

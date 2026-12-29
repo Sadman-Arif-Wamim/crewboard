@@ -266,7 +266,7 @@ export function registerReviewRoutes(
     );
     return resultResponse(
       request,
-      map(decided, ({ review }) => ({ review: reviewBody(review) })),
+      map(decided, ({ review, ticketKey }) => ({ review: reviewBody(review, ticketKey) })),
       {
         status: 200,
         headers: decided.ok ? { [eventSeqHeader]: String(decided.value.eventSeq) } : {},
