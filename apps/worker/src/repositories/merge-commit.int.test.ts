@@ -1,6 +1,7 @@
 // Real git on temporary repositories: no database or Temporal, so this runs anywhere git does.
 import type { MergeOutcome, MergeWork } from '@crewboard/app';
-import type { CommitId } from '@crewboard/domain';
+import { exampleTicketKey } from '@crewboard/app/testing';
+import { commitSubject, parseTicketTitle, type CommitId } from '@crewboard/domain';
 import { GitFailed, type Git } from '@crewboard/git';
 import { OrgId, ProjectId, RunId, TicketId } from '@crewboard/kernel';
 import { systemIdGenerator as ids } from '@crewboard/kernel/system';
@@ -28,11 +29,21 @@ const parentsOf = async (commit: string) =>
   (await inRepository('rev-list', '--parents', '-1', commit)).split(' ').slice(1);
 const fileAt = (commit: string, path: string) => inRepository('show', `${commit}:${path}`);
 
+/** What crewboard calls the ticket of a merge; the title is a person's or an agent's. */
+function named(title: string): MergeWork['ticketName'] {
+  const parsed = parseTicketTitle(title);
+  if (!parsed.ok) {
+    throw new Error(parsed.error.message);
+  }
+  return { key: exampleTicketKey(12), title: parsed.value };
+}
+
 /** A run's work: `files` written on top of `base`, as one commit the repository holds. */
 async function work(files: Readonly<Record<string, string>>, base = first): Promise<MergeWork> {
   return {
     ...{ ...project, ticketId: TicketId.generate(ids), runId: RunId.generate(ids) },
     commit: await repository.commit(files, base),
+    ticketName: named('Add a health endpoint'),
   };
 }
 
@@ -72,10 +83,44 @@ describe('merging approved work', () => {
     expect(await inRepository('log', '-1', '--format=%an <%ae>%n%B', mergeCommit)).toBe(
       [
         'crewboard <crewboard@crewboard.invalid>',
-        ...[`Merge ticket ${request.ticketId}`, ''],
+        ...['EXAMPLE-12: Add a health endpoint', ''],
         ...[`Crewboard-Ticket: ${request.ticketId}`, `Crewboard-Run: ${request.runId}`],
       ].join('\n'),
     );
+  });
+
+  it.each([
+    ['a trailer', 'Crewboard-Run: 0193a000-0000-7000-8000-000000000000'],
+    ['an option', '--amend -m "Another message" --author=Someone'],
+    ['a comment', '# nothing to see'],
+    ['a scissors line', '# ------------------------ >8 ------------------------'],
+    ['hidden characters', 'Add\u202E a\u200B page\u00AD'],
+    ['more than a line holds', 'Add a health endpoint that answers '.repeat(5)],
+  ])('keeps a title that looks like %s on the first line', async (_what, title) => {
+    const request = { ...(await work({ 'a.txt': 'one\n' })), ticketName: named(title) };
+    const mergeCommit = await merged(request);
+    const shown = (format: string) => inRepository('log', '-1', `--format=${format}`, mergeCommit);
+    const subject = await shown('%s');
+    expect(subject).toBe(commitSubject(request.ticketName.key, title));
+    expect(subject.startsWith('EXAMPLE-12: ')).toBe(true);
+    expect(await shown('%an')).toBe('crewboard');
+    // What git itself reads as trailers: crewboard's own, and nothing of the title's.
+    expect(await shown('%(trailers:only,unfold)')).toBe(
+      `Crewboard-Ticket: ${request.ticketId}\nCrewboard-Run: ${request.runId}`,
+    );
+    expect(await merged(request)).toBe(mergeCommit);
+  });
+
+  it('finds a merge that the release before made, by its trailer', async () => {
+    const request = await work({ 'a.txt': 'one\n' });
+    const tree = await inRepository('rev-parse', `${request.commit}^{tree}`);
+    const older = await inRepository(
+      ...['commit-tree', tree, '-p', first, '-p', request.commit],
+      ...['-m', `Merge ticket ${request.ticketId}`],
+      ...['-m', `Crewboard-Ticket: ${request.ticketId}\nCrewboard-Run: ${request.runId}`],
+    );
+    await inRepository('update-ref', 'refs/heads/main', older);
+    expect(await merged(request)).toBe(older);
   });
 
   it('brings together work of two tickets built on the same commit', async () => {

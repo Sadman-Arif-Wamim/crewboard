@@ -91,6 +91,7 @@ export const runnerSchema = z.object({
       id: z.string(),
       project_id: z.string(),
       ticket_id: z.string(),
+      ticket_key: z.string().describe('What people call the ticket, such as DEMO-12.'),
       ticket_title: z.string().describe('Untrusted: shown only as text.'),
       stage: z.string(),
       lease_expires_at: z.string().describe('UTC, ISO 8601.'),

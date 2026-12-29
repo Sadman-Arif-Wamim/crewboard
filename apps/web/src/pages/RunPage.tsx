@@ -15,6 +15,7 @@ import {
   useSignInWhenSignedOut,
 } from '../components/use-live-reads.ts';
 import { runBundleUrl } from '../repository-import.ts';
+import { visibleText } from '../review.ts';
 import { latestJob, mayHaveWork, prunedProgressNotice, runQuery } from '../run-view.ts';
 import '../components/Runs.css';
 
@@ -155,7 +156,7 @@ function SubjectLink({ run }: { readonly run: Run }) {
         to="/projects/$projectId/tickets/$ticketId"
         params={{ projectId: run.project_id, ticketId: run.subject.ticket_id }}
       >
-        Open the ticket
+        {`Open the ticket ${run.subject.ticket_key}: ${visibleText(run.subject.ticket_title)}`}
       </Link>
     </p>
   );

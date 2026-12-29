@@ -225,6 +225,7 @@ export async function submitBrief(
 
 export interface GateTicket {
   readonly id: string;
+  readonly key: string;
   readonly title: string;
   readonly status: string;
 }

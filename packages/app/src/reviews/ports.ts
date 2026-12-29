@@ -8,6 +8,7 @@ import type {
   ReviewOpened,
   TestRun,
   Ticket,
+  TicketKey,
 } from '@crewboard/domain';
 import type {
   CancellationSignal,
@@ -77,6 +78,7 @@ export interface ReviewedRun {
 /** A ticket's latest review, with what a person needs to decide, read in one snapshot. */
 export interface ReviewSnapshot {
   readonly review: Review;
+  readonly ticketKey: TicketKey;
   /** The run that made the commit under review; null when no run changed anything. */
   readonly author: ReviewedRun | null;
   /** Runs that checked the commit under review, such as QA, oldest first. */

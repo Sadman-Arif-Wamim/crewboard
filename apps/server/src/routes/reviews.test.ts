@@ -7,6 +7,7 @@ import {
   createRecordingTracer,
   type InMemoryIdentityStore,
   type InMemoryPipelines,
+  exampleTicketKey,
 } from '@crewboard/app/testing';
 import {
   createTicket,
@@ -84,7 +85,10 @@ function readerOf(board: InMemoryPipelines): ReviewReader {
       return Promise.resolve(
         review === undefined
           ? err(reviewNotFound)
-          : ok({ review, author: null, checks: [], eventSeq: board.events.length }),
+          : ok({
+              ...{ review, ticketKey: exampleTicketKey(), author: null, checks: [] },
+              eventSeq: board.events.length,
+            }),
       );
     },
     find: (_orgId, _projectId, ticketId, reviewId) => {
@@ -160,7 +164,7 @@ async function anOpenReview() {
       lane: 'backend',
     }),
   ).ticket;
-  const ready = parsed(markReady(deps, draft)).ticket;
+  const ready = parsed(markReady(deps, { ...draft, key: exampleTicketKey() })).ticket;
   const inProgress = parsed(startWork(deps, ready, { unfinishedBlockerIds: [] })).ticket;
   const ticket = parsed(submitForReview(deps, inProgress)).ticket;
   pipelines.tickets.set(ticket.id, ticket);

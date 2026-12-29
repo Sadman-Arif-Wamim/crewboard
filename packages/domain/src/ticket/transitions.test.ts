@@ -6,7 +6,7 @@ import {
   type ManualClock,
 } from '@crewboard/kernel/testing';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { aTicketIn } from '../test-builders.ts';
+import { aTicketIn, aTicketKey } from '../test-builders.ts';
 import type { TransitionName } from './errors.ts';
 import {
   TicketStatus,
@@ -23,6 +23,7 @@ import {
   block,
   createTicket,
   failQa,
+  markNewReady,
   markReady,
   passQa,
   requestChanges,
@@ -64,6 +65,7 @@ function expectOk<T>(result: Result<T, unknown>): T {
 function baseOf(ticket: Ticket) {
   return {
     id: ticket.id,
+    key: ticket.key,
     projectId: ticket.projectId,
     title: ticket.title,
     description: ticket.description,
@@ -88,6 +90,20 @@ function aNewTicket(
 }
 
 const allStatuses = Object.values(TicketStatus);
+
+describe('markNewReady', () => {
+  it('readies a draft that has no key yet, with the event of marking one ready', () => {
+    const deps = someDeps();
+    const { ticket: draft } = expectOk(createTicket(deps, aNewTicket(deps)));
+    deps.clock.advanceMs(60_000);
+    const { ticket, events } = markNewReady(deps, draft);
+    const readyAtEpochMs = startEpochMs + 60_000;
+    expect(ticket).toEqual({ ...draft, status: 'Ready', readyAtEpochMs });
+    expect(ticket).not.toHaveProperty('key');
+    const stored = expectOk(markReady(deps, { ...draft, key: aTicketKey() }));
+    expect(events).toEqual(stored.events);
+  });
+});
 
 interface TransitionCase {
   readonly name: TransitionName;

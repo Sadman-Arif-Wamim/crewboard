@@ -64,6 +64,7 @@ function LinkedTicketItem({ linked }: { readonly linked: LinkedTicket }) {
         params={{ projectId, ticketId: linked.id }}
         className="panel-link"
       >
+        <span className="panel-link-key mono">{linked.ticket.key}</span>{' '}
         <span className="panel-link-title">{linked.ticket.title}</span>
         <StatusPill status={linked.ticket.status} />
       </Link>
@@ -102,7 +103,7 @@ function History({ ticket, boardTickets }: { ticket: Ticket; boardTickets: reado
   const history = useInfiniteQuery(
     ticketHistoryQuery(api, organization.id, ticket.project_id, ticket.id),
   );
-  const titleOf = (id: string) => boardTickets.find((candidate) => candidate.id === id)?.title;
+  const ticketOf = (id: string) => boardTickets.find((candidate) => candidate.id === id);
 
   if (history.isPending) {
     return <Skeleton label="Loading history…" />;
@@ -151,7 +152,7 @@ function History({ ticket, boardTickets }: { ticket: Ticket; boardTickets: reado
           {events.map((event) => (
             <li key={event.id} className="panel-event">
               <span className="panel-event-dot" aria-hidden="true" />
-              <span className="panel-event-words">{eventWords(event, titleOf)}</span>
+              <span className="panel-event-words">{eventWords(event, ticketOf)}</span>
               <span className="panel-event-meta">
                 {actorName(event.actor, me.user.id)} ·{' '}
                 <time dateTime={event.occurred_at}>{formatWhen(event.occurred_at)}</time>
@@ -314,6 +315,7 @@ export function TicketPanel() {
     };
   }, []);
 
+  const shown = ticket.data ?? undefined;
   const backToBoard = () => {
     void navigate({ to: '/projects/$projectId', params: { projectId } });
   };
@@ -331,9 +333,9 @@ export function TicketPanel() {
     >
       <div className="panel-bar">
         <span id="panel-heading" className="visually-hidden">
-          {ticket.data?.title ?? 'Ticket'}
+          {shown === undefined ? 'Ticket' : `${shown.key} ${shown.title}`}
         </span>
-        <span className="panel-bar-label">Ticket</span>
+        <span className="panel-bar-label mono">{shown?.key ?? 'Ticket'}</span>
         <button type="button" className="panel-button" onClick={backToBoard}>
           Close
         </button>

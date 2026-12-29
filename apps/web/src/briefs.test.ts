@@ -7,6 +7,7 @@ import {
   confirmedPlanWords,
   maxBriefTextLength,
   maxBriefTitleLength,
+  madeTickets,
   maxReasonLength,
   planDecisionToSend,
   planLanes,
@@ -157,6 +158,36 @@ describe('refusalOfSubmit', () => {
   });
 });
 
+describe('madeTickets', () => {
+  const planned = (key: string) => ({
+    ...{ key, title: key, description: '', lane: 'backend' as const, blocked_by: [] },
+  });
+  const proposal = {
+    ...{ id: 'proposal-1', number: 1, run_id: 'run-1', proposed_at: '2026-12-19T09:30:00.000Z' },
+    tickets: [planned('api'), planned('page')],
+  };
+  const [api, page] = [
+    { id: 'ticket-a', key: 'DEMO-4' },
+    { id: 'ticket-b', key: 'DEMO-5' },
+  ];
+  const approved: Brief = {
+    ...{ status: 'approved', ...base, ...decided },
+    ...{ ticket_ids: ['ticket-a', 'ticket-b'], tickets: [api, page] },
+  };
+
+  it('gives the ticket made from each of the plan’s, which the approval lists in its order', () => {
+    expect([...madeTickets(approved, proposal)]).toEqual([
+      ['api', api],
+      ['page', page],
+    ]);
+  });
+
+  it('gives none before the approval, or for another proposal', () => {
+    expect(madeTickets({ status: 'planning', ...base }, proposal).size).toBe(0);
+    expect(madeTickets(approved, { ...proposal, id: 'proposal-2' }).size).toBe(0);
+  });
+});
+
 describe('checkReason', () => {
   it('asks for a reason of 1 to 4,000 characters', () => {
     expect(checkReason(' ')).toBe('Say why, so the next brief can do better.');
@@ -169,7 +200,7 @@ describe('confirmedPlanWords and briefStatusWords', () => {
   const briefs: Brief[] = [
     { status: 'planning', ...base },
     { status: 'proposed', ...base, latest_proposal_id: 'proposal-1' },
-    { status: 'approved', ...base, ...decided, ticket_ids: [] },
+    { status: 'approved', ...base, ...decided, ticket_ids: [], tickets: [] },
     { status: 'rejected', ...base, ...decided, reason: 'Too big.' },
     { status: 'planning_failed', ...base, failed_at: '2026-12-19T12:00:00.000Z' },
   ];

@@ -53,6 +53,7 @@ export interface FakeSeed {
 /** A ticket as the API sends it: the shared fields, plus those of its state. */
 export interface FakeTicket {
   readonly id: string;
+  readonly key: string;
   readonly project_id: string;
   readonly status: string;
   readonly title: string;
@@ -95,6 +96,7 @@ export interface FakeRunner {
     readonly id: string;
     readonly project_id: string;
     readonly ticket_id: string;
+    readonly ticket_key: string;
     readonly ticket_title: string;
     readonly stage: string;
     readonly lease_expires_at: string;
@@ -131,6 +133,7 @@ export const fakeRoleLimits = { planner: fakeLimits, builder: fakeLimits, qa: fa
 export interface FakeReview {
   readonly id: string;
   readonly ticket_id: string;
+  readonly ticket_key: string;
   readonly stage: string;
   status: 'open' | 'decided' | 'closed';
   readonly run_id: string | null;
@@ -278,6 +281,7 @@ export function aFakeTicket(
   ticketCount += 1;
   return {
     id: `0193a000-0000-7000-9000-${String(ticketCount).padStart(12, '0')}`,
+    key: `DEMO-${String(ticketCount)}`,
     project_id: project.id,
     status,
     title: `Example ticket ${String(ticketCount)}`,

@@ -2,7 +2,7 @@
 // and every diff are untrusted text: the API carries them as JSON strings, and the board shows
 // them only as text.
 import type { ReviewedRun, ReviewSnapshot } from '@crewboard/app';
-import type { Review, TestRun } from '@crewboard/domain';
+import type { Review, TestRun, TicketKey } from '@crewboard/domain';
 import { assertNever } from '@crewboard/kernel';
 import { z } from 'zod';
 import type { DiffFileStat } from '../repositories/diff-parse.ts';
@@ -27,6 +27,7 @@ export const reviewSchema = z
   .object({
     id: z.string(),
     ticket_id: z.string(),
+    ticket_key: z.string().describe('What people call the ticket, such as DEMO-12.'),
     stage: z.string().describe('The pipeline stage that waits for the decision.'),
     status: z
       .enum(['open', 'decided', 'closed'])
@@ -118,9 +119,10 @@ function runBody(run: ReviewedRun): z.input<typeof runSchema> {
   };
 }
 
-export function reviewBody(review: Review): z.input<typeof reviewSchema> {
+export function reviewBody(review: Review, ticketKey: TicketKey): z.input<typeof reviewSchema> {
   const base = {
-    ...{ id: review.id, ticket_id: review.ticketId, stage: review.stage, status: review.status },
+    ...{ id: review.id, ticket_id: review.ticketId, ticket_key: ticketKey },
+    ...{ stage: review.stage, status: review.status },
     ...{ run_id: review.runId, commit: review.commit, base_commit: review.baseCommit },
     opened_at: iso(review.openedAtEpochMs),
   };
@@ -149,7 +151,7 @@ export function reviewBody(review: Review): z.input<typeof reviewSchema> {
 
 export function reviewSnapshotBody(snapshot: ReviewSnapshot): z.input<typeof reviewSnapshotSchema> {
   return {
-    review: reviewBody(snapshot.review),
+    review: reviewBody(snapshot.review, snapshot.ticketKey),
     author: snapshot.author === null ? null : runBody(snapshot.author),
     checks: snapshot.checks.map(runBody),
   };

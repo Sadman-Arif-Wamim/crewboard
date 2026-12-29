@@ -2,16 +2,19 @@ import { projectNotFound, type TicketStore } from '@crewboard/app';
 import { err, ok } from '@crewboard/kernel';
 import type { EventStore } from '../events/event-store.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
+import { ticketKeyFrom } from './ticket-refs.ts';
 
 // INSERT ... SELECT from projects, so a project the organization does not have inserts nothing
 // rather than failing the foreign key, which would abort the transaction: it must stay usable to
 // store the refusal as the idempotent response. org_id is named as well as left to row-level
 // security. status is not named: the application role cannot write it, so the row starts as the
-// column's default, Draft, which is what the domain decided.
+// column's default, Draft, which is what the domain decided. Nor is number: a trigger gives the
+// ticket its project's next one, locking the project's row until the transaction ends (ADR 0057).
 const insertSql = `
 INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at)
 SELECT $3, p.org_id, p.id, $4, $5, $6, $7 FROM projects AS p WHERE p.org_id = $1 AND p.id = $2
-RETURNING id`;
+RETURNING number,
+  (SELECT own.key FROM projects AS own WHERE own.org_id = $1 AND own.id = $2) AS project_key`;
 
 /**
  * The Postgres `TicketStore`, inside `transaction`: the transaction of the write route that also
@@ -34,7 +37,8 @@ export function ticketStoreIn(transaction: OrgTransaction, eventStore: EventStor
         ticket.lane,
         new Date(ticket.createdAtEpochMs),
       ]);
-      if (inserted.rows.length === 0) {
+      const [row] = inserted.rows;
+      if (row === undefined) {
         return err(projectNotFound);
       }
       const appended = await eventStore.append(transaction, {
@@ -52,7 +56,7 @@ export function ticketStoreIn(transaction: OrgTransaction, eventStore: EventStor
       if (!appended.ok) {
         throw new Error(appended.error.message);
       }
-      return ok({ eventSeq: appended.value.seq });
+      return ok({ key: ticketKeyFrom(row), eventSeq: appended.value.seq });
     },
   };
 }

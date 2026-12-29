@@ -73,6 +73,7 @@ describe('reviewStateWords', () => {
   const review: Review = {
     id: 'r',
     ticket_id: 't',
+    ticket_key: 'DEMO-1',
     stage: 'review',
     status: 'decided',
     run_id: null,

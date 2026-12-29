@@ -24,8 +24,8 @@ import type { TicketGraph } from '../graph/graph.ts';
 import type { InvalidName } from '../identity/errors.ts';
 import { parseName } from '../identity/names.ts';
 import type { TicketEvent } from '../ticket/events.ts';
-import type { ReadyTicket } from '../ticket/ticket.ts';
-import { createTicket, markReady } from '../ticket/transitions.ts';
+import type { NewReadyTicket } from '../ticket/new-ticket.ts';
+import { createTicket, markNewReady } from '../ticket/transitions.ts';
 import type { PlanDraft, PlanKey } from './plan-draft.ts';
 
 /** The longest brief, in characters. */
@@ -330,8 +330,8 @@ function checkDecision(
 /** Everything approving a plan decided, in the order it is recorded. */
 export interface PlanApproval {
   readonly brief: ApprovedBrief;
-  /** The plan's tickets, Ready, in the order of the plan. */
-  readonly tickets: readonly ReadyTicket[];
+  /** The plan's tickets, Ready, in the order of the plan, in which storing them numbers them. */
+  readonly tickets: readonly NewReadyTicket[];
   /** Each draft's key, mapped to the ticket made from it. */
   readonly ticketIds: ReadonlyMap<PlanKey, TicketId>;
   /** The project's graph with the plan's edges added. */
@@ -397,13 +397,7 @@ export function approvePlan(
       }
     }
   }
-  const readied = created.map(({ decision }) => {
-    const ready = markReady(deps, decision.ticket);
-    if (!ready.ok) {
-      throw new Error('A new ticket is not a draft.');
-    }
-    return ready.value;
-  });
+  const readied = created.map(({ decision }) => markNewReady(deps, decision.ticket));
   const now = deps.clock.nowEpochMs();
   const tickets = readied.map(({ ticket }) => ticket);
   return ok({

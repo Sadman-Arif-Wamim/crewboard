@@ -608,7 +608,10 @@ describe('createStageJobReader', () => {
     expect(await reader.findJobWithTicket(orgId, jobId, AbortSignal.timeout(10_000))).toMatchObject(
       {
         job: { id: jobId, status: 'queued' },
-        ticket: { title: 'Add a health endpoint', description: '', lane: 'backend', notes: null },
+        ticket: {
+          ...{ key: 'EXAMPLE-1', title: 'Add a health endpoint', description: '' },
+          ...{ lane: 'backend', notes: null },
+        },
       },
     );
     expect(

@@ -21,11 +21,11 @@ import type {
 } from './errors.ts';
 import type { TicketEvent } from './events.ts';
 import { parseLane, parseTicketDescription, parseTicketTitle } from './fields.ts';
+import type { NewDraftTicket, NewReadyTicket } from './new-ticket.ts';
 import {
   TicketStatus,
   type BlockedTicket,
   type DoneTicket,
-  type DraftTicket,
   type InProgressTicket,
   type InQaTicket,
   type InReviewTicket,
@@ -40,16 +40,20 @@ export interface TicketDeps {
 }
 
 /** What a transition decided: the ticket's new state and the events to record with it. */
-export interface TicketDecision<T extends Ticket = Ticket> {
+export interface TicketDecision<T extends Ticket | NewDraftTicket | NewReadyTicket = Ticket> {
   readonly ticket: T;
   readonly events: readonly TicketEvent[];
 }
 
 function baseOf(
   ticket: Ticket,
-): Pick<Ticket, 'id' | 'projectId' | 'title' | 'description' | 'lane' | 'createdAtEpochMs'> {
+): Pick<
+  Ticket,
+  'id' | 'key' | 'projectId' | 'title' | 'description' | 'lane' | 'createdAtEpochMs'
+> {
   return {
     id: ticket.id,
+    key: ticket.key,
     projectId: ticket.projectId,
     title: ticket.title,
     description: ticket.description,
@@ -68,7 +72,7 @@ function invalidTransition(ticket: Ticket, transition: TransitionName): InvalidT
   };
 }
 
-/** Creates a draft ticket with a new ID, from what a person typed. */
+/** Creates a draft ticket with a new ID, from what a person typed. Storing it gives it its key. */
 export function createTicket(
   deps: TicketDeps,
   input: {
@@ -78,7 +82,7 @@ export function createTicket(
     readonly description: string;
     readonly lane: string;
   },
-): Result<TicketDecision<DraftTicket>, InvalidName | InvalidTicketDescription | UnknownLane> {
+): Result<TicketDecision<NewDraftTicket>, InvalidName | InvalidTicketDescription | UnknownLane> {
   const title = parseTicketTitle(input.title);
   if (!title.ok) {
     return title;
@@ -114,6 +118,10 @@ export function createTicket(
   });
 }
 
+function markedReady(ticketId: TicketId, occurredAtEpochMs: number): TicketEvent {
+  return { type: 'TicketMarkedReady', version: 1, occurredAtEpochMs, payload: { ticketId } };
+}
+
 /** Moves a draft to Ready, so it can start once its blockers are done. */
 export function markReady(
   deps: TicketDeps,
@@ -125,15 +133,20 @@ export function markReady(
   const now = deps.clock.nowEpochMs();
   return ok({
     ticket: { ...baseOf(ticket), status: TicketStatus.Ready, readyAtEpochMs: now },
-    events: [
-      {
-        type: 'TicketMarkedReady',
-        version: 1,
-        occurredAtEpochMs: now,
-        payload: { ticketId: ticket.id },
-      },
-    ],
+    events: [markedReady(ticket.id, now)],
   });
+}
+
+/** Moves a draft that is stored in the same transaction to Ready, as approving a plan does. */
+export function markNewReady(
+  deps: Pick<TicketDeps, 'clock'>,
+  ticket: NewDraftTicket,
+): TicketDecision<NewReadyTicket> {
+  const now = deps.clock.nowEpochMs();
+  return {
+    ticket: { ...ticket, status: TicketStatus.Ready, readyAtEpochMs: now },
+    events: [markedReady(ticket.id, now)],
+  };
 }
 
 /**

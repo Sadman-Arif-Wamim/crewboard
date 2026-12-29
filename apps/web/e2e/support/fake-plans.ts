@@ -38,7 +38,12 @@ export interface FakeRun {
   readonly id: string;
   readonly project_id: string;
   readonly subject:
-    | { readonly kind: 'ticket'; readonly ticket_id: string }
+    | {
+        readonly kind: 'ticket';
+        readonly ticket_id: string;
+        readonly ticket_key: string;
+        readonly ticket_title: string;
+      }
     | { readonly kind: 'brief'; readonly brief_id: string };
   jobs: FakeRunJob[];
 }
@@ -198,16 +203,23 @@ function decide(
   if (body['proposal_id'] !== proposal.id) {
     return problem(409, 'ProposalSuperseded', 'The planner proposed again since.');
   }
+  const made = proposal.tickets.map((_, index) => ({
+    id: `ticket-made-${String(index + 1)}`,
+    key: `DEMO-${String(100 + index)}`,
+  }));
   const decided: FakeBrief = {
     ...brief,
     status: action === 'approve' ? 'approved' : 'rejected',
     proposal_id: proposal.id,
     decided_by: 'user-example-1',
     decided_at: '2027-01-15T09:00:00.000Z',
-    ...(action === 'reject' ? { reason: body['reason'] } : { ticket_ids: [] }),
+    ...(action === 'reject'
+      ? { reason: body['reason'] }
+      : { ticket_ids: made.map((ticket) => ticket.id), tickets: made }),
   };
   plans.briefs = plans.briefs.map((candidate) => (candidate.id === brief.id ? decided : candidate));
-  return json(200, { brief: decided, ticket_ids: [] }, seq);
+  const ids = action === 'approve' ? made.map((ticket) => ticket.id) : [];
+  return json(200, { brief: decided, ticket_ids: ids }, seq);
 }
 
 /** Answers a request about briefs or runs, with `seq` as its Crewboard-Event-Seq. */

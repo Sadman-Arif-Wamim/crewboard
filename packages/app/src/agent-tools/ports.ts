@@ -5,6 +5,7 @@ import type {
   LeasedStageJob,
   ReviewRequest,
   ReviewRequested,
+  TicketKey,
   TicketStatus,
   TicketTitle,
   ToolCallDecided,
@@ -22,6 +23,7 @@ export interface ToolCallLog {
 /** A ticket another one waits for, as an agent sees it. */
 export interface TicketDependency {
   readonly id: TicketId;
+  readonly key: TicketKey;
   readonly title: TicketTitle;
   readonly lane: Lane;
   readonly status: TicketStatus;

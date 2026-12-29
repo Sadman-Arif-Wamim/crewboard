@@ -1,5 +1,6 @@
 import type { ProjectId, RunId, TicketId, UserId } from '@crewboard/kernel';
 import type { Lane, TicketDescription, TicketTitle } from './fields.ts';
+import type { TicketKey } from './ticket-key.ts';
 
 /** Every state a ticket can be in. A ticket's status changes only through a transition. */
 export const TicketStatus = {
@@ -31,6 +32,7 @@ export const ticketStatusChanges: Readonly<Record<TicketStatus, readonly TicketS
 
 interface TicketBase {
   readonly id: TicketId;
+  readonly key: TicketKey;
   readonly projectId: ProjectId;
   readonly title: TicketTitle;
   readonly description: TicketDescription;

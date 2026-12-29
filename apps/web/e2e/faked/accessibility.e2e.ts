@@ -88,6 +88,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
               id: '0193a000-0000-7000-d000-000000000002',
               project_id: 'project-example-1',
               ticket_id: 'ticket-example-1',
+              ticket_key: 'DEMO-1',
               ticket_title: 'Add a health endpoint',
               stage: 'build',
               lease_expires_at: new Date(Date.now() + 30_000).toISOString(),
@@ -261,7 +262,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const checkRunId = '0193c000-0000-7000-8000-00000000a002';
       api.plans.runs.push({
         ...{ id: checkRunId, project_id: project.id, jobs: [ended] },
-        subject: { kind: 'ticket', ticket_id: 'ticket-example-1' },
+        subject: {
+          ...{ kind: 'ticket', ticket_id: 'ticket-example-1' },
+          ...{ ticket_key: 'DEMO-1', ticket_title: 'Add a health endpoint' },
+        },
       });
       api.plans.progress.set(job.id, fakeMessages(30));
       api.plans.endedJobs.add(job.id);

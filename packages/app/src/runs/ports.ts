@@ -16,6 +16,7 @@ import type {
   RunnerId,
   StageJobId,
 } from '@crewboard/kernel';
+import type { TicketName } from '../tickets/ticket-name.ts';
 
 /** The organization has no job in a run with this ID. */
 export type RunNotFound = DomainError<'RunNotFound'>;
@@ -63,6 +64,8 @@ export interface RunSnapshot {
   readonly runId: RunId;
   readonly projectId: ProjectId;
   readonly subject: StageJobSubject;
+  /** What the ticket it works on is called; undefined for a planner's run, which has none. */
+  readonly ticket: TicketName | undefined;
   /** In the order they were queued, oldest first. A run exists only once it has a job. */
   readonly jobs: readonly [RunJob, ...RunJob[]];
   /** The names of the runners that hold the jobs' leases now. Runners name themselves. */

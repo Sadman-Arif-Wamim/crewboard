@@ -11,6 +11,7 @@ import {
   createInMemoryIdentityStore,
   createRecordingTracer,
   type InMemoryIdentityStore,
+  exampleJobTicket,
 } from '@crewboard/app/testing';
 import {
   parseRunnerEngines,
@@ -99,6 +100,7 @@ const snapshot: RunSnapshot = {
   runId,
   projectId,
   subject: work.subject,
+  ticket: { key: exampleJobTicket.key, title: exampleJobTicket.title },
   jobs: [
     {
       job: leased,
@@ -229,7 +231,10 @@ describe('GET /v1/orgs/{org_id}/runs/{run_id}', () => {
     expect(response.json()).toEqual({
       id: runId,
       project_id: projectId,
-      subject: { kind: 'ticket', ticket_id: ticketId },
+      subject: {
+        ...{ kind: 'ticket', ticket_id: ticketId },
+        ...{ ticket_key: 'EXAMPLE-1', ticket_title: 'Add a greeting' },
+      },
       jobs: [
         {
           status: 'leased',

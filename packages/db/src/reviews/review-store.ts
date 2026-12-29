@@ -13,7 +13,7 @@ import { ProjectId, ReviewId, RunId, UserId, type Result } from '@crewboard/kern
 import type { EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
 import { dateField, nullableDateField, nullableStringField, stringField } from '../rows.ts';
-import { ticketColumns, ticketFrom, ticketIdField } from '../tickets/ticket-reader.ts';
+import { ticketColumnsOf, ticketFrom, ticketIdField } from '../tickets/ticket-reader.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
 
 // Every statement names the organization as well as leaving it to row-level security.
@@ -138,7 +138,7 @@ export function reviewStoreIn(transaction: OrgTransaction, eventStore: EventStor
   return {
     lockTicket: async (projectId, ticketId) => {
       const found = await runner.query(
-        `SELECT ${ticketColumns} FROM tickets
+        `SELECT ${ticketColumnsOf('tickets')} FROM tickets
          WHERE org_id = $1 AND project_id = $2 AND id = $3 FOR UPDATE`,
         [orgId, projectId, ticketId],
       );

@@ -25,6 +25,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
 import { createRecordingTracer } from '../testing.ts';
+import { exampleTicketKey } from '../tickets/test-support.ts';
 import type { MainBranch, MergeOutcome, MergeWork } from './merge-ports.ts';
 import {
   giveUpMerge,
@@ -83,7 +84,7 @@ async function anApprovedTicket(last: 'build' | 'qa' | 'human' = 'human') {
     ...{ projectId, createdBy: approvedBy, title: 'Add a greeting', description: '' },
     lane: 'backend',
   });
-  const { ticket } = parsed(markReady(deps, parsed(draft).ticket));
+  const { ticket } = parsed(markReady(deps, { ...parsed(draft).ticket, key: exampleTicketKey() }));
   pipelines.tickets.set(ticket.id, ticket);
   const at = { projectId, ticketId: ticket.id, traceId };
   const taskToken = new Uint8Array([7]);
@@ -145,7 +146,8 @@ describe('mergeTicket', () => {
 
     const { orgId, projectId, input } = setup;
     const { ticketId, approved, approvedBy } = input;
-    expect(setup.asked).toEqual([{ orgId, projectId, ticketId, ...approved }]);
+    const ticketName = { key: 'EXAMPLE-1', title: 'Add a greeting' };
+    expect(setup.asked).toEqual([{ orgId, projectId, ticketId, ...approved, ticketName }]);
     expect(setup.merges.get(approved.runId)).toEqual({
       ...{ ...approved, projectId, ticketId, outcome: merged },
       decidedAtEpochMs: setup.deps.clock.nowEpochMs(),
@@ -268,7 +270,8 @@ function anotherTicket(setup: Awaited<ReturnType<typeof anApprovedTicket>>) {
     ...{ projectId: setup.projectId, createdBy: setup.input.approvedBy, title: 'Another' },
     ...{ description: '', lane: 'backend' },
   });
-  return parsed(markReady(setup.deps, parsed(draft).ticket)).ticket;
+  return parsed(markReady(setup.deps, { ...parsed(draft).ticket, key: exampleTicketKey(2) }))
+    .ticket;
 }
 
 describe('giveUpMerge', () => {

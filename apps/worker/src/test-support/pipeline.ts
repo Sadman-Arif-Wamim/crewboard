@@ -26,7 +26,9 @@ import {
   markReady,
   parseCommitId,
   parseLeaseDuration,
+  parseProjectKey,
   parseReviewComment,
+  ticketKey,
   type CommitId,
   type Review,
   type StageJob,
@@ -170,7 +172,12 @@ export function aPipelineTicket(options: {
     ...{ projectId, createdBy: reviewerId, title: 'Add a greeting', description: '' },
     lane: 'backend',
   });
-  const { ticket } = parsed(markReady(deps, parsed(draft).ticket));
+  const { ticket } = parsed(
+    markReady(deps, {
+      ...parsed(draft).ticket,
+      key: ticketKey(parsed(parseProjectKey('EXAMPLE')), 1),
+    }),
+  );
   pipelines.tickets.set(ticket.id, ticket);
 
   const results = [...options.results];

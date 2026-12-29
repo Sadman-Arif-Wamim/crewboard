@@ -22,6 +22,11 @@ const time = (what: string) => z.string().describe(`${what}. UTC, ISO 8601.`);
 
 const base = {
   id: z.string(),
+  key: z
+    .string()
+    .describe(
+      'What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id.',
+    ),
   project_id: z.string(),
   title: z.string(),
   description: z.string().describe('May be empty.'),
@@ -138,6 +143,7 @@ export function ticketBody(
     waitingFor === undefined ? null : { engines: waitingFor === null ? null : [...waitingFor] };
   const shared = {
     id: ticket.id,
+    key: ticket.key,
     project_id: ticket.projectId,
     title: ticket.title,
     description: ticket.description,

@@ -40,7 +40,12 @@ const completedJob = {
 } as const satisfies RunJob;
 
 describe('mayHaveWork', () => {
-  const ofTicket = { kind: 'ticket', ticket_id: 'ticket-1' } as const;
+  const ofTicket = {
+    kind: 'ticket',
+    ticket_id: 'ticket-1',
+    ticket_key: 'DEMO-1',
+    ticket_title: 'Add a greeting',
+  } as const;
 
   it('is true once a job of a ticket’s run succeeded, and never for a planner', () => {
     const failed = { ...completedJob, outcome: 'failed' } as const;

@@ -34,14 +34,15 @@ RETURNING ${pairingColumns}`;
 
 /**
  * A page of runners, each with the ticket's job it holds a lease on at `$2`, the app's clock: one
- * lateral join, through the holder index, to the job expiring last and its ticket's title. A
- * planner's job has no ticket to show, so it is left out (ADR 0037). `$3` is the
+ * lateral join, through the holder index, to the job expiring last and its ticket's key
+ * and title. A planner's job has no ticket to show, so it is left out (ADR 0037). `$3` is the
  * runner the page starts after, or null for the first page.
  */
 export const listRunnersSql = `SELECT r.id, r.org_id, r.name, r.approved_by, r.paired_at, r.last_seen_at,
   r.engines, r.downloads_dependencies, r.problem,
   j.id AS job_id, j.project_id AS job_project_id, j.ticket_id AS job_ticket_id,
-  j.stage AS job_stage, j.lease_expires_at AS job_lease_expires_at, t.title AS job_ticket_title
+  j.stage AS job_stage, j.lease_expires_at AS job_lease_expires_at, t.title AS job_ticket_title,
+  t.number, p.key AS project_key
 FROM runners r
 LEFT JOIN LATERAL (
   SELECT id, project_id, ticket_id, stage, lease_expires_at FROM stage_jobs
@@ -51,6 +52,7 @@ LEFT JOIN LATERAL (
   LIMIT 1
 ) j ON true
 LEFT JOIN tickets t ON t.org_id = r.org_id AND t.id = j.ticket_id
+LEFT JOIN projects p ON p.org_id = r.org_id AND p.id = j.project_id
 WHERE r.org_id = $1 AND r.revoked_at IS NULL AND ($3::uuid IS NULL OR r.id > $3)
 ORDER BY r.id
 LIMIT $4`;

@@ -1,15 +1,10 @@
 import type { DependencyReader } from '@crewboard/app';
-import { ticketColumns, ticketFrom } from '../tickets/ticket-reader.ts';
+import { ticketColumnsOf, ticketFrom } from '../tickets/ticket-reader.ts';
 import { withAbortSignal } from '../abort-signal.ts';
 import { queryRunnerOf, withOrgTransaction, type TransactionPool } from '../transaction.ts';
 
-const columns = ticketColumns
-  .split(', ')
-  .map((column) => `t.${column}`)
-  .join(', ');
-
 /** The tickets $3 waits for: one range of ticket_blockers' primary key, then a ticket for each. */
-const dependenciesSql = `SELECT ${columns}
+const dependenciesSql = `SELECT ${ticketColumnsOf('t')}
 FROM ticket_blockers AS b
 JOIN tickets AS t ON t.org_id = b.org_id AND t.project_id = b.project_id AND t.id = b.blocker_id
 WHERE b.org_id = $1 AND b.project_id = $2 AND b.ticket_id = $3
@@ -35,8 +30,8 @@ export function createDependencyReader(deps: {
               ticketId,
             ]);
             return found.rows.map((row) => {
-              const { id, title, lane, status } = ticketFrom(row);
-              return { id, title, lane, status };
+              const { id, key, title, lane, status } = ticketFrom(row);
+              return { id, key, title, lane, status };
             });
           },
           { signal: AbortSignal.any([caller, AbortSignal.timeout(timeoutMs)]), access: 'snapshot' },

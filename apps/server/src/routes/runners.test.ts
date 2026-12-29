@@ -4,6 +4,7 @@ import {
   createRecordingTracer,
   type InMemoryIdentityStore,
   type InMemoryRunners,
+  exampleTicketKey,
 } from '@crewboard/app/testing';
 import { parseOrganizationName, startSession } from '@crewboard/domain';
 import {
@@ -390,6 +391,7 @@ describe('runners', () => {
       jobId: StageJobId.generate(ids),
       projectId: ProjectId.generate(ids),
       ticketId: TicketId.generate(ids),
+      ticketKey: exampleTicketKey(),
       ticketTitle: 'Add a health endpoint',
       stage: 'build',
       leaseExpiresAtEpochMs: clock.nowEpochMs() + 30_000,
@@ -407,6 +409,7 @@ describe('runners', () => {
             id: job.jobId,
             project_id: job.projectId,
             ticket_id: job.ticketId,
+            ticket_key: 'EXAMPLE-1',
             ticket_title: 'Add a health endpoint',
             stage: 'build',
             lease_expires_at: at(30_000),

@@ -1,3 +1,4 @@
+import { exampleTicketKey } from '@crewboard/app/testing';
 import {
   approve,
   block,
@@ -8,6 +9,7 @@ import {
   startWork,
   submitForQa,
   TicketStatus,
+  type NewDraftTicket,
   type Ticket,
   type TicketDecision,
 } from '@crewboard/domain';
@@ -24,7 +26,7 @@ const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
 const ids = createSeededIdGenerator(clock, createSeededRandom(45));
 const deps = { clock, ids };
 
-function unwrap<T extends Ticket>(result: Result<TicketDecision<T>, unknown>): T {
+function unwrap<T extends Ticket | NewDraftTicket>(result: Result<TicketDecision<T>, unknown>): T {
   if (!result.ok) {
     throw new Error(`Expected the transition to succeed: ${JSON.stringify(result.error)}`);
   }
@@ -34,7 +36,7 @@ function unwrap<T extends Ticket>(result: Result<TicketDecision<T>, unknown>): T
 
 /** A ticket in every state, each reached through the real transitions. */
 function ticketsInEveryState(): Record<TicketStatus, Ticket> {
-  const draft = unwrap(
+  const created = unwrap(
     createTicket(deps, {
       projectId: ProjectId.generate(ids),
       createdBy: UserId.generate(ids),
@@ -43,6 +45,7 @@ function ticketsInEveryState(): Record<TicketStatus, Ticket> {
       lane: 'backend',
     }),
   );
+  const draft = { ...created, key: exampleTicketKey() };
   const ready = unwrap(markReady(deps, draft));
   const inProgress = unwrap(startWork(deps, ready, { unfinishedBlockerIds: [] }));
   const inQa = unwrap(submitForQa(deps, inProgress));
@@ -63,6 +66,7 @@ const sharedFields = [
   'created_at',
   'description',
   'id',
+  'key',
   'lane',
   'project_id',
   'status',
@@ -99,6 +103,7 @@ describe('ticketBody', () => {
     expect(ticketBody(draft, blockerIds)).toStrictEqual({
       status: 'draft',
       id: draft.id,
+      key: 'EXAMPLE-1',
       project_id: draft.projectId,
       title: 'Add a health endpoint',
       description: 'Answer GET /healthz with 200.',

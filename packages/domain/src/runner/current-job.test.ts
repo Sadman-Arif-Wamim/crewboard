@@ -6,6 +6,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { describe, expect, it } from 'vitest';
 import { defaultRunnerEngines } from '../engine/engine.ts';
+import { aTicketKey } from '../test-builders.ts';
 import { runnerWorkStatus, type RunnerCurrentJob } from './current-job.ts';
 import { parseRunnerName } from './pairing.ts';
 import type { Runner } from './runner.ts';
@@ -37,6 +38,7 @@ function aJob(leaseExpiresAtEpochMs: number): RunnerCurrentJob {
     jobId: StageJobId.generate(ids),
     projectId: ProjectId.generate(ids),
     ticketId: TicketId.generate(ids),
+    ticketKey: aTicketKey(),
     ticketTitle: 'Add a health endpoint',
     stage: 'build',
     leaseExpiresAtEpochMs,

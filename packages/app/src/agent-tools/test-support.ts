@@ -106,7 +106,7 @@ export function createInMemoryDependencyReader(tickets: InMemoryTickets): Depend
         tickets.tickets
           .filter((ticket) => ticket.projectId === projectId && waitsFor.has(ticket.id))
           .toSorted((left, right) => (left.id < right.id ? -1 : 1))
-          .map(({ id, title, lane, status }) => ({ id, title, lane, status })),
+          .map(({ id, key, title, lane, status }) => ({ id, key, title, lane, status })),
       );
     },
   };

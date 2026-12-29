@@ -40,7 +40,9 @@ test.describe('the ticket panel', () => {
 
     await expect(page).toHaveURL(panelUrl(ticket.id));
     await expect(panel(page)).toBeVisible();
-    await expect(panel(page).getByRole('heading', { name: ticket.title })).toBeFocused();
+    await expect(
+      panel(page).getByRole('heading', { name: `${ticket.key} ${ticket.title}` }),
+    ).toBeFocused();
     await expect(panel(page)).toContainText('Answer GET /healthz with 200.');
     await expect(panel(page)).toContainText('Ready');
 
@@ -54,9 +56,9 @@ test.describe('the ticket panel', () => {
     await aBoard(page);
     await page.goto(panelUrl(ticket.id));
     const dependencies = panel(page).getByRole('region', { name: 'Dependencies' });
-    await expect(dependencies.getByRole('link', { name: /Set up the database/ })).toContainText(
-      'Done',
-    );
+    await expect(
+      dependencies.getByRole('link', { name: `${blocker.key} Set up the database` }),
+    ).toContainText('Done');
     const blocks = dependencies.getByRole('link', { name: /Show the health on the board/ });
     await expect(blocks).toContainText('Draft');
 
@@ -74,12 +76,14 @@ test.describe('the ticket panel', () => {
     await expect(card(page, dependent.title)).toBeFocused();
   });
 
-  test('shows the history newest first, naming you and blockers by title', async ({ page }) => {
+  test('shows the history newest first, naming you and blockers by key and title', async ({
+    page,
+  }) => {
     await aBoard(page);
     await page.goto(panelUrl(ticket.id));
     const events = panel(page).getByRole('region', { name: 'History' }).getByRole('listitem');
     await expect(events).toHaveCount(2);
-    await expect(events.nth(0)).toContainText('Now waits for “Set up the database”');
+    await expect(events.nth(0)).toContainText(`Now waits for ${blocker.key} “Set up the database”`);
     await expect(events.nth(0)).toContainText('Another member');
     await expect(events.nth(1)).toContainText('Created');
     await expect(events.nth(1)).toContainText('You');

@@ -41,6 +41,8 @@ export const statusLooks = {
 
 export interface BoardCard {
   readonly id: string;
+  /** What people call the ticket, such as DEMO-12. */
+  readonly key: string;
   readonly title: string;
   readonly lane: Ticket['lane'];
   /** How many of its blockers are not done yet. */
@@ -111,6 +113,7 @@ export function boardColumns(tickets: readonly Ticket[]): readonly BoardColumn[]
       .filter((ticket) => ticket.status === status)
       .map((ticket) => ({
         id: ticket.id,
+        key: ticket.key,
         title: ticket.title,
         lane: ticket.lane,
         openBlockers: openBlockersOf(ticket),

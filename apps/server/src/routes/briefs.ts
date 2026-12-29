@@ -117,7 +117,7 @@ export function registerBriefRoutes(app: FastifyInstance, deps: BriefRouteDeps):
       });
       return resultResponse(
         request,
-        map(submitted, ({ brief }) => briefBody(brief)),
+        map(submitted, ({ brief }) => briefBody(brief, new Map())),
         {
           status: 201,
           ...(submitted.ok
@@ -206,7 +206,7 @@ export function registerBriefRoutes(app: FastifyInstance, deps: BriefRouteDeps):
       }
       reply.header(eventSeqHeader, String(page.value.eventSeq));
       return {
-        items: page.value.briefs.map(briefBody),
+        items: page.value.briefs.map((brief) => briefBody(brief, page.value.ticketKeys)),
         next_cursor:
           page.value.nextBeforeId === undefined ? null : idCursor(page.value.nextBeforeId),
       };
@@ -322,8 +322,8 @@ export function registerBriefRoutes(app: FastifyInstance, deps: BriefRouteDeps):
       const decided = await approveBriefPlan(storeDeps(transaction), parsed.input);
       return resultResponse(
         request,
-        map(decided, ({ brief, ticketIds }) => ({
-          brief: briefBody(brief),
+        map(decided, ({ brief, ticketIds, ticketKeys }) => ({
+          brief: briefBody(brief, ticketKeys),
           ticket_ids: [...ticketIds],
         })),
         {
@@ -366,7 +366,10 @@ export function registerBriefRoutes(app: FastifyInstance, deps: BriefRouteDeps):
       });
       return resultResponse(
         request,
-        map(decided, ({ brief }) => ({ brief: briefBody(brief), ticket_ids: [] })),
+        map(decided, ({ brief, ticketKeys }) => ({
+          brief: briefBody(brief, ticketKeys),
+          ticket_ids: [],
+        })),
         {
           status: 200,
           headers: decided.ok ? { [eventSeqHeader]: String(decided.value.eventSeq) } : {},

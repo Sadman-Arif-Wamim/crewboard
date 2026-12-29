@@ -56,6 +56,10 @@
               "id": {
                 "type": "string"
               },
+              "key": {
+                "type": "string",
+                "description": "What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id."
+              },
               "project_id": {
                 "type": "string"
               },
@@ -91,6 +95,7 @@
             "required": [
               "status",
               "id",
+              "key",
               "project_id",
               "title",
               "description",
@@ -112,6 +117,10 @@
               },
               "id": {
                 "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id."
               },
               "project_id": {
                 "type": "string"
@@ -152,6 +161,7 @@
             "required": [
               "status",
               "id",
+              "key",
               "project_id",
               "title",
               "description",
@@ -174,6 +184,10 @@
               },
               "id": {
                 "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id."
               },
               "project_id": {
                 "type": "string"
@@ -249,6 +263,7 @@
             "required": [
               "status",
               "id",
+              "key",
               "project_id",
               "title",
               "description",
@@ -273,6 +288,10 @@
               },
               "id": {
                 "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id."
               },
               "project_id": {
                 "type": "string"
@@ -348,6 +367,7 @@
             "required": [
               "status",
               "id",
+              "key",
               "project_id",
               "title",
               "description",
@@ -372,6 +392,10 @@
               },
               "id": {
                 "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id."
               },
               "project_id": {
                 "type": "string"
@@ -412,6 +436,7 @@
             "required": [
               "status",
               "id",
+              "key",
               "project_id",
               "title",
               "description",
@@ -434,6 +459,10 @@
               },
               "id": {
                 "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id."
               },
               "project_id": {
                 "type": "string"
@@ -478,6 +507,7 @@
             "required": [
               "status",
               "id",
+              "key",
               "project_id",
               "title",
               "description",
@@ -501,6 +531,10 @@
               },
               "id": {
                 "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "What people call it: its project’s key and its number in the project, such as DEMO-12. It never changes and is never used again; numbers can be left out. Requests name a ticket by its id."
               },
               "project_id": {
                 "type": "string"
@@ -545,6 +579,7 @@
             "required": [
               "status",
               "id",
+              "key",
               "project_id",
               "title",
               "description",
@@ -4908,6 +4943,9 @@
                         "ticket_id": {
                           "type": "string"
                         },
+                        "ticket_key": {
+                          "type": "string"
+                        },
                         "stage": {
                           "type": "string"
                         },
@@ -4982,6 +5020,7 @@
                       "required": [
                         "id",
                         "ticket_id",
+                        "ticket_key",
                         "stage",
                         "status",
                         "run_id",
@@ -5562,6 +5601,9 @@
                         "ticket_id": {
                           "type": "string"
                         },
+                        "ticket_key": {
+                          "type": "string"
+                        },
                         "stage": {
                           "type": "string"
                         },
@@ -5636,6 +5678,7 @@
                       "required": [
                         "id",
                         "ticket_id",
+                        "ticket_key",
                         "stage",
                         "status",
                         "run_id",
@@ -5837,6 +5880,9 @@
                         "ticket_id": {
                           "type": "string"
                         },
+                        "ticket_key": {
+                          "type": "string"
+                        },
                         "stage": {
                           "type": "string"
                         },
@@ -5911,6 +5957,7 @@
                       "required": [
                         "id",
                         "ticket_id",
+                        "ticket_key",
                         "stage",
                         "status",
                         "run_id",
@@ -6209,6 +6256,25 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "tickets": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "key": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "key"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
@@ -6222,7 +6288,8 @@
                         "proposal_id",
                         "decided_by",
                         "decided_at",
-                        "ticket_ids"
+                        "ticket_ids",
+                        "tickets"
                       ],
                       "additionalProperties": false
                     },
@@ -6597,6 +6664,25 @@
                                 "items": {
                                   "type": "string"
                                 }
+                              },
+                              "tickets": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "key": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "key"
+                                  ],
+                                  "additionalProperties": false
+                                }
                               }
                             },
                             "required": [
@@ -6610,7 +6696,8 @@
                               "proposal_id",
                               "decided_by",
                               "decided_at",
-                              "ticket_ids"
+                              "ticket_ids",
+                              "tickets"
                             ],
                             "additionalProperties": false
                           },
@@ -6968,6 +7055,25 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "tickets": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "key"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [
@@ -6981,7 +7087,8 @@
                             "proposal_id",
                             "decided_by",
                             "decided_at",
-                            "ticket_ids"
+                            "ticket_ids",
+                            "tickets"
                           ],
                           "additionalProperties": false
                         },
@@ -7439,6 +7546,25 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "tickets": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "key"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [
@@ -7452,7 +7578,8 @@
                             "proposal_id",
                             "decided_by",
                             "decided_at",
-                            "ticket_ids"
+                            "ticket_ids",
+                            "tickets"
                           ],
                           "additionalProperties": false
                         },
@@ -7860,6 +7987,25 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "tickets": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "key": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "key"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [
@@ -7873,7 +8019,8 @@
                             "proposal_id",
                             "decided_by",
                             "decided_at",
-                            "ticket_ids"
+                            "ticket_ids",
+                            "tickets"
                           ],
                           "additionalProperties": false
                         },
@@ -8136,11 +8283,19 @@
                             },
                             "ticket_id": {
                               "type": "string"
+                            },
+                            "ticket_key": {
+                              "type": "string"
+                            },
+                            "ticket_title": {
+                              "type": "string"
                             }
                           },
                           "required": [
                             "kind",
-                            "ticket_id"
+                            "ticket_id",
+                            "ticket_key",
+                            "ticket_title"
                           ],
                           "additionalProperties": false
                         },
@@ -10161,6 +10316,9 @@
                                   "ticket_id": {
                                     "type": "string"
                                   },
+                                  "ticket_key": {
+                                    "type": "string"
+                                  },
                                   "ticket_title": {
                                     "type": "string"
                                   },
@@ -10175,6 +10333,7 @@
                                   "id",
                                   "project_id",
                                   "ticket_id",
+                                  "ticket_key",
                                   "ticket_title",
                                   "stage",
                                   "lease_expires_at"
@@ -12181,6 +12340,9 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "key": {
+                      "type": "string"
+                    },
                     "title": {
                       "type": "string"
                     },
@@ -12198,6 +12360,7 @@
                     }
                   },
                   "required": [
+                    "key",
                     "title",
                     "description",
                     "lane",

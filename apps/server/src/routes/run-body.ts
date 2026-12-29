@@ -176,7 +176,12 @@ export const runSchema = z.object({
   project_id: z.string(),
   subject: z
     .discriminatedUnion('kind', [
-      z.object({ kind: z.literal('ticket'), ticket_id: z.string() }),
+      z.object({
+        kind: z.literal('ticket'),
+        ticket_id: z.string(),
+        ticket_key: z.string().describe('What people call the ticket, such as DEMO-12.'),
+        ticket_title: z.string().describe('Untrusted: shown only as text.'),
+      }),
       z.object({ kind: z.literal('brief'), brief_id: z.string() }),
     ])
     .describe('Whom the run works for: a ticket’s stage, or a brief’s planner.'),
@@ -312,6 +317,22 @@ function runJobBody(
   }
 }
 
+/** Whom the run works for. A ticket is never deleted, so its name was read with the run. */
+function subjectBody({ subject, ticket }: RunSnapshot): z.infer<typeof runSchema>['subject'] {
+  if (subject.kind === 'brief') {
+    return { kind: 'brief', brief_id: subject.briefId };
+  }
+  if (ticket === undefined) {
+    throw new Error('A run’s ticket was not read with it.');
+  }
+  return {
+    kind: 'ticket',
+    ticket_id: subject.ticketId,
+    ticket_key: ticket.key,
+    ticket_title: ticket.title,
+  };
+}
+
 export function runBody(
   snapshot: RunSnapshot,
   traceUrlTemplate: string | undefined,
@@ -319,10 +340,7 @@ export function runBody(
   return {
     id: snapshot.runId,
     project_id: snapshot.projectId,
-    subject:
-      snapshot.subject.kind === 'ticket'
-        ? { kind: 'ticket', ticket_id: snapshot.subject.ticketId }
-        : { kind: 'brief', brief_id: snapshot.subject.briefId },
+    subject: subjectBody(snapshot),
     jobs: snapshot.jobs.map((job) => runJobBody(job, snapshot, traceUrlTemplate)),
   };
 }

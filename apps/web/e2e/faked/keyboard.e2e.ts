@@ -184,7 +184,10 @@ test.describe('with the keyboard alone', () => {
     api.plans.runs.push({
       id: runId,
       project_id: project.id,
-      subject: { kind: 'ticket', ticket_id: '0193a000-0000-7000-9000-0000000000ff' },
+      subject: {
+        ...{ kind: 'ticket', ticket_id: '0193a000-0000-7000-9000-0000000000ff' },
+        ...{ ticket_key: 'DEMO-1', ticket_title: 'Add a health endpoint' },
+      },
       jobs: [job],
     });
     api.plans.progress.set(job.id, fakeMessages(300));

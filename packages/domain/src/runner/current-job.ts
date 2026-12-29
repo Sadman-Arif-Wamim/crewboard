@@ -1,4 +1,5 @@
 import type { ProjectId, StageJobId, TicketId } from '@crewboard/kernel';
+import type { TicketKey } from '../ticket/ticket-key.ts';
 import { runnerStatus, type Runner, type RunnerStatus } from './runner.ts';
 
 /** The stage job a runner holds an unexpired lease on, as the Agents page shows it. */
@@ -6,6 +7,7 @@ export interface RunnerCurrentJob {
   readonly jobId: StageJobId;
   readonly projectId: ProjectId;
   readonly ticketId: TicketId;
+  readonly ticketKey: TicketKey;
   readonly ticketTitle: string;
   readonly stage: string;
   readonly leaseExpiresAtEpochMs: number;

@@ -6,13 +6,16 @@
 // The caller holds the repository's lock. The compare-and-swap does not rely on it: whatever else
 // moves `main`, its change is never overwritten.
 import { maxConflictSummaryLength, type MergeOutcome, type MergeWork } from '@crewboard/app';
-import { parseCommitId, type CommitId } from '@crewboard/domain';
+import {
+  commitSubject,
+  parseCommitId,
+  runTrailer,
+  ticketTrailer,
+  type CommitId,
+} from '@crewboard/domain';
 import { GitFailed, repositoryPath, type Git } from '@crewboard/git';
 
 const mainRef = 'refs/heads/main';
-
-/** Names the run on its merge commit, so a replay finds the merge it already made. */
-const runTrailer = 'Crewboard-Run';
 
 /**
  * The repository does not hold the commit a person approved. Nothing brings it back, so trying again
@@ -87,7 +90,10 @@ export function projectMain(deps: { readonly git: Git; readonly reposDir: string
   const mainOf = async (run: Run): Promise<CommitId> =>
     commitId(await run('rev-parse', '--verify', `${mainRef}^{commit}`));
 
-  /** The merge commit on `main` whose second parent is the work, made for the same run. */
+  /**
+   * The merge commit on `main` whose second parent is the work, made for the same run: its trailer
+   * says which, whatever its subject.
+   */
   const mergeOf = async (
     run: Run,
     work: MergeWork,
@@ -136,12 +142,13 @@ export function projectMain(deps: { readonly git: Git; readonly reposDir: string
         return { kind: 'conflicted', mainCommit: main, summary: merged.summary };
       }
       // Always two parents, even where `main` could move straight to the work: one merge a ticket.
-      // The message holds IDs only, because a title would put a person's text in the history.
+      // The subject names the ticket in a person's or an agent's words, cleaned and on one line, and
+      // the trailers come last, where git looks for them (ADR 0057).
       const mergeCommit = commitId(
         await run(
           ...['commit-tree', merged.tree, '-p', main, '-p', work.commit],
-          ...['-m', `Merge ticket ${work.ticketId}`],
-          ...['-m', `Crewboard-Ticket: ${work.ticketId}\n${runTrailer}: ${work.runId}`],
+          ...['-m', commitSubject(work.ticketName.key, work.ticketName.title)],
+          ...['-m', `${ticketTrailer}: ${work.ticketId}\n${runTrailer}: ${work.runId}`],
         ),
       );
       await run(
