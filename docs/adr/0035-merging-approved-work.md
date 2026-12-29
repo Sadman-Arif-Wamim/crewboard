@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-17
+- Amended by: [ADR 0057](0057-ticket-keys.md), the message also names the ticket by its key and title
 
 ## Context
 

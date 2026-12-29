@@ -113,7 +113,7 @@ When a person asks for changes at a `human` stage, the ticket goes back the same
 
 ### The `merge` stage
 
-crewboard merges exactly the commit the person approved into `main`, as one merge commit per ticket. The ticket is then done, and the tickets that wait for it can start.
+crewboard merges exactly the commit the person approved into `main`, as one merge commit per ticket. The commit names the ticket by its key and title, such as `DEMO-12: Add a health endpoint`. The ticket is then done, and the tickets that wait for it can start.
 
 - If the work conflicts with `main`, nothing on `main` changes. The ticket goes back to the nearest agent stage before that builds. That stage starts again from the current `main`, and its agent is told what conflicted. The new work needs a new approval.
 - If an agent stage changed the work after the last approval, the ticket is blocked. Put the `human` stage after every stage that builds.
