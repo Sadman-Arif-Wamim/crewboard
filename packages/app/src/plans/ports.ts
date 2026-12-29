@@ -26,9 +26,11 @@ import type {
   Result,
   RunId,
   StageJobId,
+  TicketId,
 } from '@crewboard/kernel';
 import type { PipelineStore } from '../pipelines/ports.ts';
 import type { ProjectNotFound } from '../projects/repository-ports.ts';
+import type { TicketKeys } from '../tickets/ticket-name.ts';
 
 export const briefNotFound: BriefNotFound = {
   code: 'BriefNotFound',
@@ -80,6 +82,8 @@ export interface BriefStore {
     event: BriefPlanningFailed,
     traceId: string,
   ): Promise<void>;
+  /** The keys of stored tickets, such as those an approval made. */
+  ticketKeysOf(ticketIds: readonly TicketId[]): Promise<TicketKeys>;
   /** The `seq` of the organization's latest event, the token of a decision that changed nothing. */
   latestEventSeq(): Promise<number>;
 }
@@ -87,6 +91,8 @@ export interface BriefStore {
 /** A brief with its latest proposal, read in one snapshot. */
 export interface BriefSnapshot {
   readonly brief: Brief;
+  /** Those of the tickets its approval made. */
+  readonly ticketKeys: TicketKeys;
   /** Undefined until the planner proposes. */
   readonly latestProposal: PlanProposal | undefined;
   /** The run of the brief's planner, once its first job is queued (ADR 0037); undefined before. */
@@ -106,6 +112,8 @@ export interface BriefPageRequest {
 export interface BriefListSnapshot {
   /** Newest first. Brief IDs are UUIDv7, so ID order is the order they were submitted in. */
   readonly briefs: readonly Brief[];
+  /** Those of the tickets that these briefs' approvals made. */
+  readonly ticketKeys: TicketKeys;
   readonly eventSeq: number;
 }
 

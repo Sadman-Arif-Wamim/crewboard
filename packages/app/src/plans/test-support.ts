@@ -2,7 +2,7 @@
 // keeps what the use cases rely on from the Postgres store: a brief is found only in its own
 // organization, a save matches only what was locked, and an approval's tickets, edges and events
 // are kept together.
-import type { Brief, PlanProposal, StageJob, Ticket } from '@crewboard/domain';
+import type { Brief, PlanApproval, PlanProposal, StageJob, TicketKey } from '@crewboard/domain';
 import {
   err,
   ok,
@@ -14,7 +14,11 @@ import {
 } from '@crewboard/kernel';
 import { projectNotFound } from '../projects/repository-ports.ts';
 import type { StageJobAttachments } from '../pipelines/ports.ts';
+import { exampleTicketKey } from '../tickets/test-support.ts';
 import { briefNotFound, type BriefReader, type JobBrief, type PlannerStore } from './ports.ts';
+
+/** A ticket as an approval hands it to the store. */
+type PlannedTicket = PlanApproval['tickets'][number];
 
 export interface InMemoryBriefs {
   /** The store of the write route's or the workflow's transaction, acting for `orgId`. */
@@ -26,7 +30,7 @@ export interface InMemoryBriefs {
   addJob(orgId: OrgId, job: StageJob): void;
   brief(id: BriefId): Brief | undefined;
   proposals(briefId: BriefId): readonly PlanProposal[];
-  readonly tickets: ReadonlyMap<TicketId, Ticket>;
+  readonly tickets: ReadonlyMap<TicketId, PlannedTicket>;
   /** Each ticket mapped to the tickets it waits for. */
   readonly edges: ReadonlyMap<TicketId, ReadonlySet<TicketId>>;
   readonly jobs: ReadonlyMap<StageJobId, StageJob>;
@@ -39,7 +43,9 @@ export function createInMemoryBriefs(): InMemoryBriefs {
   const projects = new Map<ProjectId, { readonly orgId: OrgId; readonly ready: boolean }>();
   const briefs = new Map<BriefId, { readonly orgId: OrgId; brief: Brief }>();
   const proposals = new Map<BriefId, PlanProposal[]>();
-  const tickets = new Map<TicketId, Ticket>();
+  const tickets = new Map<TicketId, PlannedTicket>();
+  /** Numbered in the order they were approved, whatever their project. */
+  const keys = new Map<TicketId, TicketKey>();
   const edges = new Map<TicketId, Set<TicketId>>();
   const jobs = new Map<StageJobId, StageJob>();
   const jobOrgs = new Map<StageJobId, OrgId>();
@@ -61,6 +67,15 @@ export function createInMemoryBriefs(): InMemoryBriefs {
     }
     stored.brief = brief;
   };
+
+  const keysOf = (ticketIds: readonly TicketId[]) =>
+    new Map(
+      ticketIds.flatMap((id) => {
+        const key = keys.get(id);
+        return key === undefined ? [] : [[id, key] as const];
+      }),
+    );
+  const madeBy = (brief: Brief) => (brief.status === 'approved' ? brief.ticketIds : []);
 
   const storeFor = (orgId: OrgId): PlannerStore => ({
     repositoryReady: (projectId) => {
@@ -96,6 +111,7 @@ export function createInMemoryBriefs(): InMemoryBriefs {
       replace(orgId, approval.brief);
       for (const ticket of approval.tickets) {
         tickets.set(ticket.id, ticket);
+        keys.set(ticket.id, exampleTicketKey(keys.size + 1));
       }
       for (const [ticketId, blockers] of approval.graph) {
         edges.set(ticketId, new Set(blockers));
@@ -113,6 +129,7 @@ export function createInMemoryBriefs(): InMemoryBriefs {
       record(event.type);
       return Promise.resolve();
     },
+    ticketKeysOf: (ticketIds) => Promise.resolve(keysOf(ticketIds)),
     latestEventSeq: () => Promise.resolve(events.length),
     lockLatestJob: (runId, stage) =>
       Promise.resolve(
@@ -156,7 +173,10 @@ export function createInMemoryBriefs(): InMemoryBriefs {
         )
         .toSorted((left, right) => left.queuedAtEpochMs - right.queuedAtEpochMs)
         .at(-1)?.runId;
-      return Promise.resolve(ok({ brief, latestProposal, plannerRunId, eventSeq: events.length }));
+      const ticketKeys = keysOf(madeBy(brief));
+      return Promise.resolve(
+        ok({ brief, ticketKeys, latestProposal, plannerRunId, eventSeq: events.length }),
+      );
     },
     list: (orgId, projectId, page) => {
       if (projects.get(projectId)?.orgId !== orgId) {
@@ -167,9 +187,9 @@ export function createInMemoryBriefs(): InMemoryBriefs {
         .map(({ brief }) => brief)
         .filter((brief) => page.beforeId === undefined || brief.id < page.beforeId)
         .toSorted((left, right) => (left.id < right.id ? 1 : -1));
-      return Promise.resolve(
-        ok({ briefs: newestFirst.slice(0, page.limit), eventSeq: events.length }),
-      );
+      const listed = newestFirst.slice(0, page.limit);
+      const ticketKeys = keysOf(listed.flatMap(madeBy));
+      return Promise.resolve(ok({ briefs: listed, ticketKeys, eventSeq: events.length }));
     },
     findJobWithBrief: (orgId, jobId) => {
       const job = jobs.get(jobId);

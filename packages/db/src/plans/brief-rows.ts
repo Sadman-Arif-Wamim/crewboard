@@ -1,5 +1,6 @@
 // Briefs and proposals as stored, and back. What a person or an agent wrote is parsed again on
 // every read, so a row that no longer parses is a fault, never shown.
+import type { TicketKeys } from '@crewboard/app';
 import {
   parseBriefText,
   parseBriefTitle,
@@ -28,6 +29,7 @@ import {
   nullableStringField,
   stringField,
 } from '../rows.ts';
+import { ticketKeysOf } from '../tickets/ticket-refs.ts';
 import type { queryRunnerOf } from '../transaction.ts';
 
 type QueryRunner = ReturnType<typeof queryRunnerOf>;
@@ -66,6 +68,16 @@ function ticketIdsFrom(value: unknown): readonly TicketId[] {
     throw new Error('A stored approval lists no tickets.');
   }
   return value.map((id: unknown) => parsed(TicketId.parse(String(id)), 'ticket ID'));
+}
+
+/** The keys of the tickets that these briefs' approvals made. */
+export function ticketKeysOfBriefs(
+  runner: QueryRunner,
+  orgId: OrgId,
+  briefs: readonly Brief[],
+): Promise<TicketKeys> {
+  const made = briefs.flatMap((brief) => (brief.status === 'approved' ? brief.ticketIds : []));
+  return ticketKeysOf(runner, orgId, made);
 }
 
 /** Briefs from their rows, each approved one with the tickets its approval created. */

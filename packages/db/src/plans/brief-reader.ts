@@ -10,7 +10,13 @@ import {
   type OrgTransaction,
   type TransactionPool,
 } from '../transaction.ts';
-import { briefColumns, briefsFrom, proposalColumns, proposalFrom } from './brief-rows.ts';
+import {
+  briefColumns,
+  briefsFrom,
+  proposalColumns,
+  proposalFrom,
+  ticketKeysOfBriefs,
+} from './brief-rows.ts';
 
 const projectSql = 'SELECT id FROM projects WHERE org_id = $1 AND id = $2';
 
@@ -84,6 +90,7 @@ export function createBriefReader(deps: {
         const [planner] = (await runner.query(plannerRunSql, [orgId, briefId])).rows;
         return ok({
           brief,
+          ticketKeys: await ticketKeysOfBriefs(runner, orgId, [brief]),
           latestProposal: proposal === undefined ? undefined : proposalFrom(proposal),
           plannerRunId:
             planner === undefined ? undefined : parsedRunId(stringField(planner, 'run_id')),
@@ -104,7 +111,12 @@ export function createBriefReader(deps: {
           page.beforeId ?? null,
           page.limit,
         ]);
-        return ok({ briefs: await briefsFrom(runner, orgId, rows.rows), eventSeq });
+        const briefs = await briefsFrom(runner, orgId, rows.rows);
+        return ok({
+          briefs,
+          ticketKeys: await ticketKeysOfBriefs(runner, orgId, briefs),
+          eventSeq,
+        });
       }),
 
     findJobWithBrief: (orgId, jobId, signal) =>

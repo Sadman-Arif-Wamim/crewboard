@@ -13,6 +13,7 @@ import type { JsonValue } from '../events/json.ts';
 import { pipelineStoreIn } from '../pipelines/pipeline-store.ts';
 import { projectEdgesSql } from '../tickets/blocker-store.ts';
 import { ticketIdField } from '../tickets/ticket-reader.ts';
+import { ticketKeysOf } from '../tickets/ticket-refs.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
 import {
   briefColumns,
@@ -244,7 +245,9 @@ export function briefStoreIn(transaction: OrgTransaction, eventStore: EventStore
         actor,
         traceId,
       );
-      // Inserted as drafts and then made Ready, the one way the status trigger lets a ticket in.
+      // Inserted as drafts and then made Ready, the one way the status trigger lets a ticket in. One
+      // by one in the plan's order, which is the order the number trigger numbers them in. It locks
+      // the project's row, which this transaction holds already (ADR 0057).
       for (const ticket of tickets) {
         await runner.query(insertTicketSql, [
           ...[orgId, ticket.id, ticket.projectId, ticket.title, ticket.description],
@@ -294,6 +297,7 @@ export function briefStoreIn(transaction: OrgTransaction, eventStore: EventStore
       await appendBriefEvent('brief.planning_failed', event, {}, actor, traceId);
     },
 
+    ticketKeysOf: (ticketIds) => ticketKeysOf(runner, orgId, ticketIds),
     latestEventSeq: () => eventStore.lastSeq(transaction),
   };
 }
