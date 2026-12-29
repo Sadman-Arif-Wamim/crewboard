@@ -109,6 +109,12 @@ test.describe('briefs and their plans', () => {
     await expect(page.getByRole('status').getByText('Sending your decision…')).toBeVisible();
     await expect(page.locator('.review-confirmed')).toHaveText('✓Approved');
     await expect(page.getByRole('link', { name: 'See the tickets on the board' })).toBeVisible();
+    // Each ticket of the plan now links to the one made from it, by its key.
+    const made = page.getByRole('region', { name: 'frontend lane' });
+    await expect(made.getByRole('link', { name: 'DEMO-101', exact: true })).toHaveAttribute(
+      'href',
+      `/projects/${project.id}/tickets/ticket-made-2`,
+    );
     expect(decisionsOf(api).map((sent) => sent.body)).toEqual([{ proposal_id: 'proposal-1' }]);
   });
 

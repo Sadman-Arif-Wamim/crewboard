@@ -233,9 +233,9 @@ function Column({
 }
 
 /**
- * A ticket on the board. Only its title is the link to its panel, so the link's name is the text
- * it shows; CSS stretches its click area over the whole card. The link is what the arrow keys
- * move between.
+ * A ticket on the board, under its key. Only its title is the link to its panel, so the link's name
+ * is the text it shows; the key is part of its description. CSS stretches its click area over the
+ * whole card. The link is what the arrow keys move between.
  */
 function Card({
   card,
@@ -251,6 +251,7 @@ function Card({
   const id = useId();
   const { projectId } = projectRoute.useParams();
   const described = [
+    `${id}-key`,
     `${id}-facts`,
     ...(card.blockedBecause === undefined ? [] : [`${id}-blocked`]),
     ...(card.run === undefined ? [] : [`${id}-run`]),
@@ -261,6 +262,9 @@ function Card({
       aria-labelledby={`${id}-title`}
     >
       <h3 id={`${id}-title`} className="board-card-title">
+        <span id={`${id}-key`} className="board-card-key mono">
+          {card.key}
+        </span>{' '}
         <Link
           ref={cardRef}
           to="/projects/$projectId/tickets/$ticketId"

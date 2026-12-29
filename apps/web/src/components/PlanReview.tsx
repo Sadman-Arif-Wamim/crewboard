@@ -9,6 +9,7 @@ import {
   briefsQueryKey,
   checkReason,
   confirmedPlanWords,
+  madeTickets,
   maxReasonLength,
   planDecisionToSend,
   planLanes,
@@ -19,8 +20,18 @@ import {
 import { visibleText } from '../review.ts';
 import './Briefs.css';
 
-/** The planner's proposal, as written: every word is the agent's and is shown as text. */
-export function PlanTickets({ proposal }: { readonly proposal: PlanProposal }) {
+/**
+ * The planner's proposal, as written: every word is the agent's and is shown as text. Once it is
+ * approved, each ticket has the key of the one made from it, which links there.
+ */
+export function PlanTickets({
+  brief,
+  proposal,
+}: {
+  readonly brief: Brief;
+  readonly proposal: PlanProposal;
+}) {
+  const made = madeTickets(brief, proposal);
   return (
     <div className="plan-lanes">
       {planLanes(proposal).map(({ lane, tickets }) => (
@@ -29,9 +40,23 @@ export function PlanTickets({ proposal }: { readonly proposal: PlanProposal }) {
           <ol className="plan-tickets">
             {tickets.map((ticket) => {
               const waitsFor = waitsForTitles(ticket, proposal);
+              const own = made.get(ticket.key);
               return (
                 <li key={ticket.key} className="plan-ticket">
-                  <p className="plan-ticket-title">{visibleText(ticket.title)}</p>
+                  <p className="plan-ticket-title">
+                    {own === undefined ? null : (
+                      <>
+                        <Link
+                          className="plan-ticket-key mono"
+                          to="/projects/$projectId/tickets/$ticketId"
+                          params={{ projectId: brief.project_id, ticketId: own.id }}
+                        >
+                          {own.key}
+                        </Link>{' '}
+                      </>
+                    )}
+                    {visibleText(ticket.title)}
+                  </p>
                   {ticket.description === '' ? null : (
                     <p className="plan-ticket-description">{visibleText(ticket.description)}</p>
                   )}

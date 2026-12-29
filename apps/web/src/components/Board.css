@@ -127,6 +127,14 @@
   line-height: 1.35;
 }
 
+.board-card-key {
+  display: block;
+  margin-bottom: var(--space-4);
+  color: var(--fg2);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
 .board-card-facts {
   display: flex;
   flex-wrap: wrap;

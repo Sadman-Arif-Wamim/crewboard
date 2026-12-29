@@ -140,7 +140,7 @@ function BriefDetail({
               Written by the planner. Read it before deciding: approving creates exactly these
               tickets.
             </p>
-            <PlanTickets proposal={proposal} />
+            <PlanTickets brief={brief} proposal={proposal} />
             <PlanDecision place={place} brief={brief} proposal={proposal} />
           </section>
         )}
