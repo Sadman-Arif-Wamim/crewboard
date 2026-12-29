@@ -57,7 +57,7 @@ Every port is published on `127.0.0.1` only. If one is already taken, such as 54
    ```
 
 3. Open the plan: five tickets, with what each waits for. Choose **Approve plan**, then **See the tickets on the board**.
-4. Watch the cards move. **Format people’s names** fails its tests on the first attempt and passes on the retry: open the ticket, then its build run, to see both attempts and the trace link.
+4. Watch the cards move. Each has its ticket's key, such as `DG-1`. **Format people’s names** fails its tests on the first attempt and passes on the retry: open the ticket, then its build run, to see both attempts and the trace link.
 5. As each ticket reaches review, open it, read the diff and choose **Approve**. crewboard merges it, and the tickets that waited for it start.
 6. When every ticket is **Done**, open one to see its history. Its run's traces are in Jaeger, at <http://localhost:16686>.
 
