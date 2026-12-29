@@ -24,6 +24,7 @@ import {
   type AgentRunOptions,
 } from './agent-session.ts';
 import type { ClaimedJob } from './api.ts';
+import { runCommitMessage } from './commit-message.ts';
 import type { EngineSet, StartableEngine } from './engines.ts';
 import { findKeyInChange } from './key-in-change.ts';
 import { removeNestedGit } from './nested-git.ts';
@@ -55,12 +56,18 @@ import {
   type SetupDeps,
 } from './setup.ts';
 
+/** A ticket as a runner reads it: its text for the prompt, and its key for the run's commit. */
+export interface RunTicket extends PromptTicket {
+  /** Such as `DEMO-12`; missing from the answer of a server of the release before keys. */
+  readonly key?: string | undefined;
+}
+
 /** What the run asks the API, as the lease's holder. */
 export interface RunApi {
   ticketOf(
     job: ClaimedJob,
     signal: AbortSignal,
-  ): Promise<{ readonly kind: 'ticket'; readonly ticket: PromptTicket } | LostLease>;
+  ): Promise<{ readonly kind: 'ticket'; readonly ticket: RunTicket } | LostLease>;
   sendProgress(
     job: ClaimedJob,
     entries: readonly ProgressEntry[],
@@ -381,7 +388,7 @@ export async function runAgentJob(
   const work = await commitWork(
     deps.git,
     checkout,
-    `crewboard: ${job.stage} for ticket ${ticketId}\n\nRun ${job.runId}, attempt ${String(job.attempt)}.`,
+    runCommitMessage({ ...job, ticketId }, ticket.ticket),
     signal,
     setupMade,
   );

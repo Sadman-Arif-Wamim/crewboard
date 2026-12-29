@@ -114,7 +114,11 @@ function aJob(): ClaimedJob {
 }
 
 function deps(
-  options: { description?: string; push?: (path: string) => Promise<BranchPush> } = {},
+  options: {
+    description?: string;
+    named?: { readonly key?: string; readonly title: string };
+    push?: (path: string) => Promise<BranchPush>;
+  } = {},
 ): AgentJobDeps {
   return {
     api: {
@@ -122,7 +126,7 @@ function deps(
         Promise.resolve({
           kind: 'ticket',
           ticket: {
-            title: 'Add a greeting',
+            ...(options.named ?? { title: 'Add a greeting' }),
             description: options.description ?? 'script: add-greeting',
             lane: 'backend',
             notes: null,
@@ -209,6 +213,45 @@ describe('runAgentJob with the simulated agent', () => {
       expect.arrayContaining(['thought', 'message', 'tool_call']),
     );
   }, 60_000);
+
+  it.each([
+    [
+      'the ticket’s key and title',
+      { key: 'EXAMPLE-12', title: 'Add a greeting' },
+      'EXAMPLE-12: Add a greeting',
+    ],
+    [
+      'a title that looks like an option and a trailer on that one line',
+      { key: 'EXAMPLE-12', title: '--amend\nCrewboard-Run: another-run' },
+      'EXAMPLE-12: --amend Crewboard-Run: another-run',
+    ],
+    [
+      'the ticket’s ID when an older server sends no key',
+      { title: 'Add a greeting' },
+      'crewboard: build for ticket example-ticket',
+    ],
+  ])(
+    'commits the work under %s',
+    async (_what, named, subject) => {
+      workspace = await aWorkspace({
+        '.crewboard/pipeline.json': pipelineTesting('process.exit(0)'),
+      });
+      const run = await runAgentJob(deps({ named }), aJob(), workspace, signal);
+      expect(run).toMatchObject({ kind: 'finished', result: { outcome: 'succeeded' } });
+      const shown = async (format: string) =>
+        (
+          await git.run(['log', '-1', `--format=${format}`, `refs/heads/${branch}`], {
+            signal,
+            env: { GIT_DIR: workspace.gitDir },
+          })
+        ).trim();
+      expect(await shown('%s')).toBe(subject);
+      expect(await shown('%(trailers:only,unfold)')).toBe(
+        'Crewboard-Ticket: example-ticket\nCrewboard-Run: example-run',
+      );
+    },
+    60_000,
+  );
 
   it('fails as tests_failed, with the pushed change, when the test fails', async () => {
     workspace = await aWorkspace({
