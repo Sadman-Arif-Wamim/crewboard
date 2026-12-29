@@ -63,7 +63,7 @@ function seenBy(orgId: OrgId) {
   return inOrg(orgId, async (transaction) => {
     const runner = queryRunnerOf(transaction);
     const tickets = await runner.query(
-      `SELECT id, org_id, project_id, title, description, lane, status, created_at
+      `SELECT id, org_id, project_id, number, title, description, lane, status, created_at
        FROM tickets ORDER BY created_at, id`,
       [],
     );
@@ -82,13 +82,15 @@ describe('ticketStoreIn', () => {
     const created = await inOrg(orgId, (transaction) =>
       ticketStoreIn(transaction, eventStore).create(decision, traceId),
     );
-    expect(created).toEqual({ ok: true, value: { eventSeq: 1 } });
+    expect(created).toMatchObject({ ok: true, value: { eventSeq: 1 } });
 
     const seen = await seenBy(orgId);
     expect(seen.tickets).toContainEqual({
       id: decision.ticket.id,
       org_id: orgId,
       project_id: projectId,
+      // The seed made the project's first two tickets.
+      number: 3,
       title: 'Add a health endpoint',
       description: 'Answer GET /healthz with 200.\nNothing else.',
       lane: 'backend',
@@ -173,7 +175,7 @@ describe('ticketStoreIn', () => {
 });
 
 describe('the application role on tickets', () => {
-  it('may insert every column but a ticket’s state, and update only that state', async () => {
+  it('may insert every column but a ticket’s number and state, and update only that state', async () => {
     const granted = await postgres.owner.query<{ privilege: string; column: string }>(`
       SELECT privilege_type AS privilege, column_name AS column
       FROM information_schema.column_privileges
@@ -183,7 +185,7 @@ describe('the application role on tickets', () => {
     const state = ['approved_by', 'block_reason', 'run_id', 'status', 'status_since'];
     expect(granted.rows).toEqual([
       ...columns.map((column) => ({ privilege: 'INSERT', column })),
-      ...[...columns, ...state].sort().map((column) => ({ privilege: 'SELECT', column })),
+      ...[...columns, 'number', ...state].sort().map((column) => ({ privilege: 'SELECT', column })),
       ...state.map((column) => ({ privilege: 'UPDATE', column })),
     ]);
 
@@ -194,7 +196,7 @@ describe('the application role on tickets', () => {
     expect(tableWide.rows).toEqual([{ privilege: 'SELECT' }]);
   });
 
-  it('cannot store a ticket that starts past draft, rename one or delete one', async () => {
+  it('cannot store a ticket that starts past draft, number, rename or delete one', async () => {
     const { orgId, projectId } = await aPopulatedOrganization(postgres.owner, ids);
     const ticketId = ids.next();
     const statements: readonly [string, readonly unknown[]][] = [
@@ -203,13 +205,19 @@ describe('the application role on tickets', () => {
          VALUES ($1, $2, $3, 'Already done', '', 'backend', 'Done', now())`,
         [ticketId, orgId, projectId],
       ],
+      [
+        `INSERT INTO tickets (id, org_id, project_id, number, title, description, lane, created_at)
+         VALUES ($1, $2, $3, 1000, 'Numbered by hand', '', 'backend', now())`,
+        [ticketId, orgId, projectId],
+      ],
+      ['UPDATE tickets SET number = 1000', []],
       ["UPDATE tickets SET title = 'Renamed'", []],
       ['DELETE FROM tickets', []],
     ];
     for (const [sql, values] of statements) {
       await expect(asApp(orgId, sql, values), sql).rejects.toMatchObject({ code: '42501' });
     }
-    // The ticket the test tried to write as already done was never stored.
+    // The ticket the test tried to write was never stored.
     const written = await asApp(orgId, 'SELECT status FROM tickets WHERE id = $1', [ticketId]);
     expect(written.rows).toEqual([]);
   });

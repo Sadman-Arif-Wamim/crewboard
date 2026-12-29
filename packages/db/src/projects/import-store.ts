@@ -15,7 +15,9 @@ import { originColumns, startingPointFrom } from './starting-point-column.ts';
 
 // Every statement names the organization as well as leaving it to row-level security.
 
-// NO KEY: tickets and briefs of the project can still be added while an import holds the lock.
+// NO KEY: a brief can still be added while an import holds the lock. A new ticket waits for it,
+// because numbering one updates the project's row (ADR 0057). The wait is short: only files are
+// renamed or removed under the lock. The upload and all of git's work are over by then.
 const lockProjectSql = `SELECT ${originColumns} FROM projects
 WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE`;
 

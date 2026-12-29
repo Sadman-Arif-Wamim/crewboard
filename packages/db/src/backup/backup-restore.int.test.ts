@@ -275,6 +275,18 @@ describe('restoring a backup into a fresh stack', () => {
     expect(await counts(restored)).toEqual(before);
   });
 
+  it('keeps every ticket’s number, and counts on from the last', async () => {
+    const numbers = (stack: Stack) =>
+      rows<{ number: number }>(stack.owner, 'SELECT id, number FROM tickets ORDER BY id');
+    const before = await numbers(source);
+    expect(before.length).toBeGreaterThan(0);
+    expect(before.every(({ number }) => number >= 1)).toBe(true);
+    expect(await numbers(restored)).toEqual(before);
+    const counters = (stack: Stack) =>
+      rows(stack.owner, 'SELECT id, last_ticket_number FROM projects ORDER BY id');
+    expect(await counters(restored)).toEqual(await counters(source));
+  });
+
   it('has each organization’s latest event, with the same hash', async () => {
     const latest = (stack: Stack) =>
       rows(

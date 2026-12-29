@@ -2,7 +2,9 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { systemIdGenerator as ids } from '@crewboard/kernel/system';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { anOrganization, aReadyProject, aTicket } from '../test-support/seed.ts';
 import {
   startMigratedPostgres,
   startupTimeoutMs,
@@ -69,6 +71,8 @@ function fileNameOf(migration: Migration): string {
 
 /** The contract migration that drops idempotency_keys. */
 const dropVersion = 4;
+/** The migration that numbers tickets. */
+const ticketNumbersVersion = 39;
 const orgId = '00000000-0000-4000-8000-000000000001';
 const principalId = '00000000-0000-4000-8000-000000000002';
 
@@ -221,6 +225,78 @@ describe('migrate against Postgres', () => {
     expect(leftovers.rows).toEqual([{ table: null, index: null, policies: 0, grants: 0 }]);
     const records = await pool.query('SELECT org_id AS org FROM idempotency_records');
     expect(records.rows).toEqual([{ org: orgId }]);
+  });
+
+  it('numbers the tickets there are in the order they were created, then by ID', async () => {
+    const pool = await postgres.createDatabase('number_tickets');
+    const beforeNumbers = await aMigrationsFolder(
+      Object.fromEntries(
+        migrations
+          .filter((migration) => migration.version < ticketNumbersVersion)
+          .map((migration) => [fileNameOf(migration), migration.sql]),
+      ),
+    );
+    expect((await migrate({ pool, signal: signal(), directory: beforeNumbers })).ok).toBe(true);
+    const org = await anOrganization(pool, ids);
+    const [projectId, otherProjectId] = [
+      await aReadyProject(pool, ids, org, 'ONE'),
+      await aReadyProject(pool, ids, org, 'TWO'),
+    ];
+    const at = 1_800_000_000_000;
+    const add = (createdAtEpochMs: number, project = projectId) =>
+      aTicket(pool, ids, { orgId: org, projectId: project, createdAtEpochMs });
+    // The newest is inserted first, and three share a moment.
+    const newest = await add(at + 2_000);
+    const other = await add(at + 1_000, otherProjectId);
+    const together = [await add(at + 1_000), await add(at + 1_000), await add(at + 1_000)];
+    const oldest = await add(at);
+
+    expect(await migrate({ pool, signal: signal() })).toMatchObject({ ok: true });
+
+    const numbers = async (project: string) => {
+      const found = await pool.query<{ id: string; number: number }>(
+        'SELECT id, number FROM tickets WHERE project_id = $1 ORDER BY number',
+        [project],
+      );
+      return found.rows.map(({ id, number }) => [number, id]);
+    };
+    const inOrder = [oldest, ...together.toSorted(), newest];
+    expect(await numbers(projectId)).toEqual(inOrder.map((id, index) => [index + 1, id]));
+    expect(await numbers(otherProjectId)).toEqual([[1, other]]);
+    // The seed's INSERT names no number, as the release before does not.
+    const next = await add(at);
+    expect((await numbers(projectId)).at(-1)).toEqual([6, next]);
+  });
+
+  it('numbers a ticket the release before was adding while the migration ran', async () => {
+    const pool = await postgres.createDatabase('number_tickets_busy');
+    const beforeNumbers = await aMigrationsFolder(
+      Object.fromEntries(
+        migrations
+          .filter((migration) => migration.version < ticketNumbersVersion)
+          .map((migration) => [fileNameOf(migration), migration.sql]),
+      ),
+    );
+    expect((await migrate({ pool, signal: signal(), directory: beforeNumbers })).ok).toBe(true);
+    const org = await anOrganization(pool, ids);
+    const projectId = await aReadyProject(pool, ids, org);
+    // The migration waits for this transaction, and the second insert for the migration.
+    const open = await pool.connect();
+    try {
+      await open.query('BEGIN');
+      await open.query('LOCK TABLE tickets IN ROW EXCLUSIVE MODE');
+      const running = migrate({ pool, signal: signal(), lockTimeoutMs: 20_000 });
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      const waiting = aTicket(pool, ids, { orgId: org, projectId });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await open.query('COMMIT');
+      expect(await running).toMatchObject({ ok: true });
+      await waiting;
+    } finally {
+      open.release();
+    }
+    const found = await pool.query('SELECT number FROM tickets');
+    expect(found.rows).toEqual([{ number: 1 }]);
   });
 
   it('refuses invalid migration files before connecting', async () => {
