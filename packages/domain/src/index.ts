@@ -527,6 +527,14 @@ export type {
   TransitionName,
   UnknownLane,
 } from './ticket/errors.ts';
+export {
+  commitSubject,
+  maxCommitSubjectLength,
+  runTrailer,
+  ticketTrailer,
+} from './ticket/commit-subject.ts';
+export type { NewDraftTicket, NewReadyTicket } from './ticket/new-ticket.ts';
+export { isTicketKey, ticketKey, type TicketKey } from './ticket/ticket-key.ts';
 export type {
   TicketApproved,
   TicketBlocked,

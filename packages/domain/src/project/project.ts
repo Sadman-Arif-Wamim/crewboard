@@ -18,8 +18,9 @@ import type { RepositoryOrigin } from './starting-point.ts';
 export type ProjectName = Brand<string, 'ProjectName'>;
 
 /**
- * A project's short code, unique in its organization, such as `CREW`. Ticket keys will build on
- * it, so it is uppercase letters and digits only, starting with a letter.
+ * A project's short code, unique in its organization, such as `CREW`. Its tickets' keys start with
+ * it (`CREW-12`), so it is uppercase letters and digits only, starting with a letter, and it never
+ * changes.
  */
 export type ProjectKey = Brand<string, 'ProjectKey'>;
 
