@@ -329,13 +329,22 @@ export async function aTicketMerge(
 export async function aTicket(
   owner: DatabasePool,
   ids: IdGenerator,
-  ticket: { readonly orgId: OrgId; readonly projectId: ProjectId },
+  ticket: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly title?: string;
+    /** Now, unless the test cares about the order of tickets. */
+    readonly createdAtEpochMs?: number;
+  },
 ): Promise<TicketId> {
   const id = TicketId.generate(ids);
   await owner.query(
     `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at)
-     VALUES ($1, $2, $3, 'An example ticket', '', 'backend', now())`,
-    [id, ticket.orgId, ticket.projectId],
+     VALUES ($1, $2, $3, $4, '', 'backend', $5)`,
+    [
+      ...[id, ticket.orgId, ticket.projectId, ticket.title ?? 'An example ticket'],
+      new Date(ticket.createdAtEpochMs ?? Date.now()),
+    ],
   );
   return id;
 }
@@ -401,7 +410,7 @@ export async function aQueuedPlannerJob(
   return id;
 }
 
-/** The brief's next proposal, of one ticket, which becomes the brief's latest. */
+/** The brief's next proposal, of one ticket unless told otherwise, which becomes its latest. */
 export async function aPlanProposal(
   owner: DatabasePool,
   ids: IdGenerator,
@@ -410,13 +419,16 @@ export async function aPlanProposal(
     readonly projectId: ProjectId;
     readonly briefId: BriefId;
     readonly jobId: StageJobId;
+    /** Given in the plan's order; each waits for none of the others. */
+    readonly titles?: readonly string[];
   },
 ): Promise<PlanProposalId> {
   const id = PlanProposalId.generate(ids);
   const plan = {
-    tickets: [
-      { key: 'example', title: 'An example', description: '', lane: 'backend', blocked_by: [] },
-    ],
+    tickets: (proposal.titles ?? ['An example']).map((title, index) => ({
+      key: index === 0 ? 'example' : `example-${String(index)}`,
+      ...{ title, description: '', lane: 'backend', blocked_by: [] },
+    })),
   };
   await owner.query(
     `INSERT INTO plan_proposals (org_id, id, brief_id, project_id, number, job_id, run_id, plan, proposed_at)
