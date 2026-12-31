@@ -229,6 +229,34 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectNoAxeViolations(page);
     });
 
+    test('writing a ticket, its draft’s panel, and marking it Ready', async ({ page }) => {
+      const project = aFakeProject({ name: 'Checkout service', repository_status: 'ready' });
+      const blocker = aFakeTicket(project, 'ready', { title: 'Set up the database' });
+      const draft = aFakeTicket(project, 'draft', {
+        ...{ title: 'Add a health endpoint', labels: ['API', 'bug'], blocker_ids: [blocker.id] },
+        acceptance_criteria: ['GET /healthz answers 200.'],
+      });
+      await aFakeApi(page, { signedIn: true, projects: [project], tickets: [blocker, draft] });
+      await page.goto(`/projects/${project.id}?label=bug`);
+      await expect(page.getByRole('status')).toHaveText('1 ticket is hidden.');
+      await expectNoAxeViolations(page);
+
+      await page.getByRole('button', { name: 'New ticket' }).click();
+      const dialog = page.getByRole('dialog', { name: 'New ticket' });
+      await dialog.getByRole('button', { name: 'Create draft' }).click();
+      await expect(dialog.getByText('Give the ticket a title.')).toBeVisible();
+      await expectNoAxeViolations(page);
+      await page.keyboard.press('Escape');
+
+      await page.getByRole('link', { name: 'Add a health endpoint' }).click();
+      const panel = page.getByRole('dialog', { name: `${draft.key} ${draft.title}` });
+      await expect(panel.getByRole('region', { name: 'Acceptance criteria' })).toBeVisible();
+      await expectNoAxeViolations(page);
+      await panel.getByRole('button', { name: 'Mark Ready' }).click();
+      await expect(page.getByRole('dialog', { name: `Mark ${draft.key} Ready?` })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+
     test('a brief with its plan and the planner’s session', async ({ page }) => {
       const project = aFakeProject({ name: 'Greeting service', repository_status: 'ready' });
       const api = await aFakeApi(page, { signedIn: true, projects: [project] });

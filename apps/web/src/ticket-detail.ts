@@ -59,6 +59,43 @@ export function actorName(actor: TicketEvent['actor'], myUserId: string): string
   return actor.user_id === myUserId ? 'You' : 'Another member';
 }
 
+/** The names of an edited ticket's fields, as the event has them, in words. */
+const fieldWords: Readonly<Record<string, string>> = { acceptance_criteria: 'acceptance criteria' };
+
+/** `items` as a sentence lists them, such as “a, b and c”. */
+export function listWords(items: readonly string[]): string {
+  const [last = '', ...before] = items.toReversed();
+  return before.length === 0 ? last : `${before.toReversed().join(', ')} and ${last}`;
+}
+
+/** What `ticket.edited` says changed. It never says what to: events hold no text. */
+function editWords(event: TicketEvent): string {
+  const fields = event.payload['fields'];
+  const names = Array.isArray(fields)
+    ? fields.filter((field) => typeof field === 'string').map((field) => fieldWords[field] ?? field)
+    : [];
+  return names.length === 0 ? 'Edited' : `Edited the ${listWords(names)}`;
+}
+
+/**
+ * What has to happen before a ticket can start, in words, such as “DEMO-1 and DEMO-2 are done”.
+ * Undefined when nothing holds it back.
+ */
+export function startsOnceWords(
+  ticket: Pick<Ticket, 'blocker_ids'>,
+  tickets: readonly Ticket[],
+): string | undefined {
+  const open = ticket.blocker_ids
+    .map((id) => tickets.find((candidate) => candidate.id === id))
+    .filter((blocker) => blocker?.status !== 'done');
+  const known = open.flatMap((blocker) => (blocker === undefined ? [] : [blocker.key]));
+  const unknown = open.length - known.length;
+  const others =
+    unknown === 1 ? 'a ticket not on this board' : `${String(unknown)} tickets not on this board`;
+  const names = listWords([...known, ...(unknown === 0 ? [] : [others])]);
+  return open.length === 0 ? undefined : `${names} ${open.length === 1 ? 'is' : 'are'} done`;
+}
+
 /** How the history names a ticket the board has, such as DEMO-3 “Set up the database”. */
 function nameWords(ticket: Pick<Ticket, 'key' | 'title'> | undefined): string {
   return ticket === undefined ? 'a ticket not on this board' : `${ticket.key} “${ticket.title}”`;
@@ -95,6 +132,8 @@ export function eventWords(
   switch (event.type) {
     case 'ticket.created':
       return 'Created';
+    case 'ticket.edited':
+      return editWords(event);
     case 'ticket.blocker_added':
       return `Now waits for ${blocker}`;
     case 'ticket.blocker_removed':
