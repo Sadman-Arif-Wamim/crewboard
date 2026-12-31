@@ -167,6 +167,8 @@ export interface HistoryEvent {
   readonly traceId: string;
   /** Valid for the latest version of its type. IDs only, never names. */
   readonly payload: unknown;
+  /** Set when a newer release wrote it in a form this one does not know: then `payload` is empty. */
+  readonly isUnknown?: true;
 }
 
 /** Where a page of a ticket's history starts, and how long it is. */

@@ -71,6 +71,15 @@ export interface ReadEvent {
   readonly payload: unknown;
 }
 
+/**
+ * A stored event for people to look at, who can do without one. `isUnknown` is set when a newer
+ * release wrote a type or version this one does not know: its version is then the stored one, and
+ * its payload, which nothing here can check, is left out (ADR 0059).
+ */
+export interface ReadEventOrUnknown extends ReadEvent {
+  readonly isUnknown?: true;
+}
+
 export interface ReadEventsOptions {
   /** Returns events after this sequence number; 0 reads from the start. */
   readonly afterSeq: number;
@@ -101,6 +110,15 @@ export interface EventStore {
     transaction: OrgTransaction,
     options: ReadEventsOptions,
   ): Promise<readonly ReadEvent[]>;
+  /**
+   * `readEvents` for the live feed, which must not stop at an event of a newer release: one of an
+   * unknown type or version comes back marked, without its payload. Whoever acts on events, as the
+   * worker does, uses `readEvents`, and stops there.
+   */
+  readEventsPastUnknown(
+    transaction: OrgTransaction,
+    options: ReadEventsOptions,
+  ): Promise<readonly ReadEventOrUnknown[]>;
   /** The sequence number of the organization's latest event, or 0 if it has none yet. */
   lastSeq(transaction: OrgTransaction): Promise<number>;
   /** The W3C traceparent of the active span, if it belongs to the trace `traceId`; else null. */
@@ -229,31 +247,49 @@ function storedActor(row: unknown): EventActor {
   throw new Error('Stored actor is neither a user, a system component, a runner nor an agent.');
 }
 
+/**
+ * For this package's readers for people: like `readEvent`, but an event of an unknown type or
+ * version is marked instead of refused. Any other fault in a stored event still throws.
+ */
+export function readEventOrUnknown(catalogue: EventCatalogue, row: unknown): ReadEventOrUnknown {
+  return readStoredEvent(catalogue, row, 'mark unknown');
+}
+
 /** For this package's readers: a stored event row, upcast to the latest version of its type. */
 export function readEvent(catalogue: EventCatalogue, row: unknown): ReadEvent {
+  return readStoredEvent(catalogue, row, 'refuse unknown');
+}
+
+function readStoredEvent(
+  catalogue: EventCatalogue,
+  row: unknown,
+  unknown: 'mark unknown' | 'refuse unknown',
+): ReadEventOrUnknown {
   const seq = integerField(row, 'seq');
   const id = EventId.parse(stringField(row, 'id'));
   if (!id.ok) {
     throw new Error(`Stored event ${String(seq)} has an invalid ID.`);
   }
-  const upcast = upcastEvent(catalogue, {
+  const stored = {
     type: stringField(row, 'type'),
     version: integerField(row, 'version'),
     payload: jsonField(row, 'payload'),
-  });
-  if (!upcast.ok) {
-    throw new Error(`Cannot read stored event ${String(seq)}: ${upcast.error.message}`);
-  }
-  return {
+  };
+  const envelope = {
     id: id.value,
     seq,
-    type: upcast.value.type,
-    version: upcast.value.version,
     occurredAt: dateField(row, 'occurred_at').toISOString(),
     actor: storedActor(row),
     traceId: stringField(row, 'trace_id'),
-    payload: upcast.value.payload,
   };
+  const upcast = upcastEvent(catalogue, stored);
+  if (upcast.ok) {
+    return { ...envelope, ...upcast.value };
+  }
+  if (unknown === 'mark unknown' && upcast.error.code !== 'InvalidEventPayload') {
+    return { ...envelope, ...stored, payload: {}, isUnknown: true };
+  }
+  throw new Error(`Cannot read stored event ${String(seq)}: ${upcast.error.message}`);
 }
 
 function checkPositiveInteger(name: string, value: number): void {
@@ -311,6 +347,21 @@ export function createEventStore(deps: EventStoreDeps): EventStore {
     const traceparent = deps.traceparent?.();
     return traceparent?.split('-')[1] === traceId ? traceparent : null;
   };
+  const readRows = async (transaction: OrgTransaction, options: ReadEventsOptions) => {
+    if (!Number.isInteger(options.afterSeq) || options.afterSeq < 0) {
+      throw new RangeError(
+        `Expected afterSeq to be a non-negative integer, got ${String(options.afterSeq)}.`,
+      );
+    }
+    const limit = options.limit ?? maxReadBatch;
+    checkPositiveInteger('limit', limit);
+    const found = await queryRunnerOf(transaction).query(readSql, [
+      transaction.orgId,
+      options.afterSeq,
+      Math.min(limit, maxReadBatch),
+    ]);
+    return found.rows;
+  };
   return {
     traceparentFor,
     append: async (transaction, event) => {
@@ -358,21 +409,11 @@ export function createEventStore(deps: EventStoreDeps): EventStore {
       return ok({ id, seq, occurredAt, hash });
     },
 
-    readEvents: async (transaction, options) => {
-      if (!Number.isInteger(options.afterSeq) || options.afterSeq < 0) {
-        throw new RangeError(
-          `Expected afterSeq to be a non-negative integer, got ${String(options.afterSeq)}.`,
-        );
-      }
-      const limit = options.limit ?? maxReadBatch;
-      checkPositiveInteger('limit', limit);
-      const rows = await queryRunnerOf(transaction).query(readSql, [
-        transaction.orgId,
-        options.afterSeq,
-        Math.min(limit, maxReadBatch),
-      ]);
-      return rows.rows.map((row) => readEvent(deps.catalogue, row));
-    },
+    readEvents: async (transaction, options) =>
+      (await readRows(transaction, options)).map((row) => readEvent(deps.catalogue, row)),
+
+    readEventsPastUnknown: async (transaction, options) =>
+      (await readRows(transaction, options)).map((row) => readEventOrUnknown(deps.catalogue, row)),
 
     lastSeq: async (transaction) => {
       const head = await queryRunnerOf(transaction).query(

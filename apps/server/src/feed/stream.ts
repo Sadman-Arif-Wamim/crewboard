@@ -1,4 +1,4 @@
-import type { EventActor, ReadEvent } from '@crewboard/db';
+import type { EventActor, ReadEvent, ReadEventOrUnknown } from '@crewboard/db';
 import { assertNever, type OrgId, type Random } from '@crewboard/kernel';
 import type { FeedConfig } from '../config.ts';
 import type { FeedSubscriber } from './hub.ts';
@@ -10,13 +10,16 @@ export const feedBatchSize = 100;
 
 /** The organization's event log, read under its row-level security. */
 export interface FeedEvents {
-  /** Up to `limit` events after `afterSeq`, in order, upcast to their latest versions. */
+  /**
+   * Up to `limit` events after `afterSeq`, in order, upcast to their latest versions. Those a newer
+   * release wrote in a form this one does not know are marked, so that the feed goes past them.
+   */
   read(
     orgId: OrgId,
     afterSeq: number,
     limit: number,
     signal: AbortSignal,
-  ): Promise<readonly ReadEvent[]>;
+  ): Promise<readonly ReadEventOrUnknown[]>;
   /** The sequence number of the organization's latest event, or 0 if it has none. */
   lastSeq(orgId: OrgId, signal: AbortSignal): Promise<number>;
 }
@@ -83,8 +86,11 @@ export interface StreamSource<Item> {
     afterSeq: number,
     signal: AbortSignal,
   ): Promise<{ readonly items: readonly Item[]; readonly ended: boolean }>;
-  /** One server-sent event for the item, its ID the item's `seq`. */
-  frame(item: Item): string;
+  /**
+   * One server-sent event for the item, its ID the item's `seq`; undefined for an item the client
+   * is not sent, which the stream still goes past.
+   */
+  frame(item: Item): string | undefined;
   seqOf(item: Item): number;
   /** The log lines of this kind of stream, which operators alert on. */
   readonly messages: { readonly closed: string; readonly readFailed: string };
@@ -213,7 +219,8 @@ export function startEventStream(
         // The event log never ends.
         ended: false,
       }),
-      frame: (event) => eventFrame(orgId, event),
+      // A client could do nothing with an event whose fields nobody here can check (ADR 0059).
+      frame: (event) => (event.isUnknown === true ? undefined : eventFrame(orgId, event)),
       seqOf: (event) => event.seq,
       messages: feedMessages,
     },
@@ -308,7 +315,10 @@ export function startResumableStream<Item>(
         if (isClosed()) {
           return false;
         }
-        response.write(source.frame(item));
+        const frame = source.frame(item);
+        if (frame !== undefined) {
+          response.write(frame);
+        }
         stream.afterSeq = source.seqOf(item);
         if (!(await hasRoom())) {
           return false;

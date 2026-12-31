@@ -17,6 +17,7 @@ export {
   type NewEvent,
   type ReadEvent,
   type ReadEventsOptions,
+  type ReadEventOrUnknown,
 } from './events/event-store.ts';
 export type { BrokenLinkReason, ChainBroken, ChainPosition } from './events/hash-chain.ts';
 export type { JsonValue } from './events/json.ts';
@@ -25,6 +26,7 @@ export {
   signedInStoreIn,
   type IdentityStoreDeps,
 } from './identity/identity-store.ts';
+export { createMemberReader, memberStoreIn } from './identity/member-store.ts';
 export {
   createIdempotentWrites,
   deleteExpiredIdempotencyRecords,

@@ -239,6 +239,23 @@ describe('GET /v1/orgs/{org_id}/events/stream', () => {
     expect((await feed.next())?.id).toBe(String(feedBatchSize * 2 + 6));
   });
 
+  it('goes past the events of a newer release, whole batches of them too', async () => {
+    const member = aMember();
+    append(member.orgId, feedBatchSize + 3);
+    const events = log.get(member.orgId) ?? [];
+    log.set(
+      member.orgId,
+      events.map((event) =>
+        event.seq > 1 && event.seq < feedBatchSize + 3
+          ? { ...event, type: 'example.of_a_newer_release', payload: {}, isUnknown: true }
+          : event,
+      ),
+    );
+    const feed = await openFeed(member.orgId, { cookie: member.cookie, after: '0' });
+    expect((await feed.next())?.id).toBe('1');
+    expect((await feed.next())?.id).toBe(String(feedBatchSize + 3));
+  });
+
   it("sends nothing on another organization's notification", async () => {
     const member = aMember();
     const other = aMember();
