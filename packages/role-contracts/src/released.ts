@@ -1,15 +1,15 @@
 import type { AgentRole, RoleContract } from './contract.ts';
-import { builderV1, builderV2 } from './contracts/builder.ts';
+import { builderV1, builderV2, builderV3 } from './contracts/builder.ts';
 import { plannerV1, plannerV2 } from './contracts/planner.ts';
-import { qaV1, qaV2 } from './contracts/qa.ts';
+import { qaV1, qaV2, qaV3 } from './contracts/qa.ts';
 
 /** Every released version of each role's contract, the current one last. */
 export const releasedContracts: Readonly<
   Record<AgentRole, readonly [RoleContract, ...RoleContract[]]>
 > = {
   planner: [plannerV1, plannerV2],
-  builder: [builderV1, builderV2],
-  qa: [qaV1, qaV2],
+  builder: [builderV1, builderV2, builderV3],
+  qa: [qaV1, qaV2, qaV3],
 };
 
 /** The version of the role's contract that jobs are claimed with now. */

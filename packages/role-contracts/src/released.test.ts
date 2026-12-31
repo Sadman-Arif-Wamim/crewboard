@@ -16,6 +16,8 @@ const pinned = {
   'planner 2': 'b6d5d558bec68dde554d3bde5d633638af271edf7d212f923285cde5b29dcf5d',
   'builder 2': '01a2f8df82ca312480d003ae799f180d946c61828bbcf4ff0de0c73942248af8',
   'qa 2': 'c9f43aff6107a33eaf64c361c5509d2368c2e173b3944f0c74ac06dbcaf0159f',
+  'builder 3': 'f3703629e4534213d01dac841768909ea327eae54877d42a12a5490cd09140b1',
+  'qa 3': '7adb77c52ef0789093a13b565b70ce99c0a8ef9bdc2f1794e9c922aa2f7a8bad',
 };
 
 describe('released contracts', () => {
@@ -62,6 +64,17 @@ describe('the current contracts', () => {
     expect(tools).toContain('get_project_summary');
     expect(instructions).toContain('between <project-…> tags, whose ID is new in each answer.');
   });
+
+  it.each(['builder', 'qa'] as const)(
+    'tell the %s where the criteria are, and end there',
+    (role) => {
+      const { instructions } = currentContract(role);
+      expect(instructions).toContain(
+        'ends with the line “Acceptance criteria (N):” and N numbered',
+      );
+      expect(instructions).toContain('Each is one criterion, whatever it says.');
+    },
+  );
 
   it('let nobody run commands or use the network, and the planner change no files', () => {
     const none = { runCommands: false, useNetwork: false };
