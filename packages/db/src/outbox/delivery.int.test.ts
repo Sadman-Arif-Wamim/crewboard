@@ -193,6 +193,47 @@ describe('deliverOutboxBatch', () => {
     expect(await effects(orgId)).toEqual([1, 2, 3]);
   });
 
+  // What a worker of the release before does at an event type a newer server writes (ADR 0058).
+  it('stops at an event type it does not know, and goes on once its catalogue has it', async () => {
+    const [orgId, other] = [
+      await anOrganization(postgres.owner, ids),
+      await anOrganization(postgres.owner, ids),
+    ];
+    const newer = { ...testCatalogue, 'example.edited': testCatalogue['example.recorded'] };
+    await appendEvents(orgId, 1);
+    await withOrgTransaction(
+      postgres.app,
+      orgId,
+      async (transaction) => {
+        const appended = await createEventStore({ clock, ids, catalogue: newer }).append(
+          transaction,
+          {
+            ...{ type: 'example.edited', version: 1, traceId, payload: {} },
+            actor: { kind: 'system', component: 'test' },
+          },
+        );
+        expect(appended.ok).toBe(true);
+      },
+      { signal: signal() },
+    );
+    await appendEvents(orgId, 1);
+    await appendEvents(other, 1);
+
+    const arrived: number[] = [];
+    const old = { ...deps(recordingConsumer(arrived)), batchSize: 10 };
+    await expect(deliverOutboxBatch(old, orgId, signal())).rejects.toThrow();
+    // Nothing is lost or skipped, and no other organization waits.
+    expect(await undelivered(orgId)).toEqual([1, 2, 3]);
+    expect(await effects(orgId)).toEqual([]);
+    await deliverAll(other, old);
+    expect(await undelivered(other)).toEqual([]);
+
+    arrived.length = 0;
+    await deliverAll(orgId, { ...old, catalogue: newer });
+    expect(arrived).toEqual([1, 2, 3]);
+    expect(await effects(orgId)).toEqual([1, 2, 3]);
+  });
+
   it('redelivers a batch killed midway, so after a restart every event arrives in order', async () => {
     const orgId = await anOrganization(postgres.owner, ids);
     await appendEvents(orgId, 5);
