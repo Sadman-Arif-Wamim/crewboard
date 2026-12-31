@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-20
+- Amended by: [ADR 0059](0059-members-roles-and-leaving.md), admins change roles, and `owner` is gone from the database's constraint
 - Amends: [ADR 0020](0020-passkeys-for-sign-in.md), [ADR 0026](0026-runner-pairing.md), [ADR 0039](0039-one-trace-per-run.md)
 
 ## Context

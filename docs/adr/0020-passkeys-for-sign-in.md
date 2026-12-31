@@ -5,6 +5,7 @@
 - Amended: 2026-12-12, organizations named in the path
 - Amended: 2026-12-16, runner pairing adds two pre-auth writes of its own (ADR 0026)
 - Amended: 2026-12-20, sign-in is rate limited and owners are admins (ADR 0041)
+- Amended: 2026-12-31, signing out needs no organization and no longer goes through `writeRoute` (ADR 0059)
 
 ## Context
 

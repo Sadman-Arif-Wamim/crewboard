@@ -1,0 +1,39 @@
+# Members and roles
+
+People belong to an organization as an **admin** or a **member**. Whoever creates an organization is its first admin, and it always keeps at least one.
+
+The **Members** page lists everyone, with their role and the day they joined. Admins change roles and remove people there. Anyone can leave, except the last admin.
+
+## What each role may do
+
+Some actions make agents work. That uses the compute of the machine a runner is on, and the AI plan or API key its owner gave it. The last column marks them.
+
+| Action                                                | Admin | Member | Can start agents                                         |
+| ----------------------------------------------------- | ----- | ------ | -------------------------------------------------------- |
+| Approve or revoke a runner                            | Yes   | No     | An approved runner takes waiting work at once            |
+| Choose the engines and limits of each role            | Yes   | No     | Waiting work may start with another engine               |
+| Change someone's role, or remove them                 | Yes   | No     | No                                                       |
+| See the members, and leave                            | Yes   | Yes    | No                                                       |
+| See projects, tickets, runs, reviews and runners      | Yes   | Yes    | No                                                       |
+| Create a project, import a repository or download one | Yes   | Yes    | No                                                       |
+| Write or edit a draft, and change labels              | Yes   | Yes    | No                                                       |
+| Add a blocker to a ticket                             | Yes   | Yes    | No                                                       |
+| Remove a blocker from a ticket                        | Yes   | Yes    | **Yes**, if the ticket is Ready and it was the last one  |
+| Mark a ticket Ready                                   | Yes   | Yes    | **Yes**, once everything it waits for is done            |
+| Submit a brief                                        | Yes   | Yes    | **Yes**, the planner reads the project and writes a plan |
+| Approve a plan                                        | Yes   | Yes    | **Yes**, for every ticket of the plan                    |
+| Reject a plan                                         | Yes   | Yes    | No                                                       |
+| Approve a change in review                            | Yes   | Yes    | **Yes**, for the tickets that waited for this one        |
+| Ask for changes in review                             | Yes   | Yes    | **Yes**, the ticket goes back to the builder and QA      |
+
+So let in only people who may spend what your runners cost. The limits an admin sets hold for each run, not for each person.
+
+## When someone leaves or is removed
+
+- They lose access at their next request, and their live pages close.
+- What they did stays, with their name marked as left.
+- Work they started goes on.
+- **Runners they approved stay paired.** An admin can revoke them on **Agents and runs**. If the runner is on that person's own machine, revoke it.
+- If it was their last organization, they can still sign in. They see that they are in none, and can sign out.
+
+[ADR 0059](adr/0059-members-roles-and-leaving.md) says how this works.
