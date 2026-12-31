@@ -38,6 +38,8 @@ import {
   importStoreIn,
   ticketStoreIn,
   blockerStoreIn,
+  draftStoreIn,
+  labelStoreIn,
   signedInStoreIn,
   waitForSafeDatabaseRole,
   type TransactionPool,
@@ -201,6 +203,8 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
         blockerStoreIn: (transaction) => blockerStoreIn(transaction, eventStore),
+        draftStoreIn: (transaction) => draftStoreIn(transaction, eventStore),
+        labelStoreIn: (transaction) => labelStoreIn(transaction, eventStore),
         ticketReader: createTicketReader({ pool: lazyPool, eventStore }),
         ticketHistoryReader: createTicketHistoryReader({
           pool: lazyPool,

@@ -1,5 +1,7 @@
 import {
   blockerStoreIn,
+  draftStoreIn,
+  labelStoreIn,
   createEventStore,
   createIdempotentWrites,
   createIdentityStore,
@@ -82,6 +84,8 @@ beforeAll(async () => {
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
         blockerStoreIn: (transaction) => blockerStoreIn(transaction, eventStore),
+        draftStoreIn: (transaction) => draftStoreIn(transaction, eventStore),
+        labelStoreIn: (transaction) => labelStoreIn(transaction, eventStore),
         ticketReader: createTicketReader({ pool: app, eventStore }),
         ticketHistoryReader: createTicketHistoryReader({
           pool: app,
@@ -305,6 +309,48 @@ describe('changing blockers against real Postgres', { timeout: 60_000 }, () => {
     expect(across.statusCode).toBe(404);
     expect(across.json()).toMatchObject({ code: 'TicketNotFound' });
     expect(await written(alice.orgId)).toEqual({ tickets: 2, events: 6 });
+  });
+});
+
+describe('writing a draft against real Postgres', { timeout: 60_000 }, () => {
+  it('edits it with its ETag, labels it, and shows each change in its history', async () => {
+    const { alice, first, second } = await twoTickets();
+    const url = `${alice.ticketsUrl}/${first}`;
+    const { etag } = (await get(url, alice.cookie)).headers;
+    const edit = (key: string, title: string) =>
+      server.inject({
+        method: 'PUT',
+        url,
+        headers: {
+          ...{ origin, cookie: `${sessionCookieName}=${alice.cookie}` },
+          ...{ 'idempotency-key': `"${key}"`, 'if-match': etag },
+        },
+        payload: {
+          ...{ title, description: 'Say hello.', lane: 'docs' },
+          ...{ acceptance_criteria: ['It says hello, once'], blocker_ids: [second] },
+        },
+      });
+    const key = aKey();
+    const edited = await edit(key, 'Greet people');
+    expect(edited.statusCode).toBe(200);
+    expect(edited.json()).toMatchObject({
+      ...{ title: 'Greet people', lane: 'docs', revision: 2, blocker_ids: [second] },
+      acceptance_criteria: ['It says hello, once'],
+    });
+    expect((await edit(key, 'Greet people')).headers['idempotent-replayed']).toBe('true');
+    const late = await edit(aKey(), 'Overwritten');
+    expect(late.statusCode).toBe(412);
+    expect(late.json()).toMatchObject({ code: 'TicketChanged' });
+
+    const labelled = await changeBlocker('PUT', `${url}/labels/front%2Fend`, alice.cookie);
+    expect(labelled.json()).toMatchObject({ labels: ['front/end'], revision: 2 });
+    expect((await get(url, alice.cookie)).json()).toEqual(labelled.json());
+    const history = (await get(`${url}/events`, alice.cookie)).json<{
+      items: { type: string }[];
+    }>();
+    expect(history.items.map((event) => event.type)).toEqual([
+      ...['ticket.edited', 'ticket.blocker_added', 'ticket.edited', 'ticket.created'],
+    ]);
   });
 });
 

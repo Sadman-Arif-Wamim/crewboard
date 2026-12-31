@@ -35,6 +35,8 @@ import { registerStageJobRoutes, type StageJobRouteConfig } from './routes/stage
 import { registerProjectSummaryRoute } from './routes/project-summary.ts';
 import { registerSeedRoutes } from './routes/seeds.ts';
 import { registerTicketBlockerRoutes } from './routes/ticket-blockers.ts';
+import { registerTicketDraftRoutes } from './routes/ticket-drafts.ts';
+import { registerTicketLabelRoutes } from './routes/ticket-labels.ts';
 import { registerTicketHistoryRoutes } from './routes/ticket-history.ts';
 import { ticketJsonSchema } from './routes/ticket-body.ts';
 import { registerTicketRoutes, type TicketDeps } from './routes/tickets.ts';
@@ -160,6 +162,8 @@ export async function buildServer(
   });
   registerTicketRoutes(app, { ...deps.tickets, ...routeDeps });
   registerTicketBlockerRoutes(app, { ...deps.tickets, ...routeDeps });
+  registerTicketDraftRoutes(app, { ...deps.tickets, ...routeDeps });
+  registerTicketLabelRoutes(app, { ...deps.tickets, ...routeDeps });
   registerTicketHistoryRoutes(app, { ...deps.tickets, ...routeDeps });
   registerReviewRoutes(app, { ...deps.tickets, ...routeDeps });
   registerBriefRoutes(app, { ...deps.tickets, ...routeDeps });

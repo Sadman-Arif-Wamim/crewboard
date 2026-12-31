@@ -25,6 +25,9 @@ function aTicket(id: string, blockerIds: string[] = [], title = `Ticket ${id}`):
     description: '',
     lane: 'backend',
     created_at: createdAt,
+    acceptance_criteria: [],
+    labels: [],
+    revision: 1,
     blocker_ids: blockerIds,
   };
 }
@@ -214,6 +217,9 @@ describe('milestonesOf', () => {
     description: '',
     lane: 'backend' as const,
     created_at: '2026-12-19T09:00:00.000Z',
+    acceptance_criteria: [],
+    labels: [],
+    revision: 1,
     blocker_ids: [],
   };
   const at = '2026-12-19T10:00:00.000Z';

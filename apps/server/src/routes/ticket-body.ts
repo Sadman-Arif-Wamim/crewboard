@@ -1,4 +1,10 @@
-import { lanes, TicketStatus, type EngineName, type Ticket } from '@crewboard/domain';
+import {
+  lanes,
+  TicketStatus,
+  type EngineName,
+  type LabelName,
+  type Ticket,
+} from '@crewboard/domain';
 import { assertNever, type TicketId } from '@crewboard/kernel';
 import type { OpenAPIV3_1 } from 'openapi-types';
 import { z } from 'zod';
@@ -33,6 +39,18 @@ const base = {
   lane: z
     .enum(lanes)
     .describe('The kind of work the ticket needs. QA is not a lane but a stage of every pipeline.'),
+  acceptance_criteria: z
+    .array(z.string())
+    .describe('What must be true of the finished work, in order. Untrusted text. It may be empty.'),
+  labels: z
+    .array(z.string())
+    .describe('The project’s labels it has, for sorting the board. Agents never see them.'),
+  revision: z
+    .number()
+    .int()
+    .describe(
+      'One more with every edit of a draft. Send it as If-Match, in double quotes, to edit the draft or mark it ready.',
+    ),
   created_at: time('When the ticket was created'),
   blocker_ids: z
     .array(z.string())
@@ -130,13 +148,19 @@ function iso(epochMs: number): string {
   return new Date(epochMs).toISOString();
 }
 
+/** What a ticket is linked to, read with it. */
+export interface TicketLinks {
+  readonly blockerIds: readonly TicketId[];
+  readonly labels: readonly LabelName[];
+}
+
 /**
- * The API's view of a ticket and what it waits for: the fields of its state, and no others.
+ * The API's view of a ticket and its links: the fields of its state, and no others.
  * `waitingFor` is given only while its run waits for a runner.
  */
 export function ticketBody(
   ticket: Ticket,
-  blockerIds: readonly TicketId[],
+  { blockerIds, labels }: TicketLinks,
   waitingFor?: readonly EngineName[] | null,
 ): TicketBody {
   const waiting =
@@ -148,6 +172,9 @@ export function ticketBody(
     title: ticket.title,
     description: ticket.description,
     lane: ticket.lane,
+    acceptance_criteria: [...ticket.acceptanceCriteria],
+    labels: [...labels],
+    revision: ticket.revision,
     created_at: iso(ticket.createdAtEpochMs),
     blocker_ids: [...blockerIds],
   };

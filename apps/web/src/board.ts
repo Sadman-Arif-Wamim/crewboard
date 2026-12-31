@@ -45,6 +45,7 @@ export interface BoardCard {
   readonly key: string;
   readonly title: string;
   readonly lane: Ticket['lane'];
+  readonly labels: readonly string[];
   /** How many of its blockers are not done yet. */
   readonly openBlockers: number;
   /** The run working on it now, as the card names it, if one is. */
@@ -99,9 +100,13 @@ function waitingOf(ticket: Ticket): string | undefined {
 
 /**
  * One column per ticket state, in the domain's order, each holding its tickets in the order
- * given. A state with no tickets still has its column.
+ * given. A state with no tickets still has its column. Tickets that `isShown` leaves out have no card,
+ * and those that wait for them still say so.
  */
-export function boardColumns(tickets: readonly Ticket[]): readonly BoardColumn[] {
+export function boardColumns(
+  tickets: readonly Ticket[],
+  isShown: (ticket: Ticket) => boolean = () => true,
+): readonly BoardColumn[] {
   const statusById = new Map(tickets.map((ticket) => [ticket.id, ticket.status]));
   // A blocker the board doesn't know counts as open: the server is the one to say it is done.
   const openBlockersOf = (ticket: Ticket) =>
@@ -110,12 +115,13 @@ export function boardColumns(tickets: readonly Ticket[]): readonly BoardColumn[]
     status,
     ...statusLooks[status],
     cards: tickets
-      .filter((ticket) => ticket.status === status)
+      .filter((ticket) => ticket.status === status && isShown(ticket))
       .map((ticket) => ({
         id: ticket.id,
         key: ticket.key,
         title: ticket.title,
         lane: ticket.lane,
+        labels: ticket.labels,
         openBlockers: openBlockersOf(ticket),
         run: runLabel(ticket),
         waiting: waitingOf(ticket),
