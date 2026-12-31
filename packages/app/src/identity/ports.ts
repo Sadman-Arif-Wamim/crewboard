@@ -114,6 +114,8 @@ export interface IdentityStore {
     signal: CancellationSignal,
   ): Promise<readonly OrganizationMembership[]>;
   passkeysOf(userId: UserId, signal: CancellationSignal): Promise<readonly Passkey[]>;
+  /** Revokes the session the token belongs to, if it is still active. */
+  revokeSession(token: Uint8Array, atEpochMs: number, signal: CancellationSignal): Promise<void>;
 }
 
 /**
@@ -129,8 +131,6 @@ export interface SignedInStore extends ChallengeStore {
   addPasskey(passkey: Passkey): Promise<Result<void, PasskeyAlreadyRegistered>>;
   /** Removes the passkey and revokes every session it signed in. */
   removePasskey(passkey: Passkey, atEpochMs: number): Promise<void>;
-  /** Revokes the session the token belongs to, if it is still active. */
-  revokeSession(token: Uint8Array, atEpochMs: number): Promise<void>;
 }
 
 /** Time, identifiers and randomness, never read directly (architecture rule 9). */

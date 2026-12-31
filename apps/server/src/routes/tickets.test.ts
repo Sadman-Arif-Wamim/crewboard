@@ -902,6 +902,23 @@ describe('GET /v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/events
     expect(tracer.spans.map((span) => span.name)).toContain('app.readTicketHistory');
   });
 
+  it('marks an event of a newer release, which has no payload to show', async () => {
+    const member = await aTicketWithHistory([2]);
+    const [entry] = history.entries.splice(0);
+    if (entry === undefined) {
+      throw new Error('Expected an event.');
+    }
+    const newer = { ...entry.event, type: 'ticket.of_a_newer_release', version: 3 };
+    history.entries.push({ ...entry, event: { ...newer, payload: {}, isUnknown: true } });
+
+    const response = await readHistory(member, member);
+    expect(response.json()).toMatchObject({
+      items: [
+        { type: 'ticket.of_a_newer_release', version: 3, is_known: false, payload: {}, seq: 2 },
+      ],
+    });
+  });
+
   it('names the agent of a run by the run’s ID', async () => {
     const member = await aTicketWithHistory([2]);
     const runId = RunId.generate(ids);

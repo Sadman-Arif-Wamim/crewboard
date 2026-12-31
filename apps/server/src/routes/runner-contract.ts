@@ -112,6 +112,9 @@ export const runnerSchema = z.object({
     .describe('What keeps it from working, as it last said; null while it can.'),
   last_seen_at: z.string().describe('UTC, ISO 8601. Recorded at most every 30 seconds.'),
   paired_at: z.string().describe('UTC, ISO 8601.'),
+  approved_by: z
+    .string()
+    .describe('The admin who approved it, by user ID. It stays paired when they leave.'),
 });
 
 /** Secrets in a response must never be cached on the way. */

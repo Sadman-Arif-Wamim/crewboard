@@ -336,6 +336,14 @@ export function createIdentityStore(deps: IdentityStoreDeps): IdentityStore {
         );
         return found.rows.map(passkeyFrom);
       }),
+
+    revokeSession: (token, atEpochMs, signal) =>
+      asNobody(signal, async (runner) => {
+        await runner.query(
+          'UPDATE sessions SET revoked_at = $2 WHERE token_hash = $1 AND revoked_at IS NULL',
+          [tokenHash(token), new Date(atEpochMs)],
+        );
+      }),
   };
 }
 
@@ -371,12 +379,6 @@ export function signedInStoreIn(
         passkey.id,
         passkey.userId,
       ]);
-    },
-    revokeSession: async (token, atEpochMs) => {
-      await runner.query(
-        'UPDATE sessions SET revoked_at = $2 WHERE token_hash = $1 AND revoked_at IS NULL',
-        [tokenHash(token), new Date(atEpochMs)],
-      );
     },
   };
 }

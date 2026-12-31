@@ -18,6 +18,7 @@ const runner = (engines: string[]): Runner => ({
   ...{ engines, downloads_dependencies: null, problem: null },
   last_seen_at: '2026-12-21T10:00:00.000Z',
   paired_at: '2026-12-21T10:00:00.000Z',
+  approved_by: 'user-1',
 });
 
 describe('what runners offer', () => {

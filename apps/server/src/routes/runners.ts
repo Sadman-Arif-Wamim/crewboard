@@ -376,6 +376,7 @@ export function registerRunnerRoutes(app: FastifyInstance, deps: RunnerRouteDeps
           problem: runner.problem,
           last_seen_at: isoTime(runner.lastSeenAtEpochMs),
           paired_at: isoTime(runner.pairedAtEpochMs),
+          approved_by: runner.approvedBy,
         })),
         next_cursor: page.nextAfterId === undefined ? null : idCursor(page.nextAfterId),
       };

@@ -9,13 +9,7 @@ import {
 import { checkSession, type MembershipRole, type Session } from '@crewboard/domain';
 import { inUseCaseSpan, type Tracer } from '../tracing.ts';
 import { notAMember, unauthenticated, type NotAMember, type Unauthenticated } from './errors.ts';
-import type {
-  CoreDeps,
-  IdentityStore,
-  OrganizationMembership,
-  Person,
-  SignedInStore,
-} from './ports.ts';
+import type { CoreDeps, IdentityStore, OrganizationMembership, Person } from './ports.ts';
 
 export interface SessionDeps {
   readonly clock: CoreDeps['clock'];
@@ -127,16 +121,20 @@ export function describeMe(
   });
 }
 
-/** Ends the session the token belongs to. Signing out twice changes nothing more. */
+/**
+ * Ends the session the token belongs to. It needs no organization, since the person may be in none
+ * (ADR 0059). Signing out twice changes nothing more.
+ */
 export function signOut(
   deps: {
     readonly clock: CoreDeps['clock'];
-    readonly store: SignedInStore;
+    readonly store: Pick<IdentityStore, 'revokeSession'>;
     readonly tracer: Tracer;
   },
   token: Uint8Array,
+  signal: CancellationSignal,
 ): Promise<void> {
   return inUseCaseSpan(deps.tracer, 'signOut', async () => {
-    await deps.store.revokeSession(token, deps.clock.nowEpochMs());
+    await deps.store.revokeSession(token, deps.clock.nowEpochMs(), signal);
   });
 }

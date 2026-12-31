@@ -237,11 +237,11 @@ describe('the identity store', () => {
     });
 
     it('are never found once revoked', async () => {
-      const { decision, started } = await aSignedUpPerson();
-      await asMember(decision.organization.id, (transaction) =>
-        signedInStoreIn(transaction, clock).revokeSession(started.token, clock.nowEpochMs()),
-      );
+      const { started } = await aSignedUpPerson();
+      const { started: other } = await aSignedUpPerson();
+      await store.revokeSession(started.token, clock.nowEpochMs(), signal);
       expect(await store.findSession(started.token, signal)).toBeUndefined();
+      expect(await store.findSession(other.token, signal)).toEqual(other.session);
     });
 
     it('cannot be deleted by the application, only revoked', async () => {

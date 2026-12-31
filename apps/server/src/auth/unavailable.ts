@@ -55,6 +55,15 @@ export function unavailableAuthDeps(): AuthDeps {
     random: systemRandom,
     identityStore: store,
     signedInStoreIn: () => store,
+    members: {
+      reader: { members: unavailable, formerMembers: unavailable },
+      storeIn: () => ({
+        lock: unavailable,
+        changeRole: unavailable,
+        remove: unavailable,
+        latestEventSeq: unavailable,
+      }),
+    },
     idempotentWrites: writes,
     traceId: () => '0af7651916cd43dd8448eb211c80319c',
     tracer: createUseCaseTracer(),

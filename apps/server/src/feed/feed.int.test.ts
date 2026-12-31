@@ -1,9 +1,10 @@
 import {
   createEventStore,
   createIdentityStore,
+  createMemberReader,
   createPool,
+  memberStoreIn,
   outboxChannel,
-  signedInStoreIn,
   withOrgTransaction,
   type DatabasePool,
   type RunningNotifications,
@@ -275,19 +276,43 @@ describe('the live feed against real Postgres', { timeout: 60_000 }, () => {
     const feed = await openFeed(alice.orgId, alice.cookie);
     expect(feed.response.status).toBe(200);
 
-    await withOrgTransaction(
-      app,
-      alice.orgId,
-      (transaction) =>
-        signedInStoreIn(transaction, systemClock).revokeSession(
-          Buffer.from(alice.cookie, 'base64url'),
-          Date.now(),
-        ),
-      { signal: AbortSignal.timeout(10_000) },
+    await identityStore().revokeSession(
+      Buffer.from(alice.cookie, 'base64url'),
+      Date.now(),
+      AbortSignal.timeout(10_000),
     );
     // Nothing is written to the organization, so only a heartbeat can notice.
     await expect(feed.next()).rejects.toThrow('The feed ended.');
     expect(feed.comments()).toBeGreaterThanOrEqual(1);
+  });
+
+  it('ends a removed person’s stream before it sends the event of the removal', async () => {
+    const alice = await aSignedUpPerson(identityStore());
+    const feed = await openFeed(alice.orgId, alice.cookie);
+    expect(feed.response.status).toBe(200);
+    const [member] = await createMemberReader({ pool: app }).members(
+      alice.orgId,
+      { afterId: undefined, limit: 1 },
+      AbortSignal.timeout(10_000),
+    );
+    if (member === undefined) {
+      throw new Error('Expected the person who signed up.');
+    }
+    // Through the store alone: whether the last admin may go is the use case's to decide.
+    await withOrgTransaction(
+      app,
+      alice.orgId,
+      (transaction) =>
+        memberStoreIn(transaction, eventStore).remove(
+          {
+            ...{ type: 'MemberRemoved', version: 1, occurredAtEpochMs: Date.now() },
+            payload: { orgId: alice.orgId, userId: member.id, removedBy: member.id },
+          },
+          traceId,
+        ),
+      { signal: AbortSignal.timeout(10_000) },
+    );
+    await expect(feed.next()).rejects.toThrow('The feed ended.');
   });
 
   it('prints the query plan of the read the feed runs', async () => {

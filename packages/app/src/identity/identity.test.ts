@@ -389,8 +389,8 @@ describe('sessions', () => {
 
   it('ends a session on sign-out, and signing out again changes nothing', async () => {
     const { started } = await aSignedUpPerson();
-    await signOut(deps, started.token);
-    await signOut(deps, started.token);
+    await signOut(deps, started.token, signal);
+    await signOut(deps, started.token, signal);
     expect((await resolveSession(deps, started.token, signal)).ok).toBe(false);
   });
 
@@ -599,7 +599,7 @@ describe('spans', () => {
       throw new Error('Expected a passkey.');
     }
     expectOk(await removePasskey(deps, { userId: person.id, passkeyId: first.id }));
-    await signOut(deps, started.token);
+    await signOut(deps, started.token, signal);
 
     expect(tracer.spans.map((span) => span.name)).toEqual([
       'app.beginSignUp',

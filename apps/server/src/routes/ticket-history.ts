@@ -26,13 +26,22 @@ const actorSchema = z
   ])
   .describe('Who caused the event, by ID only.');
 
-/** An event as the live feed sends it too: the envelope of ADR 0010, upcast to its latest version. */
+/**
+ * An event as the live feed sends it too: the envelope of ADR 0010, upcast to its latest version. The
+ * feed leaves out the events this release does not know, and a history marks them (ADR 0059).
+ */
 const eventSchema = z.object({
   id: z.string(),
   org_id: z.string(),
   seq: z.number().int().describe('Its position in the organization’s event log.'),
   type: z.string().describe('The stored type name, such as `ticket.created`.'),
-  version: z.number().int().describe('Always the latest version of its type.'),
+  version: z.number().int().describe('Always the latest version of its type, if it is known.'),
+  is_known: z
+    .literal(false)
+    .optional()
+    .describe(
+      'Sent for an event a newer release recorded in a form this server does not know, and left out for every other. Its payload is then empty: say only that something happened.',
+    ),
   occurred_at: z.string().describe('When it was recorded. UTC, ISO 8601.'),
   actor: actorSchema,
   trace_id: z.string().describe('The W3C trace ID of the request that caused it.'),
@@ -146,6 +155,7 @@ export function registerTicketHistoryRoutes(app: FastifyInstance, deps: TicketRo
       return {
         items: events.map((event) => ({
           ...eventEnvelope(orgId, event),
+          ...(event.isUnknown === true ? { is_known: false as const } : {}),
           payload: payloadObject(event),
         })),
         next_cursor: nextBeforeSeq === undefined ? null : seqCursor(nextBeforeSeq),
