@@ -103,6 +103,8 @@ export { readJobTraceparent, stageJobStoreIn } from './stage-jobs/stage-job-stor
 export { createTicketHistoryReader } from './tickets/ticket-history-reader.ts';
 export { createTicketReader } from './tickets/ticket-reader.ts';
 export { blockerStoreIn } from './tickets/blocker-store.ts';
+export { draftStoreIn } from './tickets/draft-store.ts';
+export { labelStoreIn } from './tickets/label-store.ts';
 export { ticketStoreIn } from './tickets/ticket-store.ts';
 export {
   createPool,

@@ -6,13 +6,13 @@ import {
   type BlockerAdded,
   type TicketEvent,
 } from '@crewboard/domain';
-import { err, ok, type TicketId } from '@crewboard/kernel';
+import { err, ok } from '@crewboard/kernel';
 import { projectNotFound } from '@crewboard/app';
 import type { EventActor, EventStore } from '../events/event-store.ts';
 import type { JsonValue } from '../events/json.ts';
 import { pipelineStoreIn } from '../pipelines/pipeline-store.ts';
-import { projectEdgesSql } from '../tickets/blocker-store.ts';
-import { ticketIdField } from '../tickets/ticket-reader.ts';
+import { repositoryReadyOf } from '../projects/repository-ready.ts';
+import { lockProjectRow, projectEdgesOf } from '../tickets/blocker-store.ts';
 import { ticketKeysOf } from '../tickets/ticket-refs.ts';
 import { queryRunnerOf, type OrgTransaction } from '../transaction.ts';
 import {
@@ -25,16 +25,9 @@ import {
 
 // Every statement names the organization as well as leaving it to row-level security.
 
-const repositoryReadySql = `SELECT r.project_id IS NOT NULL AS ready
-FROM projects AS p
-LEFT JOIN project_repositories AS r ON r.org_id = p.org_id AND r.project_id = p.id
-WHERE p.org_id = $1 AND p.id = $2`;
-
 const insertBriefSql = `INSERT INTO briefs
   (org_id, id, project_id, title, body, submitted_by, submitted_at, status)
 VALUES ($1, $2, $3, $4, $5, $6, $7, 'planning')`;
-
-const lockProjectSql = 'SELECT id FROM projects WHERE org_id = $1 AND id = $2 FOR UPDATE';
 
 const lockBriefSql = `SELECT ${briefColumns} FROM briefs WHERE org_id = $1 AND id = $2 FOR UPDATE`;
 
@@ -159,10 +152,7 @@ export function briefStoreIn(transaction: OrgTransaction, eventStore: EventStore
   };
 
   return {
-    repositoryReady: async (projectId) => {
-      const [row] = (await runner.query(repositoryReadySql, [orgId, projectId])).rows;
-      return row === undefined ? undefined : Boolean((row as { ready: unknown }).ready);
-    },
+    repositoryReady: (projectId) => repositoryReadyOf(runner, orgId, projectId),
 
     insertBrief: async (brief, event, traceId) => {
       await runner.query(insertBriefSql, [
@@ -175,17 +165,9 @@ export function briefStoreIn(transaction: OrgTransaction, eventStore: EventStore
     },
 
     lockProject: async (projectId) => {
-      if ((await runner.query(lockProjectSql, [orgId, projectId])).rows.length === 0) {
-        return err(projectNotFound);
-      }
-      const edges = new Map<TicketId, Set<TicketId>>();
-      for (const row of (await runner.query(projectEdgesSql, [orgId, projectId])).rows) {
-        const ticketId = ticketIdField(row, 'ticket_id');
-        const blockers = edges.get(ticketId) ?? new Set<TicketId>();
-        blockers.add(ticketIdField(row, 'blocker_id'));
-        edges.set(ticketId, blockers);
-      }
-      return ok(edges);
+      return (await lockProjectRow(runner, orgId, projectId))
+        ? ok(await projectEdgesOf(runner, orgId, projectId))
+        : err(projectNotFound);
     },
 
     lockBrief: async (briefId) => {
