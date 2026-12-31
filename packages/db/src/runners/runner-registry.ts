@@ -83,9 +83,10 @@ export function createRunnerRegistry(deps: {
       inOrg(orgId, signal, 'read-write', async (transaction) => {
         const runner = queryRunnerOf(transaction);
         const now = new Date(nowEpochMs);
-        // Serializes the organization's requests, so the count below holds until commit.
+        // Serializes the organization's requests, so the count below holds until commit. NO KEY, so
+        // that a request, which needs no sign-in, never holds up the organization's other writes.
         const organization = await runner.query(
-          'SELECT id FROM organizations WHERE id = $1 FOR UPDATE',
+          'SELECT id FROM organizations WHERE id = $1 FOR NO KEY UPDATE',
           [orgId],
         );
         if (organization.rows.length === 0) {
