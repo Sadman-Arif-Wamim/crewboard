@@ -58,6 +58,9 @@ export interface FakeTicket {
   readonly status: string;
   readonly title: string;
   readonly lane: 'backend' | 'frontend' | 'infra' | 'docs';
+  readonly acceptance_criteria: readonly string[];
+  readonly labels: readonly string[];
+  readonly revision: number;
   readonly blocker_ids: readonly string[];
   readonly [stateField: string]: unknown;
 }
@@ -288,6 +291,9 @@ export function aFakeTicket(
     description: '',
     lane: 'backend',
     created_at: fakeTime,
+    acceptance_criteria: [],
+    labels: [],
+    revision: 1,
     blocker_ids: [],
     ...stateFields[status],
     ...overrides,
@@ -540,6 +546,59 @@ const importPath = /^\/v1\/orgs\/[^/]+\/projects\/([^/]+)\/imports\/(bundle|url)
 const summaryPath = /^\/v1\/orgs\/[^/]+\/projects\/([^/]+)\/summary$/;
 const ticketsPath = /^\/v1\/orgs\/([^/]+)\/projects\/([^/]+)\/tickets(?:\/([^/]+)(\/events)?)?$/;
 
+const ticketWritePath =
+  /^\/v1\/orgs\/([^/]+)\/projects\/([^/]+)\/tickets(?:\/([^/]+)(?:\/(ready|labels)(?:\/([^/]+))?)?)?$/;
+
+/** What a new draft or an edit sends: the page checks it, and a test reads the result back. */
+function ticketFieldsOf(request: Request): Partial<FakeTicket> {
+  const { title, description, lane, acceptance_criteria, blocker_ids } = bodyOf(request);
+  // Safe: the board always sends these five, and a test would fail on anything else.
+  return { title, description, lane, acceptance_criteria, blocker_ids } as Partial<FakeTicket>;
+}
+
+/** Creates a draft, edits it, marks it ready, or changes a label, as the server does. */
+function writeTicket(
+  state: FakeState,
+  request: Request,
+  [, , projectId = '', ticketId, action, label = '']: RegExpExecArray,
+): FakeAnswer {
+  const answerWith = (status: number, ticket: FakeTicket, type: string, fields?: string[]) => {
+    state.tickets = [...state.tickets.filter(({ id }) => id !== ticket.id), ticket].toSorted(
+      (left, right) => (left.id < right.id ? -1 : 1),
+    );
+    state.events.push(
+      aFakeEvent(ticket, type, fields === undefined ? {} : { payload: { fields } }),
+    );
+    return json(status, ticket, eventSeqHeader(state));
+  };
+  if (ticketId === undefined) {
+    const created = aFakeTicket({ id: projectId }, 'draft', ticketFieldsOf(request));
+    return answerWith(201, created, 'ticket.created');
+  }
+  const ticket = state.tickets.find(({ id }) => id === ticketId);
+  if (ticket === undefined) {
+    return problem(404, 'TicketNotFound', 'The project has no ticket with that ID.');
+  }
+  if (action === 'labels') {
+    const name = decodeURIComponent(label);
+    const others = ticket.labels.filter((other) => other.toLowerCase() !== name.toLowerCase());
+    const labels = request.method() === 'PUT' ? [...others, name].toSorted() : others;
+    return answerWith(200, { ...ticket, labels }, 'ticket.edited', ['labels']);
+  }
+  if (ticket.status !== 'draft') {
+    return problem(409, 'TicketNotDraft', 'Only a draft can be edited.');
+  }
+  if (request.headers()['if-match'] !== `"${String(ticket.revision)}"`) {
+    return problem(412, 'TicketChanged', 'Someone changed the ticket after it was read.');
+  }
+  if (action === 'ready') {
+    const ready = { ...ticket, status: 'ready', ready_at: fakeTime };
+    return answerWith(200, ready, 'ticket.marked_ready');
+  }
+  const edited = { ...ticket, ...ticketFieldsOf(request), revision: ticket.revision + 1 };
+  return answerWith(200, edited, 'ticket.edited', ['title']);
+}
+
 /** A ticket, its history a page at a time, or the project's tickets, as the path asks. */
 function readTickets(
   state: FakeState,
@@ -726,6 +785,20 @@ function answer(api: FakeApi, request: Request): FakeAnswer {
       return problem(403, 'NotAMember', 'The person is not a member of this organization.');
     }
     return readTickets(state, new URL(request.url()), tickets);
+  }
+  const written = request.method() === 'GET' ? null : ticketWritePath.exec(path);
+  if (written !== null) {
+    if (!state.signedIn) {
+      return problem(401, 'Unauthenticated', 'Nobody is signed in.');
+    }
+    const idempotencyKey = request.headers()['idempotency-key'] ?? '';
+    const replay = api.answered.get(idempotencyKey);
+    if (replay !== undefined) {
+      return replay;
+    }
+    const answered = writeTicket(state, request, written);
+    api.answered.set(idempotencyKey, answered);
+    return answered;
   }
   const runners = runnersPath.exec(path);
   if (runners !== null) {

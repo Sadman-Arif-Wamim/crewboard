@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouteContext, useRouter } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
-import { isSignedOutError, meQueryKey, type MeResult } from '../api.ts';
+import { useEffect, useRef, useState } from 'react';
+import { isSignedOutError, meQueryKey, type MeResult, type Ticket } from '../api.ts';
 import { statusLooks, ticketsQuery, ticketsQueryKey } from '../board.ts';
 import {
   describeMoves,
@@ -22,18 +22,25 @@ function setTimer(callback: () => void, delayMs: number): () => void {
 
 /**
  * Keeps a project's board current from the live feed while it is read, and answers what the
- * board's polite live region says about cards that moved.
+ * board's polite live region says about cards that moved. Only cards that `isShown` picks are named:
+ * the board's filter hides the others.
  */
 export function useLiveBoard(
   organizationId: string,
   projectId: string,
   tickets: { readonly status: 'pending' | 'error' | 'success'; readonly error: unknown },
+  isShown: (ticket: Ticket) => boolean,
 ): string {
   const { api } = useRouteContext({ from: '__root__' });
   const queryClient = useQueryClient();
   const router = useRouter();
   const [announcement, setAnnouncement] = useState('');
   const isRead = tickets.status === 'success';
+  // Read when cards move, so that changing the filter does not open the feed again.
+  const shown = useRef(isShown);
+  useEffect(() => {
+    shown.current = isShown;
+  }, [isShown]);
 
   // A session that ended goes to sign-in, through the route that already sends people there and
   // brings them back, never to "Try again".
@@ -78,7 +85,7 @@ export function useLiveBoard(
         }
         const after = withTickets(before, reads);
         queryClient.setQueryData<TicketsSnapshot>(key, after);
-        announce(movesBetween(before.tickets, after.tickets));
+        announce(movesBetween(before.tickets, after.tickets.filter(shown.current)));
         // An open panel shows the ticket and its history: keep them current too.
         for (const read of reads) {
           queryClient.setQueryData(
@@ -101,7 +108,7 @@ export function useLiveBoard(
           throw new Error('The board was read, yet its tickets are not in the cache.');
         }
         if (before !== undefined) {
-          announce(movesBetween(before.tickets, after.tickets));
+          announce(movesBetween(before.tickets, after.tickets.filter(shown.current)));
         }
         return after.seq;
       },

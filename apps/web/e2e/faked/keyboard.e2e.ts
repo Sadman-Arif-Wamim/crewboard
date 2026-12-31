@@ -141,10 +141,10 @@ test.describe('with the keyboard alone', () => {
     await press('ArrowLeft', titles.building);
     await press('ArrowUp', titles.building);
 
-    // The board is one Tab stop, and it remembers the card focus was on. Before it come the
-    // project's briefs, here only the button to start one.
+    // The board is one Tab stop, and it remembers the card focus was on. Before it comes the button
+    // that writes a ticket.
     await page.keyboard.press('Shift+Tab');
-    await expect(page.getByRole('button', { name: 'New brief' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'New ticket' })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(card(titles.building)).toBeFocused();
 
