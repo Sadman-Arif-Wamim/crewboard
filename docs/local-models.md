@@ -95,6 +95,21 @@ docker compose --profile runner --profile ollama rm --stop --force runner sandbo
 docker volume rm crewboard_ollama-models
 ```
 
+## How long a ticket can be
+
+The model reads a ticket whole: its title, its description and its acceptance criteria. What they leave free is for the project's files, so a shorter ticket lets the model see more code. This is the most that fits, with nothing left for files:
+
+| Context (`MODEL_CONTEXT_TOKENS`) | Ticket text        |
+| -------------------------------- | ------------------ |
+| 8,192 tokens                     | About 8,200 bytes  |
+| 16,384 tokens, the default       | About 32,800 bytes |
+
+- An English letter is one byte. Many other scripts take two or three bytes for each character.
+- crewboard allows 10,000 characters of description and 10 criteria of 200. In English, such a ticket is about 12,300 bytes: it fits the default, and not 8,192 tokens.
+- When tests or QA send the work back, their report needs room too. It can have up to 20,000 characters.
+
+At 8,192 tokens, keep a ticket under 4,000 bytes, so that about half the room is left for files. When a ticket does not fit, the agent says so and the run fails. No part of the ticket is left out in silence.
+
 ## Run the smoke test
 
 The smoke test takes one small brief from its plan to a merged change with your model, in a browser of its own, with an account made up for it. CI skips it, as does every other run that does not ask for it. It replaces the stack's runner, so start yours again afterwards.

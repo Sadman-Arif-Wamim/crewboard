@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-17
+- Amended by: [ADR 0058](0058-writing-tickets-by-hand.md), a person marks a draft Ready
 
 ## Context
 
