@@ -238,6 +238,23 @@ describe('POST …/imports/bundle', () => {
     await expect.poll(saved).toHaveLength(1);
   });
 
+  it('refuses a file whose sender was removed while it arrived, and stores nothing', async () => {
+    const projectId = await aProject();
+    // Allowed when the request began, and no longer once the file was here.
+    let checks = 0;
+    const roleOf = identities.roleOf.bind(identities);
+    identities.roleOf = (...args) => {
+      checks += 1;
+      return checks === 1 ? roleOf(...args) : Promise.resolve(undefined);
+    };
+    const response = await upload(projectId, bundle);
+    identities.roleOf = roleOf;
+    expect(response.statusCode).toBe(403);
+    expect(response.json()).toMatchObject({ code: 'NotAMember' });
+    expect(projects.imports.size).toBe(0);
+    await expect.poll(saved).toHaveLength(0);
+  });
+
   it('says why the last import failed, in words', async () => {
     const projectId = await aProject();
     await upload(projectId);

@@ -2,7 +2,7 @@
 // registered with `writeRoute`, whose hooks require an `Idempotency-Key`, establish who is
 // calling, fingerprint the request and run the handler at most once per caller and key. The
 // guard installed by `registerWriteGuard` refuses any write route registered another way, except
-// the few sign-in endpoints that `preAuthRoute` allowlists (ADR 0020).
+// the few endpoints that `preAuthRoute` (ADR 0020) and `personRoute` (ADR 0059) allowlist.
 import {
   replayableHeaders,
   requestFingerprint,
@@ -116,7 +116,8 @@ export interface WriteRouteOptions<
   readonly bodyLimit?: number;
   /**
    * The body may take longer to arrive than a request may run, as a large file does. The request's
-   * signal then has no timeout; the write itself, once the body is here, still has one.
+   * signal then has no timeout; the write itself, once the body is here, still has one. A person who
+   * sent it must still be a member once it is here (ADR 0059).
    */
   readonly streaming?: true;
   /**
@@ -305,6 +306,12 @@ export function writeRoute<
     const write = prepared.get(request);
     if (write === undefined) {
       throw new Error('A write route ran without its idempotency hooks.');
+    }
+    if (options.streaming === true && options.caller === undefined) {
+      const still = await contextOf(request);
+      if (!still.ok) {
+        return sendProblem(reply, still.error);
+      }
     }
     const run = () =>
       deps.idempotentWrites.run(
