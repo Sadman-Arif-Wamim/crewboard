@@ -21,7 +21,7 @@ export function createFeedEvents(pool: TransactionPool, eventStore: EventStore):
       withOrgTransaction(
         pool,
         orgId,
-        (transaction) => eventStore.readEvents(transaction, { afterSeq, limit }),
+        (transaction) => eventStore.readEventsPastUnknown(transaction, { afterSeq, limit }),
         { signal },
       ),
     lastSeq: (orgId, signal) =>

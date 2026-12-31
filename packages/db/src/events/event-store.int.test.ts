@@ -331,6 +331,53 @@ describe('readEvents', () => {
   });
 });
 
+describe('readEventsPastUnknown', () => {
+  const readPast = (orgId: OrgId) =>
+    withOrgTransaction(
+      postgres.app,
+      orgId,
+      (transaction) => store.readEventsPastUnknown(transaction, { afterSeq: 0 }),
+      options(),
+    );
+
+  it('marks an event of an unknown version or type, without its payload, and reads on', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const newer = {
+      ...nextTestCatalogue,
+      'example.of_a_newer_release': testCatalogue['example.recorded'],
+    };
+    const newerStore = createEventStore({ clock, ids, catalogue: newer });
+    const v2 = { ...anEvent({ subject: { id: 'n-1' } }), type: 'example.renamed', version: 2 };
+    await appendOne(orgId, anEvent({ n: 1 }));
+    await appendOne(orgId, v2, postgres.app, newerStore);
+    const unknown = { ...anEvent({ n: 3 }), type: 'example.of_a_newer_release' };
+    await appendOne(orgId, unknown, postgres.app, newerStore);
+    await appendOne(orgId, anEvent({ n: 4 }));
+
+    const read = await readPast(orgId);
+    expect(
+      read.map(({ seq, type, version, isUnknown, payload }) => ({
+        ...{ seq, type, version, isUnknown, payload },
+      })),
+    ).toEqual([
+      { ...{ seq: 1, type: 'example.recorded', version: 1 }, payload: { n: 1 } },
+      { ...{ seq: 2, type: 'example.renamed', version: 2 }, isUnknown: true, payload: {} },
+      {
+        ...{ seq: 3, type: 'example.of_a_newer_release', version: 1 },
+        ...{ isUnknown: true, payload: {} },
+      },
+      { ...{ seq: 4, type: 'example.recorded', version: 1 }, payload: { n: 4 } },
+    ]);
+    const strict = withOrgTransaction(
+      postgres.app,
+      orgId,
+      (transaction) => store.readEvents(transaction, { afterSeq: 1 }),
+      options(),
+    );
+    await expect(strict).rejects.toThrow('Cannot read stored event 2');
+  });
+});
+
 describe('lastSeq', () => {
   const lastSeqOf = (orgId: OrgId) =>
     withOrgTransaction(postgres.app, orgId, (transaction) => store.lastSeq(transaction), options());

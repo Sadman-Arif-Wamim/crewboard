@@ -136,6 +136,27 @@ describe('createTicketHistoryReader', () => {
     expect(history.value.eventSeq).toBe(3);
   });
 
+  it('marks an event of a newer release, and shows the ones around it', async () => {
+    const { orgId, projectId, waiting } = await aProjectWithHistory();
+    const older = createTicketHistoryReader({
+      pool: postgres.app,
+      eventStore,
+      // The release before blockers were recorded, reading what a later one wrote.
+      catalogue: { 'ticket.created': eventCatalogue['ticket.created'] },
+    });
+    const history = await older.read(
+      orgId,
+      projectId,
+      waiting,
+      { beforeSeq: undefined, limit: 10 },
+      signal(),
+    );
+    expect(history.ok && history.value.events).toMatchObject([
+      { seq: 3, type: 'ticket.blocker_added', isUnknown: true, payload: {} },
+      { seq: 1, type: 'ticket.created', payload: { ticket_id: waiting } },
+    ]);
+  });
+
   it('leaves out events that name the ticket only as a blocker', async () => {
     const { orgId, projectId, blocker } = await aProjectWithHistory();
     const history = await read(orgId, projectId, blocker);

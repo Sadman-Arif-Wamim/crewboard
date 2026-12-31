@@ -2,7 +2,7 @@ import { projectNotFound, ticketNotFound, type TicketHistoryReader } from '@crew
 import type { EventCatalogue } from '@crewboard/domain';
 import { err, ok, type CancellationSignal, type OrgId } from '@crewboard/kernel';
 import { withAbortSignal } from '../abort-signal.ts';
-import { readEvent, type EventStore } from '../events/event-store.ts';
+import { readEventOrUnknown, type EventStore } from '../events/event-store.ts';
 import { nullableStringField } from '../rows.ts';
 import {
   queryRunnerOf,
@@ -68,7 +68,8 @@ export function createTicketHistoryReader(deps: {
             ? await runner.query(historyFirstPageSql, [orgId, ticketId, limit])
             : await runner.query(historyNextPageSql, [orgId, ticketId, beforeSeq, limit]);
         return ok({
-          events: page.rows.map((event) => readEvent(deps.catalogue, event)),
+          // History is for people: an event of a newer release says only that something happened.
+          events: page.rows.map((event) => readEventOrUnknown(deps.catalogue, event)),
           eventSeq,
         });
       }),
