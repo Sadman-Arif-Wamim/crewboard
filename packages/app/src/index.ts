@@ -308,6 +308,29 @@ export {
   type CreateTicketFailure,
   type CreatedTicket,
 } from './tickets/create-ticket.ts';
+export type {
+  ChangedTicket,
+  DraftStore,
+  EditedDraft,
+  LabelStore,
+  LockedDraft,
+  LockedTicket,
+} from './tickets/draft-ports.ts';
+export {
+  editDraft,
+  markTicketReady,
+  type DraftDeps,
+  type EditDraftFailure,
+  type MarkReadyFailure,
+} from './tickets/drafts.ts';
+export {
+  addLabel,
+  removeLabel,
+  type AddLabelFailure,
+  type LabelDeps,
+  type LabelInput,
+  type RemoveLabelFailure,
+} from './tickets/labels.ts';
 export type { TicketKeys, TicketName } from './tickets/ticket-name.ts';
 export {
   missingTicket,
@@ -320,7 +343,9 @@ export {
   type TicketHistoryReader,
   type TicketHistoryRequest,
   type TicketHistorySnapshot,
+  type LabelLists,
   type LockedProject,
+  type ProjectLinks,
   type RecordedBlockerChange,
   type RecordedTicket,
   type TicketNotFound,
