@@ -234,3 +234,76 @@
   background: var(--panel);
   color: var(--fg);
 }
+
+/* Above the columns: the filter by label, what it hides, and the way to write a ticket. */
+.board-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-16) var(--space-24) 0;
+}
+
+.board-filter {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.board-filter-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+
+.board-filter-label,
+.board-filter-clear,
+.board-new {
+  min-height: 28px;
+  padding: var(--space-2) var(--space-10);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+/* The tick says it too, so colour is never the only signal. */
+.board-filter-label[aria-pressed='true'] {
+  border-color: var(--acc);
+  background: var(--acc-bg);
+  color: var(--acc);
+}
+
+.board-filter-label[aria-pressed='true']::before {
+  content: '✓ ' / '';
+}
+
+.board-filter-hidden {
+  margin: 0;
+  color: var(--fg2);
+}
+
+.board-filter-clear,
+.board-new {
+  border-radius: var(--radius-control);
+}
+
+.board-new {
+  flex: none;
+  min-height: 32px;
+  font-weight: 500;
+}
+
+.board-label {
+  max-width: 100%;
+  padding: var(--space-1) var(--space-6);
+  border-radius: var(--radius-pill);
+  background: var(--sunken);
+  color: var(--fg2);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}

@@ -7,6 +7,7 @@ import {
   redirect,
 } from '@tanstack/react-router';
 import { meQuery, type Api } from './api.ts';
+import { labelsInSearch, parseSearch, stringifySearch } from './board-filter.ts';
 import { readSetting, settingKeys } from './browser-storage.ts';
 import { AppShell } from './components/AppShell.tsx';
 import { TicketPanel } from './components/TicketPanel.tsx';
@@ -38,6 +39,11 @@ interface RedirectSearch {
  */
 function validateRedirectSearch(search: Record<string, unknown>): RedirectSearch {
   return { redirect: safeRedirectPath(search['redirect'], window.location.origin) };
+}
+
+/** The labels a project's board is filtered by. Its tickets' panels keep them. */
+interface ProjectSearch {
+  readonly label?: string[] | undefined;
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
@@ -124,6 +130,9 @@ const boardRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => workspaceRoute,
   path: '/projects/$projectId',
+  validateSearch: (search: Record<string, unknown>): ProjectSearch => ({
+    label: labelsInSearch(search['label']),
+  }),
   component: ProjectPage,
 });
 
@@ -170,7 +179,7 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 export function createAppRouter(context: RouterContext) {
-  return createRouter({ routeTree, context, defaultPreload: false });
+  return createRouter({ routeTree, context, defaultPreload: false, parseSearch, stringifySearch });
 }
 
 declare module '@tanstack/react-router' {

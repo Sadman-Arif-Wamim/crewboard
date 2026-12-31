@@ -114,10 +114,13 @@ test.describe('the board', () => {
     );
   });
 
-  test('says when a project has no tickets yet', async ({ page }) => {
+  test('says when a project has no tickets yet, and offers to write one', async ({ page }) => {
     await aFakeApi(page, { signedIn: true, projects: [project] });
     await page.goto(`/projects/${project.id}`);
     await expect(page.getByRole('heading', { name: 'No tickets yet' })).toBeVisible();
+    // Beside the way to send a brief, which the text points at.
+    await expect(page.getByRole('button', { name: 'New ticket' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'New brief' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Board' })).toHaveCount(0);
   });
 

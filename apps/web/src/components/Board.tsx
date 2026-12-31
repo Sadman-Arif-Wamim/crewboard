@@ -1,6 +1,14 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { Link, getRouteApi, useMatch, useRouteContext } from '@tanstack/react-router';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Link, getRouteApi, useMatch, useNavigate, useRouteContext } from '@tanstack/react-router';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { isSignedOutError, type Ticket } from '../api.ts';
 import {
   boardColumns,
@@ -12,10 +20,14 @@ import {
   type BoardCard,
   type BoardColumn,
 } from '../board.ts';
+import { hasLabels } from '../board-filter.ts';
+import { projectLabels } from '../ticket-labels.ts';
 import './Board.css';
 import { EmptyState } from './EmptyState.tsx';
 import { BoardIcon } from './icons.tsx';
+import { LabelFilter } from './LabelFilter.tsx';
 import { Skeleton } from './Skeleton.tsx';
+import { TicketDialog } from './TicketDialog.tsx';
 import { useCardMotion } from './use-card-motion.ts';
 import { useLiveBoard } from './use-live-board.ts';
 
@@ -45,14 +57,63 @@ export function Board({
 }) {
   const { api } = useRouteContext({ from: '__root__' });
   const tickets = useQuery(ticketsQuery(api, organizationId, projectId));
-  const columns = useMemo(() => boardColumns(tickets.data ?? []), [tickets.data]);
-  const announcement = useLiveBoard(organizationId, projectId, tickets);
+  const navigate = useNavigate();
+  const { label } = projectRoute.useSearch();
+  const chosen = useMemo(() => label ?? [], [label]);
+  const isShown = useMemo(() => hasLabels(chosen), [chosen]);
+  const all = useMemo(() => tickets.data ?? [], [tickets.data]);
+  const columns = useMemo(() => boardColumns(all, isShown), [all, isShown]);
+  const announcement = useLiveBoard(organizationId, projectId, tickets, isShown);
+  const [isWriting, setIsWriting] = useState(false);
+  const newTicket = (className: string) => (
+    <button
+      type="button"
+      className={className}
+      onClick={() => {
+        setIsWriting(true);
+      }}
+    >
+      New ticket
+    </button>
+  );
   return (
     <>
       <p className="visually-hidden" aria-live="polite">
         {announcement}
       </p>
-      <BoardBody tickets={tickets} columns={columns} projectName={projectName} />
+      {all.length === 0 ? null : (
+        <div className="board-bar">
+          <LabelFilter
+            projectId={projectId}
+            labels={projectLabels(all)}
+            chosen={chosen}
+            hidden={all.filter((ticket) => !isShown(ticket)).length}
+          />
+          {newTicket('board-new')}
+        </div>
+      )}
+      <BoardBody
+        tickets={tickets}
+        columns={columns}
+        projectName={projectName}
+        newTicket={newTicket('empty-button')}
+      />
+      <TicketDialog
+        organizationId={organizationId}
+        projectId={projectId}
+        isOpen={isWriting}
+        onClose={() => {
+          setIsWriting(false);
+        }}
+        onSaved={(ticket) => {
+          setIsWriting(false);
+          void navigate({
+            to: '/projects/$projectId/tickets/$ticketId',
+            params: { projectId, ticketId: ticket.id },
+            search: true,
+          });
+        }}
+      />
     </>
   );
 }
@@ -61,10 +122,12 @@ function BoardBody({
   tickets,
   columns,
   projectName,
+  newTicket,
 }: {
   readonly tickets: UseQueryResult<readonly Ticket[]>;
   readonly columns: readonly BoardColumn[];
   readonly projectName: string;
+  readonly newTicket: ReactNode;
 }) {
   // A session that ended is on its way to sign-in (useLiveBoard): there is nothing to retry.
   if (tickets.isError && !isSignedOutError(tickets.error)) {
@@ -88,8 +151,8 @@ function BoardBody({
   }
   if (tickets.data.length === 0) {
     return (
-      <EmptyState icon={<BoardIcon />} title="No tickets yet">
-        Tickets created in {projectName} appear here, on its board.
+      <EmptyState icon={<BoardIcon />} title="No tickets yet" action={newTicket}>
+        Send a brief above and a planner proposes tickets for {projectName}, or write one yourself.
       </EmptyState>
     );
   }
@@ -105,6 +168,7 @@ function Columns({ columns }: { readonly columns: readonly BoardColumn[] }) {
   const cards = useRef(new Map<string, HTMLElement>());
   const [activeId, setActiveId] = useState<string>();
   const focused = useRef<string>(undefined);
+  const board = useRef<HTMLElement>(null);
   const container = useRef<HTMLDivElement>(null);
   useCardMotion({ columns, container, cards, focused });
   // A card that left the board, or none chosen yet, gives the Tab stop to the first card.
@@ -133,12 +197,19 @@ function Columns({ columns }: { readonly columns: readonly BoardColumn[] }) {
     const closed = lastOpen.current;
     lastOpen.current = openTicketId;
     if (openTicketId === undefined && closed !== undefined) {
-      cards.current.get(closed)?.focus();
+      // The filter may hide its card: focus then goes to the board, not to the top of the page.
+      (cards.current.get(closed) ?? board.current)?.focus();
     }
   }, [openTicketId]);
 
   return (
-    <section className="board" aria-label="Board" aria-describedby={hintId}>
+    <section
+      ref={board}
+      tabIndex={-1}
+      className="board"
+      aria-label="Board"
+      aria-describedby={hintId}
+    >
       <p id={hintId} className="visually-hidden">
         Use the arrow keys to move between cards and columns, and Home and End to go to the first
         and last card of a column.
@@ -269,6 +340,8 @@ function Card({
           ref={cardRef}
           to="/projects/$projectId/tickets/$ticketId"
           params={{ projectId, ticketId: card.id }}
+          // The panel keeps the board's filter.
+          search
           className="board-card-link"
           tabIndex={isTabStop ? 0 : -1}
           data-ticket-id={card.id}
@@ -283,6 +356,12 @@ function Card({
           <span className="visually-hidden">Lane: </span>
           {card.lane}
         </span>
+        {card.labels.map((label) => (
+          <span key={label} className="board-label">
+            <span className="visually-hidden">Label: </span>
+            {label}
+          </span>
+        ))}
         {card.needsYou ? <span className="board-needs-you">Needs your review</span> : null}
         {card.openBlockers === 0 ? null : (
           <span className="board-waits">Waits for {card.openBlockers}</span>
