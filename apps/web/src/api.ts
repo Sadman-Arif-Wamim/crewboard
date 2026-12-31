@@ -96,6 +96,22 @@ export interface BriefsPage {
   readonly nextCursor: string | undefined;
 }
 
+/** Where a ticket is. */
+export interface TicketPlace {
+  readonly organizationId: string;
+  readonly projectId: string;
+  readonly ticketId: string;
+}
+
+/** What a person writes of a ticket: all of it, for creating one and for editing a draft. */
+export interface TicketFields {
+  readonly title: string;
+  readonly description: string;
+  readonly lane: Ticket['lane'];
+  readonly acceptanceCriteria: readonly string[];
+  readonly blockerIds: readonly string[];
+}
+
 /** Something read with the seq of the organization's event log it was read at. */
 export interface Read<T> {
   readonly value: T;
@@ -179,6 +195,20 @@ function answer<T>(
     return { kind: 'refused', status: result.response.status, ...problemFields(result.error) };
   }
   throw new UnexpectedResponseError(operation, result.response.status);
+}
+
+function ticketPath({ organizationId, projectId, ticketId }: TicketPlace) {
+  return { org_id: organizationId, project_id: projectId, ticket_id: ticketId };
+}
+
+function ticketBody(fields: TicketFields) {
+  return {
+    title: fields.title,
+    description: fields.description,
+    lane: fields.lane,
+    acceptance_criteria: [...fields.acceptanceCriteria],
+    blocker_ids: [...fields.blockerIds],
+  };
 }
 
 /** The seq a read was made at, which the live feed resumes after. */
@@ -634,6 +664,80 @@ export function createApi(client: CrewboardClient) {
         throw new UnexpectedResponseError('Reading the agent profile', result.response.status);
       }
       return result.data;
+    },
+
+    /** Creates a draft. Nothing starts on it until someone marks it Ready. */
+    async createTicket(
+      organizationId: string,
+      projectId: string,
+      fields: TicketFields,
+      idempotencyKey: string,
+    ): Promise<Answer<Ticket>> {
+      const result = await client.POST('/v1/orgs/{org_id}/projects/{project_id}/tickets', {
+        params: {
+          path: { org_id: organizationId, project_id: projectId },
+          header: { 'idempotency-key': idempotencyKey },
+        },
+        body: ticketBody(fields),
+      });
+      return answer('Creating a ticket', result, [404, 409, 422]);
+    },
+
+    /** Replaces a draft's text and blockers, if nobody changed it since `revision` was read. */
+    async editTicket(
+      place: TicketPlace,
+      revision: number,
+      fields: TicketFields,
+      idempotencyKey: string,
+    ): Promise<Answer<Ticket>> {
+      const result = await client.PUT(
+        '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}',
+        {
+          params: {
+            path: ticketPath(place),
+            header: { 'idempotency-key': idempotencyKey, 'if-match': `"${String(revision)}"` },
+          },
+          body: ticketBody(fields),
+        },
+      );
+      return answer('Editing a ticket', result, [404, 409, 412, 422]);
+    },
+
+    /** Marks a draft Ready, if nobody changed it since `revision` was read. */
+    async markTicketReady(
+      place: TicketPlace,
+      revision: number,
+      idempotencyKey: string,
+    ): Promise<Answer<Ticket>> {
+      const result = await client.POST(
+        '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/ready',
+        {
+          params: {
+            path: ticketPath(place),
+            header: { 'idempotency-key': idempotencyKey, 'if-match': `"${String(revision)}"` },
+          },
+        },
+      );
+      return answer('Marking a ticket Ready', result, [404, 409, 412]);
+    },
+
+    /** Puts a label on a ticket, or takes it off, in any state of the ticket. */
+    async changeLabel(
+      place: TicketPlace,
+      change: 'add' | 'remove',
+      label: string,
+      idempotencyKey: string,
+    ): Promise<Answer<Ticket>> {
+      const path = '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/labels/{label}';
+      const params = {
+        path: { ...ticketPath(place), label },
+        header: { 'idempotency-key': idempotencyKey },
+      };
+      const result =
+        change === 'add'
+          ? await client.PUT(path, { params })
+          : await client.DELETE(path, { params });
+      return answer('Changing a label', result, [404, 409, 422]);
     },
 
     /** Replaces the engines, if nobody edited them since `edited.revision` was read. */
