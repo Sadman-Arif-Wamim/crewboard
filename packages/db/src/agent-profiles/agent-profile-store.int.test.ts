@@ -14,7 +14,8 @@ import {
   startupTimeoutMs,
   type TestPostgres,
 } from '../test-support/postgres.ts';
-import { anOrganization, aUser } from '../test-support/seed.ts';
+import { whileATicketWriteHoldsTheHead } from '../test-support/held-event-head.ts';
+import { anOrganization, aReadyProject, aUser } from '../test-support/seed.ts';
 import { withOrgTransaction } from '../transaction.ts';
 import { agentProfileStoreIn, createAgentProfileReader } from './agent-profile-store.ts';
 
@@ -90,6 +91,31 @@ describe('the agent profile store', () => {
     expect(events.rows).toMatchObject([
       { type: 'agent_profile.updated', payload: { revision: 1, builder: ['alt-sim', 'sim'] } },
       { type: 'agent_profile.updated', payload: { revision: 2, updated_by: userId } },
+    ]);
+  });
+
+  it('saves an edit while a ticket write holds the event log’s head', async () => {
+    const orgId = await anOrganization(postgres.owner, ids);
+    const userId = await aUser(postgres.owner, ids);
+    const projectId = await aReadyProject(postgres.owner, ids, orgId);
+    expect((await update(orgId, userId, 0, ['sim'])).ok).toBe(true);
+
+    const edit = await whileATicketWriteHoldsTheHead(
+      postgres,
+      { clock, ids, eventStore },
+      { orgId, projectId, userId },
+      () => update(orgId, userId, 1, ['alt-sim']),
+    );
+    expect(edit.ok).toBe(true);
+    expect(await read(orgId)).toMatchObject({ revision: 2, engines: { builder: ['alt-sim'] } });
+    const events = await postgres.owner.query<{ type: string }>(
+      'SELECT type FROM events WHERE org_id = $1 ORDER BY seq',
+      [orgId],
+    );
+    expect(events.rows.map(({ type }) => type)).toEqual([
+      'agent_profile.updated',
+      'ticket.created',
+      'agent_profile.updated',
     ]);
   });
 

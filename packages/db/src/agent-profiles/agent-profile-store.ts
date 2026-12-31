@@ -42,8 +42,10 @@ export function agentProfileStoreIn(
   const { orgId } = transaction;
   return {
     lock: async () => {
-      // The organization's row, since the profile's may not exist yet: it serializes the edits.
-      await runner.query('SELECT id FROM organizations WHERE id = $1 FOR UPDATE', [orgId]);
+      // The organization's row, since the profile's may not exist yet: it serializes the edits. NO
+      // KEY, because `save` then waits for the event log's head, whose holder may be inserting a row
+      // that refers to this organization. A plain FOR UPDATE would keep that out: a deadlock.
+      await runner.query('SELECT id FROM organizations WHERE id = $1 FOR NO KEY UPDATE', [orgId]);
       return readAgentProfileRow(runner, orgId);
     },
 
