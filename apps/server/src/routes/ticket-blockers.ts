@@ -101,7 +101,7 @@ export function registerTicketBlockerRoutes(app: FastifyInstance, deps: TicketRo
         );
         return resultResponse(
           request,
-          map(changed, ({ ticket, blockerIds }) => ticketBody(ticket, blockerIds)),
+          map(changed, ({ ticket, ...links }) => ticketBody(ticket, links)),
           {
             status: 200,
             ...(changed.ok

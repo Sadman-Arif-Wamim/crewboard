@@ -35,6 +35,9 @@ function aTicket(
     description: '',
     lane: 'backend' as const,
     created_at: createdAt,
+    acceptance_criteria: [],
+    labels: [],
+    revision: 1,
     blocker_ids: overrides.blocker_ids ?? [],
   };
   const runId = overrides.run_id ?? '0193a000-0000-7000-8000-00000000abcd';
@@ -68,6 +71,7 @@ function columnsOf(...counts: number[]): readonly BoardColumn[] {
       key: `DEMO-${String(card + 1)}`,
       title: 'A card',
       lane: 'backend',
+      labels: [],
       openBlockers: 0,
       run: undefined,
       waiting: undefined,
@@ -136,15 +140,16 @@ describe('boardColumns', () => {
     });
   });
 
-  it('gives each card its ticket’s id, key, title and lane', () => {
+  it('gives each card its ticket’s id, key, title, lane and labels', () => {
     const ticket = { ...aTicket('draft', { id: 'ticket-a', title: 'Add a health endpoint' }) };
-    const [draft] = boardColumns([{ ...ticket, lane: 'docs' }]);
+    const [draft] = boardColumns([{ ...ticket, lane: 'docs', labels: ['bug'] }]);
     expect(draft?.cards).toEqual([
       {
         id: 'ticket-a',
         key: ticket.key,
         title: 'Add a health endpoint',
         lane: 'docs',
+        labels: ['bug'],
         openBlockers: 0,
         run: undefined,
         needsYou: false,
@@ -159,6 +164,15 @@ describe('boardColumns', () => {
       column.cards.filter((card) => card.needsYou).map((card) => card.id),
     );
     expect(needing).toEqual(['in_review']);
+  });
+
+  it('leaves out what the filter hides, and still counts it as a blocker', () => {
+    const hidden = aTicket('ready', { id: 'hidden' });
+    const shown = aTicket('draft', { id: 'shown', blocker_ids: ['hidden'] });
+    const columns = boardColumns([hidden, shown], (ticket) => ticket.id === 'shown');
+    expect(columns.flatMap((column) => column.cards)).toMatchObject([
+      { id: 'shown', openBlockers: 1 },
+    ]);
   });
 
   it('counts only the blockers that are not done yet', () => {

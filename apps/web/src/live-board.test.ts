@@ -13,6 +13,9 @@ function aTicket(id: string, status: 'draft' | 'ready' | 'done', title = `Ticket
     description: '',
     lane: 'backend' as const,
     created_at: createdAt,
+    acceptance_criteria: [],
+    labels: [],
+    revision: 1,
     blocker_ids: [],
   };
   switch (status) {

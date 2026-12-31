@@ -37,6 +37,8 @@ describe('buildOpenApiDocument', () => {
       '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}',
       '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/blockers/{blocker_id}',
       '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/events',
+      '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/labels/{label}',
+      '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/ready',
       '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/review',
       '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/reviews/{review_id}/approve',
       '/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/reviews/{review_id}/diff',

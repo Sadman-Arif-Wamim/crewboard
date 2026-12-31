@@ -13,6 +13,7 @@ import {
 import { problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import { signedInUserOf } from '../http/request-context.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
+import { expectedRevisionOf, revisionTag } from '../http/revision-tag.ts';
 import { eventSeqHeader } from './projects.ts';
 import { roleLimitsOf, roleLimitsSchema } from './run-limits-body.ts';
 import type { StageJobRouteConfig } from './stage-jobs.ts';
@@ -62,12 +63,6 @@ function profileBody({ revision, engines, limits }: AgentProfile): z.input<typeo
   };
 }
 
-/** The revision an `If-Match` names; undefined for one that is not a profile's `ETag`. */
-function revisionOf(ifMatch: string): number | undefined {
-  const digits = /^"(\d{1,9})"$/.exec(ifMatch.trim())?.[1];
-  return digits === undefined ? undefined : Number(digits);
-}
-
 /** Registers reading and editing which engines fill each role (ADR 0043), and its limits. */
 export function registerAgentProfileRoutes(app: FastifyInstance, deps: AgentProfileRouteDeps) {
   app.withTypeProvider<ZodTypeProvider>().get(
@@ -102,7 +97,7 @@ export function registerAgentProfileRoutes(app: FastifyInstance, deps: AgentProf
         context.value.orgId,
         signal,
       );
-      reply.header('etag', `"${String(profile.revision)}"`);
+      reply.header('etag', revisionTag(profile.revision));
       return profileBody(profile);
     },
   );
@@ -147,8 +142,7 @@ export function registerAgentProfileRoutes(app: FastifyInstance, deps: AgentProf
         },
         {
           orgId: context.orgId,
-          // No profile has a negative revision, so an unreadable tag matches none.
-          expectedRevision: revisionOf(ifMatch) ?? -1,
+          expectedRevision: expectedRevisionOf(ifMatch),
           engines: body,
           ...(body.limits === undefined ? {} : { limits: roleLimitsOf(body.limits) }),
           updatedBy: signedInUserOf(context),

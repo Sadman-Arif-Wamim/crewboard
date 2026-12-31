@@ -2128,7 +2128,7 @@ export interface paths {
         put?: never;
         /**
          * Creates a draft ticket in one of the organization’s projects
-         * @description Answers 201 with the new draft. Crewboard-Event-Seq holds the seq of its ticket.created event.
+         * @description Answers 201 with the new draft. Crewboard-Event-Seq holds the seq of its last event, which is ticket.created unless it has blockers.
          */
         post: {
             parameters: {
@@ -2149,6 +2149,9 @@ export interface paths {
                         title: string;
                         description?: string;
                         lane: string;
+                        acceptance_criteria?: string[];
+                        blocker_ids?: string[];
+                        labels?: string[];
                     };
                 };
             };
@@ -2189,7 +2192,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description The organization has no project with that ID */
+                /** @description The organization has no project with that ID, or the project no ticket with a blocker’s ID */
                 404: {
                     headers: {
                         [name: string]: unknown;
@@ -2198,7 +2201,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description A request with the same Idempotency-Key is still being processed */
+                /** @description The ticket or the project would have too many labels */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2207,7 +2210,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description The title or the description is invalid, the lane is unknown, or the Idempotency-Key was already used for a different request */
+                /** @description The title, the description, an acceptance criterion or a label is invalid, the lane is unknown, or the Idempotency-Key was already used for a different request */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -2251,7 +2254,7 @@ export interface paths {
         };
         /**
          * Gets one of a project’s tickets
-         * @description Answers with the ticket in its current state. Crewboard-Event-Seq holds the seq of the organization’s latest event when it was read: open the live feed with ?after= set to it to miss nothing.
+         * @description Answers with the ticket in its current state. ETag holds its revision: send it back as If-Match to edit a draft. Crewboard-Event-Seq holds the seq of the organization’s latest event when it was read: open the live feed with ?after= set to it to miss nothing.
          */
         get: {
             parameters: {
@@ -2333,7 +2336,138 @@ export interface paths {
                 };
             };
         };
-        put?: never;
+        /**
+         * Replaces a draft’s text and what it waits for
+         * @description Only a draft can be edited: agents work from the text of any other ticket. Everything in the body replaces what the draft has, so a blocker left out is removed. Its labels stay. Send the revision you read as If-Match, and a new Idempotency-Key for each edit. Crewboard-Event-Seq holds the seq of its last event, or, when nothing changed, the seq of the organization’s latest event.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                    "if-match"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    ticket_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        title: string;
+                        description: string;
+                        lane: string;
+                        acceptance_criteria: string[];
+                        blocker_ids: string[];
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Ticket"];
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no project with that ID, or the project no such ticket; the detail names the missing ticket */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The ticket is not a draft any more, or a blocker already waits for it; the cycle lists them */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Someone changed the ticket after it was read. Read it again. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A field is invalid, the ticket would wait for itself, or the Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request has no If-Match header */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -2530,6 +2664,365 @@ export interface paths {
                     };
                 };
                 /** @description The Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Marks a draft ready, so that agents start on it
+         * @description It starts at once, or when the last ticket it waits for is done. From then on its text cannot change. Send the revision you read as If-Match, and a new Idempotency-Key for each edit. Crewboard-Event-Seq holds the seq of its last event, ticket.marked_ready.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                    "if-match"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    ticket_id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Ticket"];
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no project with that ID, or the project no such ticket; the detail names the missing ticket */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The ticket is not a draft any more, or the project’s repository is not ready */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Someone changed the ticket after it was read. Read it again. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request has no If-Match header */
+                428: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/labels/{label}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Puts a label on a ticket
+         * @description Makes the label if no ticket of the project has it yet. Possible in any state of the ticket, and without If-Match: agents never see labels. Crewboard-Event-Seq holds the seq of its ticket.edited event, or, when nothing changed, the seq of the organization’s latest event.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    ticket_id: string;
+                    label: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Ticket"];
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no project, or the project no ticket, with that ID */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The ticket has 10 labels, or the project 100 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The label is invalid, or the Idempotency-Key was already used for a different request */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem with the request */
+                "4XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A problem on the server */
+                "5XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /**
+         * Takes a label off a ticket
+         * @description A label that no ticket has any more is gone. Possible in any state of the ticket, and without If-Match: agents never see labels. Crewboard-Event-Seq holds the seq of its ticket.edited event, or, when nothing changed, the seq of the organization’s latest event.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                    "crewboard-org-id"?: string;
+                };
+                path: {
+                    org_id: string;
+                    project_id: string;
+                    ticket_id: string;
+                    label: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Ticket"];
+                    };
+                };
+                /** @description The request or its Idempotency-Key is invalid, or Crewboard-Org-Id names another organization */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The request does not say who sent it */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The caller is not a member of the selected organization, or the Origin is not allowed */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The organization has no project, or the project no ticket, with that ID */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description A request with the same Idempotency-Key is still being processed */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The label is invalid, or the Idempotency-Key was already used for a different request */
                 422: {
                     headers: {
                         [name: string]: unknown;
@@ -7140,6 +7633,12 @@ export interface components {
              * @enum {string}
              */
             lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description What must be true of the finished work, in order. Untrusted text. It may be empty. */
+            acceptance_criteria: string[];
+            /** @description The project’s labels it has, for sorting the board. Agents never see them. */
+            labels: string[];
+            /** @description One more with every edit of a draft. Send it as If-Match, in double quotes, to edit the draft or mark it ready. */
+            revision: number;
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
             /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
@@ -7159,6 +7658,12 @@ export interface components {
              * @enum {string}
              */
             lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description What must be true of the finished work, in order. Untrusted text. It may be empty. */
+            acceptance_criteria: string[];
+            /** @description The project’s labels it has, for sorting the board. Agents never see them. */
+            labels: string[];
+            /** @description One more with every edit of a draft. Send it as If-Match, in double quotes, to edit the draft or mark it ready. */
+            revision: number;
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
             /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
@@ -7180,6 +7685,12 @@ export interface components {
              * @enum {string}
              */
             lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description What must be true of the finished work, in order. Untrusted text. It may be empty. */
+            acceptance_criteria: string[];
+            /** @description The project’s labels it has, for sorting the board. Agents never see them. */
+            labels: string[];
+            /** @description One more with every edit of a draft. Send it as If-Match, in double quotes, to edit the draft or mark it ready. */
+            revision: number;
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
             /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
@@ -7208,6 +7719,12 @@ export interface components {
              * @enum {string}
              */
             lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description What must be true of the finished work, in order. Untrusted text. It may be empty. */
+            acceptance_criteria: string[];
+            /** @description The project’s labels it has, for sorting the board. Agents never see them. */
+            labels: string[];
+            /** @description One more with every edit of a draft. Send it as If-Match, in double quotes, to edit the draft or mark it ready. */
+            revision: number;
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
             /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
@@ -7236,6 +7753,12 @@ export interface components {
              * @enum {string}
              */
             lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description What must be true of the finished work, in order. Untrusted text. It may be empty. */
+            acceptance_criteria: string[];
+            /** @description The project’s labels it has, for sorting the board. Agents never see them. */
+            labels: string[];
+            /** @description One more with every edit of a draft. Send it as If-Match, in double quotes, to edit the draft or mark it ready. */
+            revision: number;
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
             /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
@@ -7257,6 +7780,12 @@ export interface components {
              * @enum {string}
              */
             lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description What must be true of the finished work, in order. Untrusted text. It may be empty. */
+            acceptance_criteria: string[];
+            /** @description The project’s labels it has, for sorting the board. Agents never see them. */
+            labels: string[];
+            /** @description One more with every edit of a draft. Send it as If-Match, in double quotes, to edit the draft or mark it ready. */
+            revision: number;
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
             /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */
@@ -7280,6 +7809,12 @@ export interface components {
              * @enum {string}
              */
             lane: "backend" | "frontend" | "infra" | "docs";
+            /** @description What must be true of the finished work, in order. Untrusted text. It may be empty. */
+            acceptance_criteria: string[];
+            /** @description The project’s labels it has, for sorting the board. Agents never see them. */
+            labels: string[];
+            /** @description One more with every edit of a draft. Send it as If-Match, in double quotes, to edit the draft or mark it ready. */
+            revision: number;
             /** @description When the ticket was created. UTC, ISO 8601. */
             created_at: string;
             /** @description The tickets of the same project this one waits for, oldest first. It starts only once all are done. Empty when it waits for none. */

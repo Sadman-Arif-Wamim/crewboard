@@ -13,7 +13,12 @@ import {
   type InMemoryTickets,
   type RecordingTracer,
 } from '@crewboard/app/testing';
-import { parseOrganizationName, startSession } from '@crewboard/domain';
+import {
+  maxLabelLength,
+  maxLabelsPerTicket,
+  parseOrganizationName,
+  startSession,
+} from '@crewboard/domain';
 import { EventId, OrgId, PasskeyId, ProjectId, RunId, TicketId, UserId } from '@crewboard/kernel';
 import {
   createManualClock,
@@ -78,6 +83,8 @@ beforeEach(async () => {
       tickets: {
         ticketStoreIn: (transaction) => tickets.storeIn(transaction.orgId),
         blockerStoreIn: (transaction) => tickets.blockerStoreIn(transaction.orgId),
+        draftStoreIn: (transaction) => tickets.draftStoreIn(transaction.orgId),
+        labelStoreIn: (transaction) => tickets.labelStoreIn(transaction.orgId),
         ticketReader: createInMemoryTicketReader(projects, tickets),
         ticketHistoryReader: history,
         ...unavailableReviewDeps(),
@@ -162,6 +169,9 @@ describe('POST /v1/orgs/{org_id}/projects/{project_id}/tickets', () => {
       title: 'Add a health endpoint',
       description: 'Answer GET /healthz with 200.',
       lane: 'backend',
+      acceptance_criteria: [],
+      labels: [],
+      revision: 1,
       created_at: '2027-01-15T08:00:00.000Z',
       blocker_ids: [],
     });
@@ -640,6 +650,189 @@ describe('PUT and DELETE /v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket
     const response = await changeBlocker('PUT', anonymous, a ?? '', b ?? '');
     expect(response.statusCode).toBe(401);
     expect(tickets.blockers.size).toBe(0);
+  });
+});
+
+/** What the edit dialog sends: every field of the draft. */
+const anEdit = {
+  title: 'Add a health route',
+  description: 'Answer GET /healthz.',
+  lane: 'infra',
+  acceptance_criteria: ['GET /healthz answers 200.'],
+  blocker_ids: [] as string[],
+};
+
+/** Edits a draft with a body, or marks it ready without one. */
+function changeDraft(
+  member: { orgId: string; projectId: string; cookie?: string },
+  ticketId: string,
+  ifMatch: string | undefined,
+  body?: Record<string, unknown>,
+  key?: string,
+): Promise<LightMyRequestResponse> {
+  keys += 1;
+  const url = `${ticketsUrl(member)}/${ticketId}`;
+  return server.inject({
+    ...(body === undefined
+      ? { method: 'POST', url: `${url}/ready` }
+      : { method: 'PUT', url, payload: body }),
+    headers: {
+      origin,
+      ...(member.cookie === undefined ? {} : { cookie: `${sessionCookieName}=${member.cookie}` }),
+      ...(ifMatch === undefined ? {} : { 'if-match': ifMatch }),
+      'idempotency-key': key ?? `"example-key-${String(keys)}"`,
+    },
+  });
+}
+
+describe('PUT /v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}', () => {
+  it('replaces the draft read with that ETag, and answers its next revision', async () => {
+    const member = await aMemberWithAProject();
+    const [a = '', b = ''] = await someTickets(member, 2);
+    const found = await read(`${ticketsUrl(member)}/${a}`, member);
+    expect(found.headers['etag']).toBe('"1"');
+    const edited = await changeDraft(member, a, '"1"', { ...anEdit, blocker_ids: [b] });
+    expect(edited.statusCode).toBe(200);
+    expect(edited.json()).toMatchObject({ ...anEdit, blocker_ids: [b], revision: 2 });
+    // The project's event is 1, the tickets' 2 and 3, the edit's 4 and its blocker's 5.
+    expect(edited.headers['crewboard-event-seq']).toBe('5');
+    expect((await read(`${ticketsUrl(member)}/${a}`, member)).headers['etag']).toBe('"2"');
+  });
+
+  it('answers 412 to the second of two people, and keeps the first’s text', async () => {
+    const member = await aMemberWithAProject();
+    const [a = ''] = await someTickets(member, 1);
+    await changeDraft(member, a, '"1"', anEdit);
+    const second = await changeDraft(member, a, '"1"', { ...anEdit, title: 'Mine' });
+    expect(second.statusCode).toBe(412);
+    expect(second.json()).toMatchObject({ code: 'TicketChanged' });
+    expect((await changeDraft(member, a, '"mine"', anEdit)).statusCode).toBe(412);
+    expect(tickets.tickets[0]?.title).toBe(anEdit.title);
+  });
+
+  it('answers 428 without If-Match, and 409 once the ticket is ready', async () => {
+    const member = await aMemberWithAProject();
+    const [a = ''] = await someTickets(member, 1);
+    const missing = await changeDraft(member, a, undefined, anEdit);
+    expect(missing.statusCode).toBe(428);
+    expect(missing.json()).toMatchObject({ code: 'IfMatchRequired' });
+    projects.readyRepositories.add(member.projectId);
+    expect((await changeDraft(member, a, '"1"')).statusCode).toBe(200);
+    const late = await changeDraft(member, a, '"1"', anEdit);
+    expect(late.statusCode).toBe(409);
+    expect(late.json()).toMatchObject({ code: 'TicketNotDraft' });
+  });
+
+  it('says what is wrong with a criterion, a blocker or a missing field', async () => {
+    const member = await aMemberWithAProject();
+    const [a = ''] = await someTickets(member, 1);
+    for (const [body, status, code] of [
+      [{ ...anEdit, acceptance_criteria: ['one\ntwo'] }, 422, 'InvalidAcceptanceCriteria'],
+      [{ ...anEdit, blocker_ids: [a] }, 422, 'SelfDependency'],
+      [{ ...anEdit, blocker_ids: ['not-an-id'] }, 400, 'InvalidId'],
+      [{ ...anEdit, blocker_ids: [TicketId.generate(ids)] }, 404, 'TicketNotFound'],
+    ] as const) {
+      const refused = await changeDraft(member, a, '"1"', body);
+      expect(refused.statusCode, code).toBe(status);
+      expect(refused.json()).toMatchObject({ code });
+    }
+    // JSON leaves out what is undefined.
+    const withoutLane = { ...anEdit, lane: undefined };
+    expect((await changeDraft(member, a, '"1"', withoutLane)).statusCode).toBe(400);
+    expect(tickets.tickets[0]).toMatchObject({ revision: 1 });
+  });
+
+  it('replays an edit under the same key without making it again', async () => {
+    const member = await aMemberWithAProject();
+    const [a = ''] = await someTickets(member, 1);
+    const first = await changeDraft(member, a, '"1"', anEdit, '"example-edit"');
+    const again = await changeDraft(member, a, '"1"', anEdit, '"example-edit"');
+    expect(again.headers['idempotent-replayed']).toBe('true');
+    expect(again.json()).toEqual(first.json());
+  });
+});
+
+describe('POST /v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/ready', () => {
+  it('marks the draft ready, with the event that starts it', async () => {
+    const member = await aMemberWithAProject();
+    const [a = ''] = await someTickets(member, 1);
+    projects.readyRepositories.add(member.projectId);
+    const ready = await changeDraft(member, a, '"1"');
+    expect(ready.statusCode).toBe(200);
+    expect(ready.json()).toMatchObject({ status: 'ready', revision: 1 });
+    expect(ready.headers['crewboard-event-seq']).toBe('3');
+    expect(projects.events.get(member.orgId)?.at(-1)?.type).toBe('ticket.marked_ready');
+  });
+
+  it('refuses text the person has not seen, no If-Match, and a repository that is not ready', async () => {
+    const member = await aMemberWithAProject();
+    const [a = ''] = await someTickets(member, 1);
+    expect((await changeDraft(member, a, '"1"')).json()).toMatchObject({
+      ...{ status: 409, code: 'RepositoryNotReady' },
+    });
+    projects.readyRepositories.add(member.projectId);
+    await changeDraft(member, a, '"1"', anEdit);
+    expect((await changeDraft(member, a, '"1"')).json()).toMatchObject({ code: 'TicketChanged' });
+    expect((await changeDraft(member, a, undefined)).statusCode).toBe(428);
+    expect(tickets.tickets[0]).toMatchObject({ status: 'Draft' });
+  });
+});
+
+describe('PUT and DELETE /v1/orgs/{org_id}/projects/{project_id}/tickets/{ticket_id}/labels/{label}', () => {
+  function changeLabel(
+    method: 'PUT' | 'DELETE',
+    member: { orgId: string; projectId: string; cookie?: string },
+    ticketId: string,
+    label: string,
+  ): Promise<LightMyRequestResponse> {
+    keys += 1;
+    return server.inject({
+      method,
+      url: `${ticketsUrl(member)}/${ticketId}/labels/${encodeURIComponent(label)}`,
+      headers: {
+        origin,
+        ...(member.cookie === undefined ? {} : { cookie: `${sessionCookieName}=${member.cookie}` }),
+        'idempotency-key': `"example-key-${String(keys)}"`,
+      },
+    });
+  }
+
+  it('put a label on a ticket in any state and take it off, without If-Match', async () => {
+    const member = await aMemberWithAProject();
+    const [a = ''] = await someTickets(member, 1);
+    projects.readyRepositories.add(member.projectId);
+    await changeDraft(member, a, '"1"');
+    const added = await changeLabel('PUT', member, a, 'front/end 50%');
+    expect(added.statusCode).toBe(200);
+    expect(added.json()).toMatchObject({ status: 'ready', labels: ['front/end 50%'], revision: 1 });
+    expect(added.headers['crewboard-event-seq']).toBe('4');
+    const list = await read(ticketsUrl(member), member);
+    expect(list.json()).toMatchObject({ items: [{ labels: ['front/end 50%'] }] });
+    expect((await changeLabel('DELETE', member, a, 'Front/End 50%')).json()).toMatchObject({
+      labels: [],
+    });
+  });
+
+  it('refuse an invalid label with 422 and one too many with 409', async () => {
+    const member = await aMemberWithAProject();
+    const [a = ''] = await someTickets(member, 1);
+    expect((await changeLabel('PUT', member, a, '\u202ebug')).json()).toMatchObject({
+      ...{ status: 422, code: 'InvalidLabel' },
+    });
+    for (let index = 0; index < maxLabelsPerTicket; index += 1) {
+      await changeLabel('PUT', member, a, `label ${String(index)}`);
+    }
+    expect((await changeLabel('PUT', member, a, 'one more')).json()).toMatchObject({
+      ...{ status: 409, code: 'LabelLimitReached' },
+    });
+  });
+
+  it('take a label at its limit in the widest characters, percent-encoded', async () => {
+    const member = await aMemberWithAProject();
+    const [a = ''] = await someTickets(member, 1);
+    const longest = '\u{1f41b}'.repeat(maxLabelLength);
+    const added = await changeLabel('PUT', member, a, longest);
+    expect(added.json()).toMatchObject({ labels: [longest] });
   });
 });
 

@@ -5,6 +5,8 @@ import { enterStage, openTicketReview } from '@crewboard/app';
 import { createRecordingTracer } from '@crewboard/app/testing';
 import {
   blockerStoreIn,
+  draftStoreIn,
+  labelStoreIn,
   createEventStore,
   createIdempotentWrites,
   createIdentityStore,
@@ -100,6 +102,8 @@ beforeAll(async () => {
       tickets: {
         ticketStoreIn: (transaction) => ticketStoreIn(transaction, eventStore),
         blockerStoreIn: (transaction) => blockerStoreIn(transaction, eventStore),
+        draftStoreIn: (transaction) => draftStoreIn(transaction, eventStore),
+        labelStoreIn: (transaction) => labelStoreIn(transaction, eventStore),
         ticketReader: createTicketReader({ pool: app, eventStore }),
         ticketHistoryReader: createTicketHistoryReader({
           pool: app,
