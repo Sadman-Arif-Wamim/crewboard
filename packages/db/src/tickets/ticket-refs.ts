@@ -53,10 +53,14 @@ export async function ticketKeysOf(
   return new Map([...names].map(([id, { key }]) => [id, key]));
 }
 
-const knownTicketsSql =
-  'SELECT id FROM tickets WHERE org_id = $1 AND project_id = $2 AND id = ANY($3::uuid[])';
+const knownTicketsSql = `SELECT id FROM tickets
+WHERE org_id = $1 AND project_id = $2 AND id = ANY($3::uuid[]) ORDER BY id FOR KEY SHARE`;
 
-/** Those of `ticketIds` that are in the project. */
+/**
+ * Those of `ticketIds` that are in the project, for a ticket that is to wait for them. Each is locked
+ * as its foreign key would lock it, but now: later, the event log is locked already, and a move of one
+ * of them takes the two the other way round.
+ */
 export async function knownTicketsOf(
   runner: QueryRunner,
   orgId: OrgId,

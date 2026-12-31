@@ -43,7 +43,7 @@ A criterion is one line and always follows a number. So it cannot start a line o
 
 ## Locks
 
-Every write takes the project's row first if it needs it, then the ticket's, then the event log's head, as ADR 0057 says. Marking Ready needs no lock on the project.
+Every write takes the project's row first if it needs it, then the ticket's, then the event log's head, as ADR 0057 says. Marking Ready needs no lock on the project. A ticket that is to wait for others locks those with its own, because a move of one of them takes that ticket and then the event log.
 
 The migrations are three files, so that none locks `projects` and `tickets` together.
 
