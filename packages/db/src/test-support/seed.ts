@@ -7,6 +7,7 @@ import {
   type ImportFailureReason,
   type ProgressEntry,
   type ProjectSummary,
+  type TicketStatus,
 } from '@crewboard/domain';
 import {
   ArtifactId,
@@ -43,8 +44,8 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
 }
 
 /**
- * An organization with a member, a project with a failed import and two tickets, one waiting for the other, an
- * idempotency record, a paired runner holding a stage job of the first ticket, with one progress
+ * An organization with a member, a project with a failed import and two tickets, the first labelled and waiting for
+ * the other, an idempotency record, a paired runner holding a stage job of the first ticket, with one progress
  * entry, an artifact and a request for a review, a merge of the other ticket, a request to pair
  * another runner, a brief with a planner's job and its proposal, and an agent profile.
  */
@@ -88,6 +89,15 @@ export async function aPopulatedOrganization(
     `INSERT INTO ticket_blockers (org_id, project_id, ticket_id, blocker_id, created_at)
      VALUES ($1, $2, $3, $4, now())`,
     [orgId, projectId, ticketId, blockerId],
+  );
+  await owner.query(
+    "INSERT INTO project_labels (org_id, project_id, key, name) VALUES ($1, $2, 'bug', 'Bug')",
+    [orgId, projectId],
+  );
+  await owner.query(
+    `INSERT INTO ticket_labels (org_id, project_id, ticket_id, label_key)
+     VALUES ($1, $2, $3, 'bug')`,
+    [orgId, projectId, ticketId],
   );
   await owner.query(
     `INSERT INTO idempotency_records (
@@ -185,6 +195,35 @@ export async function aPopulatedOrganization(
   await aPlanProposal(owner, ids, { orgId, projectId, briefId, jobId: plannerJobId });
   await anAgentProfile(owner, { orgId, updatedBy: userId, builder: ['sim'] });
   return { orgId, userId, projectId };
+}
+
+/** A ticket in any status, with the columns that status needs beside it, written without events. */
+export async function aTicketIn(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  ticket: {
+    readonly orgId: OrgId;
+    readonly projectId: ProjectId;
+    readonly status: TicketStatus;
+    /** Who approved it, if it is done. */
+    readonly userId: UserId;
+  },
+): Promise<TicketId> {
+  const ticketId = TicketId.generate(ids);
+  const { status } = ticket;
+  await owner.query(
+    `INSERT INTO tickets (id, org_id, project_id, title, description, lane, created_at,
+       status, status_since, run_id, approved_by, block_reason)
+     VALUES ($1, $2, $3, 'Example ticket', '', 'docs', now(), $4, $5, $6, $7, $8)`,
+    [
+      ...[ticketId, ticket.orgId, ticket.projectId, status],
+      status === 'Draft' ? null : new Date(),
+      status === 'InProgress' || status === 'InQa' ? RunId.generate(ids) : null,
+      status === 'Done' ? ticket.userId : null,
+      status === 'Blocked' ? 'Waiting for credentials' : null,
+    ],
+  );
+  return ticketId;
 }
 
 /** The organization's agent profile: `builder` for that role, the simulated agent for the others. */
