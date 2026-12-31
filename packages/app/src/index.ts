@@ -43,6 +43,24 @@ export {
   type SignInFailed,
   type Unauthenticated,
 } from './identity/errors.ts';
+export type {
+  FormerMember,
+  LockedMembers,
+  MemberReader,
+  MemberStore,
+  OrganizationMember,
+  PeoplePage,
+} from './identity/member-ports.ts';
+export {
+  changeMemberRole,
+  listFormerMembers,
+  listMembers,
+  removeMember,
+  type MemberChangeDeps,
+  type MemberChangeFailure,
+  type MemberReadDeps,
+  type PeopleInput,
+} from './identity/members.ts';
 export {
   beginAddPasskey,
   completeAddPasskey,
