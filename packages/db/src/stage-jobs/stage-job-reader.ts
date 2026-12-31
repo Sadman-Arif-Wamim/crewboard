@@ -1,8 +1,13 @@
 import type { JobTicket, StageJobReader } from '@crewboard/app';
-import { parseLane, parseTicketDescription, parseTicketTitle } from '@crewboard/domain';
+import {
+  parseAcceptanceCriteria,
+  parseLane,
+  parseTicketDescription,
+  parseTicketTitle,
+} from '@crewboard/domain';
 import type { CancellationSignal, OrgId, StageJobId } from '@crewboard/kernel';
 import { withAbortSignal } from '../abort-signal.ts';
-import { nullableStringField, stringField } from '../rows.ts';
+import { nullableStringField, stringArrayField, stringField } from '../rows.ts';
 import { ticketKeyFrom } from '../tickets/ticket-refs.ts';
 import { queryRunnerOf, withOrgTransaction, type TransactionPool } from '../transaction.ts';
 import { stageJobColumns, stageJobFrom } from './stage-job-rows.ts';
@@ -10,7 +15,8 @@ import { stageJobColumns, stageJobFrom } from './stage-job-rows.ts';
 const oneJobSql = `SELECT ${stageJobColumns} FROM stage_jobs WHERE org_id = $1 AND id = $2`;
 
 /** The text of a ticket's job's ticket, and the notes the job was queued with. The ticket always exists: the job's foreign key needs it. */
-const jobTicketSql = `SELECT t.number, p.key AS project_key, t.title, t.description, t.lane, j.notes
+const jobTicketSql = `SELECT t.number, p.key AS project_key, t.title, t.description,
+  t.acceptance_criteria, t.lane, j.notes
 FROM stage_jobs AS j
 JOIN tickets AS t ON t.org_id = j.org_id AND t.project_id = j.project_id AND t.id = j.ticket_id
 JOIN projects AS p ON p.org_id = t.org_id AND p.id = t.project_id
@@ -19,14 +25,16 @@ WHERE j.org_id = $1 AND j.id = $2`;
 function jobTicketFrom(row: unknown): JobTicket {
   const title = parseTicketTitle(stringField(row, 'title'));
   const description = parseTicketDescription(stringField(row, 'description'));
+  const criteria = parseAcceptanceCriteria(stringArrayField(row, 'acceptance_criteria'));
   const lane = parseLane(stringField(row, 'lane'));
-  if (!title.ok || !description.ok || !lane.ok) {
+  if (!title.ok || !description.ok || !criteria.ok || !lane.ok) {
     throw new Error('A stored ticket does not parse.');
   }
   return {
     key: ticketKeyFrom(row),
     title: title.value,
     description: description.value,
+    acceptanceCriteria: criteria.value,
     lane: lane.value,
     notes: nullableStringField(row, 'notes'),
   };

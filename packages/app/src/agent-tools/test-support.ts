@@ -143,21 +143,25 @@ export async function anAgentRun(deps: {
       { orgId, createdBy, name: 'Example', key: 'EXAMPLE', seed: undefined, traceId },
     ),
   );
-  const aTicket = async (title: string, description: string) =>
+  const aTicket = async (title: string, description: string, criteria: readonly string[]) =>
     parsed(
       await createTicket(
         { clock, ids, store: tickets.storeIn(orgId), tracer },
-        { projectId: project.id, createdBy, title, description, lane: 'backend', traceId },
+        {
+          ...{ projectId: project.id, createdBy, title, description, lane: 'backend', traceId },
+          acceptanceCriteria: criteria,
+        },
       ),
     ).ticket;
-  const ticket = await aTicket('Add a greeting', 'Greet people by name.');
-  const blocker = await aTicket('Set up the project', '');
-  parsed(
+  const criteria = ['The greeting holds the name.'];
+  const draft = await aTicket('Add a greeting', 'Greet people by name.', criteria);
+  const blocker = await aTicket('Set up the project', '', []);
+  const { ticket } = parsed(
     await addBlocker(
       { clock, store: tickets.blockerStoreIn(orgId), tracer },
       {
         projectId: project.id,
-        ticketId: ticket.id,
+        ticketId: draft.id,
         blockerId: blocker.id,
         changedBy: createdBy,
         traceId,

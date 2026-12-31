@@ -141,6 +141,7 @@ describe('the tools that read', () => {
       key: run.ticket.key,
       title: 'Add a greeting',
       description: 'Greet people by name.',
+      acceptance_criteria: ['The greeting holds the name.'],
       lane: 'backend',
       status: 'draft',
       waits_for: [run.blocker.id],
