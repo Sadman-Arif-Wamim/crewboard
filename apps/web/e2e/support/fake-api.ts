@@ -72,6 +72,8 @@ export interface FakeEvent {
   readonly seq: number;
   readonly type: string;
   readonly version: number;
+  /** Set for one a newer release recorded; its payload is then sent empty. */
+  readonly is_known?: false;
   readonly occurred_at: string;
   readonly actor:
     | { readonly kind: 'user'; readonly user_id: string }
@@ -79,6 +81,20 @@ export interface FakeEvent {
     | { readonly kind: 'runner'; readonly runner_id: string };
   readonly trace_id: string;
   readonly payload: { readonly ticket_id: string; readonly [field: string]: unknown };
+}
+
+export interface FakeMember {
+  readonly id: string;
+  readonly display_name: string;
+  role: 'admin' | 'member';
+  readonly joined_at: string;
+}
+
+/** Someone who left the organization, by the name they had then. */
+export interface FakeFormerMember {
+  readonly id: string;
+  readonly display_name: string;
+  readonly left_at: string;
 }
 
 /** A request to pair a runner, with the code its log would show; the list never sends it. */
@@ -111,6 +127,8 @@ export interface FakeRunner {
   readonly problem: 'sandbox_outdated' | null;
   readonly last_seen_at: string;
   readonly paired_at: string;
+  /** The admin who approved it. */
+  readonly approved_by: string;
 }
 
 /** Which engines may fill each role, as the API sends it. */
@@ -165,6 +183,9 @@ export interface RecordedRequest {
 interface FakeState {
   person: FakePerson;
   organizations: readonly FakeOrganization[];
+  /** Everyone in the organization, besides the person signed in: their role is `organizations`'. */
+  otherMembers: FakeMember[];
+  formerMembers: FakeFormerMember[];
   signedIn: boolean;
   /** Credential IDs (base64url) the fake server accepts at sign-in. */
   readonly knownCredentials: Set<string>;
@@ -364,6 +385,21 @@ export function aFakeRunner(overrides: Partial<FakeRunner> = {}): FakeRunner {
     problem: null,
     last_seen_at: now,
     paired_at: now,
+    approved_by: 'user-example-1',
+    ...overrides,
+  };
+}
+
+let memberCount = 0;
+
+/** Another member of the organization, who joined an hour after it was founded. */
+export function aFakeMember(overrides: Partial<FakeMember> = {}): FakeMember {
+  memberCount += 1;
+  return {
+    id: `user-example-other-${String(memberCount)}`,
+    display_name: `Example Member ${String(memberCount)}`,
+    role: 'member',
+    joined_at: '2027-01-15T09:00:00.000Z',
     ...overrides,
   };
 }
@@ -441,7 +477,8 @@ function readFeed(state: FakeState, request: Request, organizationId: string): F
     request.headers()['last-event-id'] ?? new URL(request.url()).searchParams.get('after');
   const after = position === null ? latestSeq(state) : Number(position);
   const lines = state.events
-    .filter((event) => event.seq > after)
+    // The server leaves out what it does not know.
+    .filter((event) => event.is_known !== false && event.seq > after)
     .toSorted((left, right) => left.seq - right.seq)
     .map((event) => `id: ${String(event.seq)}\ndata: ${JSON.stringify(event)}\n\n`);
   return {
@@ -626,7 +663,7 @@ function readTickets(
   const items = older.slice(0, limit);
   const last = items.at(-1);
   return json(200, {
-    items,
+    items: items.map((event) => (event.is_known === false ? { ...event, payload: {} } : event)),
     next_cursor: older.length > limit && last !== undefined ? `before-${String(last.seq)}` : null,
   });
 }
@@ -683,6 +720,71 @@ function answerReview(
     decided_at: '2027-01-15T08:05:00.000Z',
   };
   return json(200, { review: reviewOf(found) }, eventSeqHeader(state));
+}
+
+const membersPath = /^\/v1\/orgs\/([^/]+)\/(?:(former-members)|members(?:\/([^/]+)(\/role)?)?)$/;
+
+/** Everyone in the organization, the person signed in included. */
+function membersOf(state: FakeState, organizationId: string): readonly FakeMember[] {
+  const own = state.organizations.find(({ id }) => id === organizationId);
+  const me = { ...state.person, role: own?.role ?? 'member', joined_at: fakeTime };
+  return [me, ...state.otherMembers];
+}
+
+/** The organization's people, or a change of one, decided as the server does. */
+function answerMembers(
+  state: FakeState,
+  request: Request,
+  [, organizationId = '', formerMembers, userId]: RegExpExecArray,
+): FakeAnswer {
+  if (formerMembers !== undefined) {
+    return json(200, { items: state.formerMembers, next_cursor: null });
+  }
+  const members = membersOf(state, organizationId);
+  if (userId === undefined) {
+    return json(200, { items: members, next_cursor: null });
+  }
+  const isSelf = userId === state.person.id;
+  const isAdmin = state.organizations.find(({ id }) => id === organizationId)?.role === 'admin';
+  const removes = request.method() === 'DELETE';
+  if (!isAdmin && !(removes && isSelf)) {
+    return problem(403, 'AdminRequired', 'Only an organization admin may do this.');
+  }
+  const member = members.find(({ id }) => id === userId);
+  if (member === undefined) {
+    return problem(404, 'MemberNotFound', 'The organization has no such member.');
+  }
+  const role = removes ? undefined : bodyOf(request)['role'] === 'admin' ? 'admin' : 'member';
+  const admins = members.filter((other) => other.role === 'admin').length;
+  if (member.role === 'admin' && role !== 'admin' && admins === 1) {
+    return problem(409, 'LastAdmin', 'An organization needs at least one admin.');
+  }
+  if (role === undefined) {
+    if (isSelf) {
+      state.organizations = state.organizations.filter(({ id }) => id !== organizationId);
+    } else {
+      state.otherMembers = state.otherMembers.filter(({ id }) => id !== userId);
+      state.formerMembers.push({
+        ...{ id: userId, display_name: member.display_name, left_at: fakeTime },
+      });
+    }
+    return {
+      status: 204,
+      contentType: 'application/json',
+      body: '',
+      headers: eventSeqHeader(state),
+    };
+  }
+  if (isSelf) {
+    state.organizations = state.organizations.map((organization) =>
+      organization.id === organizationId ? { ...organization, role } : organization,
+    );
+  } else {
+    state.otherMembers = state.otherMembers.map((other) =>
+      other.id === userId ? { ...other, role } : other,
+    );
+  }
+  return json(200, { ...member, role }, eventSeqHeader(state));
 }
 
 function createProject(api: FakeApi, request: Request): FakeAnswer {
@@ -820,6 +922,16 @@ function answer(api: FakeApi, request: Request): FakeAnswer {
     }
     return answerRunners(api, request, runners);
   }
+  const people = membersPath.exec(path);
+  if (people !== null) {
+    if (!state.signedIn) {
+      return problem(401, 'Unauthenticated', 'Nobody is signed in.');
+    }
+    if (!state.organizations.some((organization) => organization.id === people[1])) {
+      return problem(403, 'NotAMember', 'The person is not a member of this organization.');
+    }
+    return answerMembers(state, request, people);
+  }
   const organizationId = projectsPath.exec(path)?.[1];
   if (organizationId !== undefined) {
     if (!state.signedIn) {
@@ -922,14 +1034,12 @@ function answer(api: FakeApi, request: Request): FakeAnswer {
       return json(200, { user: state.person });
     }
 
-    case 'POST /v1/auth/sign-out': {
-      const organizationId = request.headers()['crewboard-org-id'];
-      if (!state.organizations.some((organization) => organization.id === organizationId)) {
-        return problem(403, 'NotAMember', 'The person is not a member of this organization.');
+    case 'POST /v1/auth/sign-out':
+      if (!state.signedIn) {
+        return problem(401, 'Unauthenticated', 'Nobody is signed in.');
       }
       state.signedIn = false;
       return { status: 204, contentType: 'application/json', body: '' };
-    }
 
     default:
       return problem(404, 'NotFound', `No route matches ${route}.`);
@@ -964,6 +1074,8 @@ export async function aFakeApi(
     state: {
       person: examplePerson,
       organizations: [exampleOrganization],
+      otherMembers: [],
+      formerMembers: [],
       signedIn: false,
       knownCredentials: new Set(),
       passkeyAlreadyRegistered: false,

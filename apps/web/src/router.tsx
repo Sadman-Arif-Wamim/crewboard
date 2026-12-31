@@ -18,6 +18,7 @@ import { BoardPage } from './pages/BoardPage.tsx';
 import { BriefPage } from './pages/BriefPage.tsx';
 import { ChooseOrganizationPage } from './pages/ChooseOrganizationPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPages.tsx';
+import { MembersPage } from './pages/MembersPage.tsx';
 import { ProjectPage } from './pages/ProjectPage.tsx';
 import { RunPage } from './pages/RunPage.tsx';
 import { SignInPage } from './pages/SignInPage.tsx';
@@ -163,6 +164,12 @@ const agentsRoute = createRoute({
   component: AgentsPage,
 });
 
+const membersRoute = createRoute({
+  getParentRoute: () => workspaceRoute,
+  path: '/members',
+  component: MembersPage,
+});
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   signedInRoute.addChildren([
@@ -174,6 +181,7 @@ const routeTree = rootRoute.addChildren([
       briefRoute,
       runRoute,
       agentsRoute,
+      membersRoute,
     ]),
   ]),
 ]);

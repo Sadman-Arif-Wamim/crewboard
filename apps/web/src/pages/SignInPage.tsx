@@ -168,7 +168,7 @@ export function SignInPage() {
             aria-describedby="organization-hint"
           />
           <span id="organization-hint" className="signin-hint">
-            Leave it empty to name it after you. You’ll be its owner.
+            Leave it empty to name it after you. You’ll be its admin.
           </span>
         </label>
         <button type="submit" className="control-primary" disabled={!supported || signUp.isPending}>

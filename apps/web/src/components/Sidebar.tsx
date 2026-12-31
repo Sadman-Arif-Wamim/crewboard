@@ -6,7 +6,14 @@ import { isSettingUp, projectsQuery } from '../projects.ts';
 import { setupLabel } from '../repository-import.ts';
 import './controls.css';
 import { useOpenCreateProject } from './create-project.tsx';
-import { AgentIcon, BoardIcon, ChevronDownIcon, PlusIcon, SignOutIcon } from './icons.tsx';
+import {
+  AgentIcon,
+  BoardIcon,
+  ChevronDownIcon,
+  PeopleIcon,
+  PlusIcon,
+  SignOutIcon,
+} from './icons.tsx';
 import { Logo } from './Logo.tsx';
 import { Skeleton } from './Skeleton.tsx';
 import './Sidebar.css';
@@ -85,6 +92,10 @@ export function Sidebar() {
           <AgentIcon />
           Agents and runs
         </Link>
+        <Link to="/members" className="sidebar-nav-link" activeProps={activeLink}>
+          <PeopleIcon />
+          Members
+        </Link>
       </nav>
       <div className="sidebar-section">
         <h2 id="sidebar-projects-title" className="sidebar-section-title">
@@ -124,7 +135,7 @@ export function Sidebar() {
           aria-label="Sign out"
           disabled={signOut.isPending}
           onClick={() => {
-            signOut.mutate(organization.id);
+            signOut.mutate();
           }}
         >
           <SignOutIcon />

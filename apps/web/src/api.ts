@@ -125,6 +125,14 @@ export type Runner = JsonOf<
   paths['/v1/orgs/{org_id}/runners']['get']['responses'][200]
 >['items'][number];
 
+export type Member = JsonOf<
+  paths['/v1/orgs/{org_id}/members']['get']['responses'][200]
+>['items'][number];
+/** Someone who left the organization, by the name they had then. */
+export type FormerMember = JsonOf<
+  paths['/v1/orgs/{org_id}/former-members']['get']['responses'][200]
+>['items'][number];
+
 /** Which engines may fill each role, the preferred first, and its revision (ADR 0043). */
 export type AgentProfile = JsonOf<
   paths['/v1/orgs/{org_id}/agent-profile']['get']['responses'][200]
@@ -795,16 +803,88 @@ export function createApi(client: CrewboardClient) {
       return refused;
     },
 
-    /** Signing out is a write, so it names an organization the person belongs to. */
-    async signOut(organizationId: string): Promise<void> {
-      const result = await client.POST('/v1/auth/sign-out', {
-        params: {
-          header: {
-            'idempotency-key': globalThis.crypto.randomUUID(),
-            'crewboard-org-id': organizationId,
+    /** Everyone in the organization, following the pages to the last. */
+    async members(organizationId: string): Promise<readonly Member[]> {
+      const members: Member[] = [];
+      let cursor: string | undefined;
+      do {
+        const result = await client.GET('/v1/orgs/{org_id}/members', {
+          params: {
+            path: { org_id: organizationId },
+            query: { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
           },
+        });
+        if (result.data === undefined) {
+          throw new UnexpectedResponseError('Listing members', result.response.status);
+        }
+        members.push(...result.data.items);
+        cursor = result.data.next_cursor ?? undefined;
+      } while (cursor !== undefined);
+      return members;
+    },
+
+    /** Everyone who left the organization, following the pages to the last. */
+    async formerMembers(organizationId: string): Promise<readonly FormerMember[]> {
+      const people: FormerMember[] = [];
+      let cursor: string | undefined;
+      do {
+        const result = await client.GET('/v1/orgs/{org_id}/former-members', {
+          params: {
+            path: { org_id: organizationId },
+            query: { limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+          },
+        });
+        if (result.data === undefined) {
+          throw new UnexpectedResponseError('Listing who left', result.response.status);
+        }
+        people.push(...result.data.items);
+        cursor = result.data.next_cursor ?? undefined;
+      } while (cursor !== undefined);
+      return people;
+    },
+
+    /** Gives a member another role. The one they have already is answered as if it changed. */
+    async changeMemberRole(
+      organizationId: string,
+      userId: string,
+      role: Member['role'],
+      idempotencyKey: string,
+    ): Promise<Answer<Member>> {
+      const result = await client.PUT('/v1/orgs/{org_id}/members/{user_id}/role', {
+        params: {
+          path: { org_id: organizationId, user_id: userId },
+          header: { 'idempotency-key': idempotencyKey },
+        },
+        body: { role },
+      });
+      return answer('Changing a role', result, [403, 404, 409]);
+    },
+
+    /** Removes a member. A person's own ID leaves the organization. */
+    async removeMember(
+      organizationId: string,
+      userId: string,
+      idempotencyKey: string,
+    ): Promise<Answer<null>> {
+      const result = await client.DELETE('/v1/orgs/{org_id}/members/{user_id}', {
+        params: {
+          path: { org_id: organizationId, user_id: userId },
+          header: { 'idempotency-key': idempotencyKey },
         },
       });
+      if (result.response.status === 204) {
+        return { kind: 'ok', value: null };
+      }
+      const refused = answer('Removing a member', result, [403, 404, 409]);
+      if (refused.kind === 'ok') {
+        throw new UnexpectedResponseError('Removing a member', result.response.status);
+      }
+      return refused;
+    },
+
+    /** Signing out names no organization: the person may belong to none. */
+    async signOut(): Promise<void> {
+      const result = await client.POST('/v1/auth/sign-out');
       // A session that already ended is as signed out as it gets.
       if (!result.response.ok && result.response.status !== 401) {
         throw new UnexpectedResponseError('Signing out', result.response.status);

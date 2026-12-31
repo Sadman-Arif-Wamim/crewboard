@@ -75,6 +75,15 @@ export function AgentIcon({ size = 16 }: IconProps) {
   );
 }
 
+export function PeopleIcon() {
+  return (
+    <Svg>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.9a3.5 3.5 0 0 1 0 6.2M18 14.3a6.5 6.5 0 0 1 3.5 5.7" />
+    </Svg>
+  );
+}
+
 export function ChevronDownIcon() {
   return (
     <Svg size={14} strokeWidth={2}>

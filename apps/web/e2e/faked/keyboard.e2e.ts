@@ -1,6 +1,7 @@
 import { addSavedPasskey, addVirtualAuthenticator } from '../support/authenticator.ts';
 import {
   aFakeApi,
+  aFakeMember,
   aFakePairing,
   aFakeProject,
   aFakeRunner,
@@ -45,6 +46,28 @@ test.describe('with the keyboard alone', () => {
     await tabTo(page, 'Sign out', { backwards: true });
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL('/sign-in');
+  });
+
+  test('removes a member', async ({ page }) => {
+    const ben = aFakeMember({ display_name: 'Ben Example' });
+    await aFakeApi(page, { signedIn: true, otherMembers: [ben] });
+    await page.goto('/members');
+    await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeFocused();
+    await expect(page.getByRole('row', { name: /Ben Example/ })).toBeVisible();
+    await tabTo(page, 'Remove… Ben Example');
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Remove member' });
+    await expect(dialog).toBeVisible();
+
+    // Escape changes nothing and gives focus back to the button.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Remove… Ben Example' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await tabTo(page, 'Remove member');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('status')).toHaveText('Removed Ben Example.');
+    await expect(page.getByRole('heading', { name: 'People in Example Org' })).toBeFocused();
   });
 
   test('creates a project', async ({ page }) => {

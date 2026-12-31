@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import {
   aFakeApi,
   aFakeEvent,
+  aFakeMember,
   aFakePairing,
   aFakeProject,
   aFakeRunner,
@@ -60,6 +61,37 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await aFakeApi(page, { signedIn: true, organizations: [example, demo] });
       await page.goto('/choose-organization');
       await expect(page.getByRole('heading', { name: 'Choose an organization' })).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+
+    test('the page of someone in no organization', async ({ page }) => {
+      await aFakeApi(page, { signedIn: true, organizations: [] });
+      await page.goto('/choose-organization');
+      await expect(
+        page.getByRole('heading', { name: 'You’re not in an organization' }),
+      ).toBeVisible();
+      await expectNoAxeViolations(page);
+    });
+
+    test('the members page and its dialogs', async ({ page }) => {
+      const ben = aFakeMember({ display_name: 'Ben Example', role: 'admin' });
+      await aFakeApi(page, {
+        signedIn: true,
+        otherMembers: [ben],
+        runners: [aFakeRunner({ name: 'laptop', approved_by: ben.id })],
+      });
+      await page.goto('/members');
+      await expect(page.getByRole('row', { name: /Ben Example/ })).toBeVisible();
+      await expectNoAxeViolations(page);
+
+      await page.getByRole('button', { name: 'Make member… Ben Example' }).click();
+      const role = page.getByRole('dialog', { name: 'Make member' });
+      await expect(role).toBeVisible();
+      await expectNoAxeViolations(page);
+      await role.getByRole('button', { name: 'Cancel' }).click();
+
+      await page.getByRole('button', { name: 'Remove… Ben Example' }).click();
+      await expect(page.getByRole('dialog', { name: 'Remove member' })).toContainText('laptop');
       await expectNoAxeViolations(page);
     });
 
