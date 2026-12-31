@@ -18,22 +18,23 @@ export function ChooseOrganizationPage() {
   const navigate = useNavigate();
   const signOut = useSignOut();
   const { organizations } = me;
-  // Signing out is a write, which acts for one of the person's organizations.
-  const anyOrganization = organizations[0];
+  const belongsNowhere = organizations.length === 0;
+  const title = belongsNowhere ? 'You’re not in an organization' : 'Choose an organization';
 
   return (
     <AuthLayout>
-      <title>crewboard · Choose an organization</title>
+      <title>{`crewboard · ${title}`}</title>
       <div className="signin-step">
         <div>
-          <StepHeading className="signin-title">Choose an organization</StepHeading>
+          <StepHeading className="signin-title">{title}</StepHeading>
           <p className="signin-lead">
-            Signed in as {me.user.display_name}. You can switch later from the sidebar.
+            Signed in as {me.user.display_name}.{' '}
+            {belongsNowhere
+              ? 'You left your last organization, or an admin removed you from it. Your account and passkeys still work.'
+              : 'You can switch later from the sidebar.'}
           </p>
         </div>
-        {organizations.length === 0 ? (
-          <p className="signin-lead">You don’t belong to any organization yet.</p>
-        ) : (
+        {belongsNowhere ? null : (
           <ul className="signin-organizations">
             {organizations.map((organization) => (
               <li key={organization.id}>
@@ -66,21 +67,19 @@ export function ChooseOrganizationPage() {
             Couldn’t sign out. Try again.
           </p>
         ) : null}
-        {anyOrganization === undefined ? null : (
-          <p className="signin-switch">
-            Not you?{' '}
-            <button
-              type="button"
-              className="control-link"
-              disabled={signOut.isPending}
-              onClick={() => {
-                signOut.mutate(anyOrganization.id);
-              }}
-            >
-              Sign out
-            </button>
-          </p>
-        )}
+        <p className="signin-switch">
+          {belongsNowhere ? null : 'Not you? '}
+          <button
+            type="button"
+            className="control-link"
+            disabled={signOut.isPending}
+            onClick={() => {
+              signOut.mutate();
+            }}
+          >
+            Sign out
+          </button>
+        </p>
       </div>
     </AuthLayout>
   );

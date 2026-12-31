@@ -7,7 +7,7 @@ export function useSignOut() {
   const { api, queryClient } = useRouteContext({ from: '__root__' });
   const navigate = useNavigate();
   return useMutation({
-    mutationFn: (organizationId: string) => api.signOut(organizationId),
+    mutationFn: () => api.signOut(),
     onSuccess: async () => {
       queryClient.setQueryData<MeResult>(meQueryKey, { kind: 'signed-out' });
       await navigate({ to: '/sign-in' });

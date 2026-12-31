@@ -37,6 +37,11 @@ export function canManageRunners(organization: Organization): boolean {
   return organization.role === 'admin';
 }
 
+/** Whether to offer changing roles and removing people; the server enforces it (ADR 0059). */
+export function canManageMembers(organization: Organization): boolean {
+  return organization.role === 'admin';
+}
+
 export function roleLabel(role: OrganizationRole): string {
   return roleLabels[role];
 }
