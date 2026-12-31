@@ -24,6 +24,7 @@ const events = createEventStore({ clock, ids, catalogue: testCatalogue });
 const scopedTables = [
   ['organizations', 'id'],
   ['memberships', 'org_id'],
+  ['former_members', 'org_id'],
   ['projects', 'org_id'],
   ['project_repositories', 'org_id'],
   ['project_imports', 'org_id'],
@@ -292,7 +293,7 @@ describe('row-level security for a signed-in person, before they choose an organ
   it('lets a person add no membership, not even their own', async () => {
     const insert = asPerson(
       ownerA,
-      "INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'owner')",
+      "INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, 'admin')",
       [orgB, ownerA],
     );
     await expect(insert).rejects.toMatchObject({ code: '42501' });

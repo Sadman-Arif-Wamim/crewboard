@@ -43,8 +43,53 @@ export async function aUser(owner: DatabasePool, ids: IdGenerator): Promise<User
   return id;
 }
 
+/** Makes `userId` a member of the organization, as a sign-up or an invitation would. */
+export async function aMembership(
+  owner: DatabasePool,
+  member: { readonly orgId: OrgId; readonly userId: UserId; readonly role: 'admin' | 'member' },
+): Promise<void> {
+  await owner.query('INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)', [
+    member.orgId,
+    member.userId,
+    member.role,
+  ]);
+}
+
+/** Many new people, all members of the organization, in one statement; answers their IDs in order. */
+export async function manyMembers(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  members: { readonly orgId: OrgId; readonly count: number },
+): Promise<readonly UserId[]> {
+  const userIds = Array.from({ length: members.count }, () => UserId.generate(ids));
+  await owner.query(
+    `WITH people AS (
+       INSERT INTO users (id, display_name) SELECT id, 'Example User' FROM unnest($2::uuid[]) AS id
+       RETURNING id
+     )
+     INSERT INTO memberships (org_id, user_id, role) SELECT $1, id, 'member' FROM people`,
+    [members.orgId, userIds],
+  );
+  return userIds.toSorted();
+}
+
+/** Someone who left the organization a while ago. */
+export async function aFormerMember(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  orgId: OrgId,
+): Promise<UserId> {
+  const userId = await aUser(owner, ids);
+  await owner.query(
+    `INSERT INTO former_members (org_id, user_id, display_name, left_at)
+     VALUES ($1, $2, 'Example Former Member', now())`,
+    [orgId, userId],
+  );
+  return userId;
+}
+
 /**
- * An organization with a member, a project with a failed import and two tickets, the first labelled and waiting for
+ * An organization with a member and someone who left, a project with a failed import and two tickets, the first labelled and waiting for
  * the other, an idempotency record, a paired runner holding a stage job of the first ticket, with one progress
  * entry, an artifact and a request for a review, a merge of the other ticket, a request to pair
  * another runner, a brief with a planner's job and its proposal, and an agent profile.
@@ -60,11 +105,8 @@ export async function aPopulatedOrganization(
   const orgId = await anOrganization(owner, ids);
   const userId = await aUser(owner, ids);
   const projectId = ProjectId.generate(ids);
-  await owner.query('INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)', [
-    orgId,
-    userId,
-    'admin',
-  ]);
+  await aMembership(owner, { orgId, userId, role: 'admin' });
+  await aFormerMember(owner, ids, orgId);
   await owner.query('INSERT INTO projects (id, org_id, key, name) VALUES ($1, $2, $3, $4)', [
     projectId,
     orgId,
