@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate, useRouteContext } from '@tanstack/react-router';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Ticket } from '../api.ts';
 import { statusLooks, ticketsQuery } from '../board.ts';
 import {
@@ -14,6 +14,7 @@ import {
   ticketQuery,
   type LinkedTicket,
   runsOf,
+  startsOnceWords,
 } from '../ticket-detail.ts';
 import { visibleText } from '../review.ts';
 import {
@@ -23,8 +24,11 @@ import {
   waitingRunRefetchMs,
   waitingWords,
 } from '../run-view.ts';
+import { ReadyDialog } from './ReadyDialog.tsx';
 import { ReviewSection } from './ReviewSection.tsx';
 import { Skeleton } from './Skeleton.tsx';
+import { TicketDialog } from './TicketDialog.tsx';
+import { TicketLabels } from './TicketLabels.tsx';
 import './TicketPanel.css';
 
 const workspace = getRouteApi('/_signed-in/_workspace');
@@ -62,6 +66,8 @@ function LinkedTicketItem({ linked }: { readonly linked: LinkedTicket }) {
       <Link
         to="/projects/$projectId/tickets/$ticketId"
         params={{ projectId, ticketId: linked.id }}
+        // The board's filter stays as it is.
+        search
         className="panel-link"
       >
         <span className="panel-link-key mono">{linked.ticket.key}</span>{' '}
@@ -229,11 +235,64 @@ function RunNow({ runId }: { readonly runId: string }) {
   );
 }
 
-function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
+/** What a draft can do next, and what a ticket that has not started waits for. */
+function BeforeWork({
+  ticket,
+  startsOnce,
+  onOpen,
+}: {
+  readonly ticket: Ticket;
+  readonly startsOnce: string | undefined;
+  readonly onOpen: (dialog: DraftDialog) => void;
+}) {
+  if (ticket.status === 'ready') {
+    return startsOnce === undefined ? null : (
+      <p className="panel-waits">It starts once {startsOnce}.</p>
+    );
+  }
+  if (ticket.status !== 'draft') {
+    return null;
+  }
+  return (
+    <div className="panel-draft">
+      <p>
+        No agent starts on this draft until you mark it Ready.
+        {startsOnce === undefined ? null : ` It then waits until ${startsOnce}.`}
+      </p>
+      <div className="panel-draft-actions">
+        <button
+          type="button"
+          className="panel-button"
+          onClick={() => {
+            onOpen('edit');
+          }}
+        >
+          Edit
+        </button>
+        <button
+          type="button"
+          className="panel-button panel-button-main"
+          onClick={() => {
+            onOpen('ready');
+          }}
+        >
+          Mark Ready
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function TicketDetail({
+  ticket,
+  boardTickets,
+  onOpen,
+}: {
+  readonly ticket: Ticket;
+  readonly boardTickets: readonly Ticket[];
+  readonly onOpen: (dialog: DraftDialog) => void;
+}) {
   const { organization } = workspace.useRouteContext();
-  const { api } = useRouteContext({ from: '__root__' });
-  const board = useQuery(ticketsQuery(api, organization.id, ticket.project_id));
-  const boardTickets = board.data ?? [];
   const dependents = dependentsOf(ticket.id, boardTickets).map((dependent) => ({
     id: dependent.id,
     ticket: dependent,
@@ -249,6 +308,11 @@ function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
           </span>
         </div>
         <PanelHeading key={ticket.id}>{ticket.title}</PanelHeading>
+        <BeforeWork
+          ticket={ticket}
+          startsOnce={startsOnceWords(ticket, boardTickets)}
+          onOpen={onOpen}
+        />
         {ticket.status === 'blocked' ? (
           <p className="panel-blocked">
             <strong>Blocked:</strong> {visibleText(ticket.reason)}
@@ -258,6 +322,19 @@ function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
           <p className="panel-none">No description.</p>
         ) : (
           <p className="panel-description">{ticket.description}</p>
+        )}
+        {ticket.acceptance_criteria.length === 0 ? null : (
+          <section className="panel-section" aria-labelledby="panel-criteria">
+            <h3 id="panel-criteria" className="panel-section-title">
+              Acceptance criteria
+            </h3>
+            <ol className="panel-criteria">
+              {ticket.acceptance_criteria.map((criterion, index) => (
+                // The same words may be there twice; the list only ever changes as a whole.
+                <li key={index}>{criterion}</li>
+              ))}
+            </ol>
+          </section>
         )}
         {ticket.status === 'in_progress' || ticket.status === 'in_qa' ? (
           <>
@@ -279,6 +356,12 @@ function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
       </div>
       <div className="panel-side">
         <Details ticket={ticket} />
+        <TicketLabels
+          key={ticket.id}
+          organizationId={organization.id}
+          ticket={ticket}
+          boardTickets={boardTickets}
+        />
         <section className="panel-section" aria-labelledby="panel-dependencies">
           <h3 id="panel-dependencies" className="panel-section-title">
             Dependencies
@@ -295,6 +378,9 @@ function TicketDetail({ ticket }: { readonly ticket: Ticket }) {
   );
 }
 
+/** The dialogs a draft's panel opens over itself. */
+type DraftDialog = 'edit' | 'ready';
+
 /**
  * A ticket's detail, in a modal panel over its project's board, at a URL of its own. Escape and
  * Close go back to the board, which returns focus to the ticket's card.
@@ -306,8 +392,12 @@ export function TicketPanel() {
   const navigate = useNavigate();
   const dialog = useRef<HTMLDialogElement>(null);
   const ticket = useQuery(ticketQuery(api, organization.id, projectId, ticketId));
+  const board = useQuery(ticketsQuery(api, organization.id, projectId));
+  const boardTickets = board.data ?? [];
+  const [open, setOpen] = useState<DraftDialog>();
 
-  useEffect(() => {
+  // Before the heading takes focus, which it can only do once the panel is open.
+  useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
     return () => {
@@ -317,42 +407,74 @@ export function TicketPanel() {
 
   const shown = ticket.data ?? undefined;
   const backToBoard = () => {
-    void navigate({ to: '/projects/$projectId', params: { projectId } });
+    void navigate({ to: '/projects/$projectId', params: { projectId }, search: true });
+  };
+
+  const closeDraftDialog = () => {
+    setOpen(undefined);
+    // The button that opened it is gone once the ticket is no draft: focus stays in the panel.
+    if (document.activeElement === null || document.activeElement === document.body) {
+      dialog.current?.querySelector<HTMLElement>('.panel-title')?.focus();
+    }
   };
 
   return (
-    <dialog
-      ref={dialog}
-      className="panel"
-      aria-labelledby="panel-heading"
-      onCancel={(event) => {
-        // Escape: go back through the router, which unmounts and closes the panel.
-        event.preventDefault();
-        backToBoard();
-      }}
-    >
-      <div className="panel-bar">
-        <span id="panel-heading" className="visually-hidden">
-          {shown === undefined ? 'Ticket' : `${shown.key} ${shown.title}`}
-        </span>
-        <span className="panel-bar-label mono">{shown?.key ?? 'Ticket'}</span>
-        <button type="button" className="panel-button" onClick={backToBoard}>
-          Close
-        </button>
-      </div>
-      <div className="panel-body">
-        {ticket.isPending ? (
-          <Skeleton label="Loading ticket…" />
-        ) : ticket.isError ? (
-          <p className="panel-none" role="alert">
-            The ticket couldn’t be loaded. Close the panel and try again.
-          </p>
-        ) : ticket.data === null ? (
-          <PanelHeading key={`missing-${ticketId}`}>This ticket doesn’t exist</PanelHeading>
-        ) : (
-          <TicketDetail ticket={ticket.data} />
-        )}
-      </div>
-    </dialog>
+    <>
+      <dialog
+        ref={dialog}
+        className="panel"
+        aria-labelledby="panel-heading"
+        onCancel={(event) => {
+          // Escape: go back through the router, which unmounts and closes the panel.
+          event.preventDefault();
+          backToBoard();
+        }}
+      >
+        <div className="panel-bar">
+          <span id="panel-heading" className="visually-hidden">
+            {shown === undefined ? 'Ticket' : `${shown.key} ${shown.title}`}
+          </span>
+          <span className="panel-bar-label mono">{shown?.key ?? 'Ticket'}</span>
+          <button type="button" className="panel-button" onClick={backToBoard}>
+            Close
+          </button>
+        </div>
+        <div className="panel-body">
+          {ticket.isPending ? (
+            <Skeleton label="Loading ticket…" />
+          ) : ticket.isError ? (
+            <p className="panel-none" role="alert">
+              The ticket couldn’t be loaded. Close the panel and try again.
+            </p>
+          ) : ticket.data === null ? (
+            <PanelHeading key={`missing-${ticketId}`}>This ticket doesn’t exist</PanelHeading>
+          ) : (
+            <TicketDetail ticket={ticket.data} boardTickets={boardTickets} onOpen={setOpen} />
+          )}
+        </div>
+      </dialog>
+      {/* Beside the panel, not in it: React would tell the panel of their close and cancel too. */}
+      {shown === undefined ? null : (
+        <>
+          <TicketDialog
+            key={`edit-${shown.id}`}
+            organizationId={organization.id}
+            projectId={projectId}
+            ticket={shown}
+            isOpen={open === 'edit'}
+            onClose={closeDraftDialog}
+            onSaved={closeDraftDialog}
+          />
+          <ReadyDialog
+            key={`ready-${shown.id}`}
+            organizationId={organization.id}
+            ticket={shown}
+            startsOnce={startsOnceWords(shown, boardTickets)}
+            isOpen={open === 'ready'}
+            onClose={closeDraftDialog}
+          />
+        </>
+      )}
+    </>
   );
 }
