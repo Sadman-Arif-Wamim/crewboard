@@ -194,7 +194,7 @@ describe('claiming', () => {
       oldest,
       signal,
     );
-    expect(stored).toMatchObject({ contractVersion: 2 });
+    expect(stored).toMatchObject({ contractVersion: 3 });
     const [event] = await eventsOf(org.orgId);
     expect(event).toMatchObject({
       type: 'stage_job.claimed',
@@ -383,7 +383,7 @@ describe('claiming by role and engine', () => {
     expect(await claim(org.orgId, org.alice)).toEqual({ kind: 'none' });
     expect(await claim(org.orgId, org.bob, bothEngines)).toMatchObject({
       engine: 'alt-sim',
-      job: { id: build, role: 'builder', engine: 'alt-sim', contractVersion: 2 },
+      job: { id: build, role: 'builder', engine: 'alt-sim', contractVersion: 3 },
     });
     expect((await eventsOf(org.orgId)).at(-1)).toMatchObject({
       type: 'stage_job.claimed',
@@ -603,6 +603,9 @@ describe('createStageJobReader', () => {
     const { orgId, aJob } = await anOrganizationWithRunners();
     const other = await anOrganizationWithRunners();
     const jobId = await aJob();
+    await postgres.owner.query('UPDATE tickets SET acceptance_criteria = $2 WHERE org_id = $1', [
+      ...[orgId, ['It answers, with 200']],
+    ]);
     const reader = createStageJobReader({ pool: postgres.app });
 
     expect(await reader.findJobWithTicket(orgId, jobId, AbortSignal.timeout(10_000))).toMatchObject(
@@ -610,7 +613,7 @@ describe('createStageJobReader', () => {
         job: { id: jobId, status: 'queued' },
         ticket: {
           ...{ key: 'EXAMPLE-1', title: 'Add a health endpoint', description: '' },
-          ...{ lane: 'backend', notes: null },
+          ...{ acceptanceCriteria: ['It answers, with 200'], lane: 'backend', notes: null },
         },
       },
     );
