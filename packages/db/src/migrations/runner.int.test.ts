@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { systemIdGenerator as ids } from '@crewboard/kernel/system';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { anOrganization, aReadyProject, aTicket } from '../test-support/seed.ts';
+import { anOrganization, aReadyProject, aTicket, aUser } from '../test-support/seed.ts';
 import {
   startMigratedPostgres,
   startupTimeoutMs,
@@ -73,6 +73,8 @@ function fileNameOf(migration: Migration): string {
 const dropVersion = 4;
 /** The migration that numbers tickets. */
 const ticketNumbersVersion = 39;
+/** The contract migration that makes owners admins. */
+const dropOwnerVersion = 44;
 const orgId = '00000000-0000-4000-8000-000000000001';
 const principalId = '00000000-0000-4000-8000-000000000002';
 
@@ -97,6 +99,7 @@ describe('migrate against Postgres', () => {
       'agent_profiles',
       'briefs',
       'events',
+      'former_members',
       'idempotency_records',
       'memberships',
       'org_event_heads',
@@ -299,6 +302,72 @@ describe('migrate against Postgres', () => {
     }
     const found = await pool.query('SELECT number FROM tickets');
     expect(found.rows).toEqual([{ number: 1 }]);
+  });
+
+  it('makes owners admins, then refuses the role', async () => {
+    const pool = await postgres.createDatabase('drop_owner');
+    const withOwners = await aMigrationsFolder(
+      Object.fromEntries(
+        migrations
+          .filter((migration) => migration.version < dropOwnerVersion)
+          .map((migration) => [fileNameOf(migration), migration.sql]),
+      ),
+    );
+    expect((await migrate({ pool, signal: signal(), directory: withOwners })).ok).toBe(true);
+    const org = await anOrganization(pool, ids);
+    // Raw SQL, since a test of the constraint: no builder writes the role sign-up once stored.
+    const add = (userId: string, role: string) =>
+      pool.query('INSERT INTO memberships (org_id, user_id, role) VALUES ($1, $2, $3)', [
+        org,
+        userId,
+        role,
+      ]);
+    const [owner, member] = [await aUser(pool, ids), await aUser(pool, ids)];
+    await add(owner, 'owner');
+    await add(member, 'member');
+
+    expect(await migrate({ pool, signal: signal() })).toMatchObject({ ok: true });
+
+    const roles = await pool.query<{ user_id: string; role: string }>(
+      'SELECT user_id, role FROM memberships WHERE org_id = $1',
+      [org],
+    );
+    expect(new Map(roles.rows.map((row) => [row.user_id, row.role]))).toEqual(
+      new Map([
+        [owner, 'admin'],
+        [member, 'member'],
+      ]),
+    );
+    await expect(add(await aUser(pool, ids), 'owner')).rejects.toMatchObject({
+      constraint: 'memberships_role_check',
+    });
+  });
+
+  it('refuses to make owners admins as a role that row-level security hides them from', async () => {
+    const pool = await postgres.createDatabase('drop_owner_hidden');
+    const withOwners = await aMigrationsFolder(
+      Object.fromEntries(
+        migrations
+          .filter((migration) => migration.version < dropOwnerVersion)
+          .map((migration) => [fileNameOf(migration), migration.sql]),
+      ),
+    );
+    expect((await migrate({ pool, signal: signal(), directory: withOwners })).ok).toBe(true);
+    const dropOwner = migrations.find((migration) => migration.version === dropOwnerVersion);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('CREATE ROLE example_table_owner NOSUPERUSER NOBYPASSRLS');
+      await client.query('GRANT CREATE, USAGE ON SCHEMA public TO example_table_owner');
+      await client.query('ALTER TABLE memberships OWNER TO example_table_owner');
+      await client.query('SET LOCAL ROLE example_table_owner');
+      await expect(client.query(dropOwner?.sql ?? '')).rejects.toThrow(
+        /bypasses row-level security/,
+      );
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   });
 
   it('refuses invalid migration files before connecting', async () => {
