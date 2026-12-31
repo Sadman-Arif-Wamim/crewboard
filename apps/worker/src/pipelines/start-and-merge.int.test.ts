@@ -4,13 +4,15 @@
 // commits to the project's repository and completes them through the use cases its routes call.
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { claimNextJob, completeJob } from '@crewboard/app';
+import { claimNextJob, completeJob, createTicket, markTicketReady } from '@crewboard/app';
 import { createInMemoryRunBranches } from '@crewboard/app/testing';
 import {
   createEventStore,
   deliverOutboxBatch,
+  draftStoreIn,
   outboxBacklog,
   stageJobStoreIn,
+  ticketStoreIn,
   withOrgTransaction,
   type OrgTransaction,
 } from '@crewboard/db';
@@ -172,6 +174,35 @@ async function aProject() {
     }
     return ticketId;
   };
+  /** A ticket a person writes and marks ready themselves, through the server's use cases. */
+  const addByHand = async (...blockerIds: readonly TicketId[]): Promise<TicketId> => {
+    await db.owner.query(
+      `INSERT INTO project_repositories (project_id, org_id, initial_commit, ready_at)
+       VALUES ($1, $2, $3, now()) ON CONFLICT DO NOTHING`,
+      [projectId, orgId, await repository.run('rev-parse', 'main')],
+    );
+    const created = parsed(
+      await inOrg((transaction) =>
+        createTicket(
+          { clock, ids, tracer, store: ticketStoreIn(transaction, eventStore) },
+          {
+            ...{ projectId, createdBy: userId, title: 'Add a greeting', description: '' },
+            ...{ lane: 'backend', blockerIds, acceptanceCriteria: ['It greets'], traceId },
+          },
+        ),
+      ),
+    );
+    const { id: ticketId, revision } = created.ticket;
+    parsed(
+      await inOrg((transaction) =>
+        markTicketReady(
+          { clock, ids, tracer, store: draftStoreIn(transaction, eventStore) },
+          { projectId, ticketId, expectedRevision: revision, readiedBy: userId, traceId },
+        ),
+      ),
+    );
+    return ticketId;
+  };
   /** Records that the ticket became ready, as approving its plan will. */
   const announce = (ticketId: TicketId) =>
     inOrg(async (transaction) => {
@@ -249,8 +280,8 @@ async function aProject() {
   const mergesOnMain = () =>
     repository.run('rev-list', '--count', '--first-parent', '--merges', 'main');
   return {
-    ...{ orgId, repository, inOrg, addTicket, announce, status, statusBecomes, claim, build },
-    ...{ approve, mergeOf, notesOf, mergesOnMain },
+    ...{ orgId, repository, inOrg, addTicket, addByHand, announce, status, statusBecomes },
+    ...{ claim, build, approve, mergeOf, notesOf, mergesOnMain },
   };
 }
 
@@ -317,6 +348,25 @@ describe('starting and merging tickets', () => {
     expect(await project.repository.run('ls-tree', '--name-only', 'main')).toBe(
       '0.txt\n1.txt\n2.txt',
     );
+  }, 120_000);
+
+  it('starts tickets a person wrote as it does planned ones, one after its blocker', async () => {
+    const project = await aProject();
+
+    await whileDispatching(async () => {
+      const first = await project.addByHand();
+      const second = await project.addByHand(first);
+      const job = await project.claim();
+      expect(ticketIdOf(job)).toBe(first);
+      expect(await project.status(second)).toBe('Ready');
+      await expect(runOf(second)).rejects.toBeInstanceOf(WorkflowNotFoundError);
+      await project.approve(first, await project.build(job, { '0.txt': 'done\n' }));
+      await project.statusBecomes(first, 'Done');
+      const next = await project.claim();
+      expect(ticketIdOf(next)).toBe(second);
+      expect(next.baseCommit).toBe(await project.mergeOf(first));
+      await client.workflow.getHandle(second).terminate('test finished');
+    });
   }, 120_000);
 
   it('sends a conflict back to build on the current main, then merges the new work', async () => {
