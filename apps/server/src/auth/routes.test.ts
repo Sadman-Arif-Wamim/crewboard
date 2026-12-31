@@ -24,6 +24,7 @@ import {
 import { inMemoryIdempotentWrites } from '../test-support/writes.ts';
 import { sessionCookieName } from './cookies.ts';
 import {
+  unavailableAuthDeps,
   unavailableFeedDeps,
   unavailableProjectDeps,
   unavailableRunnerDeps,
@@ -51,6 +52,7 @@ beforeEach(async () => {
         ids: createSeededIdGenerator(clock, random),
         identityStore: store,
         signedInStoreIn: () => store,
+        members: unavailableAuthDeps().members,
         idempotentWrites: inMemoryIdempotentWrites(),
         traceId: () => '0af7651916cd43dd8448eb211c80319c',
         tracer: createRecordingTracer(),
@@ -548,11 +550,30 @@ describe('signing out', () => {
     expect((await send('GET', '/v1/me', { cookie })).statusCode).toBe(401);
   });
 
+  it('works for someone in no organization, with no key', async () => {
+    const { cookie } = await signUp(aSoftwareAuthenticator());
+    store.state.memberships.clear();
+    expect((await send('GET', '/v1/me', { cookie })).json()).toMatchObject({ organizations: [] });
+    const response = await server.inject({
+      method: 'POST',
+      url: '/v1/auth/sign-out',
+      headers: { origin: testOrigin, cookie: `${sessionCookieName}=${cookie}` },
+    });
+    expect(response.statusCode).toBe(204);
+    expect((await send('GET', '/v1/me', { cookie })).statusCode).toBe(401);
+  });
+
+  it('answers 401 when the session is over already', async () => {
+    const { cookie } = await signUp(aSoftwareAuthenticator());
+    await send('POST', '/v1/auth/sign-out', { cookie });
+    expect((await send('POST', '/v1/auth/sign-out', { cookie })).statusCode).toBe(401);
+  });
+
   it('leaves the person’s other sessions signed in', async () => {
     const authenticator = aSoftwareAuthenticator();
-    const { cookie, organization } = await signUp(authenticator);
+    const { cookie } = await signUp(authenticator);
     const other = sessionCookieOf(await signIn(authenticator));
-    await send('POST', '/v1/auth/sign-out', { cookie, orgId: organization.id });
+    await send('POST', '/v1/auth/sign-out', { cookie });
     expect((await send('GET', '/v1/me', { cookie: other })).statusCode).toBe(200);
   });
 });

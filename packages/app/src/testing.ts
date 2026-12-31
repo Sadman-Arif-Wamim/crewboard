@@ -232,13 +232,13 @@ export function createInMemoryIdentityStore(): InMemoryIdentityStore {
       }
       return Promise.resolve();
     },
-    revokeSession: (token, atEpochMs) => {
-      const stored = state.sessions.get(hexOf(token));
-      if (stored !== undefined && stored.revokedAtEpochMs === null) {
-        state.sessions.set(hexOf(token), { ...stored, revokedAtEpochMs: atEpochMs });
-      }
-      return Promise.resolve();
-    },
+    revokeSession: (token, atEpochMs, signal) =>
+      unlessAborted(signal, () => {
+        const stored = state.sessions.get(hexOf(token));
+        if (stored !== undefined && stored.revokedAtEpochMs === null) {
+          state.sessions.set(hexOf(token), { ...stored, revokedAtEpochMs: atEpochMs });
+        }
+      }),
   };
 }
 /** Projects in memory, with every organization's events numbered from 1, as the event log does. */
@@ -836,6 +836,11 @@ export {
   createInMemoryAgentProfiles,
   type InMemoryAgentProfiles,
 } from './agent-profiles/test-support.ts';
+export {
+  createInMemoryMembers,
+  exampleJoinedAtEpochMs,
+  type InMemoryMembers,
+} from './identity/member-test-support.ts';
 export { createInMemoryBriefs, type InMemoryBriefs } from './plans/test-support.ts';
 export { createInMemoryPipelines, type InMemoryPipelines } from './pipelines/test-support.ts';
 export { exampleTicketKey } from './tickets/test-support.ts';

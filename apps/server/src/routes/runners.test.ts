@@ -383,6 +383,7 @@ describe('runners', () => {
           ...{ engines: ['sim'], downloads_dependencies: null, problem: null },
           last_seen_at: at(0),
           paired_at: at(0),
+          approved_by: member.userId,
         },
       ],
       next_cursor: null,

@@ -27,6 +27,7 @@ import { registerBriefRoutes } from './routes/briefs.ts';
 import { registerExportRoutes } from './routes/exports.ts';
 import { registerHealthRoutes, type HealthDeps } from './routes/health.ts';
 import { registerImportRoutes } from './routes/imports.ts';
+import { registerMemberRoutes } from './routes/members.ts';
 import { registerProjectRoutes, type ProjectDeps } from './routes/projects.ts';
 import { registerReviewRoutes } from './routes/reviews.ts';
 import { registerRunnerRoutes, type RunnerDeps } from './routes/runners.ts';
@@ -149,6 +150,7 @@ export async function buildServer(
     tracer: deps.auth.tracer,
     traceId: deps.auth.traceId,
   };
+  registerMemberRoutes(app, { ...deps.auth.members, ...routeDeps });
   registerProjectRoutes(app, { ...deps.projects, ...routeDeps });
   registerProjectSummaryRoute(app, {
     ...routeDeps,

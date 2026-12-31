@@ -19,7 +19,7 @@ import {
 import type { IdempotentWrites, OrgTransaction } from '@crewboard/db';
 import type { Passkey } from '@crewboard/domain';
 import { ChallengeId, PasskeyId, map } from '@crewboard/kernel';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { WebAuthnConfig } from '../config.ts';
@@ -29,7 +29,9 @@ import { resultResponse, writeRoute, type WriteDeps } from '../http/idempotency.
 import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import { signedInUserOf } from '../http/request-context.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
-import { clearSessionCookie, sessionTokenOf, setSessionCookie } from './cookies.ts';
+import type { MemberDeps } from '../routes/members.ts';
+import { clearSessionCookie, setSessionCookie } from './cookies.ts';
+import { personRoute } from './person-route.ts';
 import { preAuthRoute } from './pre-auth-route.ts';
 import {
   authenticationResponseSchema,
@@ -48,6 +50,8 @@ export interface AuthDeps extends CoreDeps {
   readonly identityStore: IdentityStore;
   /** Identity storage inside a write route's transaction, which also records its idempotency key. */
   readonly signedInStoreIn: (transaction: OrgTransaction) => SignedInStore;
+  /** Who is in each organization (routes/members.ts). */
+  readonly members: MemberDeps;
   readonly idempotentWrites: IdempotentWrites;
   /** The W3C trace ID of the current request, recorded on the events sign-up appends. */
   readonly traceId: () => string;
@@ -97,15 +101,6 @@ export function registerAuthRoutes(
     requestContextOf: resolvers.requestContextOf,
     idempotentWrites: deps.idempotentWrites,
   };
-
-  // A replayed sign-out never reaches here: its session is revoked, so it is refused first.
-  const signedOut = new WeakSet<FastifyRequest>();
-  app.addHook('onSend', async (request, reply, payload) => {
-    if (signedOut.has(request)) {
-      clearSessionCookie(reply);
-    }
-    return payload;
-  });
 
   preAuthRoute(app, {
     route: 'POST /v1/auth/sign-up/options',
@@ -238,23 +233,21 @@ export function registerAuthRoutes(
     },
   });
 
-  writeRoute(app, writeDeps, {
-    method: 'POST',
-    url: '/v1/auth/sign-out',
+  personRoute(app, resolvers.sessionOf, {
+    route: 'POST /v1/auth/sign-out',
     summary: 'Signs out: revokes the session and clears its cookie',
+    description:
+      'Acts for no organization, so someone who belongs to none can sign out too. A second request finds nobody signed in and answers 401, which a client may take as signed out.',
     tags,
     response: { 204: z.null().describe('Signed out') },
-    handler: async ({ request, transaction }) => {
-      const token = sessionTokenOf(request);
-      if (token === undefined) {
-        throw new Error('A signed-in request has no session token.');
-      }
+    handler: async ({ request, reply, token }) => {
       await signOut(
-        { clock: deps.clock, store: deps.signedInStoreIn(transaction), tracer: deps.tracer },
+        { clock: deps.clock, store: deps.identityStore, tracer: deps.tracer },
         token,
+        requestSignalOf(request),
       );
-      signedOut.add(request);
-      return { status: 204 };
+      clearSessionCookie(reply);
+      return reply.code(204).send();
     },
   });
 
