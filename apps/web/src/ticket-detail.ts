@@ -1,5 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import type { Api, Ticket, TicketEvent } from './api.ts';
+import type { NameOf } from './people.ts';
 
 export function ticketQuery(api: Api, organizationId: string, projectId: string, ticketId: string) {
   return queryOptions({
@@ -42,11 +43,8 @@ export function dependentsOf(ticketId: string, tickets: readonly Ticket[]): read
   return tickets.filter((candidate) => candidate.blocker_ids.includes(ticketId));
 }
 
-/**
- * Who caused an event, as the history names them. Events hold IDs only, and the board can't
- * look up other people's names yet, so it names only you.
- */
-export function actorName(actor: TicketEvent['actor'], myUserId: string): string {
+/** Who caused an event, as the history names them. Events hold IDs only; `nameOf` knows people. */
+export function actorName(actor: TicketEvent['actor'], nameOf: NameOf): string {
   if (actor.kind === 'system') {
     return actor.component;
   }
@@ -56,7 +54,7 @@ export function actorName(actor: TicketEvent['actor'], myUserId: string): string
   if (actor.kind === 'agent') {
     return 'An agent';
   }
-  return actor.user_id === myUserId ? 'You' : 'Another member';
+  return nameOf(actor.user_id);
 }
 
 /** The names of an edited ticket's fields, as the event has them, in words. */
@@ -121,12 +119,17 @@ function toolOf(event: TicketEvent): string {
 
 /**
  * What an event did, in words, by its stored type. Blockers are named by their keys and titles
- * when the board has them. A type this version doesn't know is shown by its name.
+ * when the board has them. A type this page doesn't know is shown by its name; an event the server
+ * doesn't know, by nothing but that it happened (ADR 0059).
  */
 export function eventWords(
   event: TicketEvent,
   ticketOf: (ticketId: string) => Pick<Ticket, 'key' | 'title'> | undefined,
 ) {
+  // Left out for an event the server knows, and by servers of the release before.
+  if (event.is_known === false) {
+    return 'Something happened that this version can’t show';
+  }
   const blockerId = event.payload['blocker_id'];
   const blocker = typeof blockerId === 'string' ? nameWords(ticketOf(blockerId)) : 'a ticket';
   switch (event.type) {

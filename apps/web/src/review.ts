@@ -3,6 +3,7 @@
 // never as HTML. Characters that would hide or reorder what a person reads are shown by name.
 import { queryOptions } from '@tanstack/react-query';
 import type { Api, Review, ReviewPlace } from './api.ts';
+import type { NameOf } from './people.ts';
 
 export function ticketReviewQueryKey(organizationId: string, projectId: string, ticketId: string) {
   return ['ticket-review', organizationId, projectId, ticketId] as const;
@@ -94,14 +95,14 @@ export function patchLines(patch: string): readonly PatchLine[] {
 }
 
 /** What a review's state means for the person looking at it, in words. */
-export function reviewStateWords(review: Review, myUserId: string): string {
+export function reviewStateWords(review: Review, nameOf: NameOf): string {
   switch (review.status) {
     case 'open':
       return 'Waiting for a person to review this change.';
     case 'closed':
       return 'This review closed without a decision.';
     case 'decided': {
-      const who = review.decision?.decided_by === myUserId ? 'You' : 'Another member';
+      const who = nameOf(review.decision?.decided_by ?? '');
       return review.decision?.kind === 'approved'
         ? `${who} approved this change.`
         : `${who} asked for changes.`;

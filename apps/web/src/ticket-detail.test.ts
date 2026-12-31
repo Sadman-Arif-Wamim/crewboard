@@ -96,12 +96,23 @@ describe('dependentsOf', () => {
 });
 
 describe('actorName', () => {
-  it('names you, another member, a part of crewboard, a runner and an agent', () => {
-    expect(actorName({ kind: 'user', user_id: me }, me)).toBe('You');
-    expect(actorName({ kind: 'user', user_id: 'user-other' }, me)).toBe('Another member');
-    expect(actorName({ kind: 'system', component: 'scheduler' }, me)).toBe('scheduler');
-    expect(actorName({ kind: 'runner', runner_id: 'runner-1' }, me)).toBe('A runner');
-    expect(actorName({ kind: 'agent', run_id: 'run-1' }, me)).toBe('An agent');
+  const nameOf = (id: string) => (id === me ? 'You' : 'Ben Example');
+
+  it('names people, a part of crewboard, a runner and an agent', () => {
+    expect(actorName({ kind: 'user', user_id: me }, nameOf)).toBe('You');
+    expect(actorName({ kind: 'user', user_id: 'user-other' }, nameOf)).toBe('Ben Example');
+    expect(actorName({ kind: 'system', component: 'scheduler' }, nameOf)).toBe('scheduler');
+    expect(actorName({ kind: 'runner', runner_id: 'runner-1' }, nameOf)).toBe('A runner');
+    expect(actorName({ kind: 'agent', run_id: 'run-1' }, nameOf)).toBe('An agent');
+  });
+});
+
+describe('eventWords for an event of a newer release', () => {
+  it('says only that something happened, whatever its type', () => {
+    const event = { ...anEvent('ticket.of_a_newer_release'), is_known: false as const };
+    expect(eventWords(event, () => undefined)).toBe(
+      'Something happened that this version can’t show',
+    );
   });
 });
 

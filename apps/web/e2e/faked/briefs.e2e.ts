@@ -149,6 +149,8 @@ test.describe('briefs and their plans', () => {
     await expect(
       page.getByText('Rejected because: Split the page from the endpoint.'),
     ).toBeVisible();
+    await expect(page.getByText(/^Submitted by you ·/)).toBeVisible();
+    await expect(page.getByText(/^Rejected by you ·/)).toBeVisible();
     expect(decisionsOf(api).map((sent) => sent.body)).toEqual([
       { proposal_id: 'proposal-1', reason: 'Split the page from the endpoint.' },
     ]);
