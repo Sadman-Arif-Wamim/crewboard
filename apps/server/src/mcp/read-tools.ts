@@ -24,6 +24,9 @@ const ticketOutput = z.object({
   key: keyField,
   title: z.string(),
   description: z.string(),
+  acceptance_criteria: z
+    .array(z.string())
+    .describe('What must be true of the finished work. Empty when the ticket names none.'),
   lane: z.string(),
   status: z.string(),
   waits_for: z.array(z.string()).describe('IDs of the tickets it waits for.'),
@@ -73,7 +76,8 @@ export function registerReadTools(
       'get_ticket',
       {
         title: 'Get the ticket',
-        description: 'Reads the ticket you are working on: what it asks for, its lane and status.',
+        description:
+          'Reads the ticket you are working on: what it asks for, its acceptance criteria, its lane and status.',
         inputSchema: readInput,
         outputSchema: ticketOutput,
         annotations: { readOnlyHint: true },
@@ -89,6 +93,7 @@ export function registerReadTools(
             key: ticket.key,
             title: ticket.title,
             description: ticket.description,
+            acceptance_criteria: [...ticket.acceptanceCriteria],
             lane: ticket.lane,
             status: apiTicketStatus[ticket.status],
             waits_for: [...blockerIds],

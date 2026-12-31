@@ -40,6 +40,7 @@ export const exampleJobTicket: JobTicket = {
   key: exampleTicketKey(),
   title: parsedOrThrow(parseTicketTitle('Add a greeting')),
   description: parsedOrThrow(parseTicketDescription('script: add-greeting')),
+  acceptanceCriteria: [],
   lane: parsedOrThrow(parseLane('backend')),
   notes: null,
 };

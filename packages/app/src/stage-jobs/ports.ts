@@ -1,4 +1,5 @@
 import type {
+  AcceptanceCriterion,
   AbandonedStageJob,
   AgentProfile,
   AgentRole,
@@ -30,6 +31,8 @@ export interface JobTicket {
   readonly key: TicketKey;
   readonly title: TicketTitle;
   readonly description: TicketDescription;
+  /** The runner reads them as the end of the description (ADR 0058). */
+  readonly acceptanceCriteria: readonly AcceptanceCriterion[];
   readonly lane: Lane;
   /** What was said when the work was sent back, and why the last attempt at this build failed. */
   readonly notes: string | null;
