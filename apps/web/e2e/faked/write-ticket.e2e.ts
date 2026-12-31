@@ -94,7 +94,9 @@ test.describe('writing a ticket', () => {
     await page.getByRole('button', { name: 'New ticket' }).click();
     const dialog = newTicket(page);
     await dialog.getByLabel('Title').fill('Greet people');
-    // The first attempt gets no answer, so the board can't know whether it arrived.
+    // The first call gets no answer, so the board can't know whether it arrived. The SDK makes three
+    // attempts at each call before it gives up.
+    const attemptsPerCall = 3;
     const keys: (string | undefined)[] = [];
     await page.route(
       (url) => url.pathname === ticketsPath,
@@ -105,7 +107,7 @@ test.describe('writing a ticket', () => {
           return;
         }
         keys.push(request.headers()['idempotency-key']);
-        await (keys.length === 1 ? route.abort() : route.fallback());
+        await (keys.length <= attemptsPerCall ? route.abort() : route.fallback());
       },
     );
     await dialog.getByRole('button', { name: 'Create draft' }).click();
@@ -113,6 +115,7 @@ test.describe('writing a ticket', () => {
     await expect(dialog.getByLabel('Title')).toHaveValue('Greet people');
     await dialog.getByRole('button', { name: 'Create draft' }).click();
     await expect(dialog).toBeHidden();
+    expect(keys).toHaveLength(attemptsPerCall + 1);
     expect(new Set(keys).size).toBe(1);
     expect(api.state.tickets).toHaveLength(1);
   });
