@@ -9,7 +9,7 @@ import {
 } from '@crewboard/kernel/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore } from '../events/event-store.ts';
-import { aPopulatedOrganization } from '../test-support/seed.ts';
+import { aPopulatedOrganization, aTicketIn } from '../test-support/seed.ts';
 import {
   startMigratedPostgres,
   startupTimeoutMs,
@@ -129,7 +129,11 @@ describe('blockerStoreIn', () => {
     const project = await aProjectWith(2);
     const [a, b] = [ticketOf(project, 0), ticketOf(project, 1)];
     const added = await change('add', project, a, b);
-    expect(added).toMatchObject({ ok: true, value: { blockerIds: [b] } });
+    // The edit dialog somebody has open was read before this, so it is out of date.
+    expect(added).toMatchObject({
+      ok: true,
+      value: { ticket: { revision: 2 }, blockerIds: [b], labels: [] },
+    });
     const payload = {
       org_id: project.orgId,
       project_id: project.projectId,
@@ -147,6 +151,20 @@ describe('blockerStoreIn', () => {
     expect(await seenIn(project)).toMatchObject({
       edges: [],
       events: [{ type: 'ticket.blocker_added' }, { type: 'ticket.blocker_removed', payload }],
+    });
+  });
+
+  it('frees a ticket that is no draft any more, whose revision stays', async () => {
+    const project = await aProjectWith(1);
+    const ready = await aTicketIn(postgres.owner, ids, { ...project, status: 'Ready' });
+    const blocker = ticketOf(project, 0);
+    expect(await change('add', project, ready, blocker)).toMatchObject({
+      ok: true,
+      value: { ticket: { status: 'Ready', revision: 1 }, blockerIds: [blocker] },
+    });
+    expect(await change('remove', project, ready, blocker)).toMatchObject({
+      ok: true,
+      value: { ticket: { status: 'Ready', revision: 1 }, blockerIds: [] },
     });
   });
 

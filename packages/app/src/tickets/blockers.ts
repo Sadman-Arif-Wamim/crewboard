@@ -6,6 +6,7 @@ import {
   type BlockerChange,
   type BlockerDecision,
   type CycleDetected,
+  type LabelName,
   type SelfDependency,
   type Ticket,
   type TicketGraph,
@@ -51,6 +52,7 @@ export interface ChangedBlockers {
   readonly ticket: Ticket;
   /** In id order. */
   readonly blockerIds: readonly TicketId[];
+  readonly labels: readonly LabelName[];
   /** The seq of the change's event, or the organization's latest when nothing changed. */
   readonly eventSeq: number;
 }
@@ -90,12 +92,14 @@ async function changeBlockers<Event, Refusal>(
   if (!decision.ok) {
     return decision;
   }
-  const eventSeq =
+  const { eventSeq, draftRevision } =
     decision.value.kind === 'changed'
-      ? (await record(decision.value.event)).eventSeq
-      : await deps.store.latestEventSeq();
+      ? await record(decision.value.event)
+      : { eventSeq: await deps.store.latestEventSeq(), draftRevision: undefined };
   const blockerIds = [...blockersOf(decision.value.graph, ticketId)].toSorted();
-  return ok({ ticket, blockerIds, eventSeq });
+  const labels = locked.value.labels.get(ticketId) ?? [];
+  const revision = draftRevision ?? ticket.revision;
+  return ok({ ticket: { ...ticket, revision }, blockerIds, labels, eventSeq });
 }
 
 /**

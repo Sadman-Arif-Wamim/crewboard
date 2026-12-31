@@ -528,11 +528,49 @@ export type {
   UnknownLane,
 } from './ticket/errors.ts';
 export {
+  descriptionForAgent,
+  maxAcceptanceCriteria,
+  maxAcceptanceCriterionLength,
+  parseAcceptanceCriteria,
+  type AcceptanceCriterion,
+  type InvalidAcceptanceCriteria,
+} from './ticket/acceptance-criteria.ts';
+export {
   commitSubject,
   maxCommitSubjectLength,
   runTrailer,
   ticketTrailer,
 } from './ticket/commit-subject.ts';
+export {
+  editDraft,
+  editedFields,
+  markDraftReady,
+  ticketEdited,
+  type DraftEdit,
+  type DraftEditDecision,
+  type EditDraftRefusal,
+  type EditedField,
+  type TicketChanged,
+  type TicketEdited,
+  type TicketNotDraft,
+} from './ticket/draft.ts';
+export {
+  decideAddLabel,
+  decideNewLabels,
+  decideRemoveLabel,
+  labelKey,
+  maxLabelLength,
+  maxLabelsPerProject,
+  maxLabelsPerTicket,
+  parseLabelName,
+  sortedLabels,
+  type InvalidLabel,
+  type LabelKey,
+  type LabelLimitReached,
+  type LabelName,
+  type LabelsInUse,
+} from './ticket/labels.ts';
+export type { InvalidTicketText, TicketText } from './ticket/ticket-text.ts';
 export type { NewDraftTicket, NewReadyTicket } from './ticket/new-ticket.ts';
 export { isTicketKey, ticketKey, type TicketKey } from './ticket/ticket-key.ts';
 export type {

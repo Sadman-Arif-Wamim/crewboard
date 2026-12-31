@@ -3,10 +3,12 @@
 // credential IDs are unique, revoked sessions are never found, and removing a passkey revokes
 // the sessions it signed in. Also a tracer that records the spans use cases start.
 import {
+  labelKey,
+  sortedLabels,
   summaryFormat,
   ticketKey,
   type Challenge,
-  type DraftTicket,
+  type LabelName,
   type MembershipRole,
   type Project,
   type ProjectRepository,
@@ -16,6 +18,7 @@ import {
   type Session,
   type SignUpDecision,
   type StartedSession,
+  type Ticket,
 } from '@crewboard/domain';
 import {
   err,
@@ -43,6 +46,7 @@ import type {
   ProjectSummaryReader,
   ProjectSummaryStore,
 } from './projects/summary-ports.ts';
+import type { DraftStore, LabelStore } from './tickets/draft-ports.ts';
 import {
   ticketNotFound,
   type BlockerStore,
@@ -454,9 +458,11 @@ export function createInMemoryImportStore(
 /** Tickets in memory, beside the projects and events of `projects`. */
 export interface InMemoryTickets {
   /** Every organization's tickets, in the order they were created. */
-  readonly tickets: readonly DraftTicket[];
+  readonly tickets: readonly Ticket[];
   /** Every ticket that waits for others, mapped to the tickets it waits for. */
   readonly blockers: ReadonlyMap<TicketId, ReadonlySet<TicketId>>;
+  /** Every ticket that has labels, mapped to them. */
+  readonly labels: ReadonlyMap<TicketId, readonly LabelName[]>;
   /**
    * The store for one organization's transaction. Like Postgres, it sees only that
    * organization's projects, and appends to its event log in `projects`.
@@ -464,59 +470,124 @@ export interface InMemoryTickets {
   storeIn(orgId: OrgId): TicketStore;
   /** The blocker store for one organization's transaction, seeing only its projects. */
   blockerStoreIn(orgId: OrgId): BlockerStore;
+  /** The stores of what people do to tickets, for one organization's transaction. */
+  draftStoreIn(orgId: OrgId): DraftStore;
+  labelStoreIn(orgId: OrgId): LabelStore;
 }
 
 /** Creates empty in-memory ticket storage over `projects`. */
 export function createInMemoryTickets(projects: InMemoryProjectStore): InMemoryTickets {
-  const tickets: DraftTicket[] = [];
+  const tickets: Ticket[] = [];
   const blockers = new Map<TicketId, Set<TicketId>>();
+  const labels = new Map<TicketId, readonly LabelName[]>();
   const hasProject = (orgId: OrgId, projectId: ProjectId) =>
     projects.projects.some((project) => project.orgId === orgId && project.id === projectId);
+  const inProject = (projectId: ProjectId) =>
+    tickets.filter((ticket) => ticket.projectId === projectId);
   const append = (orgId: OrgId, type: string, traceId: string) => {
     const log = projects.events.get(orgId) ?? [];
     log.push({ type, seq: log.length + 1, traceId });
     projects.events.set(orgId, log);
     return { eventSeq: log.length };
   };
+  const latestEventSeq = (orgId: OrgId) => () =>
+    Promise.resolve(projects.events.get(orgId)?.length ?? 0);
+  const edgesOf = (projectId: ProjectId) =>
+    new Map(
+      inProject(projectId).flatMap((ticket) => {
+        const waitsFor = blockers.get(ticket.id);
+        return waitsFor === undefined ? [] : [[ticket.id, new Set(waitsFor)] as const];
+      }),
+    );
+  const labelsOf = (projectId: ProjectId): readonly LabelName[] => {
+    const all = inProject(projectId).flatMap((ticket) => labels.get(ticket.id) ?? []);
+    return [...new Map(all.map((name) => [labelKey(name), name])).values()];
+  };
+  /** As Postgres answers them: no entry for a ticket without labels. */
+  const labelListsOf = (some: readonly Ticket[]) =>
+    new Map([...labels].filter(([id, names]) => names.length > 0 && some.some((t) => t.id === id)));
+  const replace = (next: Ticket) => {
+    tickets.splice(
+      tickets.findIndex((ticket) => ticket.id === next.id),
+      1,
+      next,
+    );
+  };
+  const link = (ticketId: TicketId, blockerId: TicketId) => {
+    blockers.set(ticketId, new Set([...(blockers.get(ticketId) ?? []), blockerId]));
+  };
+  const unlink = (ticketId: TicketId, blockerId: TicketId) => {
+    const waitsFor = blockers.get(ticketId);
+    waitsFor?.delete(blockerId);
+    if (waitsFor?.size === 0) {
+      blockers.delete(ticketId);
+    }
+  };
+  const lockedTicket = (projectId: ProjectId, ticketId: TicketId) => {
+    const ticket = inProject(projectId).find((candidate) => candidate.id === ticketId);
+    return ticket === undefined
+      ? undefined
+      : {
+          ticket,
+          blockerIds: [...(blockers.get(ticketId) ?? [])].toSorted(),
+          labels: labels.get(ticketId) ?? [],
+        };
+  };
+  /** A blocker route's change raises a draft's revision, and only a draft's. */
+  const raised = (ticketId: TicketId): number | undefined => {
+    const ticket = tickets.find((candidate) => candidate.id === ticketId);
+    if (ticket?.status !== 'Draft') {
+      return undefined;
+    }
+    replace({ ...ticket, revision: ticket.revision + 1 });
+    return ticket.revision + 1;
+  };
   return {
     tickets,
     blockers,
+    labels,
     blockerStoreIn: (orgId) => ({
       lockProject: (projectId, ticketIds) => {
         if (!hasProject(orgId, projectId)) {
           return Promise.resolve(err(projectNotFound));
         }
-        const inProject = tickets.filter((ticket) => ticket.projectId === projectId);
-        const edges = new Map(
-          inProject.flatMap((ticket) => {
-            const waitsFor = blockers.get(ticket.id);
-            return waitsFor === undefined ? [] : [[ticket.id, new Set(waitsFor)] as const];
-          }),
-        );
-        const asked = inProject.filter((ticket) => ticketIds.includes(ticket.id));
+        const asked = inProject(projectId).filter((ticket) => ticketIds.includes(ticket.id));
         return Promise.resolve(
-          ok({ edges, tickets: new Map(asked.map((ticket) => [ticket.id, ticket])) }),
+          ok({
+            edges: edgesOf(projectId),
+            tickets: new Map(asked.map((ticket) => [ticket.id, ticket])),
+            labels: labelListsOf(asked),
+          }),
         );
       },
       add: ({ payload }, traceId) => {
-        blockers.set(
-          payload.ticketId,
-          new Set([...(blockers.get(payload.ticketId) ?? []), payload.blockerId]),
-        );
-        return Promise.resolve(append(orgId, 'ticket.blocker_added', traceId));
+        link(payload.ticketId, payload.blockerId);
+        const draftRevision = raised(payload.ticketId);
+        const recorded = append(orgId, 'ticket.blocker_added', traceId);
+        return Promise.resolve({ ...recorded, draftRevision });
       },
       remove: ({ payload }, traceId) => {
-        const waitsFor = blockers.get(payload.ticketId);
-        waitsFor?.delete(payload.blockerId);
-        if (waitsFor?.size === 0) {
-          blockers.delete(payload.ticketId);
-        }
-        return Promise.resolve(append(orgId, 'ticket.blocker_removed', traceId));
+        unlink(payload.ticketId, payload.blockerId);
+        const draftRevision = raised(payload.ticketId);
+        const recorded = append(orgId, 'ticket.blocker_removed', traceId);
+        return Promise.resolve({ ...recorded, draftRevision });
       },
-      latestEventSeq: () => Promise.resolve(projects.events.get(orgId)?.length ?? 0),
+      latestEventSeq: latestEventSeq(orgId),
     }),
     storeIn: (orgId) => ({
-      create: (decision, traceId) => {
+      lockLinks: (projectId, ticketIds) => {
+        if (!hasProject(orgId, projectId)) {
+          return Promise.resolve(err(projectNotFound));
+        }
+        const known = inProject(projectId).filter((ticket) => ticketIds.includes(ticket.id));
+        return Promise.resolve(
+          ok({
+            ticketIds: new Set(known.map((ticket) => ticket.id)),
+            labels: labelsOf(projectId),
+          }),
+        );
+      },
+      create: (decision, links, traceId) => {
         const { ticket } = decision;
         const project = projects.projects.find(
           (candidate) => candidate.orgId === orgId && candidate.id === ticket.projectId,
@@ -524,15 +595,92 @@ export function createInMemoryTickets(projects: InMemoryProjectStore): InMemoryT
         if (project === undefined) {
           return Promise.resolve(err(projectNotFound));
         }
-        const before = tickets.filter((other) => other.projectId === project.id).length;
-        const key = ticketKey(project.key, before + 1);
+        const key = ticketKey(project.key, inProject(project.id).length + 1);
         tickets.push({ ...ticket, key });
+        if (links.labels.length > 0) {
+          labels.set(ticket.id, links.labels);
+        }
         let recorded = { eventSeq: projects.events.get(orgId)?.length ?? 0 };
         for (const event of decision.events) {
           recorded = append(orgId, event.type, traceId);
         }
+        for (const { payload } of links.blockers) {
+          link(payload.ticketId, payload.blockerId);
+          recorded = append(orgId, 'ticket.blocker_added', traceId);
+        }
         return Promise.resolve(ok({ key, ...recorded }));
       },
+    }),
+    draftStoreIn: (orgId) => ({
+      lockForEdit: (projectId, ticketId, blockerIds) => {
+        if (!hasProject(orgId, projectId)) {
+          return Promise.resolve(err(projectNotFound));
+        }
+        const locked = lockedTicket(projectId, ticketId);
+        if (locked === undefined) {
+          return Promise.resolve(err(ticketNotFound));
+        }
+        const known = inProject(projectId).filter((ticket) => blockerIds.includes(ticket.id));
+        return Promise.resolve(
+          ok({
+            ...locked,
+            edges: edgesOf(projectId),
+            known: new Set(known.map((ticket) => ticket.id)),
+          }),
+        );
+      },
+      saveEdit: ({ ticket, blockersRemoved, blockersAdded }, traceId) => {
+        replace(ticket);
+        let recorded = append(orgId, 'ticket.edited', traceId);
+        for (const { payload } of blockersRemoved) {
+          unlink(payload.ticketId, payload.blockerId);
+          recorded = append(orgId, 'ticket.blocker_removed', traceId);
+        }
+        for (const { payload } of blockersAdded) {
+          link(payload.ticketId, payload.blockerId);
+          recorded = append(orgId, 'ticket.blocker_added', traceId);
+        }
+        return Promise.resolve(recorded);
+      },
+      repositoryReady: (projectId) =>
+        Promise.resolve(
+          hasProject(orgId, projectId) ? projects.readyRepositories.has(projectId) : undefined,
+        ),
+      lockTicket: (projectId, ticketId) => {
+        const locked = hasProject(orgId, projectId) ? lockedTicket(projectId, ticketId) : undefined;
+        return Promise.resolve(locked === undefined ? err(ticketNotFound) : ok(locked));
+      },
+      saveReady: ({ ticket }, _readiedBy, traceId) => {
+        replace(ticket);
+        return Promise.resolve(append(orgId, 'ticket.marked_ready', traceId));
+      },
+      latestEventSeq: latestEventSeq(orgId),
+    }),
+    labelStoreIn: (orgId) => ({
+      lockLabels: (projectId, ticketId) => {
+        if (!hasProject(orgId, projectId)) {
+          return Promise.resolve(err(projectNotFound));
+        }
+        const ticket = lockedTicket(projectId, ticketId);
+        return Promise.resolve(
+          ticket === undefined ? err(ticketNotFound) : ok({ ticket, project: labelsOf(projectId) }),
+        );
+      },
+      add: (label, { payload }, traceId) => {
+        labels.set(
+          payload.ticketId,
+          sortedLabels([...(labels.get(payload.ticketId) ?? []), label]),
+        );
+        return Promise.resolve(append(orgId, 'ticket.edited', traceId));
+      },
+      remove: (label, { payload }, traceId) => {
+        labels.set(
+          payload.ticketId,
+          (labels.get(payload.ticketId) ?? []).filter((name) => name !== label),
+        );
+        return Promise.resolve(append(orgId, 'ticket.edited', traceId));
+      },
+      latestEventSeq: latestEventSeq(orgId),
     }),
   };
 }
@@ -550,6 +698,7 @@ export function createInMemoryTicketReader(
   const eventSeqOf = (orgId: OrgId) => projects.events.get(orgId)?.length ?? 0;
   const blockerIdsOf = (ticketId: TicketId) =>
     [...(tickets.blockers.get(ticketId) ?? [])].toSorted();
+  const labelsOf = (ticketId: TicketId) => tickets.labels.get(ticketId) ?? [];
   return {
     list: (orgId, projectId, { afterId, limit }, signal) =>
       unlessAborted(signal, () => {
@@ -568,6 +717,11 @@ export function createInMemoryTicketReader(
         );
         return ok({
           ...{ tickets: page, blockers, waiting: new Map() },
+          labels: new Map(
+            page.flatMap(({ id }) =>
+              labelsOf(id).length > 0 ? [[id, labelsOf(id)] as const] : [],
+            ),
+          ),
           eventSeq: eventSeqOf(orgId),
         });
       }),
@@ -583,6 +737,7 @@ export function createInMemoryTicketReader(
           ? err(ticketNotFound)
           : ok({
               ...{ ticket, blockerIds: blockerIdsOf(ticket.id), waiting: new Map() },
+              labels: labelsOf(ticket.id),
               eventSeq: eventSeqOf(orgId),
             });
       }),

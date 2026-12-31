@@ -60,7 +60,12 @@ async function aTicket(orgId: OrgId, projectId: ProjectId, createdBy: UserId): P
   await withOrgTransaction(
     postgres.app,
     orgId,
-    (transaction) => ticketStoreIn(transaction, eventStore).create(decision.value, traceId),
+    (transaction) =>
+      ticketStoreIn(transaction, eventStore).create(
+        decision.value,
+        { blockers: [], labels: [] },
+        traceId,
+      ),
     { signal: signal() },
   );
   return decision.value.ticket.id;

@@ -1,6 +1,6 @@
 import type { TicketKeys, TicketName } from '@crewboard/app';
 import { parseProjectKey, parseTicketTitle, ticketKey, type TicketKey } from '@crewboard/domain';
-import { TicketId, type OrgId, type Result } from '@crewboard/kernel';
+import { TicketId, type OrgId, type ProjectId, type Result } from '@crewboard/kernel';
 import { integerField, stringField } from '../rows.ts';
 import type { QueryRunner } from '../transaction.ts';
 
@@ -51,4 +51,18 @@ export async function ticketKeysOf(
 ): Promise<TicketKeys> {
   const names = await ticketNamesOf(runner, orgId, ticketIds);
   return new Map([...names].map(([id, { key }]) => [id, key]));
+}
+
+const knownTicketsSql =
+  'SELECT id FROM tickets WHERE org_id = $1 AND project_id = $2 AND id = ANY($3::uuid[])';
+
+/** Those of `ticketIds` that are in the project. */
+export async function knownTicketsOf(
+  runner: QueryRunner,
+  orgId: OrgId,
+  projectId: ProjectId,
+  ticketIds: readonly TicketId[],
+): Promise<ReadonlySet<TicketId>> {
+  const known = await runner.query(knownTicketsSql, [orgId, projectId, ticketIds]);
+  return new Set(known.rows.map((row) => parsed(TicketId.parse(stringField(row, 'id')))));
 }

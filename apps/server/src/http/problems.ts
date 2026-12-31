@@ -108,6 +108,12 @@ const statusByCode = {
   CycleDetected: 409,
   SelfDependency: 422,
   InvalidTicketDescription: 422,
+  InvalidAcceptanceCriteria: 422,
+  // A draft's edit names the revision it was made from (ADR 0058). Any other ticket's text stays.
+  TicketChanged: 412,
+  TicketNotDraft: 409,
+  InvalidLabel: 422,
+  LabelLimitReached: 409,
   UnknownLane: 422,
   BlockReasonRequired: 422,
   InvalidId: 400,

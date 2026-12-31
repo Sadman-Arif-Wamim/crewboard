@@ -29,6 +29,7 @@ import {
   stageJobReleaseReasons,
 } from '../stage-job/stage-job.ts';
 import { TicketStatus } from '../ticket/ticket.ts';
+import { editedFields } from '../ticket/draft.ts';
 import { eventType, type EventCatalogue } from './catalogue.ts';
 
 function id<Id>(kind: IdKind<Id>) {
@@ -208,6 +209,17 @@ export const eventCatalogue = {
       project_id: id(ProjectId),
       ticket_id: id(TicketId),
       created_by: id(UserId),
+    }),
+  ),
+  // Which fields a person changed, and never what they hold: that is people's text (ADR 0058).
+  'ticket.edited': eventType(
+    z.strictObject({
+      ...ticketFields,
+      edited_by: id(UserId),
+      fields: z
+        .array(z.enum(editedFields))
+        .min(1)
+        .refine((fields) => new Set(fields).size === fields.length, 'must name each field once'),
     }),
   ),
   'ticket.blocker_added': eventType(blockerChange),

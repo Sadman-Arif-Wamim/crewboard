@@ -70,6 +70,8 @@ function baseOf(ticket: Ticket) {
     title: ticket.title,
     description: ticket.description,
     lane: ticket.lane,
+    acceptanceCriteria: ticket.acceptanceCriteria,
+    revision: ticket.revision,
     createdAtEpochMs: ticket.createdAtEpochMs,
   };
 }
@@ -227,6 +229,8 @@ describe('ticket transitions', () => {
           title: 'Add a health endpoint',
           description: 'Answer GET /healthz with 200 while the server runs.',
           lane: 'backend',
+          acceptanceCriteria: [],
+          revision: 1,
           createdAtEpochMs: startEpochMs,
         },
         events: [
@@ -274,6 +278,17 @@ describe('ticket transitions', () => {
       const deps = someDeps();
       const result = createTicket(deps, aNewTicket(deps, { description: 'nul\u0000here' }));
       expect(result.ok ? undefined : result.error.code).toBe('InvalidTicketDescription');
+    });
+
+    it('keeps acceptance criteria, and rejects hidden characters in one', () => {
+      const deps = someDeps();
+      const create = (criterion: string) =>
+        createTicket(deps, aNewTicket(deps, { acceptanceCriteria: [criterion] }));
+      expect(expectOk(create(' It answers 200. ')).ticket.acceptanceCriteria).toEqual([
+        'It answers 200.',
+      ]);
+      const refused = create('It answers\u200B 200.');
+      expect(refused.ok ? undefined : refused.error.code).toBe('InvalidAcceptanceCriteria');
     });
 
     it('rejects a lane it does not know with UnknownLane', () => {

@@ -16,6 +16,7 @@ import {
   type TestPostgres,
 } from '../test-support/postgres.ts';
 import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
+import { ticketLabelsSql } from './label-rows.ts';
 import { createTicketReader, firstPageSql, nextPageSql, oneTicketSql } from './ticket-reader.ts';
 import { ticketStoreIn } from './ticket-store.ts';
 
@@ -66,7 +67,14 @@ async function someTickets(
   for (let index = 0; index < count; index += 1) {
     const decision = createTicket(
       { clock, ids },
-      { projectId, createdBy, title: `Ticket ${String(index)}`, description: '', lane: 'docs' },
+      {
+        projectId,
+        createdBy,
+        title: `Ticket ${String(index)}`,
+        description: '',
+        lane: 'docs',
+        acceptanceCriteria: ['Say it once.', 'Say “hello, world”.'],
+      },
     );
     if (!decision.ok) {
       throw new Error('Expected a valid ticket.');
@@ -74,7 +82,12 @@ async function someTickets(
     const recorded = await withOrgTransaction(
       postgres.app,
       orgId,
-      (transaction) => ticketStoreIn(transaction, eventStore).create(decision.value, traceId),
+      (transaction) =>
+        ticketStoreIn(transaction, eventStore).create(
+          decision.value,
+          { blockers: [], labels: [] },
+          traceId,
+        ),
       { signal: signal() },
     );
     if (!recorded.ok) {
@@ -100,6 +113,7 @@ describe('createTicketReader', () => {
     expect(all.value.tickets).toEqual(expect.arrayContaining([...created]));
     expect(created.map((ticket) => ticket.key)).toEqual(['EXAMPLE-3', 'EXAMPLE-4', 'EXAMPLE-5']);
     expect(all.value.blockers).toEqual(new Map([[waitingId, [blockerId]]]));
+    expect(all.value.labels).toEqual(new Map([[waitingId, ['Bug']]]));
   });
 
   it('reads blockers only for the tickets on the page, each list in id order', async () => {
@@ -136,15 +150,15 @@ describe('createTicketReader', () => {
     );
     expect(found).toEqual({
       ok: true,
-      value: { ticket, blockerIds: [], waiting: new Map(), eventSeq: 2 },
+      value: { ticket, blockerIds: [], labels: [], waiting: new Map(), eventSeq: 2 },
     });
   });
 
-  it('gets one ticket with what it waits for', async () => {
+  it('gets one ticket with what it waits for and its labels', async () => {
     const { orgId, projectId, waitingId, blockerId } = await anOrganizationWithAProject();
     expect(await reader.get(orgId, projectId, waitingId, signal())).toMatchObject({
       ok: true,
-      value: { ticket: { id: waitingId }, blockerIds: [blockerId] },
+      value: { ticket: { id: waitingId }, blockerIds: [blockerId], labels: ['Bug'] },
     });
   });
 
@@ -242,6 +256,8 @@ describe('createTicketReader', () => {
         title: 'Example ticket',
         description: 'Some work.',
         lane: 'docs',
+        acceptanceCriteria: [],
+        revision: 1,
         createdAtEpochMs: at,
         status: stored.status,
         ...state,
@@ -281,7 +297,21 @@ describe('createTicketReader', () => {
         [orgId, projectIds, ticketIds],
       );
     }
-    await postgres.owner.query('ANALYZE projects, tickets');
+    // Five labels on every ticket, so that a page's labels are a small part of a big table.
+    const labelKeys = ['api', 'bug', 'docs', 'ui', 'urgent'];
+    await postgres.owner.query(
+      `INSERT INTO project_labels (org_id, project_id, key, name)
+       SELECT org_id, id, label, label FROM projects, unnest($1::text[]) AS label
+       ON CONFLICT DO NOTHING`,
+      [labelKeys],
+    );
+    await postgres.owner.query(
+      `INSERT INTO ticket_labels (org_id, project_id, ticket_id, label_key)
+       SELECT org_id, project_id, id, label FROM tickets, unnest($1::text[]) AS label
+       ON CONFLICT DO NOTHING`,
+      [labelKeys],
+    );
+    await postgres.owner.query('ANALYZE projects, tickets, project_labels, ticket_labels');
     const orgId = orgs[0]?.orgId;
     if (orgId === undefined) {
       throw new Error('Expected an organization.');
@@ -314,11 +344,22 @@ describe('createTicketReader', () => {
     const first = await explain(firstPageSql, [orgId, listedProject, 51]);
     const next = await explain(nextPageSql, [orgId, listedProject, afterId, 51]);
     const one = await explain(oneTicketSql, [orgId, listedProject, afterId]);
+    const pageOfTickets = await postgres.owner.query(
+      'SELECT id FROM tickets WHERE org_id = $1 AND project_id = $2 ORDER BY id LIMIT 51',
+      [orgId, listedProject],
+    );
+    const labels = await explain(ticketLabelsSql, [
+      orgId,
+      pageOfTickets.rows.map((row) => stringField(row, 'id')),
+    ]);
     process.stdout.write(
       `\n--- EXPLAIN (ANALYZE, BUFFERS) of the first page of a project's tickets, as crewboard_app, limit 51 ---\n${first}\n` +
         `--- EXPLAIN (ANALYZE, BUFFERS) of a later page of a project's tickets, as crewboard_app, limit 51 ---\n${next}\n` +
-        `--- EXPLAIN (ANALYZE, BUFFERS) of one ticket with its project, as crewboard_app ---\n${one}\n---\n`,
+        `--- EXPLAIN (ANALYZE, BUFFERS) of one ticket with its project, as crewboard_app ---\n${one}\n` +
+        `--- EXPLAIN (ANALYZE, BUFFERS) of the labels of a page's tickets, as crewboard_app ---\n${labels}\n---\n`,
     );
+    // 51 of 10,000 tickets: their labels are 255 of 50,000 rows, one range of the primary key for each.
+    expect(labels).not.toContain('Seq Scan on ticket_labels');
     // Only the tickets side is asserted. Projects stay few in a test database, so a sequential
     // scan of them is the planner's right choice there, and the plan says nothing about tickets.
     for (const plan of [first, next, one]) {

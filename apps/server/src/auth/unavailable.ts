@@ -145,14 +145,17 @@ export function unavailableReviewDeps(): ReviewDeps {
   };
 }
 
+/** Stands in for every store of tickets, whatever its methods. */
+function noTickets(): never {
+  throw new Error('Ticket storage is not available here.');
+}
+
 /** Ticket dependencies whose storage fails if used, for building the server without a database. */
 export function unavailableTicketDeps(): TicketDeps {
   return {
     ...unavailableReviewDeps(),
     ...unavailableBriefDeps(),
-    ticketStoreIn: () => ({
-      create: () => Promise.reject(new Error('Ticket storage is not available here.')),
-    }),
+    ticketStoreIn: noTickets,
     ticketReader: {
       list: () => Promise.reject(new Error('Ticket storage is not available here.')),
       get: () => Promise.reject(new Error('Ticket storage is not available here.')),
@@ -160,15 +163,7 @@ export function unavailableTicketDeps(): TicketDeps {
     ticketHistoryReader: {
       read: () => Promise.reject(new Error('Ticket storage is not available here.')),
     },
-    blockerStoreIn: () => {
-      const unavailable = () => Promise.reject(new Error('Ticket storage is not available here.'));
-      return {
-        lockProject: unavailable,
-        add: unavailable,
-        remove: unavailable,
-        latestEventSeq: unavailable,
-      };
-    },
+    ...{ blockerStoreIn: noTickets, draftStoreIn: noTickets, labelStoreIn: noTickets },
   };
 }
 

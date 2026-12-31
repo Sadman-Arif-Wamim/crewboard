@@ -1,5 +1,7 @@
+import { createTicket as createTicketAs } from '@crewboard/app';
+import { createRecordingTracer } from '@crewboard/app/testing';
 import { createTicket, eventCatalogue, TicketStatus, ticketStatusChanges } from '@crewboard/domain';
-import { ProjectId, type OrgId, type UserId } from '@crewboard/kernel';
+import { ProjectId, TicketId, type OrgId, type UserId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -20,6 +22,7 @@ const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
 const ids = createSeededIdGenerator(clock, createSeededRandom(44));
 const eventStore = createEventStore({ clock, ids, catalogue: eventCatalogue });
 const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+const noLinks = { blockers: [], labels: [] };
 const options = () => ({ signal: AbortSignal.timeout(10_000) });
 
 let postgres: TestPostgres;
@@ -41,6 +44,7 @@ function aDecision(projectId: ProjectId, createdBy: UserId) {
       title: 'Add a health endpoint',
       description: 'Answer GET /healthz with 200.\nNothing else.',
       lane: 'backend',
+      acceptanceCriteria: ['GET /healthz answers 200.'],
     },
   );
   if (!decision.ok) {
@@ -63,7 +67,8 @@ function seenBy(orgId: OrgId) {
   return inOrg(orgId, async (transaction) => {
     const runner = queryRunnerOf(transaction);
     const tickets = await runner.query(
-      `SELECT id, org_id, project_id, number, title, description, lane, status, created_at
+      `SELECT id, org_id, project_id, number, title, description, lane, acceptance_criteria,
+         revision, status, created_at
        FROM tickets ORDER BY created_at, id`,
       [],
     );
@@ -80,7 +85,7 @@ describe('ticketStoreIn', () => {
     const { orgId, userId, projectId } = await aPopulatedOrganization(postgres.owner, ids);
     const decision = aDecision(projectId, userId);
     const created = await inOrg(orgId, (transaction) =>
-      ticketStoreIn(transaction, eventStore).create(decision, traceId),
+      ticketStoreIn(transaction, eventStore).create(decision, noLinks, traceId),
     );
     expect(created).toMatchObject({ ok: true, value: { eventSeq: 1 } });
 
@@ -94,6 +99,8 @@ describe('ticketStoreIn', () => {
       title: 'Add a health endpoint',
       description: 'Answer GET /healthz with 200.\nNothing else.',
       lane: 'backend',
+      acceptance_criteria: ['GET /healthz answers 200.'],
+      revision: 1,
       status: 'Draft',
       created_at: new Date(decision.ticket.createdAtEpochMs),
     });
@@ -112,12 +119,45 @@ describe('ticketStoreIn', () => {
     ]);
   });
 
+  it('stores labels and blockers with the ticket, answering the seq of the last event', async () => {
+    const { orgId, userId, projectId } = await aPopulatedOrganization(postgres.owner, ids);
+    const create = (input: { blockerIds: readonly TicketId[]; labels: readonly string[] }) =>
+      inOrg(orgId, (transaction) =>
+        createTicketAs(
+          {
+            ...{ clock, ids, tracer: createRecordingTracer() },
+            store: ticketStoreIn(transaction, eventStore),
+          },
+          {
+            ...{ projectId, createdBy: userId, title: 'Example ticket', description: '' },
+            ...{ lane: 'backend', traceId, ...input },
+          },
+        ),
+      );
+    const first = await create({ blockerIds: [], labels: [] });
+    const blockerId = first.ok ? first.value.ticket.id : TicketId.generate(ids);
+    // The seed made the label Bug, whose spelling stays.
+    const second = await create({ blockerIds: [blockerId], labels: ['bug', 'API'] });
+    expect(second).toMatchObject({
+      ok: true,
+      value: { blockerIds: [blockerId], labels: ['API', 'Bug'], eventSeq: 3 },
+    });
+    expect((await seenBy(orgId)).events).toMatchObject([
+      { type: 'ticket.created' },
+      { type: 'ticket.created' },
+      { type: 'ticket.blocker_added', payload: { blocker_id: blockerId } },
+    ]);
+    const labels = await asApp(orgId, 'SELECT name FROM project_labels ORDER BY key', []);
+    expect(labels.rows).toEqual([{ name: 'API' }, { name: 'Bug' }]);
+  });
+
   it('refuses a project the organization does not have, writes nothing, and stays usable', async () => {
     const { orgId, userId } = await aPopulatedOrganization(postgres.owner, ids);
     const before = await seenBy(orgId);
     const outcome = await inOrg(orgId, async (transaction) => {
       const created = await ticketStoreIn(transaction, eventStore).create(
         aDecision(ProjectId.generate(ids), userId),
+        noLinks,
         traceId,
       );
       const usable = await queryRunnerOf(transaction).query('SELECT 1 AS one', []);
@@ -140,6 +180,7 @@ describe('ticketStoreIn', () => {
     const created = await inOrg(orgA.orgId, (transaction) =>
       ticketStoreIn(transaction, eventStore).create(
         aDecision(orgB.projectId, orgA.userId),
+        noLinks,
         traceId,
       ),
     );
@@ -153,7 +194,7 @@ describe('ticketStoreIn', () => {
     const orgB = await aPopulatedOrganization(postgres.owner, ids);
     const decision = aDecision(orgA.projectId, orgA.userId);
     await inOrg(orgA.orgId, (transaction) =>
-      ticketStoreIn(transaction, eventStore).create(decision, traceId),
+      ticketStoreIn(transaction, eventStore).create(decision, noLinks, traceId),
     );
     const seenByB = await asApp(orgB.orgId, 'SELECT id FROM tickets WHERE id = $1', [
       decision.ticket.id,
@@ -175,18 +216,22 @@ describe('ticketStoreIn', () => {
 });
 
 describe('the application role on tickets', () => {
-  it('may insert every column but a ticket’s number and state, and update only that state', async () => {
+  it('may insert every column but a ticket’s number, revision and state, and update a draft’s text', async () => {
     const granted = await postgres.owner.query<{ privilege: string; column: string }>(`
       SELECT privilege_type AS privilege, column_name AS column
       FROM information_schema.column_privileges
       WHERE grantee = 'crewboard_app' AND table_schema = 'public' AND table_name = 'tickets'
       ORDER BY privilege_type, column_name`);
-    const columns = ['created_at', 'description', 'id', 'lane', 'org_id', 'project_id', 'title'];
+    const text = ['acceptance_criteria', 'description', 'lane', 'title'];
+    const columns = [...text, 'created_at', 'id', 'org_id', 'project_id'].sort();
     const state = ['approved_by', 'block_reason', 'run_id', 'status', 'status_since'];
     expect(granted.rows).toEqual([
       ...columns.map((column) => ({ privilege: 'INSERT', column })),
-      ...[...columns, 'number', ...state].sort().map((column) => ({ privilege: 'SELECT', column })),
-      ...state.map((column) => ({ privilege: 'UPDATE', column })),
+      ...[...columns, 'number', 'revision', ...state]
+        .sort()
+        .map((column) => ({ privilege: 'SELECT', column })),
+      // A trigger holds the text to drafts; draft-store.int.test.ts tries every other status.
+      ...[...state, ...text, 'revision'].sort().map((column) => ({ privilege: 'UPDATE', column })),
     ]);
 
     const tableWide = await postgres.owner.query<{ privilege: string }>(`
@@ -196,7 +241,7 @@ describe('the application role on tickets', () => {
     expect(tableWide.rows).toEqual([{ privilege: 'SELECT' }]);
   });
 
-  it('cannot store a ticket that starts past draft, number, rename or delete one', async () => {
+  it('cannot store a ticket that starts past draft, nor number, move or delete one', async () => {
     const { orgId, projectId } = await aPopulatedOrganization(postgres.owner, ids);
     const ticketId = ids.next();
     const statements: readonly [string, readonly unknown[]][] = [
@@ -211,7 +256,7 @@ describe('the application role on tickets', () => {
         [ticketId, orgId, projectId],
       ],
       ['UPDATE tickets SET number = 1000', []],
-      ["UPDATE tickets SET title = 'Renamed'", []],
+      ['UPDATE tickets SET project_id = $1', [ids.next()]],
       ['DELETE FROM tickets', []],
     ];
     for (const [sql, values] of statements) {
