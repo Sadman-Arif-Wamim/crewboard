@@ -13,6 +13,7 @@ import { inUseCaseSpan, type Tracer } from '../tracing.ts';
 import type {
   BlockerLists,
   FoundTicket,
+  LabelLists,
   TicketNotFound,
   TicketReader,
   WaitingTickets,
@@ -30,6 +31,8 @@ export interface TicketPage {
   readonly nextAfterId?: TicketId;
   /** What each ticket on the page waits for, read with it. */
   readonly blockers: BlockerLists;
+  /** Each ticket's labels, read with it; it may name a ticket that is not on the page. */
+  readonly labels: LabelLists;
   /** The tickets whose run waits for a runner; it may name one that is not on the page. */
   readonly waiting: WaitingTickets;
   /** The organization's event log position the page was read at (TicketSnapshot). */
@@ -55,7 +58,7 @@ export function listTickets(
       { afterId: input.afterId, limit: input.limit + 1 },
       signal,
     );
-    return map(snapshot, ({ tickets, blockers, waiting, eventSeq }) => {
+    return map(snapshot, ({ tickets, blockers, labels, waiting, eventSeq }) => {
       const { items, ...next } = pageOf(tickets, input.limit);
       // Leaves out the blockers of the extra row read only to learn whether a next page exists.
       const onPage = new Map(
@@ -64,7 +67,7 @@ export function listTickets(
           return blockerIds === undefined ? [] : [[ticket.id, blockerIds] as const];
         }),
       );
-      return { tickets: items, ...next, blockers: onPage, waiting, eventSeq };
+      return { tickets: items, ...next, blockers: onPage, labels, waiting, eventSeq };
     });
   });
 }

@@ -1,4 +1,5 @@
-import { OrgId, ProjectId, UserId } from '@crewboard/kernel';
+import { maxLabelsPerTicket } from '@crewboard/domain';
+import { OrgId, ProjectId, TicketId, UserId } from '@crewboard/kernel';
 import {
   createManualClock,
   createSeededIdGenerator,
@@ -47,9 +48,7 @@ beforeEach(async () => {
   projectId = await aProjectIn(orgId);
 });
 
-function create(
-  input: { title?: string; description?: string; lane?: string; projectId?: ProjectId } = {},
-) {
+function create(input: Partial<Parameters<typeof createTicket>[1]> = {}) {
   return createTicket(
     { clock, ids, store: tickets.storeIn(orgId), tracer },
     {
@@ -58,6 +57,9 @@ function create(
       title: input.title ?? 'Add a health endpoint',
       description: input.description ?? 'Answer GET /healthz with 200 while the server runs.',
       lane: input.lane ?? 'backend',
+      acceptanceCriteria: input.acceptanceCriteria ?? [],
+      blockerIds: input.blockerIds ?? [],
+      labels: input.labels ?? [],
       traceId,
     },
   );
@@ -74,11 +76,53 @@ describe('createTicket', () => {
       title: 'Add a health endpoint',
       description: 'Answer GET /healthz with 200 while the server runs.',
       lane: 'infra',
+      acceptanceCriteria: [],
+      revision: 1,
       createdAtEpochMs: clock.nowEpochMs(),
     };
-    expect(created).toEqual({ ok: true, value: { ticket, eventSeq: 2 } });
+    expect(created).toEqual({
+      ok: true,
+      value: { ticket, blockerIds: [], labels: [], eventSeq: 2 },
+    });
     expect(tickets.tickets).toEqual([ticket]);
     expect(projects.events.get(orgId)?.at(-1)).toEqual({ type: 'TicketCreated', seq: 2, traceId });
+  });
+
+  it('stores its criteria, labels and blockers, answering the seq of the last event', async () => {
+    const blocker = await create();
+    const blockerId = blocker.ok ? blocker.value.ticket.id : TicketId.generate(ids);
+    const created = await create({
+      acceptanceCriteria: ['  GET /healthz answers 200  '],
+      blockerIds: [blockerId, blockerId],
+      labels: ['bug', 'API', 'Bug'],
+    });
+    expect(created).toMatchObject({
+      ok: true,
+      value: {
+        ticket: { acceptanceCriteria: ['GET /healthz answers 200'], revision: 1 },
+        blockerIds: [blockerId],
+        labels: ['API', 'bug'],
+        eventSeq: 4,
+      },
+    });
+    expect(projects.events.get(orgId)?.map((event) => event.type)).toEqual([
+      ...['ProjectCreated', 'TicketCreated', 'TicketCreated', 'ticket.blocker_added'],
+    ]);
+  });
+
+  it.each([
+    ['a criterion of two lines', { acceptanceCriteria: ['one\ntwo'] }, 'InvalidAcceptanceCriteria'],
+    ['a label that is empty', { labels: [' '] }, 'InvalidLabel'],
+    [
+      'more labels than a ticket may have',
+      { labels: Array.from({ length: maxLabelsPerTicket + 1 }, (_, n) => `label ${String(n)}`) },
+      'LabelLimitReached',
+    ],
+    ['a blocker the project lacks', { blockerIds: [TicketId.generate(ids)] }, 'TicketNotFound'],
+  ])('refuses %s and stores nothing', async (_case, input, code) => {
+    expect(await create(input)).toMatchObject({ ok: false, error: { code } });
+    expect(tickets.tickets).toEqual([]);
+    expect(projects.events.get(orgId)).toHaveLength(1);
   });
 
   it('runs in the app.createTicket span', async () => {
@@ -130,7 +174,12 @@ describe('createTicket', () => {
   it('marks the span as failed when the store throws, and rethrows', async () => {
     const failure = new Error('connection lost');
     const failing = createTicket(
-      { clock, ids, store: { create: () => Promise.reject(failure) }, tracer },
+      {
+        clock,
+        ids,
+        store: { ...tickets.storeIn(orgId), create: () => Promise.reject(failure) },
+        tracer,
+      },
       {
         projectId,
         createdBy,

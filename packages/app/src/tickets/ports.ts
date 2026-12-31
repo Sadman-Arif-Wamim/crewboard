@@ -3,6 +3,7 @@ import type {
   BlockerRemoved,
   DependencyEdges,
   EngineName,
+  LabelName,
   NewDraftTicket,
   Ticket,
   TicketDecision,
@@ -38,6 +39,17 @@ export function missingTicket(ticketId: TicketId): TicketNotFound {
 /** The tickets each ticket waits for, in id order. A ticket that waits for none is absent. */
 export type BlockerLists = ReadonlyMap<TicketId, readonly TicketId[]>;
 
+/** Each ticket's labels, in the order they are shown. A ticket that has none is absent. */
+export type LabelLists = ReadonlyMap<TicketId, readonly LabelName[]>;
+
+/** What a new ticket is linked to, read while holding its project's lock. */
+export interface ProjectLinks {
+  /** Those of the tickets asked for that the project has. */
+  readonly ticketIds: ReadonlySet<TicketId>;
+  /** Every label a ticket of the project has. */
+  readonly labels: readonly LabelName[];
+}
+
 /** What storing a new ticket decided. */
 export interface RecordedTicket {
   /** Its key, made from the number it got in its project (ADR 0057). */
@@ -53,13 +65,23 @@ export interface RecordedTicket {
  */
 export interface TicketStore {
   /**
-   * Adds a new draft with the project's next number and appends its event, unless the organization
+   * Locks the project until the transaction ends, as every change of its blockers and labels does.
+   * Only a ticket that has some from the start needs it.
+   */
+  lockLinks(
+    projectId: ProjectId,
+    ticketIds: readonly TicketId[],
+  ): Promise<Result<ProjectLinks, ProjectNotFound>>;
+  /**
+   * Adds a new draft with the project's next number, its blockers and its labels, and appends its
+   * event and its blockers', unless the organization
    * has no project with the ticket's project ID: then writes nothing and leaves the transaction
    * usable. Only a draft is accepted, because a ticket's status changes only through transitions
    * (architecture rule 1).
    */
   create(
     decision: TicketDecision<NewDraftTicket>,
+    links: { readonly blockers: readonly BlockerAdded[]; readonly labels: readonly LabelName[] },
     traceId: string,
   ): Promise<Result<RecordedTicket, ProjectNotFound>>;
 }
@@ -86,6 +108,8 @@ export interface TicketSnapshot {
   readonly tickets: readonly Ticket[];
   /** What each of those tickets waits for, read in the same snapshot. */
   readonly blockers: BlockerLists;
+  /** What labels those tickets have, read in the same snapshot. */
+  readonly labels: LabelLists;
   /** Those of them whose run waits for a runner, read in the same snapshot. */
   readonly waiting: WaitingTickets;
   /** The `seq` of the organization's latest event in the same snapshot, or 0 before its first. */
@@ -97,6 +121,7 @@ export interface FoundTicket {
   readonly ticket: Ticket;
   /** The tickets it waits for, in id order. */
   readonly blockerIds: readonly TicketId[];
+  readonly labels: readonly LabelName[];
   readonly waiting: WaitingTickets;
   readonly eventSeq: number;
 }
@@ -177,11 +202,15 @@ export interface LockedProject {
   readonly edges: DependencyEdges;
   /** Those of the tickets asked for that the project has. */
   readonly tickets: ReadonlyMap<TicketId, Ticket>;
+  /** The labels of those tickets. */
+  readonly labels: LabelLists;
 }
 
 /** Where a blocker change's event landed in the organization's log: its consistency token. */
 export interface RecordedBlockerChange {
   readonly eventSeq: number;
+  /** A draft's next revision, so that an edit opened before is refused; undefined in other states. */
+  readonly draftRevision: number | undefined;
 }
 
 /**
@@ -199,9 +228,9 @@ export interface BlockerStore {
     projectId: ProjectId,
     ticketIds: readonly TicketId[],
   ): Promise<Result<LockedProject, ProjectNotFound>>;
-  /** Stores the edge the event names and appends the event. */
+  /** Stores the edge the event names, appends the event and raises a draft's revision. */
   add(event: BlockerAdded, traceId: string): Promise<RecordedBlockerChange>;
-  /** Deletes the edge the event names and appends the event. */
+  /** Deletes the edge the event names, appends the event and raises a draft's revision. */
   remove(event: BlockerRemoved, traceId: string): Promise<RecordedBlockerChange>;
   /** The `seq` of the organization's latest event, the token of a change that changed nothing. */
   latestEventSeq(): Promise<number>;

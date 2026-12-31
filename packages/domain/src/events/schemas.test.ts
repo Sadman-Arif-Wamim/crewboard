@@ -101,6 +101,8 @@ const valid = [
     'ticket.created',
     { org_id: orgId, project_id: projectId, ticket_id: ticketId, created_by: userId },
   ],
+  ['ticket.edited', { ...ticket, edited_by: userId, fields: ['title', 'acceptance_criteria'] }],
+  ['ticket.edited', { ...ticket, edited_by: userId, fields: ['labels'] }],
   ...(['ticket.blocker_added', 'ticket.blocker_removed'] as const).map(
     (type) =>
       [
@@ -285,6 +287,14 @@ describe('the catalogue event types', () => {
       'runner.revoked',
       { org_id: orgId, runner_id: 'not-an-id', revoked_by: userId },
       'payload.runner_id',
+    ],
+    ['ticket.edited', { ...ticket, edited_by: userId, fields: [] }, 'payload.fields'],
+    ['ticket.edited', { ...ticket, edited_by: userId, fields: ['notes'] }, 'payload.fields[0]'],
+    ['ticket.edited', { ...ticket, edited_by: userId, fields: ['lane', 'lane'] }, 'payload.fields'],
+    [
+      'ticket.edited',
+      { ...ticket, edited_by: userId, fields: ['title'], title: 'Add a health endpoint' },
+      'payload',
     ],
     ['ticket.started', ticket, 'payload.run_id'],
     ['ticket.passed_qa', ticketRun, 'payload'],

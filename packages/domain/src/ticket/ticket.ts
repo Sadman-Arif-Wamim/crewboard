@@ -1,4 +1,5 @@
 import type { ProjectId, RunId, TicketId, UserId } from '@crewboard/kernel';
+import type { AcceptanceCriterion } from './acceptance-criteria.ts';
 import type { Lane, TicketDescription, TicketTitle } from './fields.ts';
 import type { TicketKey } from './ticket-key.ts';
 
@@ -37,6 +38,10 @@ interface TicketBase {
   readonly title: TicketTitle;
   readonly description: TicketDescription;
   readonly lane: Lane;
+  /** What must be true of the finished work, in order. It may be empty. */
+  readonly acceptanceCriteria: readonly AcceptanceCriterion[];
+  /** 1 for a new ticket, and one more with each edit of its text or, as a draft, its blockers. */
+  readonly revision: number;
   readonly createdAtEpochMs: number;
 }
 

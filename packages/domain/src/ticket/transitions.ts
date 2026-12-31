@@ -10,17 +10,13 @@ import {
   type Result,
   type UserId,
 } from '@crewboard/kernel';
-import type { InvalidName } from '../identity/errors.ts';
 import type {
   BlockReasonRequired,
   BlockersNotDone,
-  InvalidTicketDescription,
   InvalidTransition,
   TransitionName,
-  UnknownLane,
 } from './errors.ts';
 import type { TicketEvent } from './events.ts';
-import { parseLane, parseTicketDescription, parseTicketTitle } from './fields.ts';
 import type { NewDraftTicket, NewReadyTicket } from './new-ticket.ts';
 import {
   TicketStatus,
@@ -32,6 +28,7 @@ import {
   type ReadyTicket,
   type Ticket,
 } from './ticket.ts';
+import { parseTicketText, type InvalidTicketText } from './ticket-text.ts';
 
 /** The ports a transition may use: time and new identifiers, never read directly (rule 9). */
 export interface TicketDeps {
@@ -49,7 +46,15 @@ function baseOf(
   ticket: Ticket,
 ): Pick<
   Ticket,
-  'id' | 'key' | 'projectId' | 'title' | 'description' | 'lane' | 'createdAtEpochMs'
+  | 'id'
+  | 'key'
+  | 'projectId'
+  | 'title'
+  | 'description'
+  | 'lane'
+  | 'acceptanceCriteria'
+  | 'revision'
+  | 'createdAtEpochMs'
 > {
   return {
     id: ticket.id,
@@ -58,6 +63,8 @@ function baseOf(
     title: ticket.title,
     description: ticket.description,
     lane: ticket.lane,
+    acceptanceCriteria: ticket.acceptanceCriteria,
+    revision: ticket.revision,
     createdAtEpochMs: ticket.createdAtEpochMs,
   };
 }
@@ -81,19 +88,16 @@ export function createTicket(
     readonly title: string;
     readonly description: string;
     readonly lane: string;
+    /** None without it. */
+    readonly acceptanceCriteria?: readonly string[];
   },
-): Result<TicketDecision<NewDraftTicket>, InvalidName | InvalidTicketDescription | UnknownLane> {
-  const title = parseTicketTitle(input.title);
-  if (!title.ok) {
-    return title;
-  }
-  const description = parseTicketDescription(input.description);
-  if (!description.ok) {
-    return description;
-  }
-  const lane = parseLane(input.lane);
-  if (!lane.ok) {
-    return lane;
+): Result<TicketDecision<NewDraftTicket>, InvalidTicketText> {
+  const text = parseTicketText({
+    ...{ title: input.title, description: input.description, lane: input.lane },
+    acceptanceCriteria: input.acceptanceCriteria ?? [],
+  });
+  if (!text.ok) {
+    return text;
   }
   const now = deps.clock.nowEpochMs();
   const id = TicketId.generate(deps.ids);
@@ -102,9 +106,8 @@ export function createTicket(
       status: TicketStatus.Draft,
       id,
       projectId: input.projectId,
-      title: title.value,
-      description: description.value,
-      lane: lane.value,
+      ...text.value,
+      revision: 1,
       createdAtEpochMs: now,
     },
     events: [

@@ -6,6 +6,7 @@ import {
   type WaitingTickets,
 } from '@crewboard/app';
 import {
+  parseAcceptanceCriteria,
   parseLane,
   parseTicketDescription,
   parseTicketTitle,
@@ -26,7 +27,14 @@ import {
 } from '@crewboard/kernel';
 import { withAbortSignal } from '../abort-signal.ts';
 import type { EventStore } from '../events/event-store.ts';
-import { dateField, nullableDateField, nullableStringField, stringField } from '../rows.ts';
+import {
+  dateField,
+  integerField,
+  nullableDateField,
+  nullableStringField,
+  stringArrayField,
+  stringField,
+} from '../rows.ts';
 import { agentRoleField, missingEnginesIn } from '../runs/waiting.ts';
 import { roleSql } from '../stage-jobs/stage-job-rows.ts';
 import {
@@ -36,11 +44,12 @@ import {
   type OrgTransaction,
   type TransactionPool,
 } from '../transaction.ts';
+import { labelsOf } from './label-rows.ts';
 import { ticketKeyFrom } from './ticket-refs.ts';
 
 const storedColumns = [
   ...['id', 'project_id', 'number', 'title', 'description', 'lane', 'status', 'created_at'],
-  ...['run_id', 'status_since', 'approved_by', 'block_reason'],
+  ...['run_id', 'status_since', 'approved_by', 'block_reason', 'acceptance_criteria', 'revision'],
 ];
 
 /**
@@ -122,6 +131,10 @@ export function ticketFrom(row: unknown): Ticket {
     title: parsed(parseTicketTitle(stringField(row, 'title'))),
     description: parsed(parseTicketDescription(stringField(row, 'description'))),
     lane: parsed(parseLane(stringField(row, 'lane'))),
+    acceptanceCriteria: parsed(
+      parseAcceptanceCriteria(stringArrayField(row, 'acceptance_criteria')),
+    ),
+    revision: integerField(row, 'revision'),
     createdAtEpochMs: dateField(row, 'created_at').getTime(),
   };
   const since = () => present(nullableDateField(row, 'status_since')).getTime();
@@ -160,7 +173,7 @@ export function ticketIdField(row: unknown, column: string): TicketId {
 }
 
 /** What each of `ticketIds` waits for, in id order, read with `runner`. */
-async function blockersOf(
+export async function blockersOf(
   runner: QueryRunner,
   orgId: OrgId,
   ticketIds: readonly TicketId[],
@@ -240,14 +253,13 @@ export function createTicketReader(deps: {
             ? await runner.query(firstPageSql, [orgId, projectId, limit])
             : await runner.query(nextPageSql, [orgId, projectId, afterId, limit]);
         const tickets = found.rows.map(ticketFrom);
-        const blockers = await blockersOf(
-          runner,
-          orgId,
-          tickets.map((ticket) => ticket.id),
-        );
+        const ticketIds = tickets.map((ticket) => ticket.id);
+        const blockers = await blockersOf(runner, orgId, ticketIds);
+        const labels = await labelsOf(runner, orgId, ticketIds);
         return ok({
           tickets,
           blockers,
+          labels,
           waiting: await waitingOf(runner, orgId, tickets),
           eventSeq,
         });
@@ -265,9 +277,13 @@ export function createTicketReader(deps: {
           return err(ticketNotFound);
         }
         const blockers = await blockersOf(runner, orgId, [ticketId]);
+        const labels = await labelsOf(runner, orgId, [ticketId]);
         const ticket = ticketFrom(row);
         const waiting = await waitingOf(runner, orgId, [ticket]);
-        return ok({ ticket, blockerIds: blockers.get(ticketId) ?? [], waiting, eventSeq });
+        return ok({
+          ...{ ticket, blockerIds: blockers.get(ticketId) ?? [], waiting, eventSeq },
+          labels: labels.get(ticketId) ?? [],
+        });
       }),
   };
 }

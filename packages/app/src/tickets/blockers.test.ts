@@ -104,11 +104,11 @@ describe('addBlocker', () => {
     // The project's event is 1, the tickets' are 2 to 4.
     await expect(add(a.id, c.id)).resolves.toEqual({
       ok: true,
-      value: { ticket: a, blockerIds: [c.id], eventSeq: 5 },
+      value: { ticket: { ...a, revision: 2 }, blockerIds: [c.id], labels: [], eventSeq: 5 },
     });
     await expect(add(a.id, b.id)).resolves.toEqual({
       ok: true,
-      value: { ticket: a, blockerIds: [b.id, c.id], eventSeq: 6 },
+      value: { ticket: { ...a, revision: 3 }, blockerIds: [b.id, c.id], labels: [], eventSeq: 6 },
     });
     expect(eventTypes().slice(4)).toEqual(['ticket.blocker_added', 'ticket.blocker_added']);
     expect(projects.events.get(orgId)?.at(-1)?.traceId).toBe(traceId);
@@ -120,7 +120,7 @@ describe('addBlocker', () => {
     await aTicketIn(orgId, projectId);
     await expect(add(a.id, b.id)).resolves.toEqual({
       ok: true,
-      value: { ticket: a, blockerIds: [b.id], eventSeq: 6 },
+      value: { ticket: { ...a, revision: 2 }, blockerIds: [b.id], labels: [], eventSeq: 6 },
     });
     expect(eventTypes()).toHaveLength(6);
   });
@@ -194,7 +194,7 @@ describe('removeBlocker', () => {
     await add(a.id, c.id);
     await expect(remove(a.id, b.id)).resolves.toEqual({
       ok: true,
-      value: { ticket: a, blockerIds: [c.id], eventSeq: 7 },
+      value: { ticket: { ...a, revision: 4 }, blockerIds: [c.id], labels: [], eventSeq: 7 },
     });
     expect(eventTypes().at(-1)).toBe('ticket.blocker_removed');
     expect(tracer.spans.at(-1)?.name).toBe('app.removeBlocker');
@@ -203,7 +203,7 @@ describe('removeBlocker', () => {
   it('changes nothing when the ticket does not wait for the blocker, answering the latest seq', async () => {
     await expect(remove(a.id, b.id)).resolves.toEqual({
       ok: true,
-      value: { ticket: a, blockerIds: [], eventSeq: 4 },
+      value: { ticket: a, blockerIds: [], labels: [], eventSeq: 4 },
     });
     expect(eventTypes()).toHaveLength(4);
   });
