@@ -10,14 +10,29 @@ export {
   type ExpectedCeremony,
 } from './challenge.ts';
 export type {
+  AdminRequired,
   ChallengeInvalid,
   ChallengeRejection,
   InvalidName,
+  LastAdmin,
   LastPasskey,
+  MemberNotFound,
   NameField,
   PasskeyNotFound,
 } from './errors.ts';
-export type { IdentityEvent, MemberAdded, OrganizationCreated } from './events.ts';
+export type {
+  IdentityEvent,
+  MemberAdded,
+  MemberRemoved,
+  MemberRoleChanged,
+  OrganizationCreated,
+} from './events.ts';
+export {
+  decideMemberRemoval,
+  decideRoleChange,
+  memberNotFound,
+  type MemberStanding,
+} from './members.ts';
 export {
   maxNameLength,
   parseDisplayName,

@@ -1,5 +1,6 @@
 import { STATUS_CODES } from 'node:http';
 import type {
+  NotAMember,
   PasskeyAlreadyRegistered,
   PasskeyRejected,
   ProjectKeyTaken,
@@ -79,6 +80,7 @@ export function problemResponse(description: string) {
 export type KnownDomainError =
   | ModuleFailures<typeof domain>
   | ModuleFailures<typeof kernel>
+  | NotAMember
   | PasskeyAlreadyRegistered
   | PasskeyRejected
   | ProjectKeyTaken
@@ -121,6 +123,11 @@ const statusByCode = {
   ChallengeInvalid: 400,
   PasskeyNotFound: 404,
   LastPasskey: 409,
+  // Changing an organization's members (ADR 0059), decided again under the organization's lock.
+  NotAMember: 403,
+  AdminRequired: 403,
+  MemberNotFound: 404,
+  LastAdmin: 409,
   PasskeyAlreadyRegistered: 409,
   PasskeyRejected: 400,
   SignInFailed: 401,

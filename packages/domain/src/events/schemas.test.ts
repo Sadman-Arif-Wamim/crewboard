@@ -92,6 +92,14 @@ const valid = [
   ['member.added', { org_id: orgId, user_id: userId, role: 'owner' }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'admin' }],
   ['member.added', { org_id: orgId, user_id: userId, role: 'member' }],
+  ...(['admin', 'member'] as const).map(
+    (role) =>
+      [
+        'member.role_changed',
+        { org_id: orgId, user_id: userId, role, changed_by: userId },
+      ] as const,
+  ),
+  ['member.removed', { org_id: orgId, user_id: userId, removed_by: userId }],
   ['project.created', { org_id: orgId, project_id: projectId, created_by: userId }],
   ['repository.ready', { org_id: orgId, project_id: projectId, initial_commit: commit }],
   ['repository.import_requested', { ...attempt, source: 'bundle', requested_by: userId }],
@@ -201,6 +209,12 @@ describe('the catalogue event types', () => {
     ['member.added', { org_id: orgId, user_id: userId, role: 'guest' }, 'payload.role'],
     ['member.added', { org_id: orgId, user_id: userId }, 'payload.role'],
     ['member.added', { org_id: orgId, user_id: userId, role: 'owner', name: 'Example' }, 'payload'],
+    [
+      'member.role_changed',
+      { org_id: orgId, user_id: userId, role: 'owner', changed_by: userId },
+      'payload.role',
+    ],
+    ['member.removed', { org_id: orgId, user_id: userId }, 'payload.removed_by'],
     ['project.created', { org_id: orgId, created_by: userId }, 'payload.project_id'],
     [
       'project.created',

@@ -181,6 +181,18 @@ export const eventCatalogue = {
   'member.added': eventType(
     z.strictObject({ org_id: id(OrgId), user_id: id(UserId), role: membershipRole }),
   ),
+  // The one who changed or removed a member may be that member (ADR 0059).
+  'member.role_changed': eventType(
+    z.strictObject({
+      org_id: id(OrgId),
+      user_id: id(UserId),
+      role: z.enum(['admin', 'member']),
+      changed_by: id(UserId),
+    }),
+  ),
+  'member.removed': eventType(
+    z.strictObject({ org_id: id(OrgId), user_id: id(UserId), removed_by: id(UserId) }),
+  ),
   'project.created': eventType(
     z.strictObject({ org_id: id(OrgId), project_id: id(ProjectId), created_by: id(UserId) }),
   ),
