@@ -1,4 +1,4 @@
-import { editDraft, markTicketReady, type DraftStore } from '@crewboard/app';
+import { createTicket, editDraft, markTicketReady, type DraftStore } from '@crewboard/app';
 import { createRecordingTracer } from '@crewboard/app/testing';
 import { eventCatalogue, TicketStatus } from '@crewboard/domain';
 import type { OrgId, ProjectId, TicketId, UserId } from '@crewboard/kernel';
@@ -17,6 +17,7 @@ import {
 } from '../test-support/postgres.ts';
 import { queryRunnerOf, withOrgTransaction } from '../transaction.ts';
 import { draftStoreIn } from './draft-store.ts';
+import { ticketStoreIn } from './ticket-store.ts';
 
 const clock = createManualClock({ startEpochMs: 1_800_000_000_000 });
 const ids = createSeededIdGenerator(clock, createSeededRandom(58));
@@ -92,6 +93,26 @@ function markReady(draft: Draft, expectedRevision = 1, around: Around = asIs) {
         {
           ...{ projectId: draft.projectId, ticketId: draft.ticketId, traceId },
           ...{ expectedRevision, readiedBy: draft.userId },
+        },
+      ),
+    options(),
+  );
+}
+
+/** Creates another ticket of the draft's project, as the route does. */
+function createWaitingFor(draft: Draft, blockerIds: readonly TicketId[]) {
+  return withOrgTransaction(
+    postgres.app,
+    draft.orgId,
+    (transaction) =>
+      createTicket(
+        {
+          ...{ clock, ids, tracer: createRecordingTracer() },
+          store: ticketStoreIn(transaction, eventStore),
+        },
+        {
+          ...{ projectId: draft.projectId, createdBy: draft.userId, traceId, blockerIds },
+          ...{ title: 'Say goodbye', description: '', lane: 'backend' },
         },
       ),
     options(),
@@ -276,6 +297,25 @@ describe('two people who change a draft at once', () => {
       );
       expect(events).toHaveLength(1);
     }
+  });
+});
+
+// A move locks its ticket, then the event log. So a link to that ticket has to lock it before the
+// event log too, or each waits for what the other holds and Postgres ends one of them.
+describe('a ticket made to wait for one that is moving', () => {
+  it.each([
+    ['an edit', (draft: Draft, blockerIds: readonly TicketId[]) => edit(draft, { blockerIds })],
+    ['a new ticket', createWaitingFor],
+  ])('lets both through when it is %s', async (_case, link) => {
+    const draft = await aDraft();
+    const [moving, other] = draft.others;
+    const pause = aPause();
+    const move = markReady({ ...draft, ticketId: moving }, 1, pause.around);
+    await pause.hasLocked;
+    const linking = link(draft, [other, moving]);
+    expect(await isWaiting(linking)).toBe(true);
+    pause.release();
+    expect((await Promise.all([move, linking])).map((result) => result.ok)).toEqual([true, true]);
   });
 });
 
