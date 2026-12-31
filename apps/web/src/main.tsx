@@ -11,6 +11,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createApi } from './api.ts';
+import { rereadMembership, watchMembership } from './membership.ts';
 import { createAppRouter } from './router.tsx';
 import { applyTheme, loadTheme } from './theme-dom.ts';
 
@@ -19,7 +20,16 @@ applyTheme(loadTheme());
 
 // The SDK already retries what is safe to retry; Query retrying too would multiply attempts.
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-const api = createApi(createCrewboardClient({ baseUrl: window.location.origin }));
+const api = createApi(
+  createCrewboardClient({
+    baseUrl: window.location.origin,
+    fetch: watchMembership(
+      // eslint-disable-next-line no-restricted-globals -- the SDK calls it; this only reads answers.
+      (request) => fetch(request),
+      () => void rereadMembership(queryClient, router),
+    ),
+  }),
+);
 const router = createAppRouter({ queryClient, api });
 
 const rootElement = document.getElementById('root');
