@@ -42,6 +42,11 @@
   color: var(--fg);
 }
 
+/* Inside a sentence, where nothing else would say that it is a link. */
+.runner-warning a {
+  text-decoration: underline;
+}
+
 .runner-field {
   display: flex;
   flex-direction: column;

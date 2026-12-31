@@ -93,6 +93,8 @@
 }
 
 .agents-table th.agents-name {
+  /* On a narrow screen the table scrolls sideways rather than break a name into letters. */
+  min-width: 160px;
   font-weight: 500;
 }
 
@@ -141,6 +143,7 @@
   background: var(--panel);
   color: var(--fg);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .agents-button:hover {
