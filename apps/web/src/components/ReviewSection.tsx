@@ -6,6 +6,7 @@ import { DiffView } from './DiffView.tsx';
 import { ReviewDecision } from './ReviewDecision.tsx';
 import './ReviewSection.css';
 import { Skeleton } from './Skeleton.tsx';
+import { useNames } from './use-names.ts';
 
 const workspace = getRouteApi('/_signed-in/_workspace');
 
@@ -69,9 +70,11 @@ function Diff({ place }: { readonly place: ReviewPlace }) {
  * a person, the decision beside its diff.
  */
 export function ReviewSection({ ticket }: { readonly ticket: Ticket }) {
-  const { organization, me } = workspace.useRouteContext();
+  const { organization } = workspace.useRouteContext();
   const { api } = useRouteContext({ from: '__root__' });
   const snapshot = useQuery(ticketReviewQuery(api, organization.id, ticket.project_id, ticket.id));
+  const decidedBy = snapshot.data?.review.decision?.decided_by;
+  const nameOf = useNames(decidedBy === undefined ? [] : [decidedBy]);
   if (snapshot.isPending || snapshot.isError || snapshot.data === null) {
     // A ticket never reviewed has no section; a failed read leaves the rest of the panel usable.
     return null;
@@ -91,7 +94,7 @@ export function ReviewSection({ ticket }: { readonly ticket: Ticket }) {
         Review
       </h3>
       <p className={waiting ? 'review-state review-state-waiting' : 'review-state'}>
-        {reviewStateWords(review, me.user.id)}
+        {reviewStateWords(review, nameOf)}
       </p>
       {comment === null ? null : (
         <blockquote className="review-quote">{visibleText(comment)}</blockquote>

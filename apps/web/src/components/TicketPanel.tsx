@@ -30,6 +30,7 @@ import { Skeleton } from './Skeleton.tsx';
 import { TicketDialog } from './TicketDialog.tsx';
 import { TicketLabels } from './TicketLabels.tsx';
 import './TicketPanel.css';
+import { useNames } from './use-names.ts';
 
 const workspace = getRouteApi('/_signed-in/_workspace');
 const panelRoute = getRouteApi('/_signed-in/_workspace/projects/$projectId/tickets/$ticketId');
@@ -104,10 +105,14 @@ function LinkedTickets({
 }
 
 function History({ ticket, boardTickets }: { ticket: Ticket; boardTickets: readonly Ticket[] }) {
-  const { organization, me } = workspace.useRouteContext();
+  const { organization } = workspace.useRouteContext();
   const { api } = useRouteContext({ from: '__root__' });
   const history = useInfiniteQuery(
     ticketHistoryQuery(api, organization.id, ticket.project_id, ticket.id),
+  );
+  const events = history.data?.pages.flatMap((page) => page.events) ?? [];
+  const nameOf = useNames(
+    events.flatMap(({ actor }) => (actor.kind === 'user' ? [actor.user_id] : [])),
   );
   const ticketOf = (id: string) => boardTickets.find((candidate) => candidate.id === id);
 
@@ -130,7 +135,6 @@ function History({ ticket, boardTickets }: { ticket: Ticket; boardTickets: reado
       </div>
     );
   }
-  const events = history.data.pages.flatMap((page) => page.events);
   const runs = runsOf(events);
   return (
     <>
@@ -160,7 +164,7 @@ function History({ ticket, boardTickets }: { ticket: Ticket; boardTickets: reado
               <span className="panel-event-dot" aria-hidden="true" />
               <span className="panel-event-words">{eventWords(event, ticketOf)}</span>
               <span className="panel-event-meta">
-                {actorName(event.actor, me.user.id)} ·{' '}
+                {actorName(event.actor, nameOf)} ·{' '}
                 <time dateTime={event.occurred_at}>{formatWhen(event.occurred_at)}</time>
               </span>
               <span className="panel-event-seq mono">
@@ -187,7 +191,7 @@ function History({ ticket, boardTickets }: { ticket: Ticket; boardTickets: reado
 }
 
 function Details({ ticket }: { readonly ticket: Ticket }) {
-  const { me } = workspace.useRouteContext();
+  const nameOf = useNames(ticket.status === 'done' ? [ticket.approved_by] : []);
   return (
     <section className="panel-section" aria-labelledby="panel-details">
       <h3 id="panel-details" className="panel-section-title">
@@ -205,7 +209,7 @@ function Details({ ticket }: { readonly ticket: Ticket }) {
         {ticket.status === 'done' ? (
           <div>
             <dt>Approved by</dt>
-            <dd>{actorName({ kind: 'user', user_id: ticket.approved_by }, me.user.id)}</dd>
+            <dd>{nameOf(ticket.approved_by)}</dd>
           </div>
         ) : null}
       </dl>

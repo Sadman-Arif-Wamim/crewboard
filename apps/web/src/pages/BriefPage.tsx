@@ -16,7 +16,9 @@ import {
   useLiveSubject,
   useSignInWhenSignedOut,
 } from '../components/use-live-reads.ts';
+import { useNames } from '../components/use-names.ts';
 import { projectsQuery } from '../projects.ts';
+import { formatWhen } from '../ticket-detail.ts';
 import { visibleText } from '../review.ts';
 import { lastFailureWords } from '../run-outcome.ts';
 import { latestJob, prunedProgressNotice, runQuery, waitingWords } from '../run-view.ts';
@@ -86,6 +88,11 @@ function BriefDetail({
     refetchOnMount: 'always',
   });
   const summary = briefSummary(brief, tickets.data ?? []);
+  const decision =
+    brief.status === 'approved' || brief.status === 'rejected'
+      ? { by: brief.decided_by, at: brief.decided_at }
+      : undefined;
+  const nameOf = useNames([brief.submitted_by, ...(decision === undefined ? [] : [decision.by])]);
   return (
     <>
       <title>{`crewboard · ${brief.title}`}</title>
@@ -109,6 +116,17 @@ function BriefDetail({
           </h2>
           <p className={`briefs-status briefs-status-${brief.status}`}>{briefStatusWords(brief)}</p>
           {summary === undefined ? null : <p className="briefs-summary">{summaryWords(summary)}</p>}
+          <p className="run-none">
+            Submitted by {nameOf(brief.submitted_by, 'in a sentence')} ·{' '}
+            <time dateTime={brief.submitted_at}>{formatWhen(brief.submitted_at)}</time>
+          </p>
+          {decision === undefined ? null : (
+            <p className="run-none">
+              {brief.status === 'approved' ? 'Approved' : 'Rejected'} by{' '}
+              {nameOf(decision.by, 'in a sentence')} ·{' '}
+              <time dateTime={decision.at}>{formatWhen(decision.at)}</time>
+            </p>
+          )}
           <p className="brief-text">{visibleText(brief.text)}</p>
           {brief.status === 'rejected' ? (
             <p className="brief-reason">Rejected because: {visibleText(brief.reason)}</p>

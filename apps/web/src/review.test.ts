@@ -89,10 +89,20 @@ describe('reviewStateWords', () => {
     closed_at: null,
   };
 
-  it('says who decided what, naming only you', () => {
-    expect(reviewStateWords(review, 'me')).toBe('You approved this change.');
-    expect(reviewStateWords(review, 'someone else')).toBe('Another member approved this change.');
-    expect(reviewStateWords({ ...review, status: 'open', decision: null }, 'me')).toBe(
+  const nameOf = (id: string) => (id === 'me' ? 'You' : id === 'ben' ? 'Ben Example' : 'Someone');
+
+  it('says who decided what, by name', () => {
+    expect(reviewStateWords(review, nameOf)).toBe('You approved this change.');
+    const decision = {
+      kind: 'changes_requested',
+      comment: 'Add a test.',
+      decided_by: 'ben',
+    } as const;
+    const decided_at = '2027-01-15T08:01:00.000Z';
+    expect(reviewStateWords({ ...review, decision: { ...decision, decided_at } }, nameOf)).toBe(
+      'Ben Example asked for changes.',
+    );
+    expect(reviewStateWords({ ...review, status: 'open', decision: null }, nameOf)).toBe(
       'Waiting for a person to review this change.',
     );
   });

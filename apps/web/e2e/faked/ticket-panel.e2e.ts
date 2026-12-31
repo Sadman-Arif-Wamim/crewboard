@@ -1,5 +1,11 @@
 import type { Page } from '@playwright/test';
-import { aFakeApi, aFakeEvent, aFakeProject, aFakeTicket } from '../support/fake-api.ts';
+import {
+  aFakeApi,
+  aFakeEvent,
+  aFakeMember,
+  aFakeProject,
+  aFakeTicket,
+} from '../support/fake-api.ts';
 import { expect, test } from '../support/test.ts';
 
 const project = aFakeProject({ name: 'Checkout service', repository_status: 'ready' });
@@ -18,16 +24,20 @@ const history = [
   aFakeEvent(ticket, 'ticket.created'),
   aFakeEvent(ticket, 'ticket.blocker_added', {
     payload: { blocker_id: blocker.id },
-    actor: { kind: 'user', user_id: 'user-another-member' },
+    actor: { kind: 'user', user_id: 'user-example-ben' },
   }),
 ];
+const ben = aFakeMember({ id: 'user-example-ben', display_name: 'Ben Example' });
 
 const panelUrl = (id: string) => `/projects/${project.id}/tickets/${id}`;
 const card = (page: Page, title: string) => page.getByRole('link', { name: title, exact: true });
 const panel = (page: Page) => page.getByRole('dialog');
 
 async function aBoard(page: Page, events = history) {
-  await aFakeApi(page, { signedIn: true, projects: [project], tickets, events });
+  await aFakeApi(page, {
+    ...{ signedIn: true, projects: [project], tickets, events },
+    otherMembers: [ben],
+  });
 }
 
 test.describe('the ticket panel', () => {
@@ -76,7 +86,7 @@ test.describe('the ticket panel', () => {
     await expect(card(page, dependent.title)).toBeFocused();
   });
 
-  test('shows the history newest first, naming you and blockers by key and title', async ({
+  test('shows the history newest first, naming people, and blockers by key and title', async ({
     page,
   }) => {
     await aBoard(page);
@@ -84,10 +94,31 @@ test.describe('the ticket panel', () => {
     const events = panel(page).getByRole('region', { name: 'History' }).getByRole('listitem');
     await expect(events).toHaveCount(2);
     await expect(events.nth(0)).toContainText(`Now waits for ${blocker.key} “Set up the database”`);
-    await expect(events.nth(0)).toContainText('Another member');
+    await expect(events.nth(0)).toContainText('Ben Example');
     await expect(events.nth(1)).toContainText('Created');
     await expect(events.nth(1)).toContainText('You');
     await expect(events.nth(1).locator('time')).toHaveAttribute('datetime', /^\d{4}-/);
+  });
+
+  test('names someone who left, and says only that something happened for an unknown event', async ({
+    page,
+  }) => {
+    const actor = { kind: 'user', user_id: 'user-example-cy' } as const;
+    await aFakeApi(page, {
+      ...{ signedIn: true, projects: [project], tickets },
+      events: [
+        aFakeEvent(ticket, 'ticket.created', { actor }),
+        { ...aFakeEvent(ticket, 'ticket.of_a_newer_release'), is_known: false },
+      ],
+      formerMembers: [
+        { id: actor.user_id, display_name: 'Cy Example', left_at: '2027-01-15T08:30:00.000Z' },
+      ],
+    });
+    await page.goto(panelUrl(ticket.id));
+    const events = panel(page).getByRole('region', { name: 'History' }).getByRole('listitem');
+    await expect(events.nth(0)).toContainText('Something happened that this version can’t show');
+    await expect(events.nth(0)).not.toContainText('ticket.of_a_newer_release');
+    await expect(events.nth(1)).toContainText('Cy Example (left)');
   });
 
   test('survives a reload, and Close then returns focus to the card', async ({ page }) => {
