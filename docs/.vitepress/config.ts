@@ -32,6 +32,7 @@ export default defineConfig({
           { text: 'Quickstart', link: '/quickstart' },
           { text: 'Demo script', link: '/demo' },
           { text: 'Use a local model', link: '/local-models' },
+          { text: 'Members and roles', link: '/members-and-roles' },
         ],
       },
       {
