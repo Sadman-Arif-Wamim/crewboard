@@ -47,9 +47,6 @@ export function roleField(row: unknown, column: string): MembershipRole {
     case 'admin':
     case 'member':
       return value;
-    // What sign-up stored before roles were admin and member (ADR 0041).
-    case 'owner':
-      return 'admin';
     default:
       throw new Error(`Stored ${column} is not a role.`);
   }

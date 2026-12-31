@@ -2,7 +2,7 @@ import type { OrgId, UserId } from '@crewboard/kernel';
 import type { MembershipRole } from './sign-up.ts';
 
 /**
- * One fact sign-up records in the new organization's event log. Payloads hold IDs only, never
+ * One fact about people in an organization's event log. Payloads hold IDs only, never
  * names, so erasing a person never means rewriting history (ADR 0009).
  */
 interface EventOf<Type extends string, Payload> {
@@ -22,3 +22,21 @@ export type MemberAdded = EventOf<
 >;
 
 export type IdentityEvent = OrganizationCreated | MemberAdded;
+
+/** An admin gave a member another role. `changedBy` is the member, when they gave up their own. */
+export type MemberRoleChanged = EventOf<
+  'MemberRoleChanged',
+  {
+    readonly orgId: OrgId;
+    readonly userId: UserId;
+    /** The role they have from now on. */
+    readonly role: MembershipRole;
+    readonly changedBy: UserId;
+  }
+>;
+
+/** A member is one no more. `removedBy` is the member, when they left by themselves. */
+export type MemberRemoved = EventOf<
+  'MemberRemoved',
+  { readonly orgId: OrgId; readonly userId: UserId; readonly removedBy: UserId }
+>;
