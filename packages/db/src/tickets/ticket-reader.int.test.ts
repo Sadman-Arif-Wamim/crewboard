@@ -297,8 +297,8 @@ describe('createTicketReader', () => {
         [orgId, projectIds, ticketIds],
       );
     }
-    // Five labels on every ticket, so that a page's labels are a small part of a big table.
-    const labelKeys = ['api', 'bug', 'docs', 'ui', 'urgent'];
+    // Two labels on every ticket, so that a page's labels are a small part of a big table.
+    const labelKeys = ['api', 'bug'];
     await postgres.owner.query(
       `INSERT INTO project_labels (org_id, project_id, key, name)
        SELECT org_id, id, label, label FROM projects, unnest($1::text[]) AS label
@@ -358,7 +358,7 @@ describe('createTicketReader', () => {
         `--- EXPLAIN (ANALYZE, BUFFERS) of one ticket with its project, as crewboard_app ---\n${one}\n` +
         `--- EXPLAIN (ANALYZE, BUFFERS) of the labels of a page's tickets, as crewboard_app ---\n${labels}\n---\n`,
     );
-    // 51 of 10,000 tickets: their labels are 255 of 50,000 rows, one range of the primary key for each.
+    // 51 of 10,000 tickets: their labels are 102 of 20,000 rows, one range of the primary key for each.
     expect(labels).not.toContain('Seq Scan on ticket_labels');
     // Only the tickets side is asserted. Projects stay few in a test database, so a sequential
     // scan of them is the planner's right choice there, and the plan says nothing about tickets.

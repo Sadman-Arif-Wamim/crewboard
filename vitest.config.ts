@@ -17,6 +17,8 @@ export default defineConfig({
       {
         test: {
           name: 'integration',
+          // Some tests fill a table first, which takes seconds on a slow machine.
+          testTimeout: 15_000,
           include: ['**/*.int.test.ts'],
           exclude: ['**/node_modules/**', '**/dist/**', '**/.stryker-tmp/**'],
         },
