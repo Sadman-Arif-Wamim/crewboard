@@ -1,0 +1,123 @@
+/* Writing a ticket: the form's parts that the other dialogs don't have, and its labels. */
+.ticket-dialog {
+  width: min(600px, calc(100vw - 32px));
+}
+
+.ticket-text-input {
+  height: auto;
+  padding: var(--space-8) var(--space-10);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.ticket-row {
+  display: flex;
+  gap: var(--space-8);
+}
+
+.ticket-row > .project-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ticket-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ticket-links li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-10);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  font-weight: 400;
+}
+
+.ticket-links li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ticket-small-button {
+  flex: none;
+  height: 28px;
+  padding: 0 var(--space-10);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  color: var(--fg);
+}
+
+.ticket-missing {
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--fg2);
+}
+
+.ticket-missing h3 {
+  margin: 0 0 var(--space-4);
+  color: var(--fg);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.ticket-missing p,
+.ticket-missing ul {
+  margin: 0;
+}
+
+.ticket-missing ul {
+  padding-left: var(--space-16);
+}
+
+.ticket-conflict {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+
+.ticket-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ticket-labels li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-6);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--fg2);
+  font-size: var(--text-md);
+}
+
+.ticket-labels li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ticket-labels .ticket-small-button {
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  color: var(--fg2);
+}
+
+.ticket-labels .ticket-small-button:hover {
+  background: var(--sunken);
+}
