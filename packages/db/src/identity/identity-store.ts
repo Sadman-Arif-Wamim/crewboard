@@ -3,6 +3,7 @@ import { passkeyAlreadyRegistered, type IdentityStore, type SignedInStore } from
 import type {
   Challenge,
   IdentityEvent,
+  NewAccount,
   Passkey,
   SignUpDecision,
   StartedSession,
@@ -139,8 +140,29 @@ async function insertSession(runner: QueryRunner, started: StartedSession) {
   );
 }
 
+/**
+ * Inserts a new person with their first passkey and session; false if the passkey is registered to
+ * anyone. The transaction must then be rolled back, since the person was inserted before it.
+ */
+export async function insertAccount(
+  runner: QueryRunner,
+  { user, passkey }: NewAccount,
+  started: StartedSession,
+): Promise<boolean> {
+  await runner.query('INSERT INTO users (id, display_name, created_at) VALUES ($1, $2, $3)', [
+    user.id,
+    user.displayName,
+    new Date(user.createdAtEpochMs),
+  ]);
+  if (!(await insertPasskey(runner, passkey))) {
+    return false;
+  }
+  await insertSession(runner, started);
+  return true;
+}
+
 /** The stored form of a sign-up event: a dotted type and a payload with snake-case keys. */
-function storedEvent(event: IdentityEvent, traceId: string, actor: UserId): NewEvent {
+export function storedEvent(event: IdentityEvent, traceId: string, actor: UserId): NewEvent {
   const base = { version: event.version, actor: { kind: 'user', userId: actor }, traceId } as const;
   switch (event.type) {
     case 'OrganizationCreated':
@@ -208,15 +230,7 @@ export function createIdentityStore(deps: IdentityStoreDeps): IdentityStore {
             decision.organization.id,
             async (transaction) => {
               const runner = queryRunnerOf(transaction);
-              await runner.query(
-                'INSERT INTO users (id, display_name, created_at) VALUES ($1, $2, $3)',
-                [
-                  decision.user.id,
-                  decision.user.displayName,
-                  new Date(decision.user.createdAtEpochMs),
-                ],
-              );
-              if (!(await insertPasskey(runner, decision.passkey))) {
+              if (!(await insertAccount(runner, decision, started))) {
                 throw new PasskeyTaken();
               }
               await runner.query('INSERT INTO organizations (id, name) VALUES ($1, $2)', [
@@ -236,7 +250,6 @@ export function createIdentityStore(deps: IdentityStoreDeps): IdentityStore {
                   throw new Error(appended.error.message);
                 }
               }
-              await insertSession(runner, started);
             },
             { signal: abortSignal },
           ),
