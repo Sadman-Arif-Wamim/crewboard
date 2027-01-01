@@ -26,6 +26,7 @@ export {
   signedInStoreIn,
   type IdentityStoreDeps,
 } from './identity/identity-store.ts';
+export { createInviteReader, createJoinGateway, inviteStoreIn } from './identity/invite-store.ts';
 export { createMemberReader, memberStoreIn } from './identity/member-store.ts';
 export {
   createIdempotentWrites,
