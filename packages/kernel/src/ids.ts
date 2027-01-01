@@ -105,6 +105,10 @@ export const SessionId: IdKind<SessionId> = defineId('SessionId');
 export type ChallengeId = Brand<string, 'ChallengeId'>;
 export const ChallengeId: IdKind<ChallengeId> = defineId('ChallengeId');
 
+/** Identifies one invite to join an organization. It is no secret: the token in the link is. */
+export type InviteId = Brand<string, 'InviteId'>;
+export const InviteId: IdKind<InviteId> = defineId('InviteId');
+
 /** Identifies one document an agent attached to its run. */
 export type ArtifactId = Brand<string, 'ArtifactId'>;
 export const ArtifactId: IdKind<ArtifactId> = defineId('ArtifactId');

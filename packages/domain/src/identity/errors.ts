@@ -37,6 +37,21 @@ export type MemberNotFound = DomainError<'MemberNotFound'>;
 /** The change would leave the organization without an admin. */
 export type LastAdmin = DomainError<'LastAdmin'>;
 
+/** The organization has no open invite with this ID: it never had, or it was used, revoked or expired. */
+export type InviteNotFound = DomainError<'InviteNotFound'>;
+
+/** The organization has as many open invites as it may have. */
+export type TooManyInvites = DomainError<'TooManyInvites'>;
+
+/** Another invite was made with this token's hash. The client makes a new token. */
+export type InviteTokenTaken = DomainError<'InviteTokenTaken'>;
+
+/**
+ * The link lets nobody join. One answer whether it is wrong, used, revoked or expired, so it says
+ * nothing about any organization (ADR 0060).
+ */
+export type InviteNotUsable = DomainError<'InviteNotUsable'>;
+
 /** Removing this passkey would leave the person no way to sign in. */
 export interface LastPasskey extends DomainError<'LastPasskey'> {
   readonly passkeyId: PasskeyId;

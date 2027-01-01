@@ -82,6 +82,8 @@ const attempt = {
   import_id: '01936d8a-0000-7000-8000-00000000000b',
 };
 
+const invite = { org_id: orgId, invite_id: '01936d8a-0000-7000-8000-00000000000d' };
+
 // The payloads the identity store writes at sign-up, the project store at creation, the
 // repository store when a project's repository is ready, and the ticket store at creation and
 // when a ticket's blockers change, the runner store when a runner is paired or revoked, and the
@@ -100,6 +102,9 @@ const valid = [
       ] as const,
   ),
   ['member.removed', { org_id: orgId, user_id: userId, removed_by: userId }],
+  ['invite.created', { ...invite, created_by: userId }],
+  ['invite.revoked', { ...invite, revoked_by: userId }],
+  ['invite.accepted', { ...invite, accepted_by: userId }],
   ['project.created', { org_id: orgId, project_id: projectId, created_by: userId }],
   ['repository.ready', { org_id: orgId, project_id: projectId, initial_commit: commit }],
   ['repository.import_requested', { ...attempt, source: 'bundle', requested_by: userId }],
@@ -215,6 +220,9 @@ describe('the catalogue event types', () => {
       'payload.role',
     ],
     ['member.removed', { org_id: orgId, user_id: userId }, 'payload.removed_by'],
+    ['invite.created', { ...invite, created_by: userId, token: 'example' }, 'payload'],
+    ['invite.revoked', { ...invite, created_by: userId }, 'payload.revoked_by'],
+    ['invite.accepted', { org_id: orgId, accepted_by: userId }, 'payload.invite_id'],
     ['project.created', { org_id: orgId, created_by: userId }, 'payload.project_id'],
     [
       'project.created',

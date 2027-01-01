@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   ArtifactId,
   ImportId,
+  InviteId,
   BriefId,
   ChallengeId,
   EventId,
@@ -57,6 +58,7 @@ const idKinds: readonly (readonly [string, IdKind<string>])[] = [
   ['ChallengeId', ChallengeId],
   ['ArtifactId', ArtifactId],
   ['ImportId', ImportId],
+  ['InviteId', InviteId],
   ['ReviewId', ReviewId],
   ['BriefId', BriefId],
   ['PlanProposalId', PlanProposalId],

@@ -1,4 +1,4 @@
-import type { OrgId, UserId } from '@crewboard/kernel';
+import type { InviteId, OrgId, UserId } from '@crewboard/kernel';
 import type { MembershipRole } from './sign-up.ts';
 
 /**
@@ -39,4 +39,25 @@ export type MemberRoleChanged = EventOf<
 export type MemberRemoved = EventOf<
   'MemberRemoved',
   { readonly orgId: OrgId; readonly userId: UserId; readonly removedBy: UserId }
+>;
+
+/** An admin made a link that lets one person join. */
+export type InviteCreated = EventOf<
+  'InviteCreated',
+  { readonly orgId: OrgId; readonly inviteId: InviteId; readonly createdBy: UserId }
+>;
+
+/**
+ * An open invite lets nobody join any more. `revokedBy` is the admin who revoked it, or whoever ended
+ * its maker's time as an admin.
+ */
+export type InviteRevoked = EventOf<
+  'InviteRevoked',
+  { readonly orgId: OrgId; readonly inviteId: InviteId; readonly revokedBy: UserId }
+>;
+
+/** Someone joined with an invite, which used it up. `MemberAdded` follows it. */
+export type InviteAccepted = EventOf<
+  'InviteAccepted',
+  { readonly orgId: OrgId; readonly inviteId: InviteId; readonly acceptedBy: UserId }
 >;

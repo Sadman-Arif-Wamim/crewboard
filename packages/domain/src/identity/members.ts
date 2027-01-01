@@ -15,7 +15,7 @@ export interface MemberStanding {
   readonly admins: number;
 }
 
-const adminRequired: AdminRequired = {
+export const adminRequired: AdminRequired = {
   code: 'AdminRequired',
   message: 'Only an organization admin may do this.',
 };
