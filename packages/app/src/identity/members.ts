@@ -4,6 +4,7 @@ import {
   decideMemberRemoval,
   decideRoleChange,
   memberNotFound,
+  revokeInvites,
   type AdminRequired,
   type LastAdmin,
   type MemberNotFound,
@@ -71,8 +72,8 @@ export interface MemberChangeDeps {
 export type MemberChangeFailure = NotAMember | AdminRequired | MemberNotFound | LastAdmin;
 
 /**
- * An admin gives a member another role, their own included. The role they have already changes
- * nothing and records no event. Whether the caller is an admin is decided again under the lock,
+ * An admin gives a member another role, their own included. Their open invites are revoked with it
+ * (ADR 0060). The role they have already changes nothing and records no event. Whether the caller is an admin is decided again under the lock,
  * since the request was let in before it.
  */
 export function changeMemberRole(
@@ -89,7 +90,11 @@ export function changeMemberRole(
 > {
   return inUseCaseSpan(deps.tracer, 'changeMemberRole', async () => {
     const { orgId, userId, role, changedBy } = input;
-    const { actorRole, member, admins } = await deps.store.lock(changedBy, userId);
+    const { actorRole, member, admins, openInvites } = await deps.store.lock(
+      changedBy,
+      userId,
+      deps.clock.nowEpochMs(),
+    );
     if (actorRole === undefined) {
       return err(notAMember);
     }
@@ -107,14 +112,21 @@ export function changeMemberRole(
     const eventSeq =
       changed.value === undefined
         ? await deps.store.latestEventSeq()
-        : (await deps.store.changeRole(changed.value, input.traceId)).eventSeq;
+        : (
+            await deps.store.changeRole(
+              changed.value,
+              revokeInvites(deps, openInvites, { orgId, revokedBy: changedBy }),
+              input.traceId,
+            )
+          ).eventSeq;
     return ok({ member: { ...member, role }, eventSeq });
   });
 }
 
 /**
  * An admin removes a member, or someone leaves by themselves. It counts from their next request, and
- * ends their live streams, which check access before they send its event.
+ * ends their live streams, which check access before they send its event. Their open invites are
+ * revoked, or they could come back with one (ADR 0060).
  */
 export function removeMember(
   deps: MemberChangeDeps,
@@ -127,7 +139,11 @@ export function removeMember(
 ): Promise<Result<{ readonly eventSeq: number }, MemberChangeFailure>> {
   return inUseCaseSpan(deps.tracer, 'removeMember', async () => {
     const { orgId, userId, removedBy } = input;
-    const { actorRole, member, admins } = await deps.store.lock(removedBy, userId);
+    const { actorRole, member, admins, openInvites } = await deps.store.lock(
+      removedBy,
+      userId,
+      deps.clock.nowEpochMs(),
+    );
     if (actorRole === undefined) {
       return err(notAMember);
     }
@@ -136,6 +152,10 @@ export function removeMember(
       { actorRole, role: member?.role, admins },
       { orgId, userId, removedBy },
     );
-    return removed.ok ? ok(await deps.store.remove(removed.value, input.traceId)) : removed;
+    if (!removed.ok) {
+      return removed;
+    }
+    const revoked = revokeInvites(deps, openInvites, { orgId, revokedBy: removedBy });
+    return ok(await deps.store.remove(removed.value, revoked, input.traceId));
   });
 }

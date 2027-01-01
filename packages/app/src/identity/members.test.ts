@@ -1,5 +1,10 @@
-import { parseDisplayName, parseOrganizationName, type MembershipRole } from '@crewboard/domain';
-import { OrgId, UserId } from '@crewboard/kernel';
+import {
+  decideInvite,
+  parseDisplayName,
+  parseOrganizationName,
+  type MembershipRole,
+} from '@crewboard/domain';
+import { OrgId, UserId, type InviteId } from '@crewboard/kernel';
 import {
   createManualCancellation,
   createManualClock,
@@ -51,6 +56,16 @@ const setRole = (changedBy: UserId, userId: UserId, role: MembershipRole) =>
   changeMemberRole(changeDeps(), { orgId, userId, role, changedBy, traceId });
 const remove = (removedBy: UserId, userId: UserId) =>
   removeMember(changeDeps(), { orgId, userId, removedBy, traceId });
+/** An invite `createdBy` made while they were an admin. */
+function anInviteBy(createdBy: UserId): InviteId {
+  const standing = { actorRole: 'admin', openInvites: 0 } as const;
+  const made = decideInvite({ clock, ids }, standing, { orgId, createdBy });
+  if (!made.ok) {
+    throw new Error(made.error.message);
+  }
+  members.invites.set(made.value.invite.id, made.value.invite);
+  return made.value.invite.id;
+}
 const list = (afterId?: UserId, limit = 50) =>
   listMembers({ reader: members, tracer }, { orgId, afterId, limit }, signal);
 
@@ -148,5 +163,37 @@ describe('removing a member', () => {
     aMember('member');
     expect(await remove(admin, admin)).toMatchObject({ error: { code: 'LastAdmin' } });
     expect(members.events).toEqual([]);
+  });
+});
+
+describe('the invites of somebody who is no longer an admin', () => {
+  it.each([
+    ['is demoted', 'MemberRoleChanged', (by: UserId, who: UserId) => setRole(by, who, 'member')],
+    ['is removed', 'MemberRemoved', (by: UserId, who: UserId) => remove(by, who)],
+    ['steps down', 'MemberRoleChanged', (_by: UserId, who: UserId) => setRole(who, who, 'member')],
+    ['leaves', 'MemberRemoved', (_by: UserId, who: UserId) => remove(who, who)],
+  ])('are revoked when an admin %s, and nobody else’s', async (_what, type, act) => {
+    const [admin, other] = [aMember('admin'), aMember('admin')];
+    const theirs = [anInviteBy(other), anInviteBy(other)];
+    const kept = anInviteBy(admin);
+    // The member's event comes last, so its seq is the latest.
+    expect(await act(admin, other)).toMatchObject({ ok: true, value: { eventSeq: 3 } });
+    expect(theirs.map((id) => members.invites.get(id)?.state.kind)).toEqual(['revoked', 'revoked']);
+    expect(members.invites.get(kept)?.state.kind).toBe('unused');
+    expect(members.events.map((event) => event.type)).toEqual([
+      ...['InviteRevoked', 'InviteRevoked', type],
+    ]);
+  });
+
+  it('stay when the change is refused, and expired ones get no event', async () => {
+    const [admin, other] = [aMember('admin'), aMember('admin')];
+    const old = anInviteBy(other);
+    clock.advanceMs(7 * 24 * 60 * 60_000);
+    const open = anInviteBy(admin);
+    await remove(admin, other);
+    expect(members.invites.get(old)?.state.kind).toBe('unused');
+    expect(await remove(admin, admin)).toMatchObject({ error: { code: 'LastAdmin' } });
+    expect(members.invites.get(open)?.state.kind).toBe('unused');
+    expect(members.events.map((event) => event.type)).toEqual(['MemberRemoved']);
   });
 });

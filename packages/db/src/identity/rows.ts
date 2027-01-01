@@ -7,7 +7,9 @@ import {
   parseOrganizationName,
   type Ceremony,
   type Challenge,
+  type DisplayName,
   type MembershipRole,
+  type OrganizationName,
   type Passkey,
   type Session,
 } from '@crewboard/domain';
@@ -37,8 +39,16 @@ function valueOf<T>(result: Result<T, { readonly message: string }>, column: str
   return result.value;
 }
 
-function idField<Id>(kind: IdKind<Id>, row: unknown, column: string): Id {
+export function idField<Id>(kind: IdKind<Id>, row: unknown, column: string): Id {
   return valueOf(kind.parse(stringField(row, column)), column);
+}
+
+export function displayNameField(row: unknown, column: string): DisplayName {
+  return valueOf(parseDisplayName(stringField(row, column)), column);
+}
+
+export function organizationNameField(row: unknown, column: string): OrganizationName {
+  return valueOf(parseOrganizationName(stringField(row, column)), column);
 }
 
 export function roleField(row: unknown, column: string): MembershipRole {
@@ -55,14 +65,14 @@ export function roleField(row: unknown, column: string): MembershipRole {
 export function personFrom(row: unknown): Person {
   return {
     id: idField(UserId, row, 'id'),
-    displayName: valueOf(parseDisplayName(stringField(row, 'display_name')), 'display_name'),
+    displayName: displayNameField(row, 'display_name'),
   };
 }
 
 export function membershipFrom(row: unknown): OrganizationMembership {
   return {
     orgId: idField(OrgId, row, 'org_id'),
-    name: valueOf(parseOrganizationName(stringField(row, 'name')), 'name'),
+    name: organizationNameField(row, 'name'),
     role: roleField(row, 'role'),
   };
 }
