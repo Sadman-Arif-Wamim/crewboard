@@ -281,6 +281,19 @@
   color: var(--fg);
 }
 
+.agents-invite-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+.agents-invite-link .agents-input {
+  flex: 1 1 240px;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
 .agents-input[aria-invalid='true'] {
   border-color: var(--bad);
 }

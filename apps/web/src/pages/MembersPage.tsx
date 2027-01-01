@@ -2,10 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate, useRouteContext, useRouter } from '@tanstack/react-router';
 import { useRef, useState } from 'react';
 import { meQueryKey, type Member } from '../api.ts';
+import { InvitesSection } from '../components/InvitesSection.tsx';
 import { MemberDialog } from '../components/MemberDialog.tsx';
 import { Skeleton } from '../components/Skeleton.tsx';
 import { StepHeading } from '../components/StepHeading.tsx';
 import { TopBar } from '../components/TopBar.tsx';
+import { invitesQueryKey } from '../invites.ts';
 import { isDoneAlready, joinedOn, memberRefusalWords, type MemberChange } from '../member-words.ts';
 import { formerMembersQueryKey, membersQuery, membersQueryKey } from '../members.ts';
 import { rereadMembership } from '../membership.ts';
@@ -27,8 +29,8 @@ function doneWords(change: MemberChange): string {
 }
 
 /**
- * Who belongs to the organization. Everyone may read it and leave; admins also change roles and
- * remove people (ADR 0059).
+ * Who belongs to the organization. Everyone may read it and leave; admins also change roles, remove
+ * people (ADR 0059) and invite others (ADR 0060).
  */
 export function MembersPage() {
   const { organization, me } = workspace.useRouteContext();
@@ -63,6 +65,8 @@ export function MembersPage() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: membersQueryKey(organization.id) }),
       queryClient.invalidateQueries({ queryKey: formerMembersQueryKey(organization.id) }),
+      // Whoever is no longer an admin takes their open invites with them.
+      queryClient.invalidateQueries({ queryKey: invitesQueryKey(organization.id) }),
     ]);
     if (asked.kind === 'role' && asked.isSelf) {
       await rereadMembership(queryClient, router);
@@ -139,6 +143,13 @@ export function MembersPage() {
             </div>
           )}
         </section>
+        {manages ? (
+          <InvitesSection
+            organizationId={organization.id}
+            nameOf={(userId) => members.data?.find(({ id }) => id === userId)?.display_name}
+            onSay={setAnnouncement}
+          />
+        ) : null}
       </div>
       <MemberDialog
         organizationName={organization.name}
