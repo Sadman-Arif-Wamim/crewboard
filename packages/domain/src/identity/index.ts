@@ -14,19 +14,46 @@ export type {
   ChallengeInvalid,
   ChallengeRejection,
   InvalidName,
+  InviteNotFound,
+  InviteNotUsable,
+  InviteTokenTaken,
   LastAdmin,
   LastPasskey,
   MemberNotFound,
   NameField,
   PasskeyNotFound,
+  TooManyInvites,
 } from './errors.ts';
 export type {
   IdentityEvent,
+  InviteAccepted,
+  InviteCreated,
+  InviteRevoked,
   MemberAdded,
   MemberRemoved,
   MemberRoleChanged,
   OrganizationCreated,
 } from './events.ts';
+export {
+  decideInvite,
+  decideInviteRevocation,
+  decideJoin,
+  inviteLifetimeMs,
+  inviteNotFound,
+  inviteNotUsable,
+  inviteTokenHashLength,
+  inviteTokenTaken,
+  isInviteOpen,
+  maxOpenInvites,
+  parseInviteTokenHash,
+  revokeInvites,
+  type Invite,
+  type InviteDecision,
+  type InviteState,
+  type InviteTokenHash,
+  type JoinDecision,
+  type JoinStanding,
+} from './invites.ts';
 export {
   decideMemberRemoval,
   decideRoleChange,
@@ -64,7 +91,9 @@ export {
 } from './session.ts';
 export {
   decideSignUp,
+  newAccount,
   type MembershipRole,
+  type NewAccount,
   type SignUpDecision,
   type SignUpDeps,
 } from './sign-up.ts';

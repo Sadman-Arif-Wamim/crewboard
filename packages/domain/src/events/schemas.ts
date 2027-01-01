@@ -2,6 +2,7 @@ import {
   ArtifactId,
   BriefId,
   ImportId,
+  InviteId,
   OrgId,
   PlanProposalId,
   ProjectId,
@@ -53,6 +54,9 @@ const runLimits = z.strictObject({
   steps: limit(runLimitRanges.steps),
   output_mib: limit(runLimitRanges.outputMib),
 });
+
+/** Which invite to which organization. */
+const inviteFields = { org_id: id(OrgId), invite_id: id(InviteId) };
 
 /** Which attempt to import which project's repository. */
 const importFields = {
@@ -193,6 +197,10 @@ export const eventCatalogue = {
   'member.removed': eventType(
     z.strictObject({ org_id: id(OrgId), user_id: id(UserId), removed_by: id(UserId) }),
   ),
+  // An invite's token and its hash are in no event (ADR 0060).
+  'invite.created': eventType(z.strictObject({ ...inviteFields, created_by: id(UserId) })),
+  'invite.revoked': eventType(z.strictObject({ ...inviteFields, revoked_by: id(UserId) })),
+  'invite.accepted': eventType(z.strictObject({ ...inviteFields, accepted_by: id(UserId) })),
   'project.created': eventType(
     z.strictObject({ org_id: id(OrgId), project_id: id(ProjectId), created_by: id(UserId) }),
   ),

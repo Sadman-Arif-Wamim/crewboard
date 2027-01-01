@@ -6,6 +6,7 @@ export {
   ChallengeId,
   EventId,
   ImportId,
+  InviteId,
   LeaseId,
   OrgId,
   PasskeyId,

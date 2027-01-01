@@ -7,7 +7,7 @@ import { OrgId } from '@crewboard/kernel';
 import { describe, expect, it } from 'vitest';
 import { issueChallenge } from './challenge.ts';
 import { parseOrganizationName } from './names.ts';
-import { decideSignUp } from './sign-up.ts';
+import { decideSignUp, newAccount } from './sign-up.ts';
 import { aCredential, aDisplayName, aUserId } from './test-support.ts';
 
 function someDeps() {
@@ -33,6 +33,25 @@ function aSignUp(organizationName?: string) {
     decision: decideSignUp(deps, { ceremony, organizationName: name?.value, credential }),
   };
 }
+
+describe('newAccount', () => {
+  it('is the person and their first passkey, and nothing else', () => {
+    const deps = someDeps();
+    const ceremony = {
+      kind: 'sign-up' as const,
+      userId: aUserId(deps),
+      displayName: aDisplayName(),
+    };
+    const account = newAccount(deps, { ceremony, credential: aCredential() });
+    expect(Object.keys(account).toSorted()).toEqual(['passkey', 'user']);
+    expect(account.user).toEqual({
+      id: ceremony.userId,
+      displayName: 'Example Person',
+      createdAtEpochMs: deps.clock.nowEpochMs(),
+    });
+    expect(account.passkey).toMatchObject({ ...aCredential(), userId: ceremony.userId });
+  });
+});
 
 describe('decideSignUp', () => {
   it('creates the person the challenge was issued for, with their first passkey', () => {

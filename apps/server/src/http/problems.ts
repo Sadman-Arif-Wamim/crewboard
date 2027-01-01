@@ -95,7 +95,8 @@ export type KnownDomainError =
   | domain.PlanNotProposed
   | domain.BriefNotFound
   | domain.PlanProposalNotFound
-  | domain.RepositoryNotReady;
+  | domain.RepositoryNotReady
+  | domain.InviteTokenTaken;
 
 /** `never` if any code has widened to `string`, which would leave the table below unchecked. */
 type LiteralCodes<Code extends string> = string extends Code ? never : Code;
@@ -128,6 +129,11 @@ const statusByCode = {
   AdminRequired: 403,
   MemberNotFound: 404,
   LastAdmin: 409,
+  // Invites (ADR 0060). Every link that lets nobody join gets the same answer.
+  InviteNotUsable: 404,
+  InviteNotFound: 404,
+  TooManyInvites: 409,
+  InviteTokenTaken: 409,
   PasskeyAlreadyRegistered: 409,
   PasskeyRejected: 400,
   SignInFailed: 401,

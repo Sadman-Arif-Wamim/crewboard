@@ -7,20 +7,24 @@ import { newPasskey, type Passkey, type RegisteredCredential } from './passkey.t
 /** What a member may do in an organization. */
 export type MembershipRole = 'admin' | 'member';
 
-/** Everything sign-up creates, written in one transaction. */
-export interface SignUpDecision {
+/** A new person and their first passkey. */
+export interface NewAccount {
   readonly user: {
     readonly id: UserId;
     readonly displayName: DisplayName;
     readonly createdAtEpochMs: number;
   };
+  readonly passkey: Passkey;
+}
+
+/** Everything sign-up creates, written in one transaction. */
+export interface SignUpDecision extends NewAccount {
   readonly organization: { readonly id: OrgId; readonly name: OrganizationName };
   readonly membership: {
     readonly orgId: OrgId;
     readonly userId: UserId;
     readonly role: 'admin';
   };
-  readonly passkey: Passkey;
   /** Recorded in the new organization's event log. */
   readonly events: readonly IdentityEvent[];
 }
@@ -39,6 +43,23 @@ function organizationNameFrom(displayName: DisplayName): OrganizationName {
   return name.value;
 }
 
+type SignUpCeremony = Extract<Ceremony, { readonly kind: 'sign-up' }>;
+
+/**
+ * The account of the person the challenge was issued for. Somebody who signs up with an invite gets
+ * this and no organization of their own (ADR 0060).
+ */
+export function newAccount(
+  deps: SignUpDeps,
+  input: { readonly ceremony: SignUpCeremony; readonly credential: RegisteredCredential },
+): NewAccount {
+  const { userId, displayName } = input.ceremony;
+  return {
+    user: { id: userId, displayName, createdAtEpochMs: deps.clock.nowEpochMs() },
+    passkey: newPasskey(deps, userId, input.credential),
+  };
+}
+
 /**
  * Decides what a sign-up creates: the person the challenge was issued for, their first passkey,
  * and their first organization, which they own. Without a name of its own, the organization is
@@ -47,7 +68,7 @@ function organizationNameFrom(displayName: DisplayName): OrganizationName {
 export function decideSignUp(
   deps: SignUpDeps,
   input: {
-    readonly ceremony: Extract<Ceremony, { readonly kind: 'sign-up' }>;
+    readonly ceremony: SignUpCeremony;
     readonly organizationName: OrganizationName | undefined;
     readonly credential: RegisteredCredential;
   },
@@ -56,13 +77,12 @@ export function decideSignUp(
   const userId = input.ceremony.userId;
   const orgId = OrgId.generate(deps.ids);
   return {
-    user: { id: userId, displayName: input.ceremony.displayName, createdAtEpochMs: now },
+    ...newAccount(deps, input),
     organization: {
       id: orgId,
       name: input.organizationName ?? organizationNameFrom(input.ceremony.displayName),
     },
     membership: { orgId, userId, role: 'admin' },
-    passkey: newPasskey(deps, userId, input.credential),
     events: [
       {
         type: 'OrganizationCreated',
