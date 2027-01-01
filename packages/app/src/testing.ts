@@ -10,6 +10,7 @@ import {
   type Challenge,
   type LabelName,
   type MembershipRole,
+  type NewAccount,
   type Project,
   type ProjectRepository,
   type OrganizationName,
@@ -28,11 +29,12 @@ import {
   type ImportId,
   type OrgId,
   type ProjectId,
+  type Result,
   type SessionId,
   type TicketId,
   type UserId,
 } from '@crewboard/kernel';
-import { passkeyAlreadyRegistered } from './identity/errors.ts';
+import { passkeyAlreadyRegistered, type PasskeyAlreadyRegistered } from './identity/errors.ts';
 import type { IdentityStore, Person, SignedInStore } from './identity/ports.ts';
 import type { ImportStore } from './projects/import-ports.ts';
 import { projectKeyTaken, type ProjectReader, type ProjectStore } from './projects/ports.ts';
@@ -87,6 +89,11 @@ export type InMemoryIdentityStore = IdentityStore &
     readonly state: IdentityState;
     /** Adds an organization with `userId` as a member, as another sign-up or an invitation would. */
     addMembership(orgId: OrgId, name: OrganizationName, userId: UserId, role: MembershipRole): void;
+    /** Adds a new person, signed in, unless their passkey is registered to anyone. */
+    createAccount(
+      account: NewAccount,
+      started: StartedSession,
+    ): Result<void, PasskeyAlreadyRegistered>;
   };
 
 /** Runs `work`, unless `signal` has aborted: then rejects with its reason, as Postgres does. */
@@ -133,31 +140,37 @@ export function createInMemoryIdentityStore(): InMemoryIdentityStore {
     }
   };
 
-  const signUpIn = (decision: SignUpDecision, started: StartedSession) => {
-    const credential = hexOf(decision.passkey.credentialId);
+  const createAccount: InMemoryIdentityStore['createAccount'] = ({ user, passkey }, started) => {
+    const credential = hexOf(passkey.credentialId);
     if (state.passkeys.has(credential)) {
       return err(passkeyAlreadyRegistered);
     }
-    state.people.set(decision.user.id, {
-      id: decision.user.id,
-      displayName: decision.user.displayName,
-    });
+    state.people.set(user.id, { id: user.id, displayName: user.displayName });
+    state.passkeys.set(credential, passkey);
+    startSessionIn(started);
+    return ok(undefined);
+  };
+
+  const signUpIn = (decision: SignUpDecision, started: StartedSession) => {
+    const created = createAccount(decision, started);
+    if (!created.ok) {
+      return created;
+    }
     state.organizations.set(decision.organization.id, decision.organization.name);
     state.memberships.set(
       membershipKey(decision.membership.orgId, decision.membership.userId),
       decision.membership.role,
     );
-    state.passkeys.set(credential, decision.passkey);
     state.events.set(
       decision.organization.id,
       decision.events.map((event) => event.type),
     );
-    startSessionIn(started);
     return ok(undefined);
   };
 
   return {
     state,
+    createAccount,
     addMembership: (orgId, name, userId, role) => {
       state.organizations.set(orgId, name);
       state.memberships.set(membershipKey(orgId, userId), role);
@@ -836,6 +849,7 @@ export {
   createInMemoryAgentProfiles,
   type InMemoryAgentProfiles,
 } from './agent-profiles/test-support.ts';
+export { createInMemoryInvites, type InMemoryInvites } from './identity/invite-test-support.ts';
 export {
   createInMemoryMembers,
   exampleJoinedAtEpochMs,

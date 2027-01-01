@@ -44,6 +44,24 @@ export {
   type Unauthenticated,
 } from './identity/errors.ts';
 export type {
+  FoundInvite,
+  InviteReader,
+  InviteStore,
+  JoinGateway,
+  JoinStore,
+  OpenInvite,
+} from './identity/invite-ports.ts';
+export {
+  acceptInvite,
+  createInvite,
+  listInvites,
+  lookUpInvite,
+  revokeInvite,
+  type AcceptedInvite,
+  type InviteChangeDeps,
+  type JoinDeps,
+} from './identity/invites.ts';
+export type {
   FormerMember,
   LockedMembers,
   MemberReader,
@@ -387,6 +405,7 @@ export {
 export { beginSignIn, completeSignIn, type SignInDeps, type SignedIn } from './identity/sign-in.ts';
 export {
   beginSignUp,
+  completeInvitedSignUp,
   completeSignUp,
   type SignUpDeps,
   type SignUpFailure,
