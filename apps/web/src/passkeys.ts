@@ -7,7 +7,11 @@ export type PasskeyFailure =
   | 'already-registered'
   | 'expired'
   | 'invalid-name'
-  | 'too-many-attempts';
+  | 'too-many-attempts'
+  /** The invite's link stopped working before a passkey was made. */
+  | 'invite-ended'
+  /** It stopped working once the passkey was made, which then belongs to no account. */
+  | 'invite-ended-late';
 
 export type PasskeyOutcome =
   { readonly kind: 'done' } | { readonly kind: 'failed'; readonly failure: PasskeyFailure };
@@ -36,11 +40,16 @@ function publicKeyCredentialOf(credential: Credential | null): PublicKeyCredenti
   return credential;
 }
 
+/** A new person: with an organization of their own, or joining the one that invited them. */
+export type NewPerson = { readonly displayName: string } & (
+  { readonly organizationName: string | undefined } | { readonly inviteToken: string }
+);
+
 /** Creates the person's first passkey and their account, which also signs them in. */
 export async function signUpWithPasskey(
   api: Api,
   credentials: CredentialsContainer,
-  input: { readonly displayName: string; readonly organizationName: string | undefined },
+  input: NewPerson,
 ): Promise<PasskeyOutcome> {
   if (!canUsePasskeys()) {
     return failed('unsupported');
@@ -48,6 +57,13 @@ export async function signUpWithPasskey(
   const options = await api.signUpOptions(input.displayName);
   if (options.kind === 'refused') {
     return failed(options.status === 429 ? 'too-many-attempts' : 'invalid-name');
+  }
+  // Asked again right before the prompt: a passkey made for a link that ended is left over.
+  if ('inviteToken' in input) {
+    const found = await api.lookUpInvite(input.inviteToken);
+    if (found.kind === 'refused') {
+      return failed(found.status === 429 ? 'too-many-attempts' : 'invite-ended');
+    }
   }
   let created: PublicKeyCredential;
   try {
@@ -65,16 +81,21 @@ export async function signUpWithPasskey(
     }
     throw error;
   }
-  const signedUp = await api.signUp({
+  const completed = {
     challengeId: options.value.challengeId,
     // Safe: toJSON() returns the W3C registration JSON, which the request schema describes.
     credential: created.toJSON() as RegistrationCredential,
-    organizationName: input.organizationName,
-  });
+  };
+  const signedUp =
+    'inviteToken' in input
+      ? await api.signUpWithInvite({ ...completed, inviteToken: input.inviteToken })
+      : await api.signUp({ ...completed, organizationName: input.organizationName });
   if (signedUp.kind === 'ok') {
     return done;
   }
   switch (signedUp.status) {
+    case 404:
+      return failed('invite-ended-late');
     case 409:
       return failed('already-registered');
     case 422:
@@ -145,5 +166,9 @@ export function passkeyFailureMessage(failure: PasskeyFailure): string {
       return 'Names need 1 to 200 characters, without control characters.';
     case 'too-many-attempts':
       return 'Too many attempts. Wait a few minutes, then try again.';
+    case 'invite-ended':
+      return 'This invite stopped working before you joined. Ask for a new link.';
+    case 'invite-ended-late':
+      return 'This invite stopped working before you joined, so no account was created. Ask for a new link. The passkey you just saved belongs to no account: you can delete it from your device.';
   }
 }

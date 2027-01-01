@@ -10,6 +10,8 @@ describe('passkeyFailureMessage', () => {
     'expired',
     'too-many-attempts',
     'invalid-name',
+    'invite-ended',
+    'invite-ended-late',
   ];
 
   it('explains every failure in its own words', () => {
