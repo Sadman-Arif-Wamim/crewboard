@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-31
+- Amended by: [ADR 0060](0060-invites-by-link.md), admins invite people with a link, and accepting one is a second write of `personRoute`
 - Amends: [ADR 0020](0020-passkeys-for-sign-in.md), [ADR 0023](0023-live-event-feed.md), [ADR 0041](0041-hardening-limits-headers-roles-and-trace-context.md)
 
 ## Context
@@ -42,7 +43,7 @@ If the wake-up for the removal is lost, a feed closes at its next heartbeat. Tha
 
 **History names people, by the organization's own two lists.** Events go on holding IDs only. `GET …/members` lists who is there, and `GET …/former-members` who left, with a copy of the name they had then. Someone who joins again is a member only: a database trigger deletes their entry, whichever way they join. Nobody can look up a person outside their own organizations.
 
-**Signing out acts for a person, not an organization.** `personRoute` registers such writes from a fixed allowlist, which holds sign-out alone. It needs a session and, from a browser, an allowed `Origin`. It keeps no idempotency record, because signing out twice does nothing more. The headers that older clients send are accepted and not used.
+**Signing out acts for a person, not an organization.** `personRoute` registers such writes from a fixed allowlist. It holds sign-out, and since ADR 0060 accepting an invite. It needs a session and, from a browser, an allowed `Origin`. It keeps no idempotency record, because doing either twice does nothing more. The headers that older clients send are accepted and not used.
 
 **A server goes on past an event it does not know,** whether its type or its version is new:
 
@@ -69,8 +70,7 @@ From the next release on, an older server goes on past new events, so servers ca
 
 ## Consequences
 
-- Someone who leaves their last organization can sign in, sees a page that says so, and can sign out. They cannot start another organization from there yet.
-- There is no way yet to add someone to an organization.
+- Someone who leaves their last organization can sign in, sees a page that says so, and can sign out. They can join another with an invite's link (ADR 0060), and cannot start one of their own from there yet.
 - A name in history is today's name for members, and the last one known here for those who left. Names are not unique.
 - Changes of members, engines and pairings of one organization wait for each other. They are rare.
 
