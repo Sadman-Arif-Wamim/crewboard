@@ -1,3 +1,4 @@
+import type { InviteTokenHash } from '@crewboard/domain';
 import type { OrgId, UserId } from '@crewboard/kernel';
 import { watchConnectionErrors, type ConnectionEvents } from './connection-errors.ts';
 
@@ -196,5 +197,28 @@ export async function withUserTransaction<T>(
     }),
     work,
     options,
+  );
+}
+
+/**
+ * Runs `work` in a read-only transaction that acts for no organization, but for whoever has the link
+ * with this token hash: policies show it that one invite, and the organization it is for. With a
+ * `userId` it also shows what `withUserTransaction` shows that person.
+ */
+export async function withInviteTransaction<T>(
+  pool: TransactionPool,
+  as: { readonly tokenHash: InviteTokenHash; readonly userId: UserId | undefined },
+  work: (runner: QueryRunner) => Promise<T>,
+  options: Omit<OrgTransactionOptions, 'access'>,
+): Promise<T> {
+  return runTransaction(
+    pool,
+    (statementTimeout) => ({
+      sql: `SELECT set_config('crewboard.invite_token_hash', $1, true),
+        set_config('crewboard.user_id', $2, true), set_config('statement_timeout', $3, true)`,
+      values: [Buffer.from(as.tokenHash).toString('hex'), as.userId ?? '', statementTimeout],
+    }),
+    work,
+    { ...options, access: 'snapshot' },
   );
 }
