@@ -30,7 +30,7 @@ export function ChooseOrganizationPage() {
           <p className="signin-lead">
             Signed in as {me.user.display_name}.{' '}
             {belongsNowhere
-              ? 'You left your last organization, or an admin removed you from it. Your account and passkeys still work.'
+              ? 'You left your last organization, or an admin removed you from it. Your account and passkeys still work. To join an organization, open an invite link from one of its admins.'
               : 'You can switch later from the sidebar.'}
           </p>
         </div>

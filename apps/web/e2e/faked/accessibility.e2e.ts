@@ -3,12 +3,14 @@ import type { Page } from '@playwright/test';
 import {
   aFakeApi,
   aFakeEvent,
+  aFakeInvite,
   aFakeMember,
   aFakePairing,
   aFakeProject,
   aFakeRunner,
   aFakeSummary,
   aFakeTicket,
+  aLinkToken,
   exampleOrganizations,
 } from '../support/fake-api.ts';
 import { aFakeBrief, aFakeRunJob, fakeMessages } from '../support/fake-plans.ts';
@@ -92,6 +94,37 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await page.getByRole('button', { name: 'Remove… Ben Example' }).click();
       await expect(page.getByRole('dialog', { name: 'Remove member' })).toContainText('laptop');
+      await expectNoAxeViolations(page);
+    });
+
+    test('the invites, and every step of joining with one', async ({ page }) => {
+      const token = aLinkToken();
+      const api = await aFakeApi(page, {
+        signedIn: true,
+        invites: [aFakeInvite()],
+        links: new Map([
+          [
+            token,
+            { organization: { id: 'org-demo-2', name: 'Demo Labs' }, invited_by: 'Ben Example' },
+          ],
+        ]),
+      });
+      await page.goto('/members');
+      await page.getByRole('button', { name: 'Create invite link' }).click();
+      await expect(page.getByLabel('New invite link')).toBeVisible();
+      await expectNoAxeViolations(page);
+
+      await page.goto(`/join#${token}`);
+      await expect(page.getByText('You’ll join as Ada Example.')).toBeVisible();
+      await expectNoAxeViolations(page);
+      await page.getByRole('button', { name: 'Switch account' }).click();
+      await expect(page.getByLabel('Display name')).toBeVisible();
+      await expectNoAxeViolations(page);
+      api.state.links.delete(token);
+      await page.reload();
+      await expect(
+        page.getByRole('heading', { name: 'This invite link can’t be used' }),
+      ).toBeVisible();
       await expectNoAxeViolations(page);
     });
 
