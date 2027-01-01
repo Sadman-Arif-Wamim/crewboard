@@ -52,7 +52,7 @@ Postgres is the only database ([ADR 0003](adr/0003-postgres-event-log-and-outbox
 - **Outbox.** The event store writes an outbox row in the same transaction as each event. A dispatcher in the worker delivers each event to registered consumers at least once, in order within an organization ([ADR 0021](adr/0021-outbox-delivery)). Its lag is a metric that the worker serves at `/metrics` ([ADR 0022](adr/0022-metrics-on-the-health-port)).
 - **Idempotency.** API writes accept an `Idempotency-Key` and replay the stored response, scoped to the organization and the caller ([ADR 0014](adr/0014-idempotency-keys-with-stored-responses), [ADR 0018](adr/0018-idempotency-scope-locking-and-cleanup)).
 - **Sign-in.** People sign in with passkeys only, and sessions live in a `__Host-` cookie ([ADR 0020](adr/0020-passkeys-for-sign-in)).
-- **Members.** People are admins or members of an organization, which always keeps an admin ([Members and roles](members-and-roles), [ADR 0059](adr/0059-members-roles-and-leaving)).
+- **Members.** People are admins or members of an organization, which always keeps an admin. Admins invite people with a link that works once ([Members and roles](members-and-roles), [ADR 0059](adr/0059-members-roles-and-leaving), [ADR 0060](adr/0060-invites-by-link)).
 
 Still to come:
 

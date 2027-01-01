@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-20
 - Amended by: [ADR 0059](0059-members-roles-and-leaving.md), admins change roles, and `owner` is gone from the database's constraint
+- Amended by: [ADR 0060](0060-invites-by-link.md), invites add members, with a rate limit of their own
 - Amends: [ADR 0020](0020-passkeys-for-sign-in.md), [ADR 0026](0026-runner-pairing.md), [ADR 0039](0039-one-trace-per-run.md)
 
 ## Context
@@ -35,7 +36,7 @@ A session is counted only once it is known to sign someone in, so made-up cookie
 - **Limits are kept in each server process's memory.** Phase 2 runs several replicas, where each allows the full amount and a restart forgets. A shared store has to replace the limiter then.
 - A proxy that is not listed makes all its clients share one address's allowance. A listed proxy must append to `X-Forwarded-For`.
 - People behind one NAT share the sign-in allowance.
-- There is no way yet to add members or change roles.
+- Changing roles came with ADR 0059, and adding members with ADR 0060.
 - The `owner` value stays in the database's constraint until a later contract migration.
 - A runner's HTTP span and its authentication queries are in a trace of their own, joined to the run's by a link.
 
