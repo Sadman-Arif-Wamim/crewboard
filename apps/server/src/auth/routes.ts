@@ -11,8 +11,6 @@ import {
   signOut,
   type CoreDeps,
   type IdentityStore,
-  type OrganizationMembership,
-  type Person,
   type SignedInStore,
   type Tracer,
 } from '@crewboard/app';
@@ -29,16 +27,20 @@ import { resultResponse, writeRoute, type WriteDeps } from '../http/idempotency.
 import { domainProblem, problemResponse, sendProblem, serverProblem } from '../http/problems.ts';
 import { signedInUserOf } from '../http/request-context.ts';
 import { requestSignalOf } from '../http/request-signal.ts';
+import type { InviteDeps } from '../routes/invites.ts';
 import type { MemberDeps } from '../routes/members.ts';
 import { clearSessionCookie, setSessionCookie } from './cookies.ts';
+import { registerInviteLinkRoutes } from './invite-routes.ts';
 import { personRoute } from './person-route.ts';
 import { preAuthRoute } from './pre-auth-route.ts';
 import {
   authenticationResponseSchema,
   ceremonyOptionsSchema,
   challengeIdSchema,
+  membershipBody,
   membershipSchema,
   passkeySchema,
+  personBody,
   personSchema,
   registrationResponseSchema,
 } from './schemas.ts';
@@ -52,6 +54,8 @@ export interface AuthDeps extends CoreDeps {
   readonly signedInStoreIn: (transaction: OrgTransaction) => SignedInStore;
   /** Who is in each organization (routes/members.ts). */
   readonly members: MemberDeps;
+  /** Invites to an organization (routes/invites.ts), and joining with one (auth/invite-routes.ts). */
+  readonly invites: InviteDeps;
   readonly idempotentWrites: IdempotentWrites;
   /** The W3C trace ID of the current request, recorded on the events sign-up appends. */
   readonly traceId: () => string;
@@ -59,19 +63,13 @@ export interface AuthDeps extends CoreDeps {
   readonly tracer: Tracer;
   /** Counts sign-up and sign-in requests by client address. */
   readonly ceremonyLimiter: RateLimiter;
+  /** Counts opening invite links and joining with them, by client address. */
+  readonly inviteLimiter: RateLimiter;
   /** Counts each session's requests. */
   readonly sessionLimiter: RateLimiter;
 }
 
 const tags = ['auth'];
-
-function personBody(person: Person) {
-  return { id: person.id, display_name: person.displayName };
-}
-
-function membershipBody(membership: OrganizationMembership) {
-  return { id: membership.orgId, name: membership.name, role: membership.role };
-}
 
 function passkeyBody(passkey: Passkey) {
   return {
@@ -249,6 +247,12 @@ export function registerAuthRoutes(
       clearSessionCookie(reply);
       return reply.code(204).send();
     },
+  });
+
+  registerInviteLinkRoutes(app, {
+    ...{ accounts, clientIpOf, gateway: deps.invites.gateway, sessionOf: resolvers.sessionOf },
+    ...{ traceId: deps.traceId, inviteLimiter: deps.inviteLimiter },
+    ceremonyLimiter: deps.ceremonyLimiter,
   });
 
   const routes = app.withTypeProvider<ZodTypeProvider>();

@@ -87,6 +87,7 @@ async function aServer(setup: Setup = {}) {
         idempotentWrites: inMemoryIdempotentWrites(),
         tracer: createRecordingTracer(),
         ceremonyLimiter: limiter(),
+        inviteLimiter: limiter(),
         sessionLimiter: limiter(),
       },
       feed: {
@@ -220,9 +221,12 @@ function expectTooMany(response: LightMyRequestResponse, code = 'TooManyRequests
   expectSecurityHeaders(response.headers);
 }
 
-/** A sign-in options request and a pairing request, each from `peer`, claiming `forwardedFor`. */
+/** A request to each limited route, sent from `peer`, claiming `forwardedFor`. */
 const limitedByAddress = [
   ['sign-in', '/v1/auth/sign-in/options', undefined, 200, 'TooManyRequests'],
+  // What is no token gets the answer of a link that ended, without a look at any storage.
+  ['invite link', '/v1/invite/lookup', { token: 'example' }, 404, 'TooManyRequests'],
+  ['joining', '/v1/invite/accept', { token: 'example' }, 401, 'TooManyRequests'],
   // The fake registry fails if reached, so an allowed pairing request here is one that got past
   // the limiter to a 404 for its organization.
   ['pairing', '/v1/orgs/not-an-id/runner-pairings', { name: 'box' }, 404, 'TooManyPairingRequests'],

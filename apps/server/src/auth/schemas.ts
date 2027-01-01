@@ -1,3 +1,4 @@
+import type { OrganizationMembership, Person } from '@crewboard/app';
 import { z } from 'zod';
 
 // Request and response bodies of the sign-in endpoints. Field names are snake case, like the
@@ -65,11 +66,21 @@ export const ceremonyOptionsSchema = z.object({
 
 export const personSchema = z.object({ id: z.string(), display_name: z.string() });
 
+export function personBody(person: Person): z.output<typeof personSchema> {
+  return { id: person.id, display_name: person.displayName };
+}
+
 export const membershipSchema = z.object({
   id: z.string(),
   name: z.string(),
   role: z.enum(['admin', 'member']),
 });
+
+export function membershipBody(
+  membership: OrganizationMembership,
+): z.output<typeof membershipSchema> {
+  return { id: membership.orgId, name: membership.name, role: membership.role };
+}
 
 export const passkeySchema = z.object({
   id: z.string(),

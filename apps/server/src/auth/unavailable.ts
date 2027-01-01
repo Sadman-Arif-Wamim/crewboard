@@ -64,10 +64,21 @@ export function unavailableAuthDeps(): AuthDeps {
         latestEventSeq: unavailable,
       }),
     },
+    invites: {
+      reader: { openInvites: unavailable },
+      storeIn: () => ({
+        lock: unavailable,
+        find: unavailable,
+        create: unavailable,
+        revoke: unavailable,
+      }),
+      gateway: { find: unavailable, join: unavailable },
+    },
     idempotentWrites: writes,
     traceId: () => '0af7651916cd43dd8448eb211c80319c',
     tracer: createUseCaseTracer(),
     ceremonyLimiter: unlimited,
+    inviteLimiter: unlimited,
     sessionLimiter: unlimited,
   };
 }
