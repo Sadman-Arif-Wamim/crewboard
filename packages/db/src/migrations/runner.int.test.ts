@@ -101,6 +101,7 @@ describe('migrate against Postgres', () => {
       'events',
       'former_members',
       'idempotency_records',
+      'invites',
       'memberships',
       'org_event_heads',
       'organizations',

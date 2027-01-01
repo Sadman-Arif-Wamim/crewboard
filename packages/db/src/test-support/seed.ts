@@ -1,6 +1,6 @@
 // Builders for integration tests. They write as the schema owner, a superuser that row-level
 // security does not apply to, so a test can set up several organizations at once.
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   progressEntryBytes,
   summaryFormat,
@@ -13,6 +13,7 @@ import {
   ArtifactId,
   BriefId,
   ImportId,
+  InviteId,
   LeaseId,
   OrgId,
   PlanProposalId,
@@ -88,8 +89,30 @@ export async function aFormerMember(
   return userId;
 }
 
+/** An open invite made now, and its token, which only the link has. It ends in a week, unless told. */
+export async function anInvite(
+  owner: DatabasePool,
+  ids: IdGenerator,
+  invite: {
+    readonly orgId: OrgId;
+    readonly createdBy: UserId;
+    readonly expiresAtEpochMs?: number;
+  },
+): Promise<{ readonly id: InviteId; readonly token: Buffer; readonly tokenHash: Buffer }> {
+  const id = InviteId.generate(ids);
+  const token = randomBytes(32);
+  const tokenHash = createHash('sha256').update(token).digest();
+  const expiresAt = new Date(invite.expiresAtEpochMs ?? Date.now() + 7 * 24 * 60 * 60_000);
+  await owner.query(
+    `INSERT INTO invites (id, org_id, token_hash, created_by, created_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5::timestamptz - interval '7 days', $5)`,
+    [id, invite.orgId, tokenHash, invite.createdBy, expiresAt],
+  );
+  return { id, token, tokenHash };
+}
+
 /**
- * An organization with a member and someone who left, a project with a failed import and two tickets, the first labelled and waiting for
+ * An organization with a member, an open invite and someone who left, a project with a failed import and two tickets, the first labelled and waiting for
  * the other, an idempotency record, a paired runner holding a stage job of the first ticket, with one progress
  * entry, an artifact and a request for a review, a merge of the other ticket, a request to pair
  * another runner, a brief with a planner's job and its proposal, and an agent profile.
@@ -107,6 +130,7 @@ export async function aPopulatedOrganization(
   const projectId = ProjectId.generate(ids);
   await aMembership(owner, { orgId, userId, role: 'admin' });
   await aFormerMember(owner, ids, orgId);
+  await anInvite(owner, ids, { orgId, createdBy: userId });
   await owner.query('INSERT INTO projects (id, org_id, key, name) VALUES ($1, $2, $3, $4)', [
     projectId,
     orgId,

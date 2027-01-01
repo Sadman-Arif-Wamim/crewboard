@@ -1,3 +1,4 @@
+import { parseInviteTokenHash } from '@crewboard/domain';
 import type { OrgId, UserId } from '@crewboard/kernel';
 import {
   createManualClock,
@@ -8,13 +9,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createEventStore } from './events/event-store.ts';
 import { checkDatabaseRole } from './role-check.ts';
 import { testCatalogue } from './test-support/catalogue.ts';
-import { aPopulatedOrganization, aUser } from './test-support/seed.ts';
+import { aPopulatedOrganization, anInvite, aUser } from './test-support/seed.ts';
 import {
   startMigratedPostgres,
   startupTimeoutMs,
   type TestPostgres,
 } from './test-support/postgres.ts';
-import { queryRunnerOf, withOrgTransaction, withUserTransaction } from './transaction.ts';
+import {
+  queryRunnerOf,
+  withInviteTransaction,
+  withOrgTransaction,
+  withUserTransaction,
+} from './transaction.ts';
 
 const clock = createManualClock({ startEpochMs: 1_796_000_000_000 });
 const ids = createSeededIdGenerator(clock, createSeededRandom(4));
@@ -25,6 +31,7 @@ const scopedTables = [
   ['organizations', 'id'],
   ['memberships', 'org_id'],
   ['former_members', 'org_id'],
+  ['invites', 'org_id'],
   ['projects', 'org_id'],
   ['project_repositories', 'org_id'],
   ['project_imports', 'org_id'],
@@ -247,7 +254,8 @@ async function expectRowsInAnyOrder(
 }
 
 describe('row-level security for a signed-in person, before they choose an organization', () => {
-  it('opens only SELECT policies, and only on memberships and organizations', async () => {
+  // The one on invites also asks for the hash of the invite's token, which a person never sets.
+  it('opens only SELECT policies, on memberships and organizations', async () => {
     const policies = await postgres.owner.query(`
       SELECT tablename AS table, policyname AS policy, cmd
       FROM pg_policies
@@ -255,6 +263,7 @@ describe('row-level security for a signed-in person, before they choose an organ
         AND (coalesce(qual, '') || coalesce(with_check, '')) LIKE '%crewboard_current_user_id%'
       ORDER BY tablename`);
     expect(policies.rows).toEqual([
+      { table: 'invites', policy: 'invites_of_current_token', cmd: 'SELECT' },
       { table: 'memberships', policy: 'memberships_of_current_user', cmd: 'SELECT' },
       { table: 'organizations', policy: 'organizations_of_current_user', cmd: 'SELECT' },
     ]);
@@ -357,5 +366,116 @@ describe('row-level security for a signed-in person, before they choose an organ
     const after = await pool.query('SELECT crewboard_current_user_id() AS person');
     expect(after.rows).toEqual([{ person: null }]);
     expect((await pool.query('SELECT * FROM memberships')).rows).toEqual([]);
+  });
+});
+
+describe('row-level security for whoever has an invite’s link', () => {
+  type Invited = Awaited<ReturnType<typeof anInvite>>;
+  let invited: Invited;
+
+  beforeAll(async () => {
+    invited = await anInvite(postgres.owner, ids, { orgId: orgA, createdBy: ownerA });
+  });
+
+  function withHash(
+    hash: Uint8Array,
+    sql: string,
+    { userId, values = [] }: { userId?: UserId; values?: readonly unknown[] } = {},
+  ): Promise<readonly unknown[]> {
+    const tokenHash = parseInviteTokenHash(new Uint8Array(hash));
+    if (tokenHash === undefined) {
+      throw new Error('Expected the hash of a token.');
+    }
+    return withInviteTransaction(
+      postgres.app,
+      { tokenHash, userId },
+      async (runner) => (await runner.query(sql, values)).rows,
+      options(),
+    );
+  }
+
+  it('opens only SELECT policies, and only on invites and organizations', async () => {
+    const policies = await postgres.owner.query(`
+      SELECT tablename AS table, policyname AS policy, cmd
+      FROM pg_policies
+      WHERE schemaname = 'public'
+        AND (coalesce(qual, '') || coalesce(with_check, ''))
+          LIKE '%crewboard_current_invite_token_hash%'
+      ORDER BY tablename`);
+    expect(policies.rows).toEqual([
+      { table: 'invites', policy: 'invites_of_current_token', cmd: 'SELECT' },
+      { table: 'organizations', policy: 'organizations_of_current_invite', cmd: 'SELECT' },
+    ]);
+  });
+
+  it('shows the one invite and its organization, though both have more', async () => {
+    expect(await withHash(invited.tokenHash, 'SELECT id FROM invites')).toEqual([
+      { id: invited.id },
+    ]);
+    expect(await withHash(invited.tokenHash, 'SELECT id FROM organizations')).toEqual([
+      { id: orgA },
+    ]);
+  });
+
+  it.each(scopedTables.filter(([table]) => table !== 'invites' && table !== 'organizations'))(
+    'shows nothing in %s',
+    async (table) => {
+      expect(await withHash(invited.tokenHash, `SELECT * FROM ${table}`)).toEqual([]);
+    },
+  );
+
+  it.each(['invites', 'organizations'])(
+    'shows nothing in %s to another hash, or to the token in its place',
+    async (table) => {
+      for (const hash of [new Uint8Array(32).fill(7), invited.token]) {
+        expect(await withHash(hash, `SELECT * FROM ${table}`)).toEqual([]);
+      }
+    },
+  );
+
+  it('shows a used invite only to whoever used it, and a revoked one to nobody', async () => {
+    const used = await anInvite(postgres.owner, ids, { orgId: orgA, createdBy: ownerA });
+    const revoked = await anInvite(postgres.owner, ids, { orgId: orgA, createdBy: ownerA });
+    await postgres.owner.query('UPDATE invites SET used_by = $2, used_at = now() WHERE id = $1', [
+      used.id,
+      loner,
+    ]);
+    await postgres.owner.query(
+      'UPDATE invites SET revoked_by = $2, revoked_at = now() WHERE id = $1',
+      [revoked.id, ownerA],
+    );
+    for (const table of ['invites', 'organizations']) {
+      const sql = `SELECT id FROM ${table}`;
+      expect(await withHash(used.tokenHash, sql), table).toEqual([]);
+      expect(await withHash(revoked.tokenHash, sql), table).toEqual([]);
+      expect(await withHash(used.tokenHash, sql, { userId: loner }), table).toHaveLength(1);
+      expect(await withHash(revoked.tokenHash, sql, { userId: loner }), table).toEqual([]);
+    }
+  });
+
+  it('lets nobody write through it', async () => {
+    const values = [invited.id];
+    const change = withHash(
+      invited.tokenHash,
+      'UPDATE invites SET revoked_at = now() WHERE id = $1',
+      {
+        values,
+      },
+    );
+    // The transaction is read-only, and no policy would let the row be changed either.
+    await expect(change).rejects.toMatchObject({ code: '25006' });
+  });
+
+  it('forgets the hash when the transaction ends', async () => {
+    const pool = postgres.appPool(1);
+    const tokenHash = parseInviteTokenHash(new Uint8Array(invited.tokenHash));
+    if (tokenHash === undefined) {
+      throw new Error('Expected the hash of a token.');
+    }
+    const as = { tokenHash, userId: undefined };
+    await withInviteTransaction(pool, as, () => Promise.resolve(), options());
+    const after = await pool.query('SELECT crewboard_current_invite_token_hash() AS hash');
+    expect(after.rows).toEqual([{ hash: null }]);
+    expect((await pool.query('SELECT * FROM invites')).rows).toEqual([]);
   });
 });
