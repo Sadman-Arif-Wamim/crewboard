@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Page, Request, Route } from '@playwright/test';
 import type { ProjectSummary } from '../../src/api.ts';
 import { answerPlans, isPlanPath, noFakePlans, type FakePlans } from './fake-plans.ts';
@@ -97,6 +97,21 @@ export interface FakeFormerMember {
   readonly left_at: string;
 }
 
+/** An open invite of the organization, with the hash of its link's token, which is never sent. */
+export interface FakeInvite {
+  readonly id: string;
+  readonly created_by: string;
+  readonly created_at: string;
+  readonly expires_at: string;
+  readonly token_hash: string;
+}
+
+/** A link somebody was sent, by its token: the organization it is for, and who made it. */
+export interface FakeLink {
+  readonly organization: Pick<FakeOrganization, 'id' | 'name'>;
+  readonly invited_by: string;
+}
+
 /** A request to pair a runner, with the code its log would show; the list never sends it. */
 export interface FakePairing {
   readonly id: string;
@@ -186,6 +201,12 @@ interface FakeState {
   /** Everyone in the organization, besides the person signed in: their role is `organizations`'. */
   otherMembers: FakeMember[];
   formerMembers: FakeFormerMember[];
+  /** The organization's open invites. */
+  invites: FakeInvite[];
+  /** The links that work, by their token. */
+  readonly links: Map<string, FakeLink>;
+  /** Drops the answer to the next request that joins, as a connection that breaks would. */
+  losesNextJoin: boolean;
   signedIn: boolean;
   /** Credential IDs (base64url) the fake server accepts at sign-in. */
   readonly knownCredentials: Set<string>;
@@ -506,6 +527,81 @@ function credentialIdOf(body: Readonly<Record<string, unknown>>): string | undef
 function textOf(body: Readonly<Record<string, unknown>>, field: string): string | undefined {
   const value = body[field];
   return typeof value === 'string' ? value.trim() : undefined;
+}
+
+let inviteCount = 0;
+
+/** An open invite of the organization, made by the example person unless told otherwise. */
+export function aFakeInvite(overrides: Partial<FakeInvite> = {}): FakeInvite {
+  inviteCount += 1;
+  return {
+    id: `invite-example-${String(inviteCount)}`,
+    created_by: 'user-example-1',
+    created_at: fakeTime,
+    expires_at: '2027-01-22T08:00:00.000Z',
+    token_hash: '',
+    ...overrides,
+  };
+}
+
+/** A token as a link holds it. */
+export function aLinkToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+const invitesPath = /^\/v1\/orgs\/([^/]+)\/invites(?:\/([^/]+))?$/;
+const maxOpenInvites = 20;
+
+/** Lists, makes and revokes invites, as the server does once the person is a member. */
+function answerInvites(
+  state: FakeState,
+  request: Request,
+  [, organizationId = '', inviteId]: RegExpExecArray,
+): FakeAnswer {
+  if (state.organizations.find(({ id }) => id === organizationId)?.role !== 'admin') {
+    return problem(403, 'AdminRequired', 'Only an organization admin may do this.');
+  }
+  if (inviteId !== undefined) {
+    if (!state.invites.some(({ id }) => id === inviteId)) {
+      return problem(404, 'InviteNotFound', 'The organization has no such open invite.');
+    }
+    state.invites = state.invites.filter(({ id }) => id !== inviteId);
+    return {
+      ...{ status: 204, contentType: 'application/json', body: '' },
+      headers: eventSeqHeader(state),
+    };
+  }
+  const shown = ({ id, created_by, created_at, expires_at }: FakeInvite) => ({
+    ...{ id, created_by, created_at, expires_at },
+  });
+  if (request.method() === 'GET') {
+    return json(200, { items: state.invites.map(shown) });
+  }
+  if (state.invites.length >= maxOpenInvites) {
+    return problem(409, 'TooManyInvites', 'An organization has at most 20 open invites.');
+  }
+  const invite = aFakeInvite({
+    created_by: state.person.id,
+    token_hash: textOf(bodyOf(request), 'token_hash') ?? '',
+  });
+  state.invites.push(invite);
+  return json(201, shown(invite), eventSeqHeader(state));
+}
+
+/** The hash an admin's browser sends for a link's token. */
+export function hashOfLinkToken(token: string): string {
+  return createHash('sha256').update(Buffer.from(token, 'base64url')).digest('base64url');
+}
+
+const linkNotUsable = () =>
+  problem(404, 'InviteNotUsable', 'This invite link can’t be used. Ask for a new one.');
+
+/** Uses a link up and makes the person a member. */
+function joinWith(state: FakeState, token: string, link: FakeLink): FakeOrganization {
+  state.links.delete(token);
+  const organization = { ...link.organization, role: 'member' } as const;
+  state.organizations = [...state.organizations, organization];
+  return organization;
 }
 
 const runnersPath =
@@ -922,6 +1018,22 @@ function answer(api: FakeApi, request: Request): FakeAnswer {
     }
     return answerRunners(api, request, runners);
   }
+  const invites = invitesPath.exec(path);
+  if (invites !== null) {
+    if (!state.signedIn) {
+      return problem(401, 'Unauthenticated', 'Nobody is signed in.');
+    }
+    const key = request.headers()['idempotency-key'];
+    const replay = key === undefined ? undefined : api.answered.get(key);
+    if (replay !== undefined) {
+      return replay;
+    }
+    const answered = answerInvites(state, request, invites);
+    if (key !== undefined) {
+      api.answered.set(key, answered);
+    }
+    return answered;
+  }
   const people = membersPath.exec(path);
   if (people !== null) {
     if (!state.signedIn) {
@@ -1013,6 +1125,53 @@ function answer(api: FakeApi, request: Request): FakeAnswer {
       return json(201, { user: state.person, organization });
     }
 
+    case 'POST /v1/auth/sign-up/invite': {
+      const body = bodyOf(request);
+      const credentialId = credentialIdOf(body) ?? '';
+      if (state.passkeyAlreadyRegistered || state.knownCredentials.has(credentialId)) {
+        return problem(409, 'PasskeyAlreadyRegistered', 'The passkey is already registered.');
+      }
+      const token = textOf(body, 'token') ?? '';
+      const link = state.links.get(token);
+      if (link === undefined) {
+        return linkNotUsable();
+      }
+      api.lastSignUp = body;
+      state.knownCredentials.add(credentialId);
+      state.organizations = [];
+      const organization = joinWith(state, token, link);
+      // The session's cookie is lost with the answer.
+      state.signedIn = !state.losesNextJoin;
+      return json(201, { user: state.person, organization });
+    }
+
+    case 'POST /v1/invite/lookup': {
+      const link = state.links.get(textOf(bodyOf(request), 'token') ?? '');
+      return link === undefined
+        ? linkNotUsable()
+        : json(200, {
+            organization: link.organization,
+            invited_by: { display_name: link.invited_by },
+            expires_at: '2027-01-22T08:00:00.000Z',
+          });
+    }
+
+    case 'POST /v1/invite/accept': {
+      if (!state.signedIn) {
+        return problem(401, 'Unauthenticated', 'Nobody is signed in.');
+      }
+      const token = textOf(bodyOf(request), 'token') ?? '';
+      const link = state.links.get(token);
+      if (link === undefined) {
+        return linkNotUsable();
+      }
+      const own = state.organizations.find(({ id }) => id === link.organization.id);
+      return json(200, {
+        organization: own ?? joinWith(state, token, link),
+        already_member: own !== undefined,
+      });
+    }
+
     case 'POST /v1/auth/sign-in/options':
       return json(200, {
         challenge_id: 'challenge-sign-in',
@@ -1076,6 +1235,9 @@ export async function aFakeApi(
       organizations: [exampleOrganization],
       otherMembers: [],
       formerMembers: [],
+      invites: [],
+      links: new Map(),
+      losesNextJoin: false,
       signedIn: false,
       knownCredentials: new Set(),
       passkeyAlreadyRegistered: false,
@@ -1138,7 +1300,13 @@ export async function aFakeApi(
       if (request.method() === 'POST' && reviewPath.test(url.pathname)) {
         await new Promise((resolve) => setTimeout(resolve, api.state.decisionDelayMs));
       }
-      await route.fulfill(answer(api, request));
+      const answered = answer(api, request);
+      if (api.state.losesNextJoin && url.pathname === '/v1/auth/sign-up/invite') {
+        api.state.losesNextJoin = false;
+        await route.abort('connectionreset');
+        return;
+      }
+      await route.fulfill(answered);
     },
   );
   return api;
