@@ -11,6 +11,7 @@ import { labelsInSearch, parseSearch, stringifySearch } from './board-filter.ts'
 import { readSetting, settingKeys } from './browser-storage.ts';
 import { AppShell } from './components/AppShell.tsx';
 import { TicketPanel } from './components/TicketPanel.tsx';
+import { readInviteToken, rememberInviteToken } from './invite-link.ts';
 import { chooseOrganization } from './organization.ts';
 import { projectsQuery } from './projects.ts';
 import { AgentsPage } from './pages/AgentsPage.tsx';
@@ -18,6 +19,7 @@ import { BoardPage } from './pages/BoardPage.tsx';
 import { BriefPage } from './pages/BriefPage.tsx';
 import { ChooseOrganizationPage } from './pages/ChooseOrganizationPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPages.tsx';
+import { JoinPage } from './pages/JoinPage.tsx';
 import { MembersPage } from './pages/MembersPage.tsx';
 import { ProjectPage } from './pages/ProjectPage.tsx';
 import { RunPage } from './pages/RunPage.tsx';
@@ -64,6 +66,24 @@ const signInRoute = createRoute({
     }
   },
   component: SignInPage,
+});
+
+/**
+ * Where an invite's link leads, signed in or not. It is no child of the pages that need a session:
+ * those put the address, and so the link's token, into the sign-in page's own address.
+ */
+const joinRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/join',
+  beforeLoad: ({ location }) => {
+    if (location.hash !== '') {
+      rememberInviteToken(location.hash);
+      // Takes the token out of the address bar and this tab's history, before anything is loaded.
+      throw redirect({ to: '/join', replace: true });
+    }
+    return { inviteToken: readInviteToken() };
+  },
+  component: JoinPage,
 });
 
 /** Everything below needs a session; visitors without one go to the sign-in page. */
@@ -172,6 +192,7 @@ const membersRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   signInRoute,
+  joinRoute,
   signedInRoute.addChildren([
     chooseOrganizationRoute,
     workspaceRoute.addChildren([

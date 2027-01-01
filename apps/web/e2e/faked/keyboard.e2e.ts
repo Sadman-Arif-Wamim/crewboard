@@ -6,6 +6,7 @@ import {
   aFakeProject,
   aFakeRunner,
   aFakeTicket,
+  aLinkToken,
   exampleOrganizations,
 } from '../support/fake-api.ts';
 import { aFakeRunJob, fakeMessages } from '../support/fake-plans.ts';
@@ -68,6 +69,33 @@ test.describe('with the keyboard alone', () => {
     await page.keyboard.press('Enter');
     await expect(page.getByRole('status')).toHaveText('Removed Ben Example.');
     await expect(page.getByRole('heading', { name: 'People in Example Org' })).toBeFocused();
+  });
+
+  test('makes and revokes an invite, then joins with another', async ({ page }) => {
+    const token = aLinkToken();
+    await aFakeApi(page, {
+      signedIn: true,
+      links: new Map([
+        [
+          token,
+          { organization: { id: 'org-demo-2', name: 'Demo Labs' }, invited_by: 'Ben Example' },
+        ],
+      ]),
+    });
+    await page.goto('/members');
+    await expect(page.getByText('There are no open invites.')).toBeVisible();
+    await tabTo(page, 'Create invite link');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('table', { name: 'Open invites' })).toBeVisible();
+    await tabTo(page, /^Revoke the invite by Ada Example/);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Invite people' })).toBeFocused();
+
+    await page.goto(`/join#${token}`);
+    await expect(page.getByRole('heading', { name: 'You’re invited' })).toBeFocused();
+    await tabTo(page, 'Join');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL('/board');
   });
 
   test('creates a project', async ({ page }) => {

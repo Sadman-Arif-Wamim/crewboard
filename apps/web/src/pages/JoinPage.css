@@ -1,0 +1,16 @@
+.join-names {
+  overflow-wrap: anywhere;
+}
+
+.join-checking {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--fg2);
+}
+
+.join-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+}
