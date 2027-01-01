@@ -5,18 +5,18 @@ import type {
   OrganizationMember,
   PeoplePage,
 } from '@crewboard/app';
-import { parseDisplayName, type DisplayName } from '@crewboard/domain';
-import { UserId, type CancellationSignal, type OrgId } from '@crewboard/kernel';
+import { InviteId, UserId, type CancellationSignal, type OrgId } from '@crewboard/kernel';
 import { withAbortSignal } from '../abort-signal.ts';
-import type { EventStore, NewEvent } from '../events/event-store.ts';
-import { dateField, integerField, nullableStringField, stringField } from '../rows.ts';
+import type { EventStore } from '../events/event-store.ts';
+import { dateField, integerField, nullableStringField } from '../rows.ts';
 import {
   queryRunnerOf,
   withOrgTransaction,
   type OrgTransaction,
   type TransactionPool,
 } from '../transaction.ts';
-import { roleField } from './rows.ts';
+import { appendAs, lockOrganization, saveRevokedInvites } from './organization-changes.ts';
+import { displayNameField, idField, roleField } from './rows.ts';
 
 // org_id is named in every statement as well as left to row-level security. `users` is global, so
 // its names are only ever read through a membership.
@@ -37,38 +37,14 @@ ORDER BY member.user_id LIMIT $3`;
 const formerFirstPageSql = `${formerSql} ORDER BY user_id LIMIT $2`;
 const formerNextPageSql = `${formerSql} AND user_id > $2 ORDER BY user_id LIMIT $3`;
 
-/**
- * Every change of the organization's members takes this row's lock first and the event log's head
- * last, so they run one after another. NO KEY, because whoever holds the head may be inserting a row
- * that refers to the organization: a plain FOR UPDATE would keep that out, and the two would wait for
- * each other for ever.
- */
-const lockOrganizationSql = 'SELECT id FROM organizations WHERE id = $1 FOR NO KEY UPDATE';
-
 const standingSql = `SELECT
   (SELECT count(*)::integer FROM memberships WHERE org_id = $1 AND role = 'admin') AS admins,
   (SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2) AS actor_role`;
 
-function nameOf(row: unknown): DisplayName {
-  const name = parseDisplayName(stringField(row, 'display_name'));
-  if (!name.ok) {
-    throw new Error(`Stored display_name is invalid: ${name.error.message}`);
-  }
-  return name.value;
-}
-
-function idOf(row: unknown): UserId {
-  const id = UserId.parse(stringField(row, 'id'));
-  if (!id.ok) {
-    throw new Error(`Stored user_id is invalid: ${id.error.message}`);
-  }
-  return id.value;
-}
-
 function memberFrom(row: unknown): OrganizationMember {
   return {
-    id: idOf(row),
-    displayName: nameOf(row),
+    id: idField(UserId, row, 'id'),
+    displayName: displayNameField(row, 'display_name'),
     role: roleField(row, 'role'),
     joinedAtEpochMs: dateField(row, 'created_at').getTime(),
   };
@@ -76,8 +52,8 @@ function memberFrom(row: unknown): OrganizationMember {
 
 function formerMemberFrom(row: unknown): FormerMember {
   return {
-    id: idOf(row),
-    displayName: nameOf(row),
+    id: idField(UserId, row, 'id'),
+    displayName: displayNameField(row, 'display_name'),
     leftAtEpochMs: dateField(row, 'left_at').getTime(),
   };
 }
@@ -129,27 +105,19 @@ export function createMemberReader(deps: {
 export function memberStoreIn(transaction: OrgTransaction, eventStore: EventStore): MemberStore {
   const runner = queryRunnerOf(transaction);
   const { orgId } = transaction;
-  const append = async (
-    actor: UserId,
-    event: Pick<NewEvent, 'type' | 'version' | 'payload' | 'traceId'>,
-  ) => {
-    const appended = await eventStore.append(transaction, {
-      ...event,
-      actor: { kind: 'user', userId: actor },
-    });
-    if (!appended.ok) {
-      throw new Error(appended.error.message);
-    }
-    return { eventSeq: appended.value.seq };
-  };
 
   return {
-    lock: async (actorId, userId) => {
-      await runner.query(lockOrganizationSql, [orgId]);
-      // Statements of their own: at READ COMMITTED each sees what was committed before it began, so
-      // these see the change the lock may have waited for.
+    lock: async (actorId, userId, nowEpochMs) => {
+      await lockOrganization(runner, orgId);
       const standing = await runner.query(standingSql, [orgId, actorId]);
       const found = await runner.query(`${memberSql} AND member.user_id = $2`, [orgId, userId]);
+      const invites = await runner.query(
+        `SELECT id FROM invites
+         WHERE org_id = $1 AND created_by = $2 AND used_at IS NULL AND revoked_at IS NULL
+           AND expires_at > $3
+         ORDER BY expires_at, id`,
+        [orgId, userId, new Date(nowEpochMs)],
+      );
       const [counts] = standing.rows;
       const [member] = found.rows;
       return {
@@ -159,10 +127,11 @@ export function memberStoreIn(transaction: OrgTransaction, eventStore: EventStor
             : roleField(counts, 'actor_role'),
         member: member === undefined ? undefined : memberFrom(member),
         admins: integerField(counts, 'admins'),
+        openInvites: invites.rows.map((row) => idField(InviteId, row, 'id')),
       };
     },
 
-    changeRole: async ({ version, payload }, traceId) => {
+    changeRole: async ({ version, payload }, revoked, traceId) => {
       const changed = await runner.query(
         'UPDATE memberships SET role = $3 WHERE org_id = $1 AND user_id = $2 RETURNING user_id',
         [orgId, payload.userId, payload.role],
@@ -170,7 +139,8 @@ export function memberStoreIn(transaction: OrgTransaction, eventStore: EventStor
       if (changed.rows.length !== 1) {
         throw new Error('No membership matched the change of one read under the lock.');
       }
-      return append(payload.changedBy, {
+      await saveRevokedInvites(transaction, eventStore, revoked, traceId);
+      return appendAs(transaction, eventStore, payload.changedBy, {
         type: 'member.role_changed',
         version,
         traceId,
@@ -183,7 +153,7 @@ export function memberStoreIn(transaction: OrgTransaction, eventStore: EventStor
       });
     },
 
-    remove: async ({ version, occurredAtEpochMs, payload }, traceId) => {
+    remove: async ({ version, occurredAtEpochMs, payload }, revoked, traceId) => {
       const removed = await runner.query(
         'DELETE FROM memberships WHERE org_id = $1 AND user_id = $2 RETURNING user_id',
         [orgId, payload.userId],
@@ -196,7 +166,8 @@ export function memberStoreIn(transaction: OrgTransaction, eventStore: EventStor
          SELECT $1, id, display_name, $3 FROM users WHERE id = $2`,
         [orgId, payload.userId, new Date(occurredAtEpochMs)],
       );
-      return append(payload.removedBy, {
+      await saveRevokedInvites(transaction, eventStore, revoked, traceId);
+      return appendAs(transaction, eventStore, payload.removedBy, {
         type: 'member.removed',
         version,
         traceId,

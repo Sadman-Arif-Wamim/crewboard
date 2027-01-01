@@ -25,6 +25,7 @@ import {
 import {
   aFormerMember,
   aMembership,
+  anInvite,
   anOrganization,
   aReadyProject,
   aUser,
@@ -149,6 +150,59 @@ describe('changing members', () => {
     // And may leave again.
     expect((await remove(orgId, member, member)).ok).toBe(true);
     expect(await leftOf(orgId)).toHaveLength(1);
+  });
+});
+
+describe('the open invites of somebody who is no longer an admin', () => {
+  const inviteStates = async (orgId: OrgId) =>
+    (
+      await postgres.owner.query<{ id: string; revoked_by: string | null }>(
+        'SELECT id, revoked_by FROM invites WHERE org_id = $1 ORDER BY id',
+        [orgId],
+      )
+    ).rows;
+
+  it.each([
+    [
+      ...['demoted', 'member.role_changed'],
+      (orgId: OrgId, by: UserId, who: UserId) => setRole(orgId, by, who, 'member'),
+    ] as const,
+    [
+      ...['removed', 'member.removed'],
+      (orgId: OrgId, by: UserId, who: UserId) => remove(orgId, by, who),
+    ] as const,
+  ])('are revoked with their events when an admin is %s', async (_what, type, act) => {
+    const { orgId, people } = await anOrganizationWith(['admin', 'admin']);
+    const [admin, other] = people;
+    const expiresAtEpochMs = clock.nowEpochMs() + 1_000;
+    const theirs = await anInvite(postgres.owner, ids, {
+      ...{ orgId, createdBy: other, expiresAtEpochMs },
+    });
+    const kept = await anInvite(postgres.owner, ids, {
+      ...{ orgId, createdBy: admin, expiresAtEpochMs },
+    });
+    const expired = await anInvite(postgres.owner, ids, {
+      ...{ orgId, createdBy: other, expiresAtEpochMs: clock.nowEpochMs() },
+    });
+    expect(await act(orgId, admin, other)).toMatchObject({ ok: true, value: { eventSeq: 2 } });
+    const revokedBy = new Map((await inviteStates(orgId)).map((row) => [row.id, row.revoked_by]));
+    expect(revokedBy.get(theirs.id)).toBe(admin);
+    expect(revokedBy.get(kept.id)).toBeNull();
+    expect(revokedBy.get(expired.id)).toBeNull();
+    const events = await eventsOf(orgId);
+    expect(events.map((event) => event.type)).toEqual(['invite.revoked', type]);
+    expect(events[0]?.payload).toEqual({
+      ...{ org_id: orgId, invite_id: theirs.id, revoked_by: admin },
+    });
+  });
+
+  it('stay open when the change is refused', async () => {
+    const { orgId, people } = await anOrganizationWith(['admin']);
+    const [admin] = people;
+    const expiresAtEpochMs = clock.nowEpochMs() + 1_000;
+    await anInvite(postgres.owner, ids, { orgId, createdBy: admin, expiresAtEpochMs });
+    expect(await remove(orgId, admin, admin)).toMatchObject({ error: { code: 'LastAdmin' } });
+    expect(await inviteStates(orgId)).toMatchObject([{ revoked_by: null }]);
   });
 });
 

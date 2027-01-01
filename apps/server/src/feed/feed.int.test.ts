@@ -308,6 +308,7 @@ describe('the live feed against real Postgres', { timeout: 60_000 }, () => {
             ...{ type: 'MemberRemoved', version: 1, occurredAtEpochMs: Date.now() },
             payload: { orgId: alice.orgId, userId: member.id, removedBy: member.id },
           },
+          [],
           traceId,
         ),
       { signal: AbortSignal.timeout(10_000) },
