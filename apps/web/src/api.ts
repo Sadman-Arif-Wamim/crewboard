@@ -133,6 +133,14 @@ export type FormerMember = JsonOf<
   paths['/v1/orgs/{org_id}/former-members']['get']['responses'][200]
 >['items'][number];
 
+/** An invite nobody used yet, as the organization's admins see it. It holds no link. */
+export type OpenInvite = JsonOf<
+  paths['/v1/orgs/{org_id}/invites']['get']['responses'][200]
+>['items'][number];
+/** What an invite's link is for. Its names are other people's words: only ever text. */
+export type Invitation = JsonOf<paths['/v1/invite/lookup']['post']['responses'][200]>;
+export type JoinedOrganization = JsonOf<paths['/v1/invite/accept']['post']['responses'][200]>;
+
 /** Which engines may fill each role, the preferred first, and its revision (ADR 0043). */
 export type AgentProfile = JsonOf<
   paths['/v1/orgs/{org_id}/agent-profile']['get']['responses'][200]
@@ -274,6 +282,22 @@ export function createApi(client: CrewboardClient) {
         },
       });
       return answer('Completing a sign-up', result, [400, 409, 422, 429]);
+    },
+
+    /** Completes a sign-up that joins the organization of an invite's link (ADR 0060). */
+    async signUpWithInvite(input: {
+      readonly challengeId: string;
+      readonly credential: RegistrationCredential;
+      readonly inviteToken: string;
+    }): Promise<Answer<unknown>> {
+      const result = await client.POST('/v1/auth/sign-up/invite', {
+        body: {
+          challenge_id: input.challengeId,
+          credential: input.credential,
+          token: input.inviteToken,
+        },
+      });
+      return answer('Completing a sign-up', result, [400, 404, 409, 429]);
     },
 
     async signInOptions(): Promise<Answer<CeremonyOptions>> {
@@ -880,6 +904,66 @@ export function createApi(client: CrewboardClient) {
         throw new UnexpectedResponseError('Removing a member', result.response.status);
       }
       return refused;
+    },
+
+    /** The organization's open invites, for its admins. There are few, so they come in one answer. */
+    async invites(organizationId: string): Promise<readonly OpenInvite[]> {
+      const result = await client.GET('/v1/orgs/{org_id}/invites', {
+        params: { path: { org_id: organizationId } },
+      });
+      if (result.data === undefined) {
+        throw new UnexpectedResponseError('Listing invites', result.response.status);
+      }
+      return result.data.items;
+    },
+
+    /** Makes an invite. Only the hash of its link's token is sent, never the token. */
+    async createInvite(
+      organizationId: string,
+      tokenHash: string,
+      idempotencyKey: string,
+    ): Promise<Answer<OpenInvite>> {
+      const result = await client.POST('/v1/orgs/{org_id}/invites', {
+        params: {
+          path: { org_id: organizationId },
+          header: { 'idempotency-key': idempotencyKey },
+        },
+        body: { token_hash: tokenHash },
+      });
+      return answer('Making an invite', result, [403, 409]);
+    },
+
+    async revokeInvite(
+      organizationId: string,
+      inviteId: string,
+      idempotencyKey: string,
+    ): Promise<Answer<null>> {
+      const result = await client.DELETE('/v1/orgs/{org_id}/invites/{invite_id}', {
+        params: {
+          path: { org_id: organizationId, invite_id: inviteId },
+          header: { 'idempotency-key': idempotencyKey },
+        },
+      });
+      if (result.response.status === 204) {
+        return { kind: 'ok', value: null };
+      }
+      const refused = answer('Revoking an invite', result, [403, 404]);
+      if (refused.kind === 'ok') {
+        throw new UnexpectedResponseError('Revoking an invite', result.response.status);
+      }
+      return refused;
+    },
+
+    /** What a link is for. The token goes in the body, so no address or log ever holds it. */
+    async lookUpInvite(token: string): Promise<Answer<Invitation>> {
+      const result = await client.POST('/v1/invite/lookup', { body: { token } });
+      return answer('Opening an invite', result, [404, 429]);
+    },
+
+    /** Joins as the person signed in. */
+    async acceptInvite(token: string): Promise<Answer<JoinedOrganization>> {
+      const result = await client.POST('/v1/invite/accept', { body: { token } });
+      return answer('Joining an organization', result, [401, 404, 429]);
     },
 
     /** Signing out names no organization: the person may belong to none. */
