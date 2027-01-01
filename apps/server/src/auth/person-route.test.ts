@@ -33,8 +33,8 @@ afterEach(async () => {
 });
 
 describe('personRoute', () => {
-  it('allowlists signing out and nothing else', () => {
-    expect(personWrites).toEqual(['POST /v1/auth/sign-out']);
+  it('allowlists signing out and joining with an invite, and nothing else', () => {
+    expect(personWrites).toEqual(['POST /v1/auth/sign-out', 'POST /v1/invite/accept']);
   });
 
   it('refuses to register an endpoint that is not allowlisted', () => {

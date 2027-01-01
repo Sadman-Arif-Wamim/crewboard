@@ -36,12 +36,14 @@ async function aServer(): Promise<FastifyInstance> {
 }
 
 describe('preAuthRoute', () => {
-  it('allowlists exactly the four sign-up and sign-in endpoints', () => {
+  it('allowlists exactly the sign-up and sign-in endpoints, and looking up an invite', () => {
     expect(preAuthWrites).toEqual([
       'POST /v1/auth/sign-up/options',
       'POST /v1/auth/sign-up',
+      'POST /v1/auth/sign-up/invite',
       'POST /v1/auth/sign-in/options',
       'POST /v1/auth/sign-in',
+      'POST /v1/invite/lookup',
     ]);
   });
 

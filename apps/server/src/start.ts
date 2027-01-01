@@ -12,6 +12,8 @@ import {
   createEventStore,
   createIdempotentWrites,
   createIdentityStore,
+  createInviteReader,
+  createJoinGateway,
   createMemberReader,
   createPool,
   deleteExpiredIdempotencyRecords,
@@ -41,6 +43,7 @@ import {
   blockerStoreIn,
   draftStoreIn,
   labelStoreIn,
+  inviteStoreIn,
   memberStoreIn,
   signedInStoreIn,
   waitForSafeDatabaseRole,
@@ -61,6 +64,7 @@ import { agentCallLimit } from './mcp/route.ts';
 import {
   ceremonyLimit,
   createRateLimiter,
+  inviteLimit,
   pairingRequestLimit,
   sessionRequestLimit,
 } from './http/rate-limit.ts';
@@ -128,10 +132,16 @@ export async function startServer(config: ServerConfig, telemetry: Telemetry): P
           reader: createMemberReader({ pool: lazyPool }),
           storeIn: (transaction) => memberStoreIn(transaction, eventStore),
         },
+        invites: {
+          reader: createInviteReader({ pool: lazyPool }),
+          storeIn: (transaction) => inviteStoreIn(transaction, eventStore),
+          gateway: createJoinGateway({ pool: lazyPool, eventStore }),
+        },
         idempotentWrites: createIdempotentWrites({ pool: lazyPool, clock: systemClock }),
         traceId: currentTraceId,
         tracer: createUseCaseTracer(),
         ceremonyLimiter: createRateLimiter({ clock: systemClock, ...ceremonyLimit }),
+        inviteLimiter: createRateLimiter({ clock: systemClock, ...inviteLimit }),
         sessionLimiter: createRateLimiter({ clock: systemClock, ...sessionRequestLimit }),
       },
       feed: {

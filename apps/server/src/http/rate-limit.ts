@@ -6,6 +6,9 @@ export const pairingRequestLimit = { limit: 10, windowMs: 10 * 60_000, maxClient
 /** Sign-up and sign-in requests share one allowance per client address (ADR 0041). */
 export const ceremonyLimit = { limit: 30, windowMs: 10 * 60_000, maxClients: 10_000 };
 
+/** Opening invite links and joining with them share one allowance per client address (ADR 0060). */
+export const inviteLimit = { limit: 30, windowMs: 10 * 60_000, maxClients: 10_000 };
+
 /** What one session may ask of the API (ADR 0041). */
 export const sessionRequestLimit = { limit: 600, windowMs: 60_000, maxClients: 10_000 };
 
